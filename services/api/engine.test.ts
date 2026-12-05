@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Engine } from './engine.ts'
+import { checkedPlan } from './mission.ts'
+import type { Mission, Node } from './mission.ts'
+import type { Model } from './model.ts'
+import { allowedOrigin } from './origin.ts'
+import type { Store } from './store.ts'
+
+const node = (id: string, dependsOn: string[] = []): Node => ({
+  id, title: id, instruction: 'Revisar objetivo', tool: 'draft', dependsOn, risks: [],
+})
+
+function fixture() {
+  const items = new Map<string, Mission>()
+  const store: Store = {
+    async read(id) { return structuredClone(items.get(id)) },
+    async list() { return structuredClone([...items.values()]) },
+    async due(at) { return [...items.values()].filter(m => m.nextRunAt !== null && m.nextRunAt <= at).map(m => m.id) },
+    async change(id, update) {
+      const { value, mission } = update(structuredClone(items.get(id)))
+      if (mission) items.set(id, structuredClone(mission))
+      return value
+    },
+  }
+  const model: Model = {
+    async plan() { return [node('one'), node('two'), node('final', ['one', 'two'])] },
+    async run(_, step) { return 'Resultado ' + step.id },
+    async expand() { return { reason: 'Falta verificar alcance', node: node('extra') } },
+    async reply() { return 'Respuesta contextual' },
+  }
+  let now = 1234
+  const clock = () => now
+  return { store, model, clock, advance: (ms: number) => { now += ms } }
+}
+
+test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {
+  const { store, model, clock } = fixture()
+  const started: string[] = []
+  const release = Promise.withResolvers<void>()
+  const both = Promise.withResolvers<void>()
+  model.run = async (_, step, inputs) => {
+    started.push(step.id)
+    if (started.length === 2) both.resolve()
+    if (step.id === 'final') assert.deepEqual(inputs, ['one', 'two'])
+    await release.promise
+    return step.id
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('unique-mission-id', { goal: 'Resumen' })
+  await engine.tick()
+  const working = engine.tick()
+  await both.promise
+  assert.deepEqual(started, ['one', 'two'])
+  await new Engine(store, model, clock).tick()
+  assert.deepEqual(started, ['one', 'two'])
+  release.resolve()
+  await working
+  await new Engine(store, model, clock).tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+})
+
+test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {
+  const { store, model, clock, advance } = fixture()
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('unique-mission-id', { goal: 'Resumen' })
+  await engine.tick()
+  await engine.tick()
+  await store.change(id, mission => {
+    mission!.lease = { id: 'crashed', until: clock() + 120_000 }
+    mission!.nextRunAt = mission!.lease.until
+    return { value: undefined, mission }
+  })
+  const runs: string[] = []
+  model.run = async (_, step) => { runs.push(step.id); return 'Listo' }
+  await engine.tick()
+  assert.deepEqual(runs, [])
+  advance(120_000)
+  await new Engine(store, model, clock).tick()
+  assert.deepEqual(runs, ['final'])
+})
+
+test('replantea receta, espera aprobación, valida la versión y resuelve una sola vez', async () => {
+  const { store, model, clock } = fixture()
+  const engine = new Engine(store, model, clock)
+  const request = { goal: 'Resumen', recipe: 'review-brief', params: { topic: 'operación' } }
+  const { id } = await engine.create('unique-mission-id', request)
+  assert.equal((await engine.create('unique-mission-id', request)).id, id)
+  await assert.rejects(engine.create('unique-mission-id', { goal: 'otro' }), { status: 409 })
+  for (let i = 0; i < 4; i++) await engine.tick()
+  const waiting = (await store.read(id))!
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(waiting.plan[1].reason, 'Falta verificar alcance')
+  assert.deepEqual(waiting.plan[1].nodes.find(step => step.id === 'approval')?.dependsOn, ['inspect', 'extra'])
+  await assert.rejects(engine.resolve(id, 'approval', 1, 'approve'), { status: 409 })
+  await engine.resolve(id, 'approval', 2, 'approve')
+  await assert.rejects(engine.resolve(id, 'approval', 2, 'approve'), { status: 409 })
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.deepEqual((await engine.chat(id, '¿Resultado?')).chat.at(-1), { role: 'assistant', text: 'Respuesta contextual' })
+})
+
+test('bloquea todos los riesgos declarados y no ejecuta pasos dependientes tras rechazar', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [{ ...node('sensitive'), risks: ['cost', 'publication', 'personal_data', 'irreversible'] }, node('later', ['sensitive'])]
+  model.run = async () => assert.fail('No ejecutar sin aprobación')
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('unique-mission-id', { goal: 'Resumen' })
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'waiting')
+  await engine.resolve(id, 'sensitive', 1, 'reject')
+  assert.equal((await store.read(id))?.steps.later.state, 'failed')
+})
+
+test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', () => {
+  assert.throws(() => checkedPlan([node('one', ['two']), node('two', ['one'])]))
+  assert.throws(() => checkedPlan([node('one', ['missing'])]))
+  assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
+})
+
+test('acepta la web local detrás del proxy Cloud Run y rechaza peticiones de otro origen', () => {
+  const host = 'nexo.example.run'
+  assert.equal(allowedOrigin('https://' + host, host, 'same-origin'), true)
+  assert.equal(allowedOrigin('http://localhost:8080', host, 'same-origin'), true)
+  assert.equal(allowedOrigin('http://localhost:8080', host, 'cross-site'), false)
+  assert.equal(allowedOrigin('https://otro.example', host, 'same-origin'), false)
+})

@@ -5,6 +5,7 @@ import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Menu, Mic, 
 import { defaultPermissions, defaultRouting, example, initialAutomations, initialDecisions, modelName, models, permissionIssue, type Automation, type AutomationKind, type Decision, type Entry, type Mission, type MissionMode, type Routing } from './simulation'
 import { demos, missionPlan, modes, outputs, readChoice, replanAt, type Output } from './mission-plan'
 import { MissionDetails } from './mission-view'
+import { Connected } from './live'
 import { ChannelList, TemplateList, WebChannel, Welcome, templates, type AutomationTemplate, type ChannelId, type Template } from './welcome'
 import { Agenda } from './agenda'
 import { Glyph, IconTile, type GlyphName } from './glyph'
@@ -302,4 +303,4 @@ function AutomationPage({ items, update, record, feed, template, clearTemplate }
     <div className="section-title"><h2>Historial</h2></div><Timeline entries={feed} />
   </>
 }
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><App /></MotionConfig>)
+createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><Connected demo={<App />} /></MotionConfig>)

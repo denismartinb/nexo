@@ -1,0 +1,92 @@
+import { z } from 'zod'
+
+export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize'])
+const id = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/)
+export const nodeSchema = z.object({
+  id,
+  title: z.string().trim().min(1).max(120),
+  instruction: z.string().trim().min(1).max(650),
+  tool: capability,
+  dependsOn: z.array(id).max(12),
+  risks: z.array(z.enum(risks)).max(4),
+}).strict()
+export const planSchema = z.array(nodeSchema).min(1).max(12)
+export type Node = z.infer<typeof nodeSchema>
+export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
+export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; expiresAt: number }
+export type Event = { id: number; type: string; at: number; detail?: string }
+export type Chat = { role: 'user' | 'assistant'; text: string }
+export type Mission = {
+  id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
+  lease?: { id: string; until: number }; attempts: number; plan: { version: number; reason: string; nodes: Node[] }[];
+  steps: Record<string, Step>; decisions: Decision[]; chat: Chat[]; events: Event[];
+}
+
+export class Problem extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function checkedPlan(value: unknown): Node[] {
+  const nodes = planSchema.parse(value)
+  const links = new Map(nodes.map(node => [node.id, node.dependsOn]))
+  if (links.size !== nodes.length) throw new Error('Identificadores de paso duplicados')
+  const visited = new Set<string>()
+  function visit(key: string, path: Set<string>) {
+    if (visited.has(key)) return
+    if (path.has(key) || !links.has(key)) throw new Error('Dependencias cíclicas o inexistentes')
+    for (const dep of links.get(key)!) visit(dep, new Set([...path, key]))
+    visited.add(key)
+  }
+  for (const node of nodes) {
+    if (node.tool === 'authorize' && !node.risks.length) throw new Error('Autorización sin riesgo')
+    visit(node.id, new Set())
+  }
+  if (nodes.filter(node => node.tool === 'expand').length > 1) throw new Error('Solo se permite un paso de replanteo')
+  return nodes
+}
+
+export function event(mission: Mission, type: string, detail?: string) {
+  mission.events.push({ id: mission.events.length + 1, at: Date.now(), type, ...(detail ? { detail } : {}) })
+}
+
+export function latest(m: Mission) { return m.plan.at(-1) }
+export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
+export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
+export function needsDecision(node: Node) { return node.risks.length > 0 }
+export function summary(m: Mission) {
+  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, ...visible } = m
+  return visible
+}
+
+export function settle(m: Mission, now: number) {
+  const plan = latest(m)!
+  let changed: boolean
+  do {
+    changed = false
+    for (const node of plan.nodes) {
+      if (m.steps[node.id].state === 'queued' && node.dependsOn.some(dep => ['failed', 'rejected'].includes(m.steps[dep].state))) {
+        m.steps[node.id] = { state: 'failed', output: 'Dependencia no completada.' }
+        changed = true
+      }
+    }
+  } while (changed)
+  if (plan.nodes.some(node => m.steps[node.id].state === 'queued' && dependencies(m, node))) {
+    m.state = 'running'
+    m.nextRunAt = now
+  } else if (m.decisions.some(decision => !decision.choice)) {
+    m.state = 'waiting'
+    m.nextRunAt = Math.min(...m.decisions.filter(d => !d.choice).map(d => d.expiresAt))
+  } else {
+    m.state = Object.values(m.steps).every(step => step.state === 'done') ? 'completed' : 'failed'
+    m.nextRunAt = null
+    const last = [...plan.nodes].reverse().find(node => m.steps[node.id].output && m.steps[node.id].state === 'done')
+    if (last) m.chat.push({ role: 'assistant', text: m.steps[last.id].output! })
+    event(m, 'mission.' + m.state)
+  }
+}

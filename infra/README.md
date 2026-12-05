@@ -40,4 +40,4 @@ Sin workloads, tráfico, discos del runner ni modelos en uso: aproximadamente **
 
 No se despliega la aplicación ni el runner, no se crean secretos o accesos a secretos por adelantado y no se habilitan Cloud Tasks o Eventarc. Quedan por validar Claude en Vertex, el login real con Claude Pro, la conectividad saliente y el volumen CMEK del runner.
 
-Antes de ejecutar el orquestador, acotar `roles/datastore.user` a la base `nexo` con una condición IAM. El binding de bootstrap está a nivel de proyecto: sustituirlo exige un plan que retire el binding anterior, fuera de la autorización de solo altas de esta fase.
+El binding `roles/datastore.user` de proyecto del orquestador era transitorio. El stack del MVP lo sustituye por una condición IAM limitada a Firestore `nexo`, que también se aplica a `nexo-api`. La única retirada autorizada para el plan del MVP es ese binding transitorio.
