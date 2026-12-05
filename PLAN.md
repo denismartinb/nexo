@@ -150,6 +150,8 @@ Estimaciones de esfuerzo, no fechas: **1 semana-persona ≈ 1 sesión Devin de a
 
 **Total: 23–32 semanas-persona/sesiones**, incluye Runner personal y email saliente; excluye canales futuros. Lanzar MVP tras fase 1 y beta privada 24/7 tras fase 2. Orden inmediato: verificar políticas y presupuesto de dev19, validar el flujo oficial con el titular, montar entorno dev e implementar un primer objetivo completo con aprobación y trazas.
 
+**Prueba opcional en fase 1 (+1–2 semanas-persona; total con prueba: 24–34).** Comparar [Goose](https://goose-docs.ai/) ([Apache 2.0](https://github.com/block/goose/blob/main/LICENSE)) con Claude Agent SDK directo como ejecutor de pasos en el worker aislado de GKE. Goose aporta subagentes dentro de un paso, recetas YAML y extensiones MCP/MCP Apps; [documenta Claude Code como proveedor mediante ACP](https://goose-docs.ai/docs/getting-started/providers). Probar los mismos pasos con ambos adaptadores y medir éxito, latencia y facilidad para aplicar permisos y auditar herramientas. Usar credenciales reales solo si se valida la modalidad personal; ACP no sustituye esa validación. Nexo conserva la orquestación 24/7, las aprobaciones, la replanificación del plan global y el Operador de navegador.
+
 ## 7. Equipo, costes y decisiones
 
 **Equipo mínimo:** responsable de producto/diseño, un perfil full-stack y un perfil backend/GCP/seguridad; QA/evaluación y revisión de privacidad a tiempo parcial. Con dos ingenieros, varias épicas se solapan, pero seguridad del Operador y publicación son puertas de salida, no trabajo posponible.
@@ -165,6 +167,7 @@ Varían con región, almacenamiento del Runner y horas activas de cómputo, capt
 
 | Decisión pendiente | Recomendación y momento |
 |---|---|
+| **¿Goose o Claude Agent SDK directo?** | Mantener el SDK directo como referencia. Adoptar Goose tras la prueba de fase 1 solo si reduce el trabajo de integración sin perder fiabilidad, aislamiento ni control de herramientas. |
 | **¿Qué datos puede recibir cada proveedor?** | Nexo reside en Bélgica. Antes del piloto, confirmar retención y clasificar los datos que pueden enviarse a Claude Pro, a Vertex regional y por email; comprobar la cuota efectiva de dev19. No enrutar datos a un destino que incumpla la política. |
 | **¿Con qué se prueba?** | Elegir buzón remitente/destinatario y cuentas de pruebas. Usar objetivos distintos para validar que el planificador elige herramientas y pasos sin tecnología impuesta. |
 | **¿Cuánta autonomía y coste?** | Antes de activar reglas: autorizar gasto mensual, concurrencia, intervenciones obligatorias y política de fallos. No prometer que todos los portales admiten automatización; cuando la bloqueen, delegar en la persona o usar integración oficial. |
