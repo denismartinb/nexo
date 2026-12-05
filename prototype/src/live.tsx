@@ -4,6 +4,8 @@ import { ArrowRight, Plus } from 'lucide-react'
 import { Glyph } from './glyph'
 import { LiveAgenda, LiveAutomations } from './live-automations'
 import type { Agenda, Rule } from './live-automations'
+import { LiveClaude } from './live-claude'
+import type { ClaudeStatus } from './live-claude'
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
@@ -47,7 +49,10 @@ function Live() {
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
-  const [tab, setTab] = useState<'home' | 'missions' | 'attention' | 'automations'>('home')
+  const [tab, setTab] = useState<'home' | 'missions' | 'attention' | 'automations' | 'settings'>('home')
+  const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected' })
+  const [provider, setProvider] = useState<'gemini' | 'claude'>('gemini')
+  const [fallback, setFallback] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
   const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
   const [goal, setGoal] = useState('')
@@ -67,6 +72,13 @@ function Live() {
     const timer = window.setInterval(poll, 8000)
     return () => { window.clearInterval(timer); abort.abort() }
   }, [])
+  useEffect(() => {
+    const abort = new AbortController()
+    const poll = () => request<ClaudeStatus>('claude', { signal: abort.signal }).then(setClaude).catch(() => {})
+    void poll()
+    const timer = window.setInterval(poll, claude.state === 'connecting' ? 2000 : 15000)
+    return () => { window.clearInterval(timer); abort.abort() }
+  }, [claude.state])
   useEffect(() => {
     if (!selected) return
     const abort = new AbortController()
@@ -98,7 +110,8 @@ function Live() {
     const objective = goal.trim()
     if (!objective) return
     void perform(async () => {
-      const next = await post<Mission>('missions', { goal: objective }, { 'Idempotency-Key': crypto.randomUUID() })
+      const execution = provider === 'claude' ? { provider, ...(fallback ? { fallbackCents: Number(fallback) } : {}) } : undefined
+      const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
       select(next.id); update(next); setGoal(''); setTab('missions')
     })
   }
@@ -125,14 +138,24 @@ function Live() {
           <button className="button secondary compact" aria-current={tab === 'missions' ? 'page' : undefined} onClick={() => setTab('missions')}><Glyph name="mission" size={16} /> Misiones</button>
           <button className="button secondary compact" aria-current={tab === 'automations' ? 'page' : undefined} onClick={() => setTab('automations')}>Automatizaciones</button>
           <button className="button secondary compact" aria-current={tab === 'attention' ? 'page' : undefined} onClick={() => { setTab('attention'); select(pending[0]?.id ?? '') }}><Glyph name="attention" size={16} /> Atención {totalPending > 0 && <small>{totalPending}</small>}</button>
+          <button className="button secondary compact" aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => setTab('settings')}>Ajustes</button>
         </nav>
-        <h1>{{ home: 'Inicio', missions: 'Misiones', automations: 'Automatizaciones', attention: 'Necesita tu atención' }[tab]}</h1>
+        <h1>{{ home: 'Inicio', missions: 'Misiones', automations: 'Automatizaciones', attention: 'Necesita tu atención', settings: 'Ajustes' }[tab]}</h1>
         {error && <p className="callout" role="alert">{error}</p>}
         {(tab === 'home' || tab === 'missions') && <form className="surface form-stack" onSubmit={launch}>
           <label>¿Qué quieres conseguir?<textarea rows={2} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} required /></label>
+          <label>Modelo<select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
+            <option value="gemini">Gemini (Bélgica)</option>
+            <option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
+          </select></label>
+          {provider === 'claude' && <label>Autorizar respaldo Gemini en Vertex: límite estimado en céntimos USD (opcional)
+            <input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>}
           <button className="button primary" disabled={busy}><Plus size={16} /> Nueva misión</button>
-          <small>Gemini en Bélgica · Sin publicación ni acciones externas.</small>
+          <small>Solo trabajo de texto · Sin publicación ni acciones externas.</small>
         </form>}
+        {tab === 'home' && claude.available && claude.state !== 'connected' && <details className="surface stack"><summary>Configurar Claude Pro (opcional)</summary>
+          <LiveClaude status={claude} setStatus={setClaude} post={post} /></details>}
+        {tab === 'settings' && <LiveClaude status={claude} setStatus={setClaude} post={post} />}
         {(tab === 'home' || tab === 'attention') && <LiveAgenda agenda={agenda} attention={tab === 'attention'} busy={busy} open={openMission} resolve={resolveEmail} />}
         {tab === 'automations' && <LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} />}
         {(tab === 'missions' || tab === 'attention') && <div className="live-grid">

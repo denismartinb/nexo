@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+
+export type ClaudeStatus = {
+  available?: boolean; state: 'disconnected' | 'connecting' | 'connected' | 'expired' | 'quota_exhausted';
+  canSubmit?: boolean; url?: string; attempt?: string;
+}
+const states = { disconnected: 'Desconectado', connecting: 'Conectando', connected: 'Conectado', expired: 'Caducado', quota_exhausted: 'Cuota agotada' }
+
+export function LiveClaude({ status, setStatus, post }: {
+  status: ClaudeStatus; setStatus(status: ClaudeStatus): void; post<T>(path: string, data: unknown): Promise<T>;
+}) {
+  const [busy, setBusy] = useState(false)
+  const [submitted, setSubmitted] = useState('')
+  const [error, setError] = useState('')
+  const [opened, setOpened] = useState('')
+  const connecting = status.state === 'connecting'
+  useEffect(() => {
+    if (!connecting) { setOpened(''); setSubmitted('') }
+  }, [connecting])
+  async function perform(work: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await work() } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo conectar Claude.') }
+    finally { setBusy(false) }
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!status.attempt || !status.canSubmit || status.attempt === submitted) return
+    const attempt = status.attempt
+    const form = event.currentTarget
+    const code = String(new FormData(form).get('code') ?? '').trim()
+    form.reset()
+    setSubmitted(attempt)
+    void perform(async () => { await post('claude/code', { attempt, code }) })
+  }
+  return <section className="surface stack">
+    <div className="card-top"><h2>Claude Pro</h2><span className="badge" role="status">{states[status.state]}</span></div>
+    <p>Conecta tu suscripción personal si quieres usar Claude en una misión. Gemini sigue siendo el predeterminado.</p>
+    {error && <p role="alert">{error}</p>}
+    {!status.available && <p>El worker Claude no está habilitado en esta instalación.</p>}
+    {status.available && !status.canSubmit && <p>Vista previa: puedes generar el enlace oficial, pero no se aceptan códigos reales.</p>}
+    {status.available && ['disconnected', 'expired'].includes(status.state) && <button className="button primary" disabled={busy}
+      onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/start', {})))}>Iniciar sesión con Claude</button>}
+    {connecting && status.url && <a className="button secondary" href={status.url} target="_blank" rel="noreferrer"
+      onClick={() => setOpened(status.attempt ?? '')}>Abrir claude.ai</a>}
+    {connecting && !status.url && <p role="status">Esperando al CLI de Claude…</p>}
+    {connecting && status.canSubmit && opened === status.attempt && submitted !== status.attempt && <form className="form-stack inner" onSubmit={submit}>
+      <label>Pega el código<input type="password" name="code" autoComplete="off" spellCheck={false} maxLength={2048} required /></label>
+      <button className="button primary" disabled={busy}>Conectar</button>
+    </form>}
+    {connecting && submitted === status.attempt && <p role="status">Código entregado o pendiente de confirmación. Si no se conecta, inicia un nuevo intento.</p>}
+    {status.available && status.state !== 'disconnected' && <button className="button secondary" disabled={busy}
+      onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/disconnect', {})))}>{connecting ? 'Cancelar intento' : 'Desconectar Claude'}</button>}
+  </section>
+}
