@@ -4,7 +4,7 @@ import { Engine } from './engine.ts'
 import { checkedPlan, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
-import { completeVertexText } from './model.ts'
+import { completeVertexText, normalizeModelPlan } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import type { Store } from './store.ts'
 
@@ -237,6 +237,14 @@ test('descarta una tabla truncada y corrige el resultado si la verificación lo 
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {
   const key = 'analizar-criterios-priorizacion'
   assert.equal(checkedPlan([node(key), node('final', [key])])[1].dependsOn[0], key)
+})
+
+test('normaliza identificadores del modelo sin perder dependencias ni aceptar referencias inexistentes', () => {
+  const key = 'Analizar criterios'
+  const plan = checkedPlan(normalizeModelPlan([node(key), node('model-step-1', [key])]))
+  assert.equal(plan[1].dependsOn[0], plan[0].id)
+  assert.notEqual(plan[0].id, plan[1].id)
+  assert.throws(() => checkedPlan(normalizeModelPlan([node(key, ['inexistente']), node('final')])))
 })
 
 test('acepta la web local detrás del proxy Cloud Run y rechaza peticiones de otro origen', () => {
