@@ -12,3 +12,9 @@ Solo se admiten hosts HTTPS de la allowlist, sin redirecciones ni conexiones a r
 - `npm test` verifica el control, el aislamiento y la aprobación sin POST real. `node smoke.mjs` lee example.com y rellena httpbin.org sin enviar; para un entorno local aislado que no permita el sandbox de Chromium, usa `node smoke.mjs --local-no-sandbox`. Usa un montaje sin credenciales y no habilites el envío a sitios en producción para hacer la prueba.
 
 En GKE Autopilot (`nexo-autopilot`, Bélgica), el Deployment `nexo-browser-worker` quedó listo con `runtimeClassName: gvisor`. El balanceador `nexo-browser-private` usa la IP interna `10.20.0.91`. Ejecuta `kubectl -n nexo exec deploy/nexo-browser-worker -- node smoke.mjs` con el kubeconfig privado. Esta prueba pasó con el sandbox de Chromium activo y sin cambiar capacidades, seccomp ni el runtime; el formulario de prueba quedó en aprobación sin POST.
+
+## Vista ejecutable de proyectos
+
+`project-preview-cli.mjs` ejecuta una compilación React autocontenida en un proceso separado **sin red**. No es una ruta HTTP del operador web. Acepta por stdin JSON con `html` y `checks`: hasta seis comprobaciones de texto visible o de clic en un botón de tipo `button` fuera de formularios. No rellena ni envía formularios. Chromium mantiene su sandbox, el documento tiene origen opaco y la CSP solo autoriza el script identificado por su hash. El proceso devuelve el resultado de las comprobaciones y una captura JPEG con campos ocultos; no devuelve texto bruto de la consola.
+
+Desde la raíz, construye la imagen con `docker build -t nexo-browser-worker:project-preview-local services/browser-worker` y ejecuta `node services/browser-worker/project-preview-smoke.mjs`. Docker debe permitir el sandbox de Chromium; si hace falta, `NEXO_SMOKE_SECCOMP` admite una ruta al perfil local de seccomp. El smoke usa contenido ficticio y no usa GKE ni las credenciales de Nexo. No ejecutes compilaciones no confiables con un perfil seccomp relajado.
