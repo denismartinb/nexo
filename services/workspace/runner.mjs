@@ -1,0 +1,78 @@
+import { spawn } from 'node:child_process'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const validPath = /^(?:src\/[a-zA-Z0-9_-]+\.(?:jsx|js|css)|test\/app\.test\.js)$/
+const main = `import React from 'react'; import { createRoot } from 'react-dom/client'; import App from './src/App.jsx';
+createRoot(document.getElementById('root')).render(React.createElement(App));`
+const html = (js, css) => '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<title>Vista de proyecto · Nexo</title><style>' + css + '</style></head><body><div id="root"></div><script>' + js + '</script></body></html>'
+
+function testBundle(path, workdir) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', path], {
+      cwd: workdir, env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: workdir, NODE_ENV: 'test' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let logs = '', size = 0
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000)
+    function collect(data) {
+      size += data.length
+      if (size > 16_384) { child.kill('SIGKILL'); return }
+      logs += data.toString()
+    }
+    child.stdout.on('data', collect)
+    child.stderr.on('data', collect)
+    child.once('error', error => { clearTimeout(timer); reject(error) })
+    child.once('close', code => { clearTimeout(timer); resolve({ ok: code === 0 && /(?:^|\n)# pass [1-9]\d*(?:\n|$)/.test(logs), logs }) })
+  })
+}
+
+export async function buildProject(files, workdir, modules, progress = () => {}) {
+  const entries = Object.entries(files ?? {})
+  if (entries.length > 12 || !Object.hasOwn(files ?? {}, 'src/App.jsx') || !Object.hasOwn(files ?? {}, 'test/app.test.js') ||
+      entries.some(([path, source]) => !validPath.test(path) || typeof source !== 'string' || !source.trim()) ||
+      Buffer.byteLength(JSON.stringify(files)) > 24_000) throw Error('Árbol de proyecto no válido.')
+  for (const [path, source] of entries) {
+    const file = join(workdir, path)
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, source, { flag: 'wx' })
+  }
+  await writeFile(join(workdir, 'main.jsx'), main, { flag: 'wx' })
+  const require = createRequire(join(dirname(modules), 'package.json'))
+  const { build } = require('esbuild')
+  const options = { absWorkingDir: workdir, bundle: true, nodePaths: [modules], logLevel: 'silent', jsx: 'automatic' }
+  progress('Archivos escritos. Compilando React sin red.')
+  let bundled
+  try {
+    bundled = await build({ ...options, entryPoints: ['main.jsx'], platform: 'browser', minify: true, write: false, outdir: 'dist',
+      define: { 'process.env.NODE_ENV': '"production"' }, supported: { 'inline-script': true, 'inline-style': true } })
+    await build({ ...options, entryPoints: ['test/app.test.js'], platform: 'node', format: 'cjs', outfile: 'test.cjs' })
+  } catch (error) {
+    return { ok: false, logs: error.errors?.map(item => [item.location?.file, item.text].filter(Boolean).join(': ')).join('\n').slice(0, 4000) || 'Error de compilación.' }
+  }
+  progress('Compilación lista. Ejecutando las pruebas unitarias.')
+  const tests = await testBundle(join(workdir, 'test.cjs'), workdir)
+  if (!tests.ok) return { ok: false, logs: tests.logs.slice(0, 4000) || 'Las pruebas no terminaron.' }
+  const js = bundled.outputFiles.find(file => file.path.endsWith('.js'))?.text
+  const css = bundled.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? ''
+  if (!js || /<\/script/i.test(js) || /<\/style/i.test(css)) return { ok: false, logs: 'No se pudo incrustar el bundle de forma segura.' }
+  const output = html(js, css)
+  if (Buffer.byteLength(output) > 350_000) return { ok: false, logs: 'La vista previa supera el límite de tamaño.' }
+  return { ok: true, html: output, logs: tests.logs.slice(0, 4000) }
+}
+
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  try {
+    const files = JSON.parse(process.env.NEXO_PROJECT_INPUT ?? '')
+    delete process.env.NEXO_PROJECT_INPUT
+    const result = await buildProject(files, '/workspace', '/opt/nexo/node_modules', stage => console.log('NEXO_STAGE ' + stage))
+    console.log('NEXO_RESULT ' + JSON.stringify(result))
+    if (!result.ok) process.exitCode = 1
+  } catch {
+    console.log('NEXO_RESULT {"ok":false,"logs":"No se pudo preparar el entorno de compilación."}')
+    process.exitCode = 1
+  }
+}

@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 export type ClaudeStatus = {
   available?: boolean; state: 'disconnected' | 'connecting' | 'connected' | 'expired' | 'quota_exhausted';
   canSubmit?: boolean; url?: string; attempt?: string;
+  restricted?: boolean;
 }
 const states = { disconnected: 'Desconectado', connecting: 'Conectando', connected: 'Conectado', expired: 'Caducado', quota_exhausted: 'Cuota agotada' }
 
@@ -38,7 +39,7 @@ export function LiveClaude({ status, setStatus, post }: {
     <div className="card-top"><h2>Claude Pro</h2><span className="badge" role="status">{states[status.state]}</span></div>
     <p>Conecta tu suscripción personal si quieres usar Claude en una misión. Gemini sigue siendo el predeterminado.</p>
     {error && <p role="alert">{error}</p>}
-    {!status.available && <p>El worker Claude no está habilitado en esta instalación.</p>}
+    {!status.available && <p>{status.restricted ? 'Claude Pro requiere acceso de propietario.' : 'El worker Claude no está habilitado en esta instalación.'}</p>}
     {status.available && !status.canSubmit && <p>Vista previa: puedes generar el enlace oficial, pero no se aceptan códigos reales.</p>}
     {status.available && ['disconnected', 'expired'].includes(status.state) && <button className="button primary" disabled={busy}
       onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/start', {})))}>Iniciar sesión con Claude</button>}

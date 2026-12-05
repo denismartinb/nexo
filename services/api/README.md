@@ -4,6 +4,20 @@
 
 Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:7bd980e649991ff1718c080c44a66f2c366061f02f33c8420edc708fb75bc946`.
 
+## Lienzo privado y configuración guiada
+
+En **Inicio**, Nexo responde en streaming con el proveedor seleccionado y guarda el hilo en Firestore. Las respuestas pueden incluir tablas, un gráfico de barras validado y fuentes cuando Vertex devuelve referencias. Un diseño conceptual abre un Lienzo lateral y muestra el borrador conforme llegan componentes completos. El HTML admite desplegables, selectores y diagramas con SVG de plantilla, sin JavaScript. Solo la versión completa se guarda; se puede iterar en el hilo, comparar con la primera versión, restaurar una anterior y descargar el HTML. La vista usa un iframe sin permisos adicionales y CSP; no ejecuta React ni código arbitrario.
+
+Una solicitud para construir una web estática puede abrir una misión de proyecto. Si el workspace está habilitado, la misión diseña, genera un manifiesto de rutas y contratos, y escribe cada archivo React por separado. Puede generar hasta tres archivos a la vez y continuar un archivo por fragmentos: si una respuesta agota el límite, vuelve a pedir un fragmento más corto sin perder el prefijo ya validado. Compila y ejecuta pruebas unitarias en un Job efímero de gVisor sin red, con dependencias empaquetadas. Si falla la compilación, una prueba o la vista previa, el agente selecciona los archivos que debe corregir y conserva los demás. El workspace guarda borrador, compilación y registro en el bucket privado de artefactos con CMEK; la web muestra código y pruebas, sin ejecutar el bundle en el navegador del titular. El flujo anterior de Lienzo sigue disponible para misiones sin compilación.
+
+Cuando se habilita la entrega de proyectos, las misiones nuevas usan un operador Chromium en un pod gVisor independiente sin egress. Una prueba fallida devuelve la compilación a desarrollo. En el Lienzo aparece una captura privada de la compilación verificada. Si el objetivo solicita despliegue privado, Nexo pide aprobación para el SHA-256 comprobado, guarda una revisión inmutable en el bucket privado de artefactos y vuelve a probar los bytes leídos de GCS antes de activar la revisión en Firestore. El acceso al HTML activo es una descarga autenticada tras IAP, nunca una ruta pública ni ejecución en el navegador del titular. Volver a una versión anterior exige confirmación, revalidación y la generación activa del registro.
+
+La generación de imágenes no está habilitada: las solicitudes válidas a `imagen-4.0-generate-001` e `imagen-3.0-generate-002` devolvieron `404 NOT_FOUND` para `mov-dev19` en `europe-west1`. Nexo no recurre a otra región.
+
+Para una misión terminada, **Lienzo y entregables** crea una página estática con Gemini a partir de sus resultados. Las versiones conservan autor, fecha y SHA-256. Para activar una versión en el enlace privado se requiere una aprobación de un solo uso ligada a ese digest y al destino privado. Para volver a una versión anterior, selecciónala y aprueba su activación. Las vistas se sirven únicamente al titular verificado por IAP; no ejecutan código ni realizan solicitudes externas. No existe un destino público configurable en este corte.
+
+En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).
@@ -31,7 +45,10 @@ Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `pr
 | Gestionar automatizaciones | `GET /v1/automations`, `POST /v1/automations`, `POST /v1/automations/{id}/edit`, `POST /v1/automations/{id}/state` con `active` |
 | Agenda real | `GET /v1/agenda` (próximas ejecuciones, actividad y correos pendientes) |
 | Aprobar o rechazar correo | `POST /v1/agenda/{id}/email` con `choice` (`approve` / `reject`) |
-| Entrada webhook privada | `POST /hooks/v1/{id}` |
+| Entrada webhook privada (`nexo-callbacks`) | `POST /hooks/v1/{id}` |
+| Preparar y verificar el HTML de una misión completada | `POST /v1/canvas/{id}/generate` |
+| Ver y descargar HTML verificado | `GET /v1/canvas/{id}/preview/{version}`, `GET /v1/canvas/{id}/download/{version}` |
+| Solicitar o resolver la activación privada | `POST /v1/canvas/{id}/request`, `POST /v1/canvas/{id}/resolve` |
 
 Gemini 2.5 Flash genera el plan JSON y ejecuta herramientas textuales acotadas; Nexo valida dependencias y herramientas antes de ejecutarlas. Una receta YAML incluida, `review-brief` (parámetro `topic`), permite comprobar el replanteo y la aprobación de principio a fin. El historial de versiones y los resultados se confirman en Firestore `nexo` con transacciones. Un job autenticado de Cloud Scheduler revisa la cola cada minuto; los leases vencidos se recuperan después de un reinicio, sin volver a ejecutar pasos ya confirmados. Una llamada al modelo que no llegó a confirmarse puede repetirse.
 
@@ -45,4 +62,16 @@ El envío de correos queda sujeto a aprobación incluso con credenciales configu
 
 Tras desplegar la fase 2, ejecuta `node services/api/smoke-proactivity.mjs` desde la raíz con `NEXO_RUN_URL` y un `ID_TOKEN` para un invocador autorizado en el entorno local. El script crea tres reglas temporales, verifica la agenda y las misiones creadas, y pausa las reglas al terminar. No envía correo.
 
-**Límites:** espacio único, sin IAP/identidades de aplicación, Claude Pro real, navegador, publicación o compra. Los monitores aceptan HTTPS público IPv4, sin redirecciones, autenticación, ni acceso a redes internas. Los intervalos frecuentes y el chat consumen Cloud Run, Firestore y, al disparar misiones, Vertex. No hay instancia mínima.
+**Límites:** espacio de un único titular, sin compras ni publicación pública. Los monitores aceptan HTTPS público IPv4, sin redirecciones, autenticación, ni acceso a redes internas. Los intervalos frecuentes, el chat y las misiones consumen Cloud Run, Firestore y el modelo elegido. La API web y los callbacks mantienen una instancia mínima.
+
+## Smoke del entregable privado
+
+Entra en la URL de `nexo-api` con la cuenta del titular (IAP); no hace falta conectar Claude. Crea dos misiones con Gemini, por ejemplo una guía de reciclaje y un calendario de mantenimiento, y espera a que finalicen. En **Lienzo y entregables**, genera dos versiones de una misión: ambas deben indicar que Chromium verificó la página. Abre la vista y descarga el HTML para comprobar que usan la misma versión. Activa v2 mediante la aprobación privada y verifica el enlace activo. Selecciona v1, solicita una nueva aprobación y resuélvela; el enlace activo debe volver a v1 y v2 debe seguir disponible en el selector.
+
+El operador recibe únicamente HTML ya escapado por la API, en una sesión efímera sin salida de red. Firestore conserva revisión, huellas de contenido y HTML, fecha de verificación, destino privado y fecha de resolución. La descarga prepara un archivo autónomo, no publica nada.
+
+`node services/api/smoke-canvas.mjs` prueba el flujo de generación y rollback sin pasar por IAP. Requiere ADC autorizadas para Vertex y la base Firestore `nexo`, y Chromium disponible para Playwright con su sandbox activo. Usa una misión ficticia y la elimina al terminar. La opción `--gcs` añade una prueba del adaptador con objetos temporales en el bucket privado.
+
+### Publicar en el bucket privado (desactivado por defecto)
+
+No hay una ruta HTTP de publicación. Un operador autorizado para Firestore y el bucket puede activar el comando **solo tras la aprobación del titular**: `NEXO_ENABLE_SITE_RELEASE=true node services/api/site-release-cli.ts MISION VERSION nexo-sites-mov-dev19 SHA256_HTML GENERACION_ACTIVA`. La versión debe estar verificada y aprobada en el Lienzo. Confirma por separado el destino y el SHA-256 del HTML (campo `htmlDigest` de la revisión). Usa generación `0` solo si no existe `sites/MISION/active.json`; para actualizar o volver a una versión anterior usa la generación actual de ese objeto. Cada revisión HTML es inmutable por digest; el manifiesto activo cambia solo si la generación coincide. Si GCS no confirma la operación, lee el manifiesto antes de reintentar. Cloud Run no ejecuta el comando ni tiene permisos de escritura en ese bucket por este cambio. No hay acceso público.

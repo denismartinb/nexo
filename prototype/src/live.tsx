@@ -1,21 +1,49 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowRight, Plus } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, Plus } from 'lucide-react'
+import { motion } from 'motion/react'
+import { AppShell, Heading, HomeAgenda, layoutSpring, usePage } from './app-shell'
+import { Agenda as AgendaWidgets } from './agenda'
 import { Glyph } from './glyph'
-import { LiveAgenda, LiveAutomations } from './live-automations'
+import { LiveRuns, LiveAutomations } from './live-automations'
 import type { Agenda, Rule } from './live-automations'
-import { LiveClaude } from './live-claude'
 import type { ClaudeStatus } from './live-claude'
 import { LiveBrowser } from './live-browser'
+import { LiveCanvas } from './live-canvas'
+import { LiveProject } from './live-project'
+import { LiveSetup } from './live-setup'
+import { LiveConversation, readConversation } from './live-conversation'
+import type { Answer, Thread, ThreadItem } from './live-conversation'
+import { TemplateList, WebChannel } from './welcome'
+import { mergeSnapshot } from './live-sync'
+import { outputs } from './mission-plan'
+
+const templates = [
+  { name: 'Crear mi web', goal: 'Diseña una página web estática para presentar mi proyecto. Propón su estructura y su contenido.' },
+  { name: 'Revisar un informe', goal: 'Ayúdame a revisar un informe. Prepara una lista de comprobación de calidad y claridad.' },
+  { name: 'Documentar un proceso', goal: 'Prepara una plantilla breve para documentar un proceso del equipo.' },
+]
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
 type Item = { id: string; goal: string; state: keyof typeof states; pending: number }
 type Decision = { id: string; stepId: string; version: number; choice?: string; expiresAt: number }
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
+  threadId?: string
+  project?: 'web'
+  projectBuild?: { digest: string; at: number }
+  execution?: { provider: 'claude' | 'gemini' }
+  activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
+  retrying?: { attempt: number; at: number; message: string; stepId?: string }
+  result?: string
+  block?: { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
   plan: { version: number; reason: string; nodes: { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }[] }[]
-  steps: Record<string, { state: keyof typeof states; output?: string }>
+  steps: Record<string, { state: keyof typeof states; output?: string; error?: string }>
   decisions: Decision[]
   chat: { role: 'user' | 'assistant'; text: string }[]
   events: { id: number }[]
@@ -23,57 +51,79 @@ type Mission = Omit<Item, 'pending'> & {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch('/v1/' + path, { ...init, cache: 'no-store' })
+  if (res.status === 401 || res.status === 403) throw new AccessDenied('Esta función requiere acceso de propietario.')
   if (!res.headers.get('content-type')?.includes('application/json')) throw new Error('No se pudo conectar con Nexo.')
   const data = await res.json()
   if (!res.ok) throw new Error(data.error ?? 'No se pudo completar la operación.')
   return data as T
 }
+class AccessDenied extends Error {}
 
 function post<T>(path: string, body: unknown, extra?: Record<string, string>) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...extra } })
 }
 
 export function Connected({ demo }: { demo: ReactNode }) {
+  const [ownerAccess, setOwnerAccess] = useState<boolean>()
   const [mode, setMode] = useState<'loading' | 'demo' | 'live'>(() => new URLSearchParams(location.search).has('demo') || location.protocol === 'file:' ? 'demo' : 'loading')
   useEffect(() => {
     if (mode !== 'loading') return
     const controller = new AbortController()
-    request<{ service: string }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
-      .then(res => setMode(res.service === 'nexo' ? 'live' : 'demo'))
+    request<{ service: string; ownerAccess?: boolean }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
+      .then(res => { setOwnerAccess(res.ownerAccess); setMode(res.service === 'nexo' ? 'live' : 'demo') })
       .catch(() => { if (!controller.signal.aborted) setMode('demo') })
     return () => controller.abort()
   }, [mode])
   if (mode === 'loading') return <div className="content" role="status">Abriendo Nexo…</div>
-  return mode === 'demo' ? demo : <Live />
+  return mode === 'demo' ? demo : <Live ownerAccess={ownerAccess} />
 }
 
-function Live() {
+function Live({ ownerAccess }: { ownerAccess?: boolean }) {
+  const [thread, setThread] = useState<Thread>()
+  const [threads, setThreads] = useState<ThreadItem[]>([])
+  const [preview, setPreview] = useState('')
+  const [responding, setResponding] = useState(false)
+  const [draftingArtifact, setDraftingArtifact] = useState(false)
+  const [artifactDraft, setArtifactDraft] = useState('')
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
-  const [tab, setTab] = useState<'home' | 'missions' | 'attention' | 'automations' | 'settings'>('home')
-  const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected' })
+  const { page, navigate } = usePage()
+  const [clock, setClock] = useState(Date.now)
+  const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected', restricted: ownerAccess === false })
+  const [restricted, setRestricted] = useState(ownerAccess === false)
   const [provider, setProvider] = useState<'gemini' | 'claude'>('gemini')
   const [fallback, setFallback] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
   const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
   const [goal, setGoal] = useState('')
   const [browserAvailable, setBrowserAvailable] = useState(false)
+  const [canvasAvailable, setCanvasAvailable] = useState(false)
   const [browserUrl, setBrowserUrl] = useState('')
   const [question, setQuestion] = useState('')
+  const [output, setOutput] = useState<typeof outputs[number]>('Chat')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const update = (next: Mission) => setMission(current => current?.id === next.id && current.events.length > next.events.length ? current : next)
+  const [stream, setStream] = useState(false)
+  const [lastSync, setLastSync] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const update = (next: Mission) => setMission(current => mergeSnapshot(current, next))
   const refresh = (signal?: AbortSignal) => Promise.all([
     request<Item[]>('missions', { signal }).then(setItems),
     request<Agenda>('agenda', { signal }).then(setAgenda),
     request<Rule[]>('automations', { signal }).then(setRules),
   ])
   useEffect(() => {
+    if (restricted) return
     const abort = new AbortController()
-    void request<{ available: boolean }>('browser', { signal: abort.signal }).then(value => setBrowserAvailable(value.available)).catch(() => {})
+    const failed = (reason: unknown) => { if (reason instanceof AccessDenied && !abort.signal.aborted) setRestricted(true) }
+    void request<{ available: boolean }>('browser', { signal: abort.signal }).then(value => setBrowserAvailable(value.available)).catch(failed)
+    void request<{ available: boolean }>('canvas', { signal: abort.signal }).then(value => setCanvasAvailable(value.available)).catch(failed)
     return () => abort.abort()
-  }, [])
+  }, [restricted])
   useEffect(() => {
     const abort = new AbortController()
     const poll = () => refresh(abort.signal).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
@@ -82,29 +132,63 @@ function Live() {
     return () => { window.clearInterval(timer); abort.abort() }
   }, [])
   useEffect(() => {
+    if (restricted) { setClaude({ state: 'disconnected', restricted: true }); setProvider('gemini'); return }
     const abort = new AbortController()
-    const poll = () => request<ClaudeStatus>('claude', { signal: abort.signal }).then(setClaude).catch(() => {})
+    const poll = () => request<ClaudeStatus>('claude', { signal: abort.signal }).then(setClaude).catch(reason => {
+      if (!abort.signal.aborted && reason instanceof AccessDenied) setRestricted(true)
+    })
     void poll()
     const timer = window.setInterval(poll, claude.state === 'connecting' ? 2000 : 15000)
     return () => { window.clearInterval(timer); abort.abort() }
-  }, [claude.state])
+  }, [claude.state, restricted])
   useEffect(() => {
     if (!selected) return
     const abort = new AbortController()
     const url = 'missions/' + selected
-    const poll = () => request<Mission>(url, { signal: abort.signal }).then(update).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
+    setLastSync(0)
+    setStream(false)
+    let pendingRead = false
+    const receive = (next: Mission) => {
+      if (!abort.signal.aborted && next.id === selected) { update(next); setLastSync(Date.now()) }
+    }
+    async function poll() {
+      if (pendingRead) return
+      pendingRead = true
+      try { receive(await request<Mission>(url, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(6000)]) })) }
+      catch { /* El siguiente sondeo vuelve a intentar la lectura. */ }
+      finally { pendingRead = false }
+    }
     void poll()
     const source = new EventSource('/v1/' + url + '/events')
-    source.addEventListener('snapshot', e => update(JSON.parse(e.data) as Mission))
-    const timer = window.setInterval(poll, 12000)
+    source.addEventListener('open', () => setStream(true))
+    source.addEventListener('error', () => { setStream(false); void poll() })
+    source.addEventListener('snapshot', e => {
+      try { receive(JSON.parse(e.data) as Mission) } catch { void poll() }
+    })
+    const timer = window.setInterval(poll, 5000)
     return () => { abort.abort(); source.close(); window.clearInterval(timer) }
   }, [selected])
   const displayed = mission?.id === selected ? mission : undefined
   const plan = displayed?.plan.at(-1)
+  const lastStep = [...(plan?.nodes ?? [])].reverse().find(node => displayed?.steps[node.id]?.output && displayed.steps[node.id]?.state === 'done')
+  const deliverable = displayed?.result ?? (lastStep ? displayed?.steps[lastStep.id]?.output : undefined)
+  const layers = new Map<string, number>()
+  function layer(id: string): number {
+    const known = layers.get(id)
+    if (known !== undefined) return known
+    const depth = Math.max(0, ...(plan?.nodes.find(node => node.id === id)?.dependsOn.map(dep => layer(dep) + 1) ?? []))
+    layers.set(id, depth)
+    return depth
+  }
+  const phases = Array.from(new Set(plan?.nodes.map(node => layer(node.id)) ?? [])).sort((a, b) => a - b)
   const pending = items.filter(item => item.pending > 0)
   const pendingEmails = agenda.pendingEmail.length
   const totalPending = pending.reduce((sum, item) => sum + item.pending, 0) + pendingEmails
-  const openMission = (id: string) => { select(id); setQuestion(''); setTab('missions') }
+  useEffect(() => {
+    if (page === 'atencion' && !pending.some(item => item.id === selected)) select(pending[0]?.id ?? '')
+    if (page === 'mision' && !selected) select(items[0]?.id ?? '')
+  }, [page, items, selected])
+  const openMission = (id: string) => { select(id); setQuestion(''); navigate('mision') }
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => {
     void perform(async () => { await post('agenda/' + id + '/email', { choice }) })
   }
@@ -114,15 +198,76 @@ function Live() {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'No se pudo completar la operación.') }
     finally { setBusy(false) }
   }
+  const conversationOptions = () => ({ provider, ...(provider === 'claude' && fallback ? { fallbackCents: Number(fallback) } : {}) })
+  function showMission(next: Mission) {
+    setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
+    update(next); openMission(next.id)
+    setOutput(next.project ? 'Lienzo' : 'Chat')
+  }
+  useEffect(() => {
+    if (page !== 'inicio' || restricted || responding) return
+    const abort = new AbortController()
+    void request<ThreadItem[]>('threads', { signal: abort.signal }).then(setThreads).catch(() => {})
+    return () => abort.abort()
+  }, [page, restricted, responding])
+  async function openThread(id: string) {
+    if (responding) return
+    await perform(async () => {
+      const saved = await request<Thread>('threads/' + id)
+      setThread(saved)
+      setProvider(saved.provider ?? 'gemini'); setFallback('')
+      navigate('inicio')
+    })
+  }
+  async function ask(text: string) {
+    const next = thread ?? { id: crypto.randomUUID(), title: text, messages: [] }
+    setThread({ ...next, messages: [...next.messages, { role: 'user', text }] })
+    setPreview(''); setResponding(true); setError('')
+    try {
+      const res = await fetch('/v1/threads/' + next.id + '/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, ...conversationOptions() }) })
+      await readConversation(res, (event, data) => {
+        if (event === 'delta' && typeof data === 'string') setPreview(text => text + data)
+        if (event === 'artifact.pending') setDraftingArtifact(true)
+        if (event === 'artifact.draft' && typeof data === 'string') setArtifactDraft(data)
+        if (event === 'answer') {
+          const answer = data as Answer
+          setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', ...answer }],
+            ...(answer.artifact ? { artifacts: [...(current.artifacts ?? []), answer.artifact], activeArtifact: answer.artifact.version } : {}) }))
+        }
+        if (event === 'mission') {
+          const mission = data as Mission
+          setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', text: 'Misión creada.', missionId: mission.id }] }))
+          showMission(mission)
+        }
+        if (event === 'error') setError(String(data))
+      })
+    } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo responder.') }
+    finally { setResponding(false); setPreview(''); setDraftingArtifact(false); setArtifactDraft('') }
+  }
+  function restoreArtifact(version: number) {
+    if (!thread) return
+    void perform(async () => setThread(await post<Thread>('threads/' + thread.id + '/artifacts/restore', { version })))
+  }
+  function convert() {
+    if (!thread) return
+    void perform(async () => {
+      const result = await post<{ mission: Mission; thread: Thread }>('threads/' + thread.id + '/mission', conversationOptions())
+      setThread(result.thread); showMission(result.mission)
+    })
+  }
   function launch(event: FormEvent) {
     event.preventDefault()
     const objective = goal.trim()
     if (!objective) return
+    if (restricted || !browserAvailable || provider !== 'gemini' || !browserUrl.trim()) {
+      setGoal('')
+      void ask(objective)
+      return
+    }
     void perform(async () => {
-      const execution = provider === 'claude' ? { provider, ...(fallback ? { fallbackCents: Number(fallback) } : {}) } : undefined
-      const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}),
-        ...(browserAvailable && provider === 'gemini' && browserUrl.trim() ? { browserUrl: browserUrl.trim() } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
-      select(next.id); update(next); setGoal(''); setBrowserUrl(''); setTab('missions')
+      const next = await post<Mission>('missions', { goal: objective, browserUrl: browserUrl.trim() }, { 'Idempotency-Key': crypto.randomUUID() })
+      showMission(next); setGoal(''); setBrowserUrl('')
     })
   }
   function send(event: FormEvent) {
@@ -136,57 +281,94 @@ function Live() {
   function resolve(decision: Decision, choice: 'approve' | 'reject') {
     void perform(async () => { update(await post<Mission>('decisions/' + decision.id + '/resolve', { version: decision.version, choice })) })
   }
-  return <div className="app">
-    <aside className="sidebar">
-      <a className="brand" href="/" aria-label="Nexo"><Glyph name="nexo" /></a>
-    </aside>
-    <div className="shell">
-      <header className="topbar"><div><span className="crumb">Espacio</span><strong>Principal</strong></div><div><a className="button secondary compact" href="?demo">Ver demo</a></div></header>
-      <main className="content live-content">
-        <nav className="live-nav" aria-label="Menú principal">
-          <button className="button secondary compact" aria-current={tab === 'home' ? 'page' : undefined} onClick={() => setTab('home')}>Inicio</button>
-          <button className="button secondary compact" aria-current={tab === 'missions' ? 'page' : undefined} onClick={() => setTab('missions')}><Glyph name="mission" size={16} /> Misiones</button>
-          <button className="button secondary compact" aria-current={tab === 'automations' ? 'page' : undefined} onClick={() => setTab('automations')}>Automatizaciones</button>
-          <button className="button secondary compact" aria-current={tab === 'attention' ? 'page' : undefined} onClick={() => { setTab('attention'); select(pending[0]?.id ?? '') }}><Glyph name="attention" size={16} /> Atención {totalPending > 0 && <small>{totalPending}</small>}</button>
-          <button className="button secondary compact" aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => setTab('settings')}>Ajustes</button>
-        </nav>
-        <h1>{{ home: 'Inicio', missions: 'Misiones', automations: 'Automatizaciones', attention: 'Necesita tu atención', settings: 'Ajustes' }[tab]}</h1>
+  return <AppShell page={page} navigate={navigate} pending={totalPending} startNew={responding ? undefined : () => setThread(undefined)} tools={<a className="button secondary compact" href="?demo">Ver demo</a>}>
         {error && <p className="callout" role="alert">{error}</p>}
-        {(tab === 'home' || tab === 'missions') && <form className="surface form-stack" onSubmit={launch}>
-          <label>¿Qué quieres conseguir?<textarea rows={2} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} required /></label>
-          <label>Modelo<select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
-            <option value="gemini">Gemini (Bélgica)</option>
-            <option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
-          </select></label>
-          {provider === 'claude' && <label>Autorizar respaldo Gemini en Vertex: límite estimado en céntimos USD (opcional)
-            <input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>}
-          <button className="button primary" disabled={busy}><Plus size={16} /> Nueva misión</button>
-          {browserAvailable && provider === 'gemini' && <label>URL para el operador (opcional)
-            <input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
-          <small>{browserAvailable ? 'Los envíos externos requieren aprobación.' : 'Solo trabajo de texto · Sin publicación ni acciones externas.'}</small>
-        </form>}
-        {tab === 'home' && claude.available && claude.state !== 'connected' && <details className="surface stack"><summary>Configurar Claude Pro (opcional)</summary>
-          <LiveClaude status={claude} setStatus={setClaude} post={post} /></details>}
-        {tab === 'settings' && <LiveClaude status={claude} setStatus={setClaude} post={post} />}
-        {(tab === 'home' || tab === 'attention') && <LiveAgenda agenda={agenda} attention={tab === 'attention'} busy={busy} open={openMission} resolve={resolveEmail} />}
-        {tab === 'automations' && <LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} />}
-        {(tab === 'missions' || tab === 'attention') && <div className="live-grid">
-          <nav className="surface stack" aria-label="Listado de misiones">{(tab === 'attention' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{states[item.state]}</small></span><ArrowRight size={14} /></button>)}
-            {(tab === 'attention' ? pending : items).length === 0 && <p>{tab === 'attention' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
+        {page === 'inicio' && <div className="dashboard">
+          <HomeAgenda pending={totalPending} scheduled={agenda.next.length} missions={items.length}>
+            <AgendaWidgets clock={clock} heading="Próximas ejecuciones" rules={agenda.next.flatMap(rule => rule.nextAt === null ? [] : [
+              { id: rule.id, title: rule.title, source: new Date(rule.nextAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) },
+            ])} />
+          </HomeAgenda>
+          <section className="surface dashboard-main">
+            <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
+            {thread && <LiveConversation key={thread.id} thread={thread} preview={preview} busy={responding || busy} draftingArtifact={draftingArtifact} artifactDraft={artifactDraft} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} restoreArtifact={restoreArtifact} />}
+            <form className="composer" onSubmit={launch} hidden={!!thread}>
+              <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
+              <motion.div layout="size" transition={layoutSpring} className="quick-entry textured"><Plus size={23} strokeWidth={1.5} aria-hidden="true" /><textarea id="goal" rows={1} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} onKeyDown={event => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  if (goal.trim() && !busy) event.currentTarget.form?.requestSubmit()
+                }
+              }} placeholder="Pregunta o pide algo…" required /><span className="enter-hint" aria-hidden="true"><kbd>↵</kbd> ENTER</span></motion.div>
+              <div className="compose-actions"><div className="mission-options">
+                <label>Modelo <select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
+                  <option value="gemini">Gemini</option><option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
+                </select></label>
+                {(!restricted && (browserAvailable || provider === 'claude')) && <details className="advanced"><summary>Más opciones</summary><div>
+                  {provider === 'claude' ? <label>Límite de respaldo Gemini (¢ USD)<input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>
+                    : <label>URL del operador<input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
+                </div></details>}
+              </div><button className="button primary" disabled={busy || !goal.trim()}>{!restricted && browserAvailable && provider === 'gemini' && browserUrl.trim() ? 'Usar operador' : 'Enviar'} <ArrowRight size={17} /></button></div>
+            </form>
+            {threads.length > 0 && <details className="home-group"><summary><ChevronDown size={17} /><span className="group-title">Conversaciones recientes</span></summary>
+              <div className="stack">{threads.map(item => <button type="button" className="button secondary compact" key={item.id} disabled={responding || busy} onClick={() => void openThread(item.id)}>{item.title}</button>)}</div>
+            </details>}
+            <details className="home-group" open><summary><ChevronDown size={17} /><span className="group-title">Plantillas</span><span className="badge">{templates.length}</span></summary>
+              <TemplateList items={templates} choose={template => { if ('goal' in template && !responding) { setThread(undefined); setGoal(template.goal); requestAnimationFrame(() => document.getElementById('goal')?.focus()) } }} />
+            </details>
+            <div className="section-title"><h2>Resumen</h2></div>
+            <div className="home-grid">
+              {items[0] && <article className="panel overview"><div className="over-icon purple"><Glyph name="mission" /></div><div className="overview-copy"><div className="eyebrow">MISIÓN RECIENTE</div><h3>{items[0].goal}</h3></div><button className="icon-btn" aria-label="Ver misión reciente" onClick={() => openMission(items[0].id)}><ArrowUpRight size={20} /></button></article>}
+              <article className="panel overview"><div className="over-icon amber"><Glyph name="attention" size={20} /></div><div className="overview-copy"><div className="eyebrow">ATENCIÓN</div><h3>{totalPending} {totalPending === 1 ? 'respuesta pendiente' : 'respuestas pendientes'}</h3></div><a className="icon-btn" href="#atencion" aria-label="Ver atención"><ArrowUpRight size={20} /></a></article>
+            </div>
+          </section>
+        </div>}
+        {page === 'ajustes' && <><Heading title="Ajustes" icon="settings" />{restricted && <p className="callout">El operador, el Lienzo y Claude Pro requieren acceso de propietario.</p>}<LiveSetup claude={claude} setClaude={setClaude} browser={!restricted && browserAvailable} post={post} start={() => navigate('inicio')} /></>}
+        {page === 'canales' && <><Heading title="Canales" icon="channels" /><section className="panel settings"><WebChannel /></section></>}
+        {page === 'actividad' && <><Heading title="Actividad" icon="activity" /><LiveRuns runs={agenda.recent} busy={busy} open={openMission} resolve={resolveEmail} /></>}
+        {page === 'atencion' && <><Heading title="Necesita tu atención" icon="attention" /><LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={openMission} resolve={resolveEmail} /></>}
+        {page === 'automatizaciones' && <><Heading title="Automatizaciones" icon="automation" /><LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} /></>}
+        {page === 'mision' && <Heading title="Misiones" icon="mission" />}
+        {(page === 'mision' || page === 'atencion') && <div className="live-grid">
+          <nav className="surface stack" aria-label="Listado de misiones">{(page === 'atencion' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{states[item.id === displayed?.id ? displayed.state : item.state]}</small></span><ArrowRight size={14} /></button>)}
+            {(page === 'atencion' ? pending : items).length === 0 && <p>{page === 'atencion' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
-            {displayed.browserUrl && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
+            {displayed.browserUrl && !restricted && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
               active={['queued', 'running', 'waiting'].includes(displayed.state)} />}
+            {displayed.block && <section className="surface stack" aria-label="La misión necesita tu atención">
+              <h2>{displayed.block.kind === 'quota' ? 'Cuota de Claude agotada' : displayed.block.kind === 'access' ? 'Comprueba el acceso a Claude' : 'La misión necesita tu atención'}</h2>
+              <p>{displayed.block.message}</p>
+              <div className="card-top"><button className="button primary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/retry', {})) }) }}>Reanudar misión</button>
+                {displayed.block.kind === 'access' && <a className="button secondary compact" href="#ajustes">Abrir Ajustes</a>}</div>
+            </section>}
             <section className="surface stack" aria-label="Plan">
               <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
-              {!plan && <p>Preparando el plan…</p>}
-              {displayed.plan.map(revision => <p key={revision.version}><strong>{revision.version === 1 ? 'v1' : `v${revision.version - 1} → v${revision.version}`}</strong> · {revision.reason}</p>)}
-              {plan?.nodes.map(node => <article className="panel live-step" key={node.id}>
-                <div className="card-top"><h3>{node.title}</h3><span className="badge">{states[displayed.steps[node.id]?.state ?? 'queued']}</span></div>
-                {node.dependsOn.length > 0 && <small>Depende de: {node.dependsOn.map(id => plan.nodes.find(step => step.id === id)?.title).join(', ')}</small>}
-                {displayed.steps[node.id]?.output && <details><summary>Resultado</summary><p className="live-text">{displayed.steps[node.id].output}</p></details>}
-              </article>)}
+              {displayed.threadId && <button className="button secondary compact" onClick={() => void openThread(displayed.threadId!)}>Ver conversación</button>}
+              <p role="status"><small>{lastSync && clock - lastSync < 15000 ? stream ? 'En directo' : 'Sondeo activo' : 'Esperando actualización'}{plan && ` · ${plan.nodes.filter(node => displayed.steps[node.id]?.state === 'done').length}/${plan.nodes.length} pasos completados`}</small></p>
+              {displayed.activity && <div role="status">
+                {displayed.activity.phase === 'planning' ? `Planificando con ${displayed.execution?.provider === 'claude' ? 'Claude' : 'Gemini'}`
+                  : displayed.activity.phase === 'verifying' ? 'Verificando el resultado'
+                    : displayed.activity.stepIds.map(id => plan?.nodes.find(node => node.id === id)?.title).filter(Boolean).join(' · ') || 'Actualizando el plan'}
+                {' · '}{duration(clock - displayed.activity.startedAt)} en marcha
+              </div>}
+              {displayed.retrying && !displayed.activity && <p className="callout" role="status">Reintento {displayed.retrying.attempt} {displayed.retrying.at > clock ? 'en ' + duration(displayed.retrying.at - clock) : 'pendiente'}: {displayed.retrying.message}</p>}
+              {!plan && !displayed.activity && !displayed.retrying && <p>{displayed.state === 'queued' ? 'Esperando turno para preparar el plan.' : displayed.state === 'running' ? 'Preparando el plan…' : 'Sin plan.'}</p>}
+              {plan && <details className="panel mission-disclosure" open><summary><Glyph name="mission" size={19} /><div><strong>Ver detalle técnico</strong></div><ChevronDown className="disclosure-caret" size={19} /></summary>
+              <div className="graph" aria-label="Grafo de dependencias">
+              <div className="plan-history"><div className="eyebrow">HISTORIAL DEL PLAN</div>{displayed.plan.map(revision => <p key={revision.version}><strong>{revision.version === 1 ? 'v1' : `v${revision.version - 1} → v${revision.version}`}</strong> · {revision.reason}</p>)}</div>
+              {phases.map(phase => <section className="plan-phase" key={phase}><div className="phase"><ArrowDown size={16} /> Etapa {phase + 1}</div><div className="plan-nodes">
+              {plan.nodes.filter(node => layer(node.id) === phase).map(node => <motion.article layout="position" className="panel step-card" key={node.id}>
+                <div className="card-top"><h3>{node.title}</h3><span className="badge">{displayed.activity?.stepIds.includes(node.id) ? 'En marcha' : states[displayed.steps[node.id]?.state ?? 'queued']}</span></div>
+                <p className="node-deps">{node.dependsOn.length ? 'Depende de: ' + node.dependsOn.map(id => plan.nodes.find(step => step.id === id)?.title).join(' · ') : 'Sin dependencias'}</p>
+                {displayed.steps[node.id]?.error && <p className="callout">{displayed.steps[node.id].error}{displayed.steps[node.id].state === 'queued' && ' Reintento programado.'}</p>}
+                {displayed.steps[node.id]?.output && <details open={displayed.steps[node.id].state === 'failed' || undefined}><summary>Resultado</summary><p className="live-text">{displayed.steps[node.id].output}</p></details>}
+                {displayed.activity?.previews?.[node.id] && <details open><summary>Vista parcial</summary><p className="live-text">{displayed.activity.previews[node.id]}</p></details>}
+              </motion.article>)}
+              </div></section>)}</div></details>}
               {['queued', 'running', 'waiting'].includes(displayed.state) && <button className="button secondary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/cancel', {})) }) }}>Cancelar misión</button>}
+              {displayed.state === 'failed' && !displayed.browserUrl && (!plan || plan.nodes.some(node => displayed.steps[node.id]?.state === 'failed' && node.dependsOn.every(id => displayed.steps[id]?.state === 'done'))) &&
+                <button className="button primary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/retry', {})) }) }}>Reintentar</button>}
             </section>
             {['running', 'waiting'].includes(displayed.state) && displayed.decisions.filter(decision => !decision.choice).map(decision => {
               const node = plan?.nodes.find(step => step.id === decision.stepId)
@@ -195,14 +377,21 @@ function Live() {
                 <div className="card-top"><button className="button primary" disabled={busy} onClick={() => resolve(decision, 'approve')}>Aprobar</button><button className="button secondary" disabled={busy} onClick={() => resolve(decision, 'reject')}>Rechazar</button></div>
               </section>
             })}
-            <section className="surface stack" aria-label="Chat">
-              <h2>Chat</h2>
-              {displayed.chat.map((message, i) => <div className="panel live-step" key={i}><strong>{message.role === 'user' ? 'Tú' : 'Nexo'}</strong><p className="live-text">{message.text}</p></div>)}
+            <section className="panel outputs" aria-label="Salidas de misión">
+              <div className="outputs-head"><h2>Resultados</h2></div>
+              <div className="output-switch" role="group" aria-label="Tipo de salida">{outputs.map(item => <button key={item} aria-pressed={output === item} onClick={() => setOutput(item)}>{item}</button>)}</div>
+              {output === 'Chat' && <div className="output-body mission-chat">
+              {displayed.chat.map((message, i) => <article key={i}><span>{message.role === 'user' ? 'Tú' : 'Nexo'}</span><p className="live-text">{message.text}</p></article>)}
               <form className="form-stack" onSubmit={send}><label>Pregunta sobre esta misión<textarea rows={2} maxLength={900} value={question} onChange={event => setQuestion(event.target.value)} required /></label><button className="button primary" disabled={busy}>Enviar</button></form>
+              </div>}
+              {output !== 'Chat' && <div className="output-body stack">
+                {output === 'Entregables' && displayed.state === 'completed' && deliverable && <details open><summary>Resultado de la misión</summary><p className="live-text">{deliverable}</p></details>}
+                {!restricted && displayed.projectBuild ? <LiveProject key={displayed.projectBuild.digest} id={displayed.id} digest={displayed.projectBuild.digest} updated={displayed.events.length} request={request} />
+                  : !restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} project={displayed.project === 'web'} />
+                  : <p>{restricted ? 'El Lienzo requiere acceso de propietario.' : 'El Lienzo no está disponible.'}</p>}
+              </div>}
             </section>
           </div>}
         </div>}
-      </main>
-    </div>
-  </div>
+  </AppShell>
 }

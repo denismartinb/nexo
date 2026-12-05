@@ -1,0 +1,29 @@
+import { GoogleAuth } from 'google-auth-library'
+import type { Mission } from './mission.ts'
+
+export class MissionTasks {
+  private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
+  async enqueue(m: Mission) {
+    const queue = process.env.NEXO_MISSION_QUEUE
+    const service = process.env.NEXO_SERVICE_URL
+    const identity = process.env.NEXO_TASK_INVOKER
+    if (!queue || !service || !identity || m.nextRunAt === null || m.lease) return
+    const client = await this.auth.getClient()
+    try {
+      await client.request({ method: 'POST', url: 'https://cloudtasks.googleapis.com/v2/' + queue + '/tasks', timeout: 4000, retry: false, data: {
+        task: {
+          name: queue + '/tasks/' + m.id + '-' + m.events.length,
+          scheduleTime: new Date(Math.max(Date.now(), m.nextRunAt)).toISOString(),
+          dispatchDeadline: '350s',
+          httpRequest: {
+            url: service + '/internal/mission', httpMethod: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: Buffer.from(JSON.stringify({ id: m.id })).toString('base64'),
+            oidcToken: { serviceAccountEmail: identity, audience: service },
+          },
+        },
+      } })
+    } catch (error) {
+      if (!(error instanceof Error && 'status' in error && error.status === 409)) throw error
+    }
+  }
+}

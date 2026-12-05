@@ -7,9 +7,10 @@ resource "google_cloud_run_v2_service" "callbacks" {
 
   template {
     service_account                  = google_service_account.nexo["api"].email
-    timeout                          = "110s"
+    timeout                          = "370s"
     max_instance_request_concurrency = 12
     scaling {
+      min_instance_count = 1
       max_instance_count = 2
     }
     dynamic "vpc_access" {
@@ -29,7 +30,7 @@ resource "google_cloud_run_v2_service" "callbacks" {
           GOOGLE_CLOUD_PROJECT    = local.project
           NEXO_ENTRYPOINT         = "callbacks"
           NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
-        }, local.claude_env, local.browser_env)
+        }, local.claude_env, local.browser_env, local.workspace_env)
         content {
           name  = env.key
           value = env.value

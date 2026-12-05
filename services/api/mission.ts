@@ -1,7 +1,9 @@
 import { z } from 'zod'
+import type { Canvas } from './canvas.ts'
+import type { ProjectChecks } from './browser.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -15,14 +17,33 @@ export const nodeSchema = z.object({
 export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
-export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string }
-export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; expiresAt: number }
+export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; error?: string; retries?: number }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; expiresAt: number; projectSha256?: string }
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string }
+export type Block = { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
+export type Activity = {
+  phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;
+  stepIds: string[]; previews?: Record<string, string>;
+}
 export type Mission = {
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   browserUrl?: string;
+  threadId?: string;
+  project?: 'web';
+  projectBuild?: { digest: string; at: number };
+  projectDraft?: string;
+  projectRepair?: string;
+  projectPreview?: { digest: string; sha256: string; checks: ProjectChecks; passed: number; at: number };
+  projectRelease?: { active: number; generation: string; revisions: { version: number; sha256: string; digest: string; checks: ProjectChecks }[] };
+  canvas?: Canvas;
+  block?: Block;
+  activity?: Activity;
+  retrying?: { attempt: number; at: number; message: string; stepId?: string };
+  recoveries?: number;
+  verifiedVersion?: number;
+  result?: string;
   lease?: { id: string; until: number }; attempts: number; plan: { version: number; reason: string; nodes: Node[] }[];
   steps: Record<string, Step>; decisions: Decision[]; chat: Chat[]; events: Event[];
 }
@@ -33,6 +54,9 @@ export class Problem extends Error {
     super(message)
     this.status = status
   }
+}
+export class OutputLimit extends Problem {
+  constructor() { super(422, 'La salida no terminó. Se regenerará de forma más concisa.') }
 }
 
 export function checkedPlan(value: unknown): Node[] {
@@ -59,15 +83,23 @@ export function event(mission: Mission, type: string, detail?: string) {
 }
 
 export function latest(m: Mission) { return m.plan.at(-1) }
+export function finalOutput(m: Mission) {
+  return latest(m)?.nodes.filter(node => !['authorize', 'expand'].includes(node.tool) &&
+    m.steps[node.id].state === 'done' && m.steps[node.id].output &&
+    !latest(m)!.nodes.some(other => !['authorize', 'expand'].includes(other.tool) && other.dependsOn.includes(node.id)))
+    .map(node => m.steps[node.id].output!).join('\n\n')
+}
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
 export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
 export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
-  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, ...visible } = m
+  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
+    projectDraft: _draft, projectRepair: _repair, ...visible } = m
   return visible
 }
 
 export function settle(m: Mission, now: number) {
+  if (m.block) { m.state = 'waiting'; m.nextRunAt = null; return }
   const plan = latest(m)!
   let changed: boolean
   do {
@@ -85,11 +117,15 @@ export function settle(m: Mission, now: number) {
   } else if (m.decisions.some(decision => !decision.choice)) {
     m.state = 'waiting'
     m.nextRunAt = Math.min(...m.decisions.filter(d => !d.choice).map(d => d.expiresAt))
+  } else if (plan.nodes.every(node => m.steps[node.id].state === 'done') && m.verifiedVersion !== plan.version) {
+    m.state = 'running'
+    m.nextRunAt = now
   } else {
     m.state = Object.values(m.steps).every(step => step.state === 'done') ? 'completed' : 'failed'
     m.nextRunAt = null
-    const last = [...plan.nodes].reverse().find(node => m.steps[node.id].output && m.steps[node.id].state === 'done')
-    if (last) m.chat.push({ role: 'assistant', text: m.steps[last.id].output! })
+    const result = finalOutput(m)
+    if (result && m.state === 'completed') m.result = result
+    if (result) m.chat.push({ role: 'assistant', text: result })
     event(m, 'mission.' + m.state)
   }
 }

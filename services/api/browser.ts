@@ -27,6 +27,13 @@ const view = z.object({
   effect: z.string().optional(), summary: z.string().optional(),
 })
 export type BrowserView = z.infer<typeof view>
+export const projectChecks = z.array(z.object({ kind: z.enum(['button', 'text']), name: z.string().trim().min(1).max(180) }).strict())
+  .min(1).max(6).refine(checks => checks.some(check => check.kind === 'text'))
+export type ProjectChecks = z.infer<typeof projectChecks>
+const projectReport = z.object({
+  ok: z.boolean(), passed: z.number().int().min(0).max(6), errors: z.number().int().nonnegative(), denied: z.number().int().nonnegative(),
+  jpeg: z.string().regex(/^[A-Za-z0-9+/]+=*$/).max(550_000).optional(),
+}).strict()
 
 export class BrowserWorker {
   private url?: string
@@ -34,7 +41,7 @@ export class BrowserWorker {
   private auth?: Promise<IdTokenClient>
   constructor(url?: string, root?: string) { this.url = url; this.root = root }
   get available() { return !!this.url }
-  private async call(path: string, data?: unknown) {
+  private async call(path: string, data?: unknown): Promise<unknown> {
     if (!this.url) throw new Problem(503, 'Operador de navegador no configurado.')
     const address = new URL(path, this.url)
     if (address.protocol !== 'https:') throw new Error('El operador requiere HTTPS.')
@@ -58,12 +65,16 @@ export class BrowserWorker {
       req.end(payload)
     }).catch(() => { throw new Problem(503, 'Operador no disponible.') })
     if (status !== 200) throw new Problem(status, 'El operador no completó la acción.')
-    return view.parse(JSON.parse(response))
+    return JSON.parse(response)
   }
-  snapshot(id: string) { return this.call('/sessions/' + id) }
-  open(id: string, url: string) { return this.call('/sessions/' + id, { url }) }
+  async snapshot(id: string) { return view.parse(await this.call('/sessions/' + id)) }
+  async open(id: string, url: string) { return view.parse(await this.call('/sessions/' + id, { url })) }
+  async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
+  async inspectProject(html: string, checks: ProjectChecks) {
+    return projectReport.parse(await this.call('/project-preview', { html, checks }))
+  }
   action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
-    return this.call('/sessions/' + id + '/action', { actor, action })
+    return this.call('/sessions/' + id + '/action', { actor, action }).then(value => view.parse(value))
   }
 }
 

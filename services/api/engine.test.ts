@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Engine } from './engine.ts'
-import { checkedPlan } from './mission.ts'
+import { checkedPlan, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
+import { completeVertexText, normalizeModelPlan } from './model.ts'
 import { allowedOrigin } from './origin.ts'
+import { ProjectDelivery } from './project-delivery.ts'
+import { ProjectWorkspace } from './project.ts'
 import type { Store } from './store.ts'
 
 const node = (id: string, dependsOn: string[] = []): Node => ({
@@ -28,6 +31,7 @@ function fixture() {
     async run(_, step) { return 'Resultado ' + step.id },
     async expand() { return { reason: 'Falta verificar alcance', node: { ...node('ignored'), id: 'IGNORAR ESTE ID', title: 'Paso extra' } } },
     async reply() { return 'Respuesta contextual' },
+    async verify() { return { ok: true, reason: 'Cumple el objetivo' } },
   }
   let now = 1234
   const clock = () => now
@@ -52,12 +56,83 @@ test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el
   const working = engine.tick()
   await both.promise
   assert.deepEqual(started, ['one', 'two'])
+  assert.deepEqual((await store.read(id))?.activity?.stepIds, ['one', 'two'])
   await new Engine(store, model, clock).tick()
   assert.deepEqual(started, ['one', 'two'])
   release.resolve()
   await working
   await new Engine(store, model, clock).tick()
+  await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
+})
+
+test('la planificación cambia a en marcha al tomar el lease, antes de recibir el plan', async () => {
+  const { store, model, clock } = fixture()
+  const plan = Promise.withResolvers<Node[]>()
+  const entered = Promise.withResolvers<void>()
+  model.plan = () => { entered.resolve(); return plan.promise }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('visible-plan', { goal: 'Objetivo' })
+  const running = engine.work(id)
+  await entered.promise
+  const snapshot = await store.read(id)
+  assert.equal(snapshot?.state, 'running')
+  assert.equal(snapshot?.activity?.phase, 'planning')
+  assert.equal(snapshot?.events.at(-1)?.type, 'mission.working')
+  plan.resolve([node('one')])
+  await running
+  assert.equal((await store.read(id))?.activity, undefined)
+})
+
+test('una misión web corrige el build tras un navegador rojo, espera aprobación y reprueba la revisión privada', async () => {
+  const { store, model, clock, advance } = fixture()
+  const stored = new Map<string, string>()
+  const objects = {
+    async put(path: string, data: string, _type: string, generation: string) {
+      assert.equal(generation, '0')
+      if (stored.has(path)) throw new Problem(409, 'Conflicto')
+      stored.set(path, data)
+      return '1'
+    },
+    async read(path: string) { return stored.get(path)! },
+  }
+  const files = { 'src/App.jsx': 'export default App', 'test/app.test.js': 'import "node:test"' }
+  const repairs: (string | undefined)[] = []
+  model.projectManifest = async () => { repairs.push(undefined); return Object.keys(files).map(path => ({ path, purpose: path })) }
+  model.projectFile = async ({ file }) => ({ done: true, code: files[file.path as keyof typeof files] })
+  model.projectRepair = async (_manifest, repair) => { repairs.push(repair); return ['src/App.jsx'] }
+  model.projectRelease = async () => ({ private: true })
+  model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
+  model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({
+    ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>',
+  }) }, objects)
+  const inspected: string[] = []
+  const delivery = new ProjectDelivery(workspace, { inspectProject: async html => {
+    inspected.push(html)
+    return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0 } :
+      { ok: true, errors: 0, passed: 1, denied: 0, jpeg: '/9j/' }
+  } }, objects, 'nexo-artifacts-test')
+  const engine = new Engine(store, model, clock, undefined, workspace, delivery)
+  const { id } = await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })
+  for (let i = 0; i < 4; i++) await engine.work(id)
+  assert.equal((await store.read(id))?.steps.build.state, 'queued')
+  advance(5000)
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const waiting = (await store.read(id))!
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(waiting.projectRelease, undefined)
+  assert.equal(waiting.decisions[0].projectSha256, waiting.projectPreview?.sha256)
+  assert.match(repairs[1]!, /0\/1 comprobaciones/)
+  await engine.resolve(id, 'private-release', waiting.decisions[0].version, 'approve')
+  await engine.work(id)
+  await engine.work(id)
+  const complete = (await store.read(id))!
+  assert.equal(complete.state, 'completed')
+  assert.equal(complete.projectRelease?.active, 1)
+  assert.equal(inspected.length, 4)
+  assert.equal(inspected[2], inspected[3])
+  assert.equal(await delivery.releasedHtml(complete), inspected[3])
 })
 
 test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {
@@ -103,6 +178,7 @@ test('replantea receta, espera aprobación, valida la versión y resuelve una so
   await assert.rejects(engine.resolve(id, 'approval', 2, 'approve'), { status: 409 })
   await engine.tick()
   await engine.tick()
+  await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
   assert.deepEqual((await engine.chat(id, '¿Resultado?')).chat.at(-1), { role: 'assistant', text: 'Respuesta contextual' })
 })
@@ -126,9 +202,121 @@ test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', 
   assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
 })
 
+test('Claude conserva el contexto íntegro, replantea y conserva los pasos terminados al reanudar', async () => {
+  const { store, model, clock, advance } = fixture()
+  const inputsSeen: number[] = []
+  let available = false
+  model.run = async (_, step, inputs) => {
+    if (step.id !== 'final') return 'x'.repeat(1600)
+    inputsSeen.push(inputs[0].length)
+    if (!available) throw new Problem(504, 'detalle del proveedor que no debe persistirse')
+    return 'Comparativa terminada'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-retry-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.steps.final.state, 'queued')
+  await engine.tick()
+  assert.deepEqual(inputsSeen, [1600])
+  advance(5000)
+  await engine.tick()
+  const replanned = (await store.read(id))!
+  assert.equal(replanned.plan.length, 2)
+  assert.equal(replanned.state, 'running')
+  assert.equal(replanned.steps.final.error, 'Claude superó el tiempo de respuesta.')
+  assert.equal(replanned.steps.one.state, 'done')
+  assert.deepEqual(inputsSeen, [1600, 1600])
+  for (let i = 0; i < 5; i++) { advance(120_000); await engine.tick() }
+  const blocked = (await store.read(id))!
+  assert.equal(blocked.state, 'waiting')
+  assert.equal(blocked.block?.kind, 'recovery')
+  assert.equal(blocked.nextRunAt, null)
+  available = true
+  assert.equal((await engine.retry(id)).state, 'running')
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  await assert.rejects(() => engine.retry(id), { status: 409 })
+})
+
+test('un error transitorio se recupera sin cambiar el plan ni pedir intervención', async () => {
+  const { store, model, clock, advance } = fixture()
+  let calls = 0
+  model.plan = async () => [node('only')]
+  model.run = async () => { if (++calls === 1) throw new Problem(504, 'timeout'); return 'Listo' }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-transient-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  await engine.tick()
+  advance(5000)
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.equal((await store.read(id))?.plan.length, 1)
+})
+
+test('Claude sin cuota pausa la misión y permite reanudar tras recuperar el acceso', async () => {
+  const { store, model, clock } = fixture()
+  const plan = model.plan
+  model.plan = async () => { throw new Problem(429, 'detalle privado') }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-quota-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  const paused = (await store.read(id))!
+  assert.equal(paused.state, 'waiting')
+  assert.deepEqual(paused.block, { kind: 'quota', message: 'Cuota Claude agotada.' })
+  assert.equal(paused.nextRunAt, null)
+  model.plan = plan
+  await engine.retry(id)
+  await engine.tick()
+  assert.equal((await store.read(id))?.plan.length, 1)
+})
+
+test('descarta una tabla truncada y corrige el resultado si la verificación lo rechaza', async () => {
+  const { store, model, clock, advance } = fixture()
+  let attempts = 0
+  model.plan = async () => [node('table')]
+  model.run = async (_, step, inputs) => {
+    if (step.id !== 'table') {
+      assert.deepEqual(inputs, ['Tabla completa sin recomendación'])
+      return 'Tabla completa y recomiendo la opción A'
+    }
+    return completeVertexText(++attempts === 1
+      ? { finishReason: 'MAX_TOKENS', content: { parts: [{ text: '| Característica | AutoGen' }] } }
+      : { finishReason: 'STOP', content: { parts: [{ text: 'Tabla completa sin recomendación' }] } })
+  }
+  model.verify = async (_, result) => ({ ok: result.includes('recomiendo'), reason: 'Debe incluir la recomendación' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('complete-output-test', { goal: 'Tabla y recomendación' })
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.steps.table.output, undefined)
+  advance(5000)
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'running')
+  await engine.tick()
+  assert.equal((await store.read(id))?.plan.length, 2)
+  await engine.tick()
+  await engine.tick()
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.events.at(-2)?.type, 'mission.verified')
+  assert.match(mission.chat.at(-1)!.text, /recomiendo/)
+})
+
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {
   const key = 'analizar-criterios-priorizacion'
   assert.equal(checkedPlan([node(key), node('final', [key])])[1].dependsOn[0], key)
+})
+
+test('normaliza identificadores del modelo sin perder dependencias ni aceptar referencias inexistentes', () => {
+  const key = 'Analizar criterios'
+  const plan = checkedPlan(normalizeModelPlan([node(key), node('model-step-1', [key])]))
+  assert.equal(plan[1].dependsOn[0], plan[0].id)
+  assert.notEqual(plan[0].id, plan[1].id)
+  assert.throws(() => checkedPlan(normalizeModelPlan([node(key, ['inexistente']), node('final')])))
 })
 
 test('acepta la web local detrás del proxy Cloud Run y rechaza peticiones de otro origen', () => {

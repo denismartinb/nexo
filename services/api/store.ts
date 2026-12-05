@@ -10,8 +10,8 @@ export interface Store {
 
 export class FirestoreStore implements Store {
   private collection
-  constructor(projectId: string) {
-    this.collection = new Firestore({ projectId, databaseId: 'nexo' }).collection('nexo_missions_v1')
+  constructor(projectId: string, client = new Firestore({ projectId, databaseId: 'nexo' })) {
+    this.collection = client.collection('nexo_missions_v1')
   }
   async read(id: string) { return (await this.collection.doc(id).get()).data() as Mission | undefined }
   async list() {
