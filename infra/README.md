@@ -20,6 +20,8 @@ La raíz crea el bucket de estado. En un bootstrap desde cero, inicia la raíz c
 
 El stack `terraform/cluster` se ejecuta cuando GKE está listo. Exporta `TF_VAR_cluster_dns_endpoint` con la salida `terraform -chdir=infra/terraform output -raw cluster_dns_endpoint` y `KUBE_TOKEN` con un token de acceso temporal de la identidad de despliegue. Para usar `kubectl`, configura un kubeconfig separado apuntando a ese mismo endpoint DNS y usa credenciales temporales.
 
+El namespace `nexo-workspace` aplica Pod Security restringido, cuotas y denegación de entrada y salida. Su cuenta de servicio no monta tokens. Para comprobarlo con un Job efímero de gVisor, usa `node infra/terraform/cluster/smoke-workspace.mjs` con esas variables y `NEXO_WORKSPACE_SMOKE_IMAGE` fijada por digest en el repositorio de Nexo. El smoke usa un volumen temporal y no ejecuta código del modelo.
+
 En ambos stacks, ejecuta `terraform fmt -check`, `terraform validate` y revisa un plan guardado antes de aplicarlo. Para el aprovisionamiento inicial solo se autorizan las altas previstas: 0 cambios y 0 destrucciones. No añadas al repositorio estados, planes guardados, credenciales ni kubeconfig.
 
 ### Acceso web con IAP
