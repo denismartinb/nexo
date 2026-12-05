@@ -82,6 +82,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [preview, setPreview] = useState('')
   const [responding, setResponding] = useState(false)
   const [draftingArtifact, setDraftingArtifact] = useState(false)
+  const [artifactDraft, setArtifactDraft] = useState('')
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
@@ -226,6 +227,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
       await readConversation(res, (event, data) => {
         if (event === 'delta' && typeof data === 'string') setPreview(text => text + data)
         if (event === 'artifact.pending') setDraftingArtifact(true)
+        if (event === 'artifact.draft' && typeof data === 'string') setArtifactDraft(data)
         if (event === 'answer') {
           const answer = data as Answer
           setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', ...answer }],
@@ -239,7 +241,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         if (event === 'error') setError(String(data))
       })
     } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo responder.') }
-    finally { setResponding(false); setPreview(''); setDraftingArtifact(false) }
+    finally { setResponding(false); setPreview(''); setDraftingArtifact(false); setArtifactDraft('') }
   }
   function restoreArtifact(version: number) {
     if (!thread) return
@@ -287,7 +289,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
           </HomeAgenda>
           <section className="surface dashboard-main">
             <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
-            {thread && <LiveConversation key={thread.id} thread={thread} preview={preview} busy={responding || busy} draftingArtifact={draftingArtifact} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} restoreArtifact={restoreArtifact} />}
+            {thread && <LiveConversation key={thread.id} thread={thread} preview={preview} busy={responding || busy} draftingArtifact={draftingArtifact} artifactDraft={artifactDraft} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} restoreArtifact={restoreArtifact} />}
             <form className="composer" onSubmit={launch} hidden={!!thread}>
               <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
               <motion.div layout="size" transition={layoutSpring} className="quick-entry textured"><Plus size={23} strokeWidth={1.5} aria-hidden="true" /><textarea id="goal" rows={1} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} onKeyDown={event => {

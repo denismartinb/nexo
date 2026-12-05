@@ -59,6 +59,32 @@ test('acepta JSON envuelto por Markdown y diagnostica JSON incompleto', () => {
   assert.throws(() => parseModelJson('{"ok":'), ModelFormatError)
 })
 
+test('genera un borrador interactivo por bloques completos sin interpretar el código del modelo', () => {
+  const drafts: string[] = []
+  const visible: string[] = []
+  const output = conversationOutput(delta => visible.push(delta), () => visible.push('Lienzo'), html => drafts.push(html))
+  const title = '{"title":"Portada"}'
+  const detail = '{"type":"disclosure","title":"Detalles","body":"<script>alert(1)</script>"}'
+  const diagram = '{"type":"diagram","title":"Reserva","nodes":["Inicio","Fin"]}'
+  const prefix = 'CHAT\nPropuesta\nNEXO_PROTOTYPE\n'
+  output.push(prefix.slice(0, -4))
+  output.push(prefix.slice(-4) + title + '\n' + detail.slice(0, 10))
+  assert.equal(drafts.length, 1)
+  assert.match(drafts[0], /<h1>Portada<\/h1>/)
+  assert.doesNotMatch(drafts[0], /<details>/)
+  output.push(detail.slice(10) + '\n' + diagram)
+  assert.equal(drafts.length, 2)
+  assert.match(drafts[1], /<details><summary>Detalles<\/summary>/)
+  assert.match(drafts[1], /&lt;script&gt;/)
+  assert.match(drafts[1], /default-src 'none'/)
+  assert.doesNotMatch(drafts[1], /<script>/)
+  assert.deepEqual(visible, ['Propuesta', 'Lienzo'])
+  assert.deepEqual(output.finish(prefix + [title, detail, diagram].join('\n')), {
+    escalate: false, answer: 'Propuesta', artifact: { title: 'Portada', blocks: [JSON.parse(detail), JSON.parse(diagram)] },
+  })
+  assert.throws(() => output.finish(prefix + title + '\n{"type":"script"}'), { status: 502 })
+})
+
 test('Claude entrega deltas, pero un cierre sin resultado nunca se considera completo', async () => {
   const deltas: string[] = []
   const input = Readable.from(['{"type":"heartbeat"}\n{"type":"de', 'lta","text":"Hola"}\n'])

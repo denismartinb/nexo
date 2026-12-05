@@ -6,7 +6,7 @@ Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-ap
 
 ## Lienzo privado y configuración guiada
 
-En **Inicio**, Nexo responde en streaming con el proveedor seleccionado y guarda el hilo en Firestore. Las respuestas pueden incluir tablas, un gráfico de barras validado y fuentes cuando Vertex devuelve referencias. Un diseño conceptual abre un Lienzo lateral con versiones privadas: se puede iterar en el hilo, comparar con la primera versión, restaurar una anterior y descargar el HTML. Este Lienzo renderiza texto en una plantilla aislada; no ejecuta React, SVG ni JavaScript generados.
+En **Inicio**, Nexo responde en streaming con el proveedor seleccionado y guarda el hilo en Firestore. Las respuestas pueden incluir tablas, un gráfico de barras validado y fuentes cuando Vertex devuelve referencias. Un diseño conceptual abre un Lienzo lateral y muestra el borrador conforme llegan componentes completos. El HTML admite desplegables, selectores y diagramas con SVG de plantilla, sin JavaScript. Solo la versión completa se guarda; se puede iterar en el hilo, comparar con la primera versión, restaurar una anterior y descargar el HTML. La vista usa un iframe sin permisos adicionales y CSP; no ejecuta React ni código arbitrario.
 
 Una solicitud para construir una web estática puede abrir una misión de proyecto. El grafo muestra el plan real; cuando termina, **Lienzo → Generar versión** prepara un `index.html`, lo renderiza con Chromium aislado y muestra el código, la vista privada y el registro de esa comprobación. No es un entorno de ejecución general ni un proyecto de múltiples archivos. Activar una versión privada sigue requiriendo aprobación.
 

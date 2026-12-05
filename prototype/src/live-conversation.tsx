@@ -35,8 +35,8 @@ export async function readConversation(response: Response, receive: (event: stri
   } finally { reader.releaseLock() }
 }
 
-export function LiveConversation({ thread, preview, busy, draftingArtifact, send, openMission, convert, reset, restoreArtifact }: {
-  thread: Thread; preview: string; busy: boolean; draftingArtifact: boolean; send(text: string): void; openMission(id: string): void;
+export function LiveConversation({ thread, preview, busy, draftingArtifact, artifactDraft, send, openMission, convert, reset, restoreArtifact }: {
+  thread: Thread; preview: string; busy: boolean; draftingArtifact: boolean; artifactDraft: string; send(text: string): void; openMission(id: string): void;
   convert(): void; reset(): void; restoreArtifact(version: number): void
 }) {
   const [question, setQuestion] = useState('')
@@ -75,6 +75,7 @@ export function LiveConversation({ thread, preview, busy, draftingArtifact, send
     {(shown || draftingArtifact) && <aside className="stack" aria-label="Lienzo de la conversación">
       <div className="card-top"><h3>Lienzo</h3>{thread.activeArtifact && <span className="badge">v{thread.activeArtifact} activa</span>}</div>
       {draftingArtifact && <p role="status">Generando artefacto…</p>}
+      {artifactDraft && <iframe className="demo-preview" title="Borrador del artefacto" sandbox="" srcDoc={artifactDraft} />}
       {shown && <>
         <label>Versión <select value={shown} onChange={event => setVersion(Number(event.target.value))}>
           {thread.artifacts?.map(item => <option key={item.version} value={item.version}>v{item.version} · {item.title}</option>)}

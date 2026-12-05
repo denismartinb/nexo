@@ -9,6 +9,7 @@ import { MissionTasks } from './mission-tasks.ts'
 import { conversationInstruction, conversationOutput, Threads } from './conversation.ts'
 import { browserAction, browserUrl, BrowserWorker, operate } from './browser.ts'
 import { Canvases, generateCanvas, htmlDigest, previewHeaders, previewHtml } from './canvas.ts'
+import { prototypeHtml } from './prototype-artifact.ts'
 import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
@@ -295,7 +296,7 @@ app.get('/v1/threads/:id/artifacts/:version/:operation', async (req, res, next) 
   const artifact = await threads.readArtifact(threadId.parse(req.params.id), version)
   if (!artifact) throw new Problem(404, 'Versión inexistente.')
   if (operation === 'download') res.attachment('nexo-artefacto-v' + version + '.html')
-  res.set(previewHeaders).type('html').send(previewHtml(artifact))
+  res.set(previewHeaders).type('html').send('blocks' in artifact ? prototypeHtml(artifact) : previewHtml(artifact))
 })
 app.post('/v1/threads/:id/artifacts/restore', async (req, res) => {
   const { version } = z.object({ version: z.number().int().min(1).max(12) }).strict().parse(req.body)
@@ -327,7 +328,7 @@ app.post('/v1/threads/:id/messages', async (req, res) => {
   if (res.destroyed) disconnect.abort()
   const signal = AbortSignal.any([disconnect.signal, AbortSignal.timeout(334_000)])
   const send = (event: string, data: unknown) => { if (!res.destroyed) emit(res, event, data) }
-  const stream = conversationOutput(delta => send('delta', delta), () => send('artifact.pending', true))
+  const stream = conversationOutput(delta => send('delta', delta), () => send('artifact.pending', true), html => send('artifact.draft', html))
   const heartbeat = setInterval(() => { if (!res.destroyed) res.write(': keepalive\n\n') }, 8000)
   try {
     const response = provider === 'claude'
