@@ -54,6 +54,7 @@ test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el
   const working = engine.tick()
   await both.promise
   assert.deepEqual(started, ['one', 'two'])
+  assert.deepEqual((await store.read(id))?.activity?.stepIds, ['one', 'two'])
   await new Engine(store, model, clock).tick()
   assert.deepEqual(started, ['one', 'two'])
   release.resolve()
@@ -61,6 +62,24 @@ test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el
   await new Engine(store, model, clock).tick()
   await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
+})
+
+test('la planificación cambia a en marcha al tomar el lease, antes de recibir el plan', async () => {
+  const { store, model, clock } = fixture()
+  const plan = Promise.withResolvers<Node[]>()
+  const entered = Promise.withResolvers<void>()
+  model.plan = () => { entered.resolve(); return plan.promise }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('visible-plan', { goal: 'Objetivo' })
+  const running = engine.work(id)
+  await entered.promise
+  const snapshot = await store.read(id)
+  assert.equal(snapshot?.state, 'running')
+  assert.equal(snapshot?.activity?.phase, 'planning')
+  assert.equal(snapshot?.events.at(-1)?.type, 'mission.working')
+  plan.resolve([node('one')])
+  await running
+  assert.equal((await store.read(id))?.activity, undefined)
 })
 
 test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {

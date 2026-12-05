@@ -1,8 +1,12 @@
 import { WorkerError } from './session.mjs'
 
-export async function readModelResult(sdk, signal) {
+export async function readModelResult(sdk, signal, progress) {
   try {
     for await (const msg of sdk) {
+      if (signal.aborted) break
+      if (msg.type === 'stream_event' && msg.event.type === 'content_block_delta' && msg.event.delta.type === 'text_delta') {
+        progress?.(msg.event.delta.text)
+      }
       if (msg.type === 'rate_limit_event' && msg.rate_limit_info?.status === 'rejected' ||
           msg.type === 'assistant' && msg.error === 'rate_limit') throw new WorkerError(429, 'Cuota agotada.')
       if (msg.type === 'assistant' && msg.error === 'authentication_failed') throw new WorkerError(409, 'Claude no disponible.')

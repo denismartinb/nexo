@@ -87,6 +87,25 @@ button:disabled { cursor: not-allowed; opacity: .56; }
 .enter-hint { display: flex; align-items: center; gap: 5px; font-size: 11px; }
 .enter-hint kbd { border-radius: 5px; background: #f7fafc; padding: 2px 6px; font-size: 14px; }
 .composer .compose-actions { margin-top: 10px; }
+.demo-outputs { margin-block: 16px; padding: 18px; }
+.demo-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; }
+.demo-preview { width: 100%; min-height: 285px; border: 0; border-radius: 15px; background: white; }
+.demo-plan { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0; list-style-position: inside; }
+.demo-plan li, .rich-chart, .demo-code { padding: 12px; background: #edf4f8; border-radius: 12px; }
+.demo-plan small { display: block; }
+.demo-code { margin: 0; overflow: auto; color: #233b54; font-size: 13px; }
+.rich-response { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.rich-table { overflow-x: auto; }
+.rich-table table { width: 100%; border-collapse: collapse; }
+.rich-table :is(td, th) { padding: 9px; text-align: left; border-bottom: 1px solid #cad9e4; }
+.rich-table :is(td, th):first-child { white-space: nowrap; }
+.rich-chart { margin: 0; }
+.rich-chart figcaption { font-weight: 650; }
+.rich-chart ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.rich-chart li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(32px, 1fr) auto; align-items: center; gap: 8px; font-size: 13px; }
+.rich-chart meter { width: 100%; }
+.demo-illustration { width: 100%; max-height: 130px; border-radius: 12px; }
+@media (max-width: 980px) { .demo-columns { grid-template-columns: minmax(0, 1fr); } }
 .home-group { margin-top: 20px; border-top: 1px solid var(--line); }
 .queue-group + .queue-group { margin-top: 12px; }
 .home-group > summary, .queue-group > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }

@@ -9,6 +9,7 @@ locals {
   automation_env = {
     NEXO_SERVICE_URL   = local.automation_service_url
     NEXO_TASK_QUEUE    = "projects/${local.project}/locations/${local.region}/queues/${local.automation_queue_name}"
+    NEXO_MISSION_QUEUE = google_cloud_tasks_queue.missions.id
     NEXO_TASK_INVOKER  = google_service_account.automation.email
     NEXO_WEBHOOK_TOPIC = google_pubsub_topic.automation_events.id
   }
@@ -68,6 +69,29 @@ resource "google_cloud_tasks_queue" "automations" {
     }
   }
   depends_on = [google_project_service.cloud_tasks, google_cloud_run_v2_service_iam_member.callbacks_invoker]
+}
+
+resource "google_cloud_tasks_queue" "missions" {
+  name     = "nexo-missions"
+  location = local.region
+  rate_limits {
+    max_dispatches_per_second = 4
+    max_concurrent_dispatches = 4
+  }
+  retry_config {
+    max_attempts       = 5
+    max_retry_duration = "900s"
+    min_backoff        = "5s"
+    max_backoff        = "60s"
+  }
+  depends_on = [google_project_service.cloud_tasks]
+}
+
+resource "google_cloud_tasks_queue_iam_member" "mission_enqueue" {
+  name     = google_cloud_tasks_queue.missions.name
+  location = google_cloud_tasks_queue.missions.location
+  role     = "roles/cloudtasks.enqueuer"
+  member   = google_service_account.nexo["api"].member
 }
 
 resource "google_service_account" "automation" {

@@ -21,12 +21,19 @@ export type Decision = { id: string; stepId: string; version: number; choice?: '
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string }
 export type Block = { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
+export type Activity = {
+  phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;
+  stepIds: string[]; previews?: Record<string, string>;
+}
 export type Mission = {
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   browserUrl?: string;
+  threadId?: string;
   canvas?: Canvas;
   block?: Block;
+  activity?: Activity;
+  retrying?: { attempt: number; at: number; message: string; stepId?: string };
   recoveries?: number;
   verifiedVersion?: number;
   result?: string;

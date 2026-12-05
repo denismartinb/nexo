@@ -35,23 +35,29 @@ async function body(req) {
   catch { throw new WorkerError(400, 'Solicitud no válida.') }
 }
 
-async function model({ instruction, input, json: structured }) {
+async function model({ instruction, input, json: structured, search }, signal, progress) {
   if (typeof instruction !== 'string' || !instruction || instruction.length > 3000 || typeof structured !== 'boolean') {
     throw new WorkerError(400, 'Solicitud no válida.')
   }
   return session.run(async () => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 45_000)
+    const timeout = setTimeout(() => controller.abort(), 300_000)
+    const combined = AbortSignal.any([controller.signal, signal])
     let sdk
     try {
       sdk = query({ prompt: JSON.stringify(input ?? null), options: {
         cwd: '/tmp', env: session.env(), pathToClaudeCodeExecutable: cli,
-        tools: [], allowedTools: [], settingSources: [], strictMcpConfig: true, mcpServers: {},
-        persistSession: false, maxTurns: 1, abortController: controller,
-        systemPrompt: instruction + '\nSolo texto. No tienes herramientas ni permiso para actuar fuera de esta conversación.'
+        tools: search === true ? ['WebSearch'] : [], allowedTools: search === true ? ['WebSearch'] : [],
+        settingSources: [], strictMcpConfig: true, mcpServers: {},
+        persistSession: false, maxTurns: search === true ? 4 : 1, abortController: controller, includePartialMessages: !!progress,
+        systemPrompt: instruction + (search === true ? '\nPara hechos recientes puedes usar exclusivamente WebSearch; si no está disponible, dilo.' : '\nSolo texto. No tienes herramientas ni permiso para actuar fuera de esta conversación.')
           + (structured ? ' Devuelve solo JSON válido, sin bloques Markdown.' : ''),
       } })
-      return await readModelResult(sdk, controller.signal)
+      if (combined.aborted) controller.abort()
+      const abort = () => controller.abort()
+      signal.addEventListener('abort', abort, { once: true })
+      try { return await readModelResult(sdk, combined, progress) }
+      finally { signal.removeEventListener('abort', abort) }
     } finally { clearTimeout(timeout); sdk?.close() }
   })
 }
@@ -76,7 +82,30 @@ async function handle(req, res) {
       return json(res, 202, { state: 'connecting' })
     }
     if (req.method === 'POST' && req.url === '/session/disconnect') return json(res, 200, await session.disconnect())
-    if (req.method === 'POST' && req.url === '/model') return json(res, 200, await model((await body(req)) ?? {}))
+    if (req.method === 'POST' && req.url === '/model') {
+      const input = (await body(req)) ?? {}
+      const connection = new AbortController()
+      res.once('close', () => connection.abort())
+      if (req.headers.accept !== 'application/x-ndjson') return json(res, 200, await model(input, connection.signal))
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+      const write = data => { if (!res.destroyed) res.write(JSON.stringify(data) + '\n') }
+      write({ type: 'heartbeat' })
+      const heartbeat = setInterval(() => write({ type: 'heartbeat' }), 8000)
+      let sent = 0
+      try {
+        const result = await model(input, connection.signal, req.headers['x-nexo-preview'] === '1' && !input.json ? delta => {
+          const text = delta.slice(0, Math.max(0, (input.search === true ? 18_000 : 3200) - sent))
+          sent += text.length
+          if (text) write({ type: 'delta', text })
+        } : undefined)
+        write({ type: 'result', text: result.text })
+      } catch (error) {
+        const status = error instanceof WorkerError ? error.status : 502
+        console.warn(JSON.stringify({ event: 'claude.model.failed', status }))
+        write({ type: 'error', status })
+      } finally { clearInterval(heartbeat); res.end() }
+      return
+    }
     return json(res, 404, { error: 'Ruta inexistente.' })
   } catch (err) {
     if (req.url === '/model') console.warn(JSON.stringify({ event: 'claude.model.failed', status: err instanceof WorkerError ? err.status : 502 }))
@@ -88,5 +117,5 @@ async function handle(req, res) {
 const server = localPreview ? httpServer(handle) : createServer({
   cert: await readFile(tlsDir + '/tls.crt'), key: await readFile(tlsDir + '/tls.key'), minVersion: 'TLSv1.2',
 }, handle)
-server.requestTimeout = 40_000
+server.requestTimeout = 330_000
 server.listen(8443, localPreview ? '127.0.0.1' : '0.0.0.0')

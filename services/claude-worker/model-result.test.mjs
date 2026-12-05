@@ -7,6 +7,17 @@ test('no devuelve texto parcial cuando el SDK agota tokens', async () => {
   await assert.rejects(readModelResult(result, new AbortController().signal), { status: 422 })
 })
 
+test('solo transmite deltas de texto y conserva el resultado final del SDK', async () => {
+  const received = []
+  const result = [
+    { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Interno' } } },
+    { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hola' } } },
+    { type: 'result', subtype: 'success', stop_reason: 'end_turn', result: 'Hola mundo' },
+  ]
+  assert.deepEqual(await readModelResult(result, new AbortController().signal, delta => received.push(delta)), { text: 'Hola mundo' })
+  assert.deepEqual(received, ['Hola'])
+})
+
 test('distingue timeout, cuota y fallo del SDK sin devolver el error bruto', async () => {
   const controller = new AbortController()
   async function* broken() { throw new Error('detalle sin sanear') }

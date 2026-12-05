@@ -1,5 +1,6 @@
 import { Firestore } from '@google-cloud/firestore'
 import { request } from 'node:https'
+import { createInterface } from 'node:readline'
 import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
 import { OutputLimit, Problem, type Mission } from './mission.ts'
@@ -25,9 +26,10 @@ export class ClaudeWorker {
     this.allow = allow
     this.root = root
   }
-  private async request(path: string, data?: unknown) {
+  private async request(path: string, data?: unknown, progress?: (text: string) => void, cancel?: AbortSignal) {
     if (!this.url || !this.audience) throw new Problem(503, 'Worker Claude no configurado.')
-    const signal = AbortSignal.timeout(path === '/model' ? 55_000 : 34_000)
+    const deadline = AbortSignal.timeout(path === '/model' ? 325_000 : 34_000)
+    const signal = cancel ? AbortSignal.any([deadline, cancel]) : deadline
     this.auth ??= new GoogleAuth().getIdTokenClient(this.audience)
     const client = await this.auth.catch(error => { this.auth = undefined; throw error })
     const token = (await client.getRequestHeaders()).get('authorization')
@@ -37,8 +39,13 @@ export class ClaudeWorker {
       result = await new Promise((resolve, reject) => {
         const body = data === undefined ? undefined : Buffer.from(JSON.stringify(data))
         const call = request(new URL(path, this.url), { signal, ca: this.root, method: body ? 'POST' : 'GET',
-          headers: { Authorization: token, ...(body ? { 'Content-Type': 'application/json', 'Content-Length': body.length } : {}) },
+          headers: { Authorization: token, ...(body ? { 'Content-Type': 'application/json', 'Content-Length': body.length } : {}),
+            ...(path === '/model' ? { Accept: 'application/x-ndjson', 'X-Nexo-Preview': progress ? '1' : '0' } : {}) },
         }, response => {
+          if (response.headers['content-type'] === 'application/x-ndjson') {
+            void readClaudeStream(response, progress).then(resolve, reject)
+            return
+          }
           const chunks: Buffer[] = []
           let size = 0
           response.on('data', (chunk: Buffer) => {
@@ -52,7 +59,11 @@ export class ClaudeWorker {
         call.on('error', reject)
         call.end(body)
       })
-    } catch { throw new Problem(503, 'Worker Claude no disponible.') }
+    } catch (error) {
+      if (error instanceof Problem) throw error
+      if (deadline.aborted) throw new Problem(504, claudeFailure(504))
+      throw new Problem(503, 'Worker Claude no disponible.')
+    }
     if (path === '/model' && result.status === 422) throw new OutputLimit()
     if (result.status < 200 || result.status >= 300) throw new Problem(result.status, claudeFailure(result.status))
     return JSON.parse(result.text)
@@ -77,10 +88,23 @@ export class ClaudeWorker {
     if (!data.success) throw new Problem(400, 'Código no válido.')
     await this.request('/session/code', data.data)
   }
-  async ask(instruction: string, input: unknown, json: boolean) {
+  async ask(instruction: string, input: unknown, json: boolean, progress?: (text: string) => void, search = false, cancel?: AbortSignal) {
     if (!this.allow) throw new Problem(403, 'Claude Pro no está habilitado.')
-    return z.object({ text: z.string().min(1).max(18_000) }).parse(await this.request('/model', { instruction, input, json })).text
+    return z.object({ text: z.string().min(1).max(18_000) }).parse(await this.request('/model', { instruction, input, json, search }, progress, cancel)).text
   }
+}
+
+export async function readClaudeStream(input: NodeJS.ReadableStream, progress?: (text: string) => void) {
+  let size = 0
+  for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+    size += Buffer.byteLength(line)
+    if (size > 250_000) break
+    const frame = JSON.parse(line)
+    if (frame.type === 'delta' && typeof frame.text === 'string') progress?.(frame.text)
+    if (frame.type === 'result' && typeof frame.text === 'string') return { status: 200, text: JSON.stringify({ text: frame.text }) }
+    if (frame.type === 'error' && [400, 409, 422, 429, 502, 503, 504].includes(frame.status)) return { status: frame.status as number, text: '' }
+  }
+  throw new Problem(502, 'Claude cerró la respuesta antes de terminar.')
 }
 
 export function claudeFailure(status: number) {
@@ -129,8 +153,8 @@ export class SubscriptionModel extends PromptModel {
       return limit ? budget.reserve(mission.id, limit) : Promise.resolve(false)
     }
   }
-  protected async ask(instruction: string, input: unknown, json = false) {
-    try { return await this.askClaude(instruction, input, json) }
+  protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void) {
+    try { return await this.askClaude(instruction, input, json, progress) }
     catch (error) {
       if (!(error instanceof Problem) || ![409, 429, 503].includes(error.status)) throw error
       if (Buffer.byteLength(JSON.stringify({ instruction, input })) <= 48_000 && await this.reserve()) {

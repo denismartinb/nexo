@@ -7,9 +7,10 @@ resource "google_cloud_run_v2_service" "callbacks" {
 
   template {
     service_account                  = google_service_account.nexo["api"].email
-    timeout                          = "110s"
+    timeout                          = "370s"
     max_instance_request_concurrency = 12
     scaling {
+      min_instance_count = 1
       max_instance_count = 2
     }
     dynamic "vpc_access" {

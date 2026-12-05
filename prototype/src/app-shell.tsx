@@ -51,7 +51,8 @@ export function HomeAgenda({ pending, scheduled, missions, children }: { pending
   </section>
 }
 
-export function AppShell({ page, navigate, pending, children, tools, primaryTools, demo = false }: { page: Page; navigate(page: Page): void;
+export function AppShell({ page, navigate, pending, children, tools, primaryTools, startNew, demo = false }: { page: Page; navigate(page: Page): void;
+  startNew?(): void;
   pending: number; children: ReactNode; tools?: ReactNode; primaryTools?: ReactNode; demo?: boolean }) {
   const reduce = useReducedMotion()
   const [menu, setMenu] = useState(false)
@@ -72,7 +73,7 @@ export function AppShell({ page, navigate, pending, children, tools, primaryTool
     <div className="shell">
       <header className="topbar">
         <div><button className="icon-btn mobile-menu" aria-label={menu ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={19} /> : <Menu size={19} />}</button><span className="crumb">Espacio</span><strong>Principal</strong>{primaryTools}</div>
-        <div>{tools}<button className="button secondary compact top-new" onClick={() => { go('inicio'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }}><Plus size={16} /> Nueva misión</button></div>
+        <div>{tools}<button className="button secondary compact top-new" onClick={() => { startNew?.(); go('inicio'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }}><Plus size={16} /> {demo ? 'Nueva misión' : 'Nueva conversación'}</button></div>
       </header>
       <motion.main key={page} initial={reduce ? false : { opacity: 0, y: 10, filter: 'blur(4px)' }} animate={reduce ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: .30, ease: [0.22, 1, 0.36, 1] }} className={'content ' + (page === 'inicio' ? 'content-home' : '')} aria-label={pages.find(item => item.id === page)?.name}>
         {children}

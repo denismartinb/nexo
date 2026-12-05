@@ -3,10 +3,10 @@ import { z } from 'zod'
 import { BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
-import type { Block, Mission, Node } from './mission.ts'
+import type { Activity, Block, Mission, Node } from './mission.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
-import type { Model } from './model.ts'
+import { ModelFormatError, type Model } from './model.ts'
 
 const revision = z.object({
   reason: z.string().trim().min(1).max(500),
@@ -19,6 +19,7 @@ const revision = z.object({
 })
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
+const leaseDuration = 90_000
 function halt(m: Mission, block: Block) {
   if (m.block) return
   m.block = block
@@ -49,10 +50,10 @@ export class Engine {
     this.visit = visit
   }
 
-  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string }) {
+  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string }) {
     const id = hash(key)
     const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
-      ...(input.browserUrl ? [input.browserUrl] : [])]))
+      ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
       try { recipe = instantiate(input.recipe, input.params ?? {}) }
@@ -68,6 +69,7 @@ export class Engine {
         id, goal: input.goal, requestHash: signature, ...(input.recipe ? { recipe: input.recipe } : {}),
         ...(input.execution ? { execution: input.execution } : {}),
         ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),
+        ...(input.threadId ? { threadId: input.threadId } : {}),
         state: 'queued', createdAt: now, nextRunAt: now, attempts: 0, plan: [], steps: {},
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
@@ -100,11 +102,18 @@ export class Engine {
       if (!m || m.nextRunAt === null || m.nextRunAt > now || (m.lease && m.lease.until > now)) return { value: undefined }
       if (++m.attempts > 3) {
         halt(m, { kind: 'recovery', message: 'La ejecución se interrumpió varias veces. Reanuda la misión o cancélala.' })
-        m.state = 'waiting'; m.nextRunAt = null; delete m.lease
+        m.state = 'waiting'; m.nextRunAt = null; delete m.lease; delete m.activity; delete m.retrying
         return { value: undefined, mission: m }
       }
-      m.lease = { id: owner, until: now + 120_000 }
+      m.lease = { id: owner, until: now + leaseDuration }
       m.nextRunAt = m.lease.until
+      m.state = 'running'
+      const plan = latest(m)
+      const stepIds = plan?.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node) &&
+        (!needsDecision(node) || m.decisions.some(d => d.stepId === node.id && d.choice === 'approve'))).slice(0, 3).map(node => node.id) ?? []
+      m.activity = { phase: !plan ? 'planning' : plan.nodes.every(node => m.steps[node.id].state === 'done') ? 'verifying' : 'steps',
+        startedAt: now, heartbeatAt: now, stepIds }
+      event(m, 'mission.working')
       return { value: m, mission: m }
     })
     if (!claimed) return
@@ -112,12 +121,30 @@ export class Engine {
     const model = this.selectModel(m)
     const now = this.clock()
     const eventCount = m.events.length
+    const previews: NonNullable<Activity['previews']> = {}
+    let renewing: Promise<unknown> | undefined
+    const renew = () => {
+      if (renewing) return
+      renewing = this.store.change(m.id, current => {
+        if (current?.lease?.id !== owner || !current.activity) return { value: undefined }
+        const now = this.clock()
+        current.lease.until = now + leaseDuration
+        current.nextRunAt = current.lease.until
+        current.activity.heartbeatAt = now
+        if (Object.keys(previews).length) current.activity.previews = { ...previews }
+        return { value: undefined, mission: current }
+      }).catch(() => {}).finally(() => { renewing = undefined })
+    }
+    const heartbeat = setInterval(renew, 5000)
+    const progress = (stepId: string) => (delta: string) => { previews[stepId] = ((previews[stepId] ?? '') + delta).slice(0, 3200) }
     let defer = 0
     const recover = (error: unknown, node?: Node) => {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
       const claude = m.execution?.provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
-      const reason = error instanceof OutputLimit ? error.message : claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
+      const reason = error instanceof OutputLimit || error instanceof ModelFormatError ? error.message
+        : error instanceof z.ZodError ? 'La respuesta no cumple el formato esperado.'
+        : claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
       const step = node && m.steps[node.id]
       const stepId = node ? { stepId: node.id } : {}
       if (step) step.error = reason
@@ -132,6 +159,7 @@ export class Engine {
       }
       m.recoveries = count + 1
       defer = Math.max(defer, 5_000 * 2 ** Math.min(count, 4))
+      m.retrying = { attempt: count + 1, at: this.clock() + defer, message: reason, ...stepId }
       if (step && node) {
         step.retries = (step.retries ?? 0) + 1
         if (step.retries === 2 && !['browser', 'authorize'].includes(node.tool)) {
@@ -144,9 +172,11 @@ export class Engine {
         event(m, 'step.retrying', node.id)
       } else event(m, 'plan.retrying', reason)
     }
+    delete m.retrying
+    try {
     if (!latest(m)) {
       try {
-        const nodes = checkedPlan(await model.plan(m.goal + (m.recoveries ? '\nPropón un plan mínimo y directo, de hasta tres pasos, sin explicaciones adicionales.' : '')))
+        const nodes = checkedPlan(await model.plan(m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : '')))
         if (nodes.some(node => node.tool === 'browser')) throw new Error('El navegador requiere una solicitud explícita.')
         this.publish(m, nodes, 'Plan inicial')
       }
@@ -185,7 +215,7 @@ export class Engine {
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
-                : await model.run(m.goal, safeNode, inputs)
+                : await model.run(m.goal, safeNode, inputs, progress(node.id))
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
           }
@@ -217,21 +247,26 @@ export class Engine {
       }
     }
     await this.finish(m, owner, eventCount, defer)
+    } finally { clearInterval(heartbeat) }
   }
 
   private async finish(m: Mission, owner: string, eventCount: number, defer = 0) {
     await this.store.change(m.id, current => {
       if (!current || current.lease?.id !== owner) return { value: undefined }
       delete m.lease
+      delete m.activity
       m.chat = current.chat
       if (current.canvas) m.canvas = current.canvas
       m.events = current.events.concat(m.events.slice(eventCount).map((e, i) => ({ ...e, id: current.events.length + i + 1 })))
       for (const decision of m.decisions) if (!decision.choice) decision.version = latest(m)!.version
       m.attempts = 0
+      if (m.events.length === current.events.length) event(m, 'mission.work_updated')
       if (m.block) {
+        delete m.retrying
         m.state = 'waiting'; m.nextRunAt = null
       } else if (defer) {
         m.state = 'running'; m.nextRunAt = this.clock() + defer
+        if (m.retrying) m.retrying.at = m.nextRunAt
       } else {
         settle(m, this.clock())
       }
@@ -260,6 +295,8 @@ export class Engine {
       if (terminal(m)) throw new Problem(409, 'La misión ya terminó.')
       delete m.lease
       delete m.block
+      delete m.activity
+      delete m.retrying
       m.nextRunAt = null
       m.state = 'cancelled'
       event(m, 'mission.cancelled')
@@ -283,6 +320,8 @@ export class Engine {
       m.recoveries = 0
       delete m.block
       delete m.lease
+      delete m.activity
+      delete m.retrying
       event(m, 'mission.retried')
       if (plan) settle(m, this.clock())
       else { m.state = 'queued'; m.nextRunAt = this.clock() }

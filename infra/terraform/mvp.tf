@@ -32,9 +32,10 @@ resource "google_cloud_run_v2_service" "api" {
 
   template {
     service_account                  = google_service_account.nexo["api"].email
-    timeout                          = "110s"
+    timeout                          = "370s"
     max_instance_request_concurrency = 12
     scaling {
+      min_instance_count = 1
       max_instance_count = 2
     }
     dynamic "vpc_access" {
@@ -101,7 +102,7 @@ resource "google_cloud_scheduler_job" "recovery" {
   name             = "nexo-recovery"
   region           = local.region
   schedule         = "* * * * *"
-  attempt_deadline = "100s"
+  attempt_deadline = "360s"
 
   http_target {
     uri         = "${google_cloud_run_v2_service.callbacks.uri}/internal/tick"

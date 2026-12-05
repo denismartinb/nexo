@@ -7,6 +7,7 @@ import { defaultPermissions, defaultRouting, example, initialAutomations, initia
 import { demos, missionPlan, modes, outputs, readChoice, replanAt, type Output } from './mission-plan'
 import { MissionDetails } from './mission-view'
 import { Connected } from './live'
+import { OutputDemo } from './output-demo'
 import { ChannelList, TemplateList, WebChannel, Welcome, templates, type AutomationTemplate, type ChannelId, type Template } from './welcome'
 import { Agenda } from './agenda'
 import { Glyph, IconTile } from './glyph'
@@ -168,6 +169,7 @@ function App() {
             <div className="compose-actions"><div className="mission-options"><label>Resultado <select value={missionOutput} onChange={event => setMissionOutput(event.target.value as Output)}>{outputs.map(output => <option key={output}>{output}</option>)}</select></label><details className="advanced"><summary>Más opciones</summary><div><label>Tipo de encargo <select value={missionMode} onChange={event => setMissionMode(event.target.value as MissionMode)}>{modes.map(mode => <option value={mode.id} key={mode.id}>{mode.label}</option>)}</select></label><label>Modelo <select value={missionModel} onChange={event => setMissionModel(event.target.value)}><option value="">Predeterminado: {modelName(model)}</option>{models.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label></div></details></div><button className="button primary" disabled={!goal.trim() || !!blocked}>Iniciar misión <ArrowRight size={17} /></button></div>
             {blocked && <p className="callout" role="status">{blocked} <button className="text-link" type="button" onClick={() => setWelcomeOpen(true)}>Revisar permisos</button></p>}
           </form>
+          <OutputDemo />
           <Welcome configured={configured} open={welcomeOpen} setOpen={setWelcomeOpen} close={closeWelcome} choose={chooseTemplate} proConnected={proConnected} connectPro={connectPro} permissions={permissions} setPermissions={setPermissions} connected={connected} toggle={toggleChannel} />
           <details className="home-group" open><summary><ChevronDown size={17} /><span className="group-title">Plantillas</span><span className="badge">{templates.length}</span></summary>
           <TemplateList choose={chooseTemplate} />

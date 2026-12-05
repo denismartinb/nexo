@@ -11,6 +11,8 @@ import type { ClaudeStatus } from './live-claude'
 import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveSetup } from './live-setup'
+import { LiveConversation, readConversation } from './live-conversation'
+import type { Thread, ThreadItem } from './live-conversation'
 import { TemplateList, WebChannel } from './welcome'
 import { mergeSnapshot } from './live-sync'
 import { outputs } from './mission-plan'
@@ -23,10 +25,18 @@ const templates = [
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+}
 type Item = { id: string; goal: string; state: keyof typeof states; pending: number }
 type Decision = { id: string; stepId: string; version: number; choice?: string; expiresAt: number }
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
+  threadId?: string
+  execution?: { provider: 'claude' | 'gemini' }
+  activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
+  retrying?: { attempt: number; at: number; message: string; stepId?: string }
   result?: string
   block?: { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
   plan: { version: number; reason: string; nodes: { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }[] }[]
@@ -66,6 +76,10 @@ export function Connected({ demo }: { demo: ReactNode }) {
 }
 
 function Live({ ownerAccess }: { ownerAccess?: boolean }) {
+  const [thread, setThread] = useState<Thread>()
+  const [threads, setThreads] = useState<ThreadItem[]>([])
+  const [preview, setPreview] = useState('')
+  const [responding, setResponding] = useState(false)
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
@@ -179,16 +193,68 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'No se pudo completar la operación.') }
     finally { setBusy(false) }
   }
+  const conversationOptions = () => ({ provider, ...(provider === 'claude' && fallback ? { fallbackCents: Number(fallback) } : {}) })
+  function showMission(next: Mission) {
+    setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
+    update(next); openMission(next.id)
+  }
+  useEffect(() => {
+    if (page !== 'inicio' || restricted || responding) return
+    const abort = new AbortController()
+    void request<ThreadItem[]>('threads', { signal: abort.signal }).then(setThreads).catch(() => {})
+    return () => abort.abort()
+  }, [page, restricted, responding])
+  async function openThread(id: string) {
+    if (responding) return
+    await perform(async () => {
+      const saved = await request<Thread>('threads/' + id)
+      setThread(saved)
+      setProvider(saved.provider ?? 'gemini'); setFallback('')
+      navigate('inicio')
+    })
+  }
+  async function ask(text: string) {
+    const next = thread ?? { id: crypto.randomUUID(), title: text, messages: [] }
+    setThread({ ...next, messages: [...next.messages, { role: 'user', text }] })
+    setPreview(''); setResponding(true); setError('')
+    try {
+      const res = await fetch('/v1/threads/' + next.id + '/messages', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, ...conversationOptions() }) })
+      await readConversation(res, (event, data) => {
+        if (event === 'delta' && typeof data === 'string') setPreview(text => text + data)
+        if (event === 'answer') {
+          const answer = data as { text: string; sources: { title: string; url: string }[] }
+          setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', ...answer }] }))
+        }
+        if (event === 'mission') {
+          const mission = data as Mission
+          setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', text: 'Misión creada.', missionId: mission.id }] }))
+          showMission(mission)
+        }
+        if (event === 'error') setError(String(data))
+      })
+    } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo responder.') }
+    finally { setResponding(false); setPreview('') }
+  }
+  function convert() {
+    if (!thread) return
+    void perform(async () => {
+      const result = await post<{ mission: Mission; thread: Thread }>('threads/' + thread.id + '/mission', conversationOptions())
+      setThread(result.thread); showMission(result.mission)
+    })
+  }
   function launch(event: FormEvent) {
     event.preventDefault()
     const objective = goal.trim()
     if (!objective) return
+    if (restricted || !browserAvailable || provider !== 'gemini' || !browserUrl.trim()) {
+      setGoal('')
+      void ask(objective)
+      return
+    }
     void perform(async () => {
-      const execution = provider === 'claude' ? { provider, ...(fallback ? { fallbackCents: Number(fallback) } : {}) } : undefined
-      const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}),
-        ...(!restricted && browserAvailable && provider === 'gemini' && browserUrl.trim() ? { browserUrl: browserUrl.trim() } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
-      setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
-      update(next); setGoal(''); setBrowserUrl(''); openMission(next.id)
+      const next = await post<Mission>('missions', { goal: objective, browserUrl: browserUrl.trim() }, { 'Idempotency-Key': crypto.randomUUID() })
+      showMission(next); setGoal(''); setBrowserUrl('')
     })
   }
   function send(event: FormEvent) {
@@ -202,7 +268,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   function resolve(decision: Decision, choice: 'approve' | 'reject') {
     void perform(async () => { update(await post<Mission>('decisions/' + decision.id + '/resolve', { version: decision.version, choice })) })
   }
-  return <AppShell page={page} navigate={navigate} pending={totalPending} tools={<a className="button secondary compact" href="?demo">Ver demo</a>}>
+  return <AppShell page={page} navigate={navigate} pending={totalPending} startNew={responding ? undefined : () => setThread(undefined)} tools={<a className="button secondary compact" href="?demo">Ver demo</a>}>
         {error && <p className="callout" role="alert">{error}</p>}
         {page === 'inicio' && <div className="dashboard">
           <HomeAgenda pending={totalPending} scheduled={agenda.next.length} missions={items.length}>
@@ -212,14 +278,15 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
           </HomeAgenda>
           <section className="surface dashboard-main">
             <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
-            <form className="composer" onSubmit={launch}>
+            {thread && <LiveConversation thread={thread} preview={preview} busy={responding || busy} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} />}
+            <form className="composer" onSubmit={launch} hidden={!!thread}>
               <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
               <motion.div layout="size" transition={layoutSpring} className="quick-entry textured"><Plus size={23} strokeWidth={1.5} aria-hidden="true" /><textarea id="goal" rows={1} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} onKeyDown={event => {
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault()
                   if (goal.trim() && !busy) event.currentTarget.form?.requestSubmit()
                 }
-              }} placeholder="Añade un objetivo…" required /><span className="enter-hint" aria-hidden="true"><kbd>↵</kbd> ENTER</span></motion.div>
+              }} placeholder="Pregunta o pide algo…" required /><span className="enter-hint" aria-hidden="true"><kbd>↵</kbd> ENTER</span></motion.div>
               <div className="compose-actions"><div className="mission-options">
                 <label>Modelo <select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
                   <option value="gemini">Gemini</option><option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
@@ -228,10 +295,13 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
                   {provider === 'claude' ? <label>Límite de respaldo Gemini (¢ USD)<input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>
                     : <label>URL del operador<input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
                 </div></details>}
-              </div><button className="button primary" disabled={busy || !goal.trim()}>Iniciar misión <ArrowRight size={17} /></button></div>
+              </div><button className="button primary" disabled={busy || !goal.trim()}>{!restricted && browserAvailable && provider === 'gemini' && browserUrl.trim() ? 'Usar operador' : 'Enviar'} <ArrowRight size={17} /></button></div>
             </form>
+            {threads.length > 0 && <details className="home-group"><summary><ChevronDown size={17} /><span className="group-title">Conversaciones recientes</span></summary>
+              <div className="stack">{threads.map(item => <button type="button" className="button secondary compact" key={item.id} disabled={responding || busy} onClick={() => void openThread(item.id)}>{item.title}</button>)}</div>
+            </details>}
             <details className="home-group" open><summary><ChevronDown size={17} /><span className="group-title">Plantillas</span><span className="badge">{templates.length}</span></summary>
-              <TemplateList items={templates} choose={template => { if ('goal' in template) { setGoal(template.goal); document.getElementById('goal')?.focus() } }} />
+              <TemplateList items={templates} choose={template => { if ('goal' in template && !responding) { setThread(undefined); setGoal(template.goal); requestAnimationFrame(() => document.getElementById('goal')?.focus()) } }} />
             </details>
             <div className="section-title"><h2>Resumen</h2></div>
             <div className="home-grid">
@@ -261,18 +331,26 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
             </section>}
             <section className="surface stack" aria-label="Plan">
               <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
+              {displayed.threadId && <button className="button secondary compact" onClick={() => void openThread(displayed.threadId!)}>Ver conversación</button>}
               <p role="status"><small>{lastSync && clock - lastSync < 15000 ? stream ? 'En directo' : 'Sondeo activo' : 'Esperando actualización'}{plan && ` · ${plan.nodes.filter(node => displayed.steps[node.id]?.state === 'done').length}/${plan.nodes.length} pasos completados`}</small></p>
-              {displayed.state === 'running' && plan?.nodes.every(node => displayed.steps[node.id]?.state === 'done') && <p>Verificando el resultado…</p>}
-              {!plan && <p>{displayed.state === 'queued' ? 'Esperando turno para preparar el plan.' : displayed.state === 'running' ? 'Preparando el plan…' : 'Sin plan.'}</p>}
+              {displayed.activity && <div role="status">
+                {displayed.activity.phase === 'planning' ? `Planificando con ${displayed.execution?.provider === 'claude' ? 'Claude' : 'Gemini'}`
+                  : displayed.activity.phase === 'verifying' ? 'Verificando el resultado'
+                    : displayed.activity.stepIds.map(id => plan?.nodes.find(node => node.id === id)?.title).filter(Boolean).join(' · ') || 'Actualizando el plan'}
+                {' · '}{duration(clock - displayed.activity.startedAt)} en marcha
+              </div>}
+              {displayed.retrying && !displayed.activity && <p className="callout" role="status">Reintento {displayed.retrying.attempt} {displayed.retrying.at > clock ? 'en ' + duration(displayed.retrying.at - clock) : 'pendiente'}: {displayed.retrying.message}</p>}
+              {!plan && !displayed.activity && !displayed.retrying && <p>{displayed.state === 'queued' ? 'Esperando turno para preparar el plan.' : displayed.state === 'running' ? 'Preparando el plan…' : 'Sin plan.'}</p>}
               {plan && <details className="panel mission-disclosure" open><summary><Glyph name="mission" size={19} /><div><strong>Ver detalle técnico</strong></div><ChevronDown className="disclosure-caret" size={19} /></summary>
               <div className="graph" aria-label="Grafo de dependencias">
               <div className="plan-history"><div className="eyebrow">HISTORIAL DEL PLAN</div>{displayed.plan.map(revision => <p key={revision.version}><strong>{revision.version === 1 ? 'v1' : `v${revision.version - 1} → v${revision.version}`}</strong> · {revision.reason}</p>)}</div>
               {phases.map(phase => <section className="plan-phase" key={phase}><div className="phase"><ArrowDown size={16} /> Etapa {phase + 1}</div><div className="plan-nodes">
               {plan.nodes.filter(node => layer(node.id) === phase).map(node => <motion.article layout="position" className="panel step-card" key={node.id}>
-                <div className="card-top"><h3>{node.title}</h3><span className="badge">{states[displayed.steps[node.id]?.state ?? 'queued']}</span></div>
+                <div className="card-top"><h3>{node.title}</h3><span className="badge">{displayed.activity?.stepIds.includes(node.id) ? 'En marcha' : states[displayed.steps[node.id]?.state ?? 'queued']}</span></div>
                 <p className="node-deps">{node.dependsOn.length ? 'Depende de: ' + node.dependsOn.map(id => plan.nodes.find(step => step.id === id)?.title).join(' · ') : 'Sin dependencias'}</p>
                 {displayed.steps[node.id]?.error && <p className="callout">{displayed.steps[node.id].error}{displayed.steps[node.id].state === 'queued' && ' Reintento programado.'}</p>}
                 {displayed.steps[node.id]?.output && <details open={displayed.steps[node.id].state === 'failed' || undefined}><summary>Resultado</summary><p className="live-text">{displayed.steps[node.id].output}</p></details>}
+                {displayed.activity?.previews?.[node.id] && <details open><summary>Vista parcial</summary><p className="live-text">{displayed.activity.previews[node.id]}</p></details>}
               </motion.article>)}
               </div></section>)}</div></details>}
               {['queued', 'running', 'waiting'].includes(displayed.state) && <button className="button secondary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/cancel', {})) }) }}>Cancelar misión</button>}

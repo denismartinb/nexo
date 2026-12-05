@@ -4,7 +4,9 @@ import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
-import { Problem, stepIdPattern, summary, terminal } from './mission.ts'
+import { Problem, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
+import { MissionTasks } from './mission-tasks.ts'
+import { conversationInstruction, conversationOutput, Threads } from './conversation.ts'
 import { browserAction, browserUrl, BrowserWorker, operate } from './browser.ts'
 import { Canvases, generateCanvas, htmlDigest, previewHeaders, previewHtml } from './canvas.ts'
 import { Vertex } from './model.ts'
@@ -19,6 +21,7 @@ import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
+const threads = new Threads(project)
 const gemini = new Vertex(project)
 const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
 const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE,
@@ -31,7 +34,16 @@ const engine = new Engine(store, mission => mission.execution?.provider === 'cla
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
     return operate(browser, gemini, mission.id, mission.browserUrl!, mission.goal)
   })
-const automations = new Automations(new FirestoreAutomations(project), engine, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
+const missionTasks = new MissionTasks()
+async function schedule(m: Mission) {
+  try { await missionTasks.enqueue(m) }
+  catch { console.warn(JSON.stringify({ event: 'mission.enqueue_failed' })) }
+}
+const automations = new Automations(new FirestoreAutomations(project), { async create(key, input) {
+  const mission = await engine.create(key, input)
+  await schedule(mission)
+  return mission
+} }, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 const app = express()
 app.disable('x-powered-by')
 const entrypoint = process.env.NEXO_ENTRYPOINT
@@ -227,6 +239,7 @@ app.post('/v1/missions', async (req, res) => {
     if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
   }
   const mission = await engine.create(key, config)
+  await schedule(mission)
   res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
 })
 app.get('/v1/missions/:id', async (req, res) => {
@@ -237,7 +250,9 @@ app.get('/v1/missions/:id', async (req, res) => {
 app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
 app.post('/v1/missions/:id/retry', async (req, res) => {
   await requireOwner(req, res)
-  res.json(summary(await engine.retry(id.parse(req.params.id))))
+  const mission = await engine.retry(id.parse(req.params.id))
+  await schedule(mission)
+  res.json(summary(mission))
 })
 app.post('/v1/missions/:id/chat', async (req, res) => {
   const key = id.parse(req.params.id)
@@ -248,12 +263,77 @@ app.post('/v1/missions/:id/chat', async (req, res) => {
 app.post('/v1/decisions/:id/resolve', async (req, res) => {
   const [missionId, step] = decisionId.parse(req.params.id).split('.')
   const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
-  res.json(summary(await engine.resolve(missionId, step, version, choice)))
+  const mission = await engine.resolve(missionId, step, version, choice)
+  await schedule(mission)
+  res.json(summary(mission))
 })
 
 function emit(res: Response, type: string, data: unknown, sequence?: number) {
   return res.write((sequence === undefined ? '' : `id: ${sequence}\n`) + `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`)
 }
+
+const threadId = z.uuid()
+const conversationProvider = z.enum(['gemini', 'claude'])
+async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number) {
+  const mission = await engine.create(`thread:${thread}:${turn}`, { goal, threadId: thread,
+    execution: provider === 'claude' ? { provider, ...(fallbackCents ? { fallbackCents } : {}) } : { provider } })
+  await schedule(mission)
+  return mission
+}
+app.use('/v1/threads', async (req, res, next) => { await requireOwner(req, res); next() })
+app.get('/v1/threads', async (_req, res) => { res.json(await threads.list()) })
+app.get('/v1/threads/:id', async (req, res) => {
+  const thread = await threads.read(threadId.parse(req.params.id))
+  if (!thread) throw new Problem(404, 'Conversación inexistente.')
+  res.json({ ...thread, active: undefined })
+})
+app.post('/v1/threads/:id/mission', async (req, res) => {
+  const key = threadId.parse(req.params.id)
+  const { provider, fallbackCents } = z.object({ provider: conversationProvider, fallbackCents: z.number().int().min(10).max(10000).optional() }).strict().parse(req.body)
+  const thread = await threads.read(key)
+  const index = thread?.messages.findLastIndex(message => message.role === 'user') ?? -1
+  if (!thread || index < 0) throw new Problem(404, 'Conversación inexistente.')
+  if (thread.active && thread.active.until > Date.now()) throw new Problem(409, 'Espera a que termine la respuesta.')
+  const existing = thread.messages.slice(index + 1).find(message => message.missionId)?.missionId
+  const mission = existing ? await store.read(existing) : await threadMission(key, index + 1, thread.messages[index].text, provider, fallbackCents)
+  if (!mission) throw new Problem(404, 'Misión inexistente.')
+  const updated = await threads.link(key, mission.id)
+  res.json({ mission: summary(mission), thread: { ...updated, active: undefined } })
+})
+app.post('/v1/threads/:id/messages', async (req, res) => {
+  const key = threadId.parse(req.params.id)
+  const { text, provider, fallbackCents } = z.object({
+    text: z.string().trim().min(1).max(900), provider: conversationProvider, fallbackCents: z.number().int().min(10).max(10000).optional(),
+  }).strict().parse(req.body)
+  const { token, messages, turn } = await threads.begin(key, provider, text)
+  res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
+  const disconnect = new AbortController()
+  res.on('close', () => disconnect.abort())
+  if (res.destroyed) disconnect.abort()
+  const signal = AbortSignal.any([disconnect.signal, AbortSignal.timeout(334_000)])
+  const send = (event: string, data: unknown) => { if (!res.destroyed) emit(res, event, data) }
+  const stream = conversationOutput(delta => send('delta', delta))
+  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(': keepalive\n\n') }, 8000)
+  try {
+    const response = provider === 'claude'
+      ? { text: await claude.ask(conversationInstruction, { messages }, false, stream.push, true, signal), sources: [] }
+      : await gemini.converse(conversationInstruction, messages, stream.push, signal)
+    const { escalate, answer } = stream.finish(response.text)
+    if (escalate && !signal.aborted) {
+      const mission = await threadMission(key, turn, text, provider, fallbackCents)
+      await threads.finish(key, token, { role: 'assistant', text: 'Misión creada.', missionId: mission.id })
+      send('mission', summary(mission))
+    } else {
+      if (!answer || signal.aborted) throw new Problem(502, 'No se completó la respuesta.')
+      await threads.finish(key, token, { role: 'assistant', text: answer, ...(response.sources.length ? { sources: response.sources } : {}) })
+      send('answer', { text: answer, sources: response.sources })
+    }
+  } catch (error) {
+    const message = error instanceof Problem ? error.message : 'No se pudo completar la respuesta.'
+    await threads.finish(key, token, { role: 'assistant', text: message, failed: true }).catch(() => {})
+    send('error', message)
+  } finally { clearInterval(heartbeat); res.end() }
+})
 
 app.get('/v1/missions/:id/events', async (req, res) => {
   const missionId = id.parse(req.params.id)
@@ -262,6 +342,7 @@ app.get('/v1/missions/:id/events', async (req, res) => {
   let from = Math.min(mission.events.length, Math.max(0, Number(req.get('Last-Event-ID')) || 0))
   res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
   const stopAt = Date.now() + 35_000
+  let heartbeatAt: number | undefined
   let initial = true
   while (!res.destroyed) {
     const changes = mission.events.filter(e => e.id > from)
@@ -269,8 +350,9 @@ app.get('/v1/missions/:id/events', async (req, res) => {
       for (const e of changes) if (!emit(res, e.type, e, e.id)) return res.end()
       from = changes.at(-1)!.id
     }
-    if (initial || changes.length) {
+    if (initial || changes.length || heartbeatAt !== mission.activity?.heartbeatAt) {
       initial = false
+      heartbeatAt = mission.activity?.heartbeatAt
       if (!emit(res, 'snapshot', summary(mission))) return res.end()
     } else res.write(': keepalive\n\n')
     if (Date.now() >= stopAt) break
@@ -283,9 +365,18 @@ app.get('/v1/missions/:id/events', async (req, res) => {
   res.end()
 })
 
+async function workAndSchedule(missionId: string) {
+  await engine.work(missionId)
+  const mission = await store.read(missionId)
+  if (mission) await schedule(mission)
+}
+app.post('/internal/mission', express.json({ limit: '4kb' }), async (req, res) => {
+  const target = z.object({ id }).strict().parse(req.body)
+  await workAndSchedule(target.id)
+  res.status(204).end()
+})
 app.post('/internal/tick', async (_req, res) => {
-  const until = Date.now() + 65_000
-  for (let pass = 0; pass < 3 && Date.now() < until; pass++) await engine.tick()
+  await Promise.all((await store.due(Date.now())).map(workAndSchedule))
   res.status(204).end()
 })
 
