@@ -6,7 +6,30 @@ type Canvas = { revisions: Revision[]; approvals: Approval[]; active?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 type Post = <T>(path: string, data: unknown) => Promise<T>
 
-export function LiveCanvas({ id, request, post, deliverables = false, completed = false }: { id: string; request: Request; post: Post; deliverables?: boolean; completed?: boolean }) {
+function ProjectSource({ url, checkedAt }: { url: string; checkedAt?: number }) {
+  const [source, setSource] = useState('')
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    const abort = new AbortController()
+    void fetch(url, { signal: abort.signal, cache: 'no-store' }).then(async res => {
+      if (!res.ok || !res.headers.get('Content-Type')?.includes('text/html')) throw new Error()
+      setSource(await res.text())
+    }).catch(() => { if (!abort.signal.aborted) setError(true) })
+    return () => abort.abort()
+  }, [url])
+  return <div className="stack">
+    <h3>Archivos</h3>
+    <details open><summary>index.html</summary>
+      {error ? <p role="alert">No se pudo leer el archivo.</p> : <pre className="demo-code"><code>{source || 'Cargando archivo…'}</code></pre>}
+    </details>
+    <h3>Verificación</h3>
+    <p>{checkedAt ? 'HTML renderizado por Chromium en una sesión aislada. ' + new Date(checkedAt).toLocaleString('es') : 'Esta versión no tiene una verificación de navegador registrada.'}</p>
+  </div>
+}
+
+export function LiveCanvas({ id, request, post, deliverables = false, completed = false, project = false }: {
+  id: string; request: Request; post: Post; deliverables?: boolean; completed?: boolean; project?: boolean
+}) {
   const [canvas, setCanvas] = useState<Canvas>()
   const [version, setVersion] = useState(0)
   const [error, setError] = useState('')
@@ -38,9 +61,10 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
     </article>)}
     {canvas && !canvas.revisions.length && <p>No hay versiones HTML.</p>}
   </div>
-  return <section className="surface stack" aria-label="Lienzo versionado">
-    <h2>Lienzo versionado</h2>
-    <p>Genera una página a partir del resultado de la misión. El acceso es privado; no se publica en internet.</p>
+  return <section className="surface stack" aria-label={project ? 'Proyecto web estático' : 'Lienzo versionado'}>
+    <h2>{project ? 'Proyecto web estático' : 'Lienzo versionado'}</h2>
+    <p>{project ? 'Código HTML generado y vista privada. No ejecuta código de servidor ni publica en internet.'
+      : 'Genera una página a partir del resultado de la misión. El acceso es privado; no se publica en internet.'}</p>
     {error && <p role="alert">{error}</p>}
     <button className="button primary" disabled={busy || !canvas || !completed} onClick={() => void act('/generate', {})}>Generar versión</button>
     {!completed && <small>Disponible cuando la misión termine.</small>}
@@ -51,7 +75,10 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
       </select></label>
       <small>{chosen.author} · SHA-256 {chosen.digest.slice(0, 12)}</small>
       {chosen.checkedAt && <p role="status">Página verificada en el navegador aislado.</p>}
-      <iframe title={'Vista privada v' + chosen.version} src={preview + chosen.version} sandbox="" style={{ width: '100%', minHeight: 280, border: 0 }} />
+      <div className={project ? 'demo-columns' : undefined}>
+        {project && <ProjectSource key={chosen.version} url={preview + chosen.version} checkedAt={chosen.checkedAt} />}
+        <iframe title={'Vista privada v' + chosen.version} src={preview + chosen.version} sandbox="" style={{ width: '100%', minHeight: 280, border: 0 }} />
+      </div>
       <a className="button secondary" href={preview + chosen.version} target="_blank" rel="noreferrer">Ampliar vista privada</a>
       <a className="button secondary" href={'/v1/' + path + '/download/' + chosen.version}>Descargar HTML</a>
       {canvas?.active !== chosen.version && <button className="button secondary" disabled={busy}

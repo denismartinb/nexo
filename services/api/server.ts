@@ -274,8 +274,9 @@ function emit(res: Response, type: string, data: unknown, sequence?: number) {
 
 const threadId = z.uuid()
 const conversationProvider = z.enum(['gemini', 'claude'])
-async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number) {
+async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {
   const mission = await engine.create(`thread:${thread}:${turn}`, { goal, threadId: thread,
+    ...(project ? { project } : {}),
     execution: provider === 'claude' ? { provider, ...(fallbackCents ? { fallbackCents } : {}) } : { provider } })
   await schedule(mission)
   return mission
@@ -332,9 +333,9 @@ app.post('/v1/threads/:id/messages', async (req, res) => {
     const response = provider === 'claude'
       ? { text: await claude.ask(conversationInstruction, { messages }, false, stream.push, true, signal), sources: [] }
       : await gemini.converse(conversationInstruction, messages, stream.push, signal)
-    const { escalate, answer, chart, artifact } = stream.finish(response.text)
+    const { escalate, answer, chart, artifact, project } = stream.finish(response.text)
     if (escalate && !signal.aborted) {
-      const mission = await threadMission(key, turn, text, provider, fallbackCents)
+      const mission = await threadMission(key, turn, text, provider, fallbackCents, project)
       await threads.finish(key, token, { role: 'assistant', text: 'Misión creada.', missionId: mission.id })
       send('mission', summary(mission))
     } else {

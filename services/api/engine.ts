@@ -50,10 +50,10 @@ export class Engine {
     this.visit = visit
   }
 
-  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string }) {
+  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
     const id = hash(key)
     const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
-      ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : [])]))
+      ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : []), ...(input.project ? [{ project: input.project }] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
       try { recipe = instantiate(input.recipe, input.params ?? {}) }
@@ -70,6 +70,7 @@ export class Engine {
         ...(input.execution ? { execution: input.execution } : {}),
         ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),
         ...(input.threadId ? { threadId: input.threadId } : {}),
+        ...(input.project ? { project: input.project } : {}),
         state: 'queued', createdAt: now, nextRunAt: now, attempts: 0, plan: [], steps: {},
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }

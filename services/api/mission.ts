@@ -30,6 +30,7 @@ export type Mission = {
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   browserUrl?: string;
   threadId?: string;
+  project?: 'web';
   canvas?: Canvas;
   block?: Block;
   activity?: Activity;

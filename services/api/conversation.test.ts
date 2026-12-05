@@ -21,6 +21,10 @@ test('escala solo ante la marca completa, sin crear una misión a partir de una 
   output.push('MISION')
   assert.equal(output.finish('MISION').escalate, true)
   assert.equal(output.finish('La palabra MISION').escalate, false)
+  const project = conversationOutput(() => assert.fail('No muestra la marca de proyecto'))
+  project.push('PROYECTO_')
+  project.push('WEB')
+  assert.deepEqual(project.finish('PROYECTO_WEB'), { escalate: true, project: 'web', answer: '' })
 })
 
 test('separa el gráfico validado del texto incluso si la marca llega fragmentada', () => {

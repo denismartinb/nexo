@@ -6,6 +6,12 @@ Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-ap
 
 ## Lienzo privado y configuración guiada
 
+En **Inicio**, Nexo responde en streaming con el proveedor seleccionado y guarda el hilo en Firestore. Las respuestas pueden incluir tablas, un gráfico de barras validado y fuentes cuando Vertex devuelve referencias. Un diseño conceptual abre un Lienzo lateral con versiones privadas: se puede iterar en el hilo, comparar con la primera versión, restaurar una anterior y descargar el HTML. Este Lienzo renderiza texto en una plantilla aislada; no ejecuta React, SVG ni JavaScript generados.
+
+Una solicitud para construir una web estática puede abrir una misión de proyecto. El grafo muestra el plan real; cuando termina, **Lienzo → Generar versión** prepara un `index.html`, lo renderiza con Chromium aislado y muestra el código, la vista privada y el registro de esa comprobación. No es un entorno de ejecución general ni un proyecto de múltiples archivos. Activar una versión privada sigue requiriendo aprobación.
+
+La generación de imágenes no está habilitada: las solicitudes válidas a `imagen-4.0-generate-001` e `imagen-3.0-generate-002` devolvieron `404 NOT_FOUND` para `mov-dev19` en `europe-west1`. Nexo no recurre a otra región.
+
 Para una misión terminada, **Lienzo y entregables** crea una página estática con Gemini a partir de sus resultados. Las versiones conservan autor, fecha y SHA-256. Para activar una versión en el enlace privado se requiere una aprobación de un solo uso ligada a ese digest y al destino privado. Para volver a una versión anterior, selecciónala y aprueba su activación. Las vistas se sirven únicamente al titular verificado por IAP; no ejecutan código ni realizan solicitudes externas. No existe un destino público configurable en este corte.
 
 En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.

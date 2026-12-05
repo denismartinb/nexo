@@ -34,6 +34,7 @@ type Decision = { id: string; stepId: string; version: number; choice?: string; 
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
   threadId?: string
+  project?: 'web'
   execution?: { provider: 'claude' | 'gemini' }
   activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
   retrying?: { attempt: number; at: number; message: string; stepId?: string }
@@ -198,6 +199,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   function showMission(next: Mission) {
     setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
     update(next); openMission(next.id)
+    setOutput(next.project ? 'Lienzo' : 'Chat')
   }
   useEffect(() => {
     if (page !== 'inicio' || restricted || responding) return
@@ -380,7 +382,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
               </div>}
               {output !== 'Chat' && <div className="output-body stack">
                 {output === 'Entregables' && displayed.state === 'completed' && deliverable && <details open><summary>Resultado de la misión</summary><p className="live-text">{deliverable}</p></details>}
-                {!restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} />
+                {!restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} project={displayed.project === 'web'} />
                   : <p>{restricted ? 'El Lienzo requiere acceso de propietario.' : 'El Lienzo no está disponible.'}</p>}
               </div>}
             </section>
