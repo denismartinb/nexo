@@ -14,7 +14,7 @@ const manifest = z.array(z.object({ path: workspacePath.max(110), purpose: z.str
 const draft = z.object({ manifest, files: workspaceFiles }).strict().refine(value =>
   Object.keys(value.files).length === value.manifest.length && value.manifest.every(file => Object.hasOwn(value.files, file.path)))
 const chunk = z.object({ code: z.string(), done: z.boolean() }).strict()
-const maxFileBytes = 3600
+const maxFileBytes = 6500
 export class ProjectProblem extends Problem {}
 
 async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<ProjectFileRequest, 'prefix' | 'maxChars'>, signal: AbortSignal) {
