@@ -98,7 +98,9 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   }
   const files = { 'src/App.jsx': 'export default App', 'test/app.test.js': 'import "node:test"' }
   const repairs: (string | undefined)[] = []
-  model.code = async (_goal, _design, repair) => { repairs.push(repair); return files }
+  model.projectManifest = async () => { repairs.push(undefined); return Object.keys(files).map(path => ({ path, purpose: path })) }
+  model.projectFile = async ({ file }) => ({ done: true, code: files[file.path as keyof typeof files] })
+  model.projectRepair = async (_manifest, repair) => { repairs.push(repair); return ['src/App.jsx'] }
   model.projectRelease = async () => ({ private: true })
   model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
   model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }

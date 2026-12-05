@@ -6,8 +6,8 @@ import { Problem } from './mission.ts'
 
 const namespace = 'nexo-workspace'
 const resources = { cpu: '1', memory: '2Gi', 'ephemeral-storage': '1Gi' }
-const path = z.string().regex(/^(?:src\/[a-zA-Z0-9_-]+\.(?:jsx|js|css)|test\/app\.test\.js)$/)
-export const workspaceFiles = z.record(path, z.string().trim().min(1).max(18_000)).refine(files =>
+export const workspacePath = z.string().regex(/^(?:src\/[a-zA-Z0-9_-]+\.(?:jsx|js|css)|test\/app\.test\.js)$/)
+export const workspaceFiles = z.record(workspacePath, z.string().trim().min(1).max(18_000)).refine(files =>
   Object.hasOwn(files, 'src/App.jsx') && Object.hasOwn(files, 'test/app.test.js') && Object.keys(files).length <= 12 &&
   Buffer.byteLength(JSON.stringify(files)) <= 24_000)
 export type WorkspaceFiles = z.infer<typeof workspaceFiles>

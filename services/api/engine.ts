@@ -175,6 +175,7 @@ export class Engine {
       if (step && node) {
         step.retries = (step.retries ?? 0) + 1
         if (node.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build) {
+          m.projectRepair = reason
           m.steps.build = { state: 'queued', error: reason, retries: step.retries }
           delete m.projectBuild
           delete m.projectPreview
@@ -249,7 +250,7 @@ export class Engine {
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
                 : node.tool === 'workspace'
-                  ? await (this.projectWorkspace?.build(m, model, inputs, progress(node.id), m.steps[node.id].error) ??
+                  ? await (this.projectWorkspace?.build(m, model, inputs, progress(node.id)) ??
                     Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
                   : node.tool === 'project-preview'
                     ? await (this.projectDelivery?.check(m, model) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
