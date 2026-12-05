@@ -4,7 +4,7 @@ import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
-import { Problem, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
+import { event, Problem, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { conversationInstruction, conversationOutput, Threads } from './conversation.ts'
 import { browserAction, browserUrl, BrowserWorker, operate } from './browser.ts'
@@ -12,6 +12,7 @@ import { Canvases, generateCanvas, htmlDigest, previewHeaders, previewHtml } fro
 import { prototypeHtml } from './prototype-artifact.ts'
 import { Workspace } from './workspace.ts'
 import { ProjectWorkspace } from './project.ts'
+import { ProjectDelivery } from './project-delivery.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
@@ -34,13 +35,16 @@ const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUD
 const browser = new BrowserWorker(process.env.NEXO_BROWSER_URL, process.env.NEXO_BROWSER_CA_PEM)
 const canvases = new Canvases(store)
 const workspaceBucket = process.env.NEXO_WORKSPACE_BUCKET
+const projectObjects = workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined
 const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WORKSPACE_ENDPOINT, process.env.NEXO_WORKSPACE_IMAGE),
-  workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined)
+  projectObjects)
+const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
+  ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
     return operate(browser, gemini, mission.id, mission.browserUrl!, mission.goal)
-  }, projectWorkspace)
+  }, projectWorkspace, projectDelivery)
 const missionTasks = new MissionTasks()
 async function schedule(m: Mission) {
   try { await missionTasks.enqueue(m) }
@@ -103,7 +107,39 @@ app.get('/v1/projects/:id/build', async (req, res) => {
   const mission = await store.read(id.parse(req.params.id))
   if (!mission?.projectBuild) throw new Problem(404, 'No hay una compilación del proyecto.')
   const { files, logs } = await projectWorkspace.read(mission)
-  res.set('Cache-Control', 'no-store').json({ ...mission.projectBuild, files, logs })
+  res.json({ ...mission.projectBuild, files, logs, preview: mission.projectPreview, release: mission.projectRelease })
+})
+app.get('/v1/projects/:id/screenshot', async (req, res) => {
+  await requireOwner(req, res)
+  const mission = await store.read(id.parse(req.params.id))
+  if (!mission || !projectDelivery) throw new Problem(404, 'No hay captura verificada.')
+  res.set('X-Content-Type-Options', 'nosniff').type('jpeg').send(await projectDelivery.screenshot(mission))
+})
+app.get('/v1/projects/:id/release', async (req, res) => {
+  await requireOwner(req, res)
+  const mission = await store.read(id.parse(req.params.id))
+  if (!mission || !projectDelivery) throw new Problem(404, 'No hay una versión privada activa.')
+  res.set(previewHeaders).attachment('nexo-proyecto-v' + mission.projectRelease?.active + '.html')
+    .send(await projectDelivery.releasedHtml(mission))
+})
+app.post('/v1/projects/:id/rollback', async (req, res) => {
+  await requireOwner(req, res)
+  const target = id.parse(req.params.id)
+  const { version, generation } = z.object({ version: z.number().int().positive(),
+    generation: z.string().regex(/^[1-9][0-9]{0,3}$/) }).strict().parse(req.body)
+  const mission = await store.read(target)
+  if (!mission || !projectDelivery || !terminal(mission)) throw new Problem(409, 'El proyecto no admite cambiar de versión ahora.')
+  if (mission.projectRelease?.generation !== generation) throw new Problem(409, 'La versión activa ha cambiado.')
+  await projectDelivery.release(mission, version)
+  const release = await store.change(target, current => {
+    if (!current || !terminal(current) || current.projectRelease?.generation !== generation) {
+      throw new Problem(409, 'La versión activa ha cambiado.')
+    }
+    current.projectRelease = mission.projectRelease
+    event(current, 'project.rollback', String(version))
+    return { value: current.projectRelease, mission: current }
+  })
+  res.json(release)
 })
 app.post('/v1/canvas/:id/generate', async (req, res) => {
   const key = id.parse(req.params.id)

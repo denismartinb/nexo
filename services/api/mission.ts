@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import type { Canvas } from './canvas.ts'
+import type { ProjectChecks } from './browser.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -17,7 +18,7 @@ export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; error?: string; retries?: number }
-export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; expiresAt: number }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; expiresAt: number; projectSha256?: string }
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string }
 export type Block = { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
@@ -32,6 +33,8 @@ export type Mission = {
   threadId?: string;
   project?: 'web';
   projectBuild?: { digest: string; at: number };
+  projectPreview?: { digest: string; sha256: string; checks: ProjectChecks; passed: number; at: number };
+  projectRelease?: { active: number; generation: string; revisions: { version: number; sha256: string; digest: string; checks: ProjectChecks }[] };
   canvas?: Canvas;
   block?: Block;
   activity?: Activity;

@@ -1,10 +1,11 @@
 variable "nexo_browser" {
   type = object({
-    image      = string
-    private_ip = string
-    tls_secret = string
-    hosts      = set(string)
-    forms      = optional(set(string), [])
+    image           = string
+    private_ip      = string
+    tls_secret      = string
+    hosts           = set(string)
+    forms           = optional(set(string), [])
+    project_preview = optional(bool, false)
   })
   default = null
 }
@@ -59,6 +60,17 @@ resource "kubernetes_network_policy_v1" "browser" {
       }
       ports { port = "443" }
     }
+    dynamic "egress" {
+      for_each = each.value.project_preview ? [1] : []
+      content {
+        to {
+          pod_selector {
+            match_labels = local.project_preview_label
+          }
+        }
+        ports { port = "8080" }
+      }
+    }
   }
 }
 
@@ -100,10 +112,11 @@ resource "kubernetes_deployment_v1" "browser" {
           }
           dynamic "env" {
             for_each = {
-              NEXO_BROWSER_CALLER = "nexo-api@mov-dev19.iam.gserviceaccount.com"
-              NEXO_BROWSER_TLS    = "/tls"
-              NEXO_BROWSER_HOSTS  = join(",", sort(tolist(each.value.hosts)))
-              NEXO_BROWSER_FORMS  = join(",", sort(tolist(each.value.forms)))
+              NEXO_BROWSER_CALLER  = "nexo-api@mov-dev19.iam.gserviceaccount.com"
+              NEXO_BROWSER_TLS     = "/tls"
+              NEXO_BROWSER_HOSTS   = join(",", sort(tolist(each.value.hosts)))
+              NEXO_BROWSER_FORMS   = join(",", sort(tolist(each.value.forms)))
+              NEXO_PROJECT_PREVIEW = tostring(each.value.project_preview)
             }
             content {
               name  = env.key

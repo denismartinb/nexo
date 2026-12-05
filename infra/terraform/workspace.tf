@@ -7,6 +7,11 @@ variable "nexo_workspace_image" {
   }
 }
 
+variable "nexo_project_delivery" {
+  type    = bool
+  default = false
+}
+
 resource "google_project_iam_member" "workspace_connect" {
   count   = var.nexo_workspace_image == null ? 0 : 1
   project = local.project
@@ -34,5 +39,6 @@ locals {
     NEXO_WORKSPACE_IMAGE    = var.nexo_workspace_image
     NEXO_WORKSPACE_ENDPOINT = google_container_cluster.autopilot.control_plane_endpoints_config[0].dns_endpoint_config[0].endpoint
     NEXO_WORKSPACE_BUCKET   = google_storage_bucket.artifacts.name
+    NEXO_PROJECT_DELIVERY   = tostring(var.nexo_project_delivery)
   }
 }

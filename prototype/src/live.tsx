@@ -386,7 +386,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
               </div>}
               {output !== 'Chat' && <div className="output-body stack">
                 {output === 'Entregables' && displayed.state === 'completed' && deliverable && <details open><summary>Resultado de la misión</summary><p className="live-text">{deliverable}</p></details>}
-                {!restricted && displayed.projectBuild ? <LiveProject key={displayed.projectBuild.digest} id={displayed.id} digest={displayed.projectBuild.digest} request={request} />
+                {!restricted && displayed.projectBuild ? <LiveProject key={displayed.projectBuild.digest} id={displayed.id} digest={displayed.projectBuild.digest} updated={displayed.events.length} request={request} />
                   : !restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} project={displayed.project === 'web'} />
                   : <p>{restricted ? 'El Lienzo requiere acceso de propietario.' : 'El Lienzo no está disponible.'}</p>}
               </div>}

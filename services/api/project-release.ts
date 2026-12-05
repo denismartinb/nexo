@@ -4,6 +4,7 @@ import { Problem } from './mission.ts'
 import { releaseInput, type GcsSiteObjects } from './site-release.ts'
 
 export const projectReleaseInput = releaseInput.extend({
+  bucket: z.string().regex(/^nexo-(?:sites|artifacts)-[a-z0-9-]{1,48}$/),
   html: z.string().min(1).max(350_000),
   approved: z.literal(true),
 }).strict()

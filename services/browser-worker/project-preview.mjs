@@ -23,9 +23,9 @@ export function previewInput(input) {
   }
 }
 
-export async function inspectProject(input) {
+export async function inspectProject(input, deployment = 'local') {
   const { html, checks, csp } = previewInput(input)
-  if (Object.values(networkInterfaces()).flat().some(address => !address.internal)) {
+  if (deployment !== 'restricted-pod' && Object.values(networkInterfaces()).flat().some(address => !address.internal)) {
     throw Error('El operador de proyecto requiere un entorno sin red.')
   }
   const browser = await chromium.launch({ chromiumSandbox: true, timeout: 10_000,

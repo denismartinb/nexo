@@ -5,6 +5,7 @@ import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
+import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import { ModelFormatError, type Model } from './model.ts'
@@ -45,13 +46,15 @@ export class Engine {
   private clock: () => number
   private visit?: (m: Mission) => Promise<string>
   private projectWorkspace?: ProjectWorkspace
+  private projectDelivery?: ProjectDelivery
   constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission) => Promise<string>,
-    projectWorkspace?: ProjectWorkspace) {
+    projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
     this.visit = visit
     this.projectWorkspace = projectWorkspace
+    this.projectDelivery = projectDelivery
   }
 
   async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
@@ -171,7 +174,12 @@ export class Engine {
       m.retrying = { attempt: count + 1, at: this.clock() + defer, message: reason, ...stepId }
       if (step && node) {
         step.retries = (step.retries ?? 0) + 1
-        if (step.retries === 2 && !['browser', 'authorize'].includes(node.tool)) {
+        if (node.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build) {
+          m.steps.build = { state: 'queued', error: reason, retries: step.retries }
+          delete m.projectBuild
+          delete m.projectPreview
+          this.publish(m, latest(m)!.nodes, 'Corregir React tras la prueba del navegador: ' + reason)
+        } else if (step.retries === 2 && !['browser', 'authorize', 'project-preview', 'project-release'].includes(node.tool)) {
           const revised = latest(m)!.nodes.map(item => item.id === node.id ? {
             ...item, instruction: item.instruction.slice(0, 460) +
               ' Enfoque alternativo: resuelve primero el núcleo con los datos disponibles y entrega una síntesis breve. Explicita las limitaciones.',
@@ -185,13 +193,23 @@ export class Engine {
     try {
     if (!latest(m)) {
       try {
-        const nodes = m.project === 'web' && this.projectWorkspace?.available ? checkedPlan([
+        const project = m.project === 'web' && this.projectWorkspace?.available
+        const publishPrivate = project && this.projectDelivery && model.projectRelease &&
+          z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(m.goal)).private
+        const nodes = project ? checkedPlan([
           { id: 'design', title: 'Diseñar la experiencia', instruction: 'Define la estructura visual, interacciones, criterios de aceptación y contenidos para una web de una página.',
             tool: 'draft', dependsOn: [], risks: [] },
           { id: 'build', title: 'Implementar, compilar y probar', instruction: 'Genera el código y ejecuta las pruebas en el sandbox.',
             tool: 'workspace', dependsOn: ['design'], risks: [] },
+          ...(this.projectDelivery ? [{ id: 'preview', title: 'Probar la vista en Chromium',
+            instruction: 'Comprueba el renderizado y las interacciones seguras sin red.', tool: 'project-preview', dependsOn: ['build'], risks: [] }] : []),
+          ...(publishPrivate ? [{ id: 'private-release', title: 'Activar el despliegue privado',
+            instruction: 'Con aprobación del titular, activa una versión privada y vuelve a probar el HTML almacenado.',
+            tool: 'project-release', dependsOn: ['preview'], risks: ['publication'] }] : []),
         ]) : checkedPlan(await model.plan(m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : '')))
-        if (nodes.some(node => node.tool === 'browser' || (node.tool === 'workspace' && m.project !== 'web'))) throw new Error('La herramienta requiere una solicitud explícita.')
+        if (!project && nodes.some(node => ['browser', 'workspace', 'project-preview', 'project-release'].includes(node.tool))) {
+          throw new Error('La herramienta requiere una solicitud explícita.')
+        }
         this.publish(m, nodes, 'Plan inicial')
       }
       catch (error) {
@@ -209,7 +227,8 @@ export class Engine {
       await Promise.all(ready.map(async node => {
         if (needsDecision(node) && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve')) {
           m.steps[node.id] = { state: 'waiting' }
-          m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, expiresAt: now + 86_400_000 })
+          m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, expiresAt: now + 86_400_000,
+            ...(node.tool === 'project-release' && m.projectPreview ? { projectSha256: m.projectPreview.sha256 } : {}) })
           event(m, 'decision.requested', node.id)
           return
         }
@@ -232,7 +251,13 @@ export class Engine {
                 : node.tool === 'workspace'
                   ? await (this.projectWorkspace?.build(m, model, inputs, progress(node.id), m.steps[node.id].error) ??
                     Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
-                  : await model.run(m.goal, safeNode, inputs, progress(node.id))
+                  : node.tool === 'project-preview'
+                    ? await (this.projectDelivery?.check(m, model) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
+                    : node.tool === 'project-release'
+                      ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
+                        d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
+                        : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
+                      : await model.run(m.goal, safeNode, inputs, progress(node.id))
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
           }
@@ -245,7 +270,10 @@ export class Engine {
       if (!ready.length && !m.block && m.verifiedVersion !== plan.version && plan.nodes.every(node => m.steps[node.id].state === 'done')) {
         try {
           const result = finalOutput(m)
-          const verdict = result ? z.object({ ok: z.boolean(), reason: z.string().trim().min(1).max(400) }).parse(
+          const verdict = plan.nodes.some(node => node.tool === 'project-preview') && m.projectPreview?.digest === m.projectBuild?.digest &&
+            !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
+            ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
+            : result ? z.object({ ok: z.boolean(), reason: z.string().trim().min(1).max(400) }).parse(
             await model.verify(m.goal, result),
           ) : { ok: false, reason: 'El plan no produjo un entregable.' }
           if (verdict.ok) {

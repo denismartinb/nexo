@@ -6,6 +6,8 @@ import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, normalizeModelPlan } from './model.ts'
 import { allowedOrigin } from './origin.ts'
+import { ProjectDelivery } from './project-delivery.ts'
+import { ProjectWorkspace } from './project.ts'
 import type { Store } from './store.ts'
 
 const node = (id: string, dependsOn: string[] = []): Node => ({
@@ -80,6 +82,55 @@ test('la planificación cambia a en marcha al tomar el lease, antes de recibir e
   plan.resolve([node('one')])
   await running
   assert.equal((await store.read(id))?.activity, undefined)
+})
+
+test('una misión web corrige el build tras un navegador rojo, espera aprobación y reprueba la revisión privada', async () => {
+  const { store, model, clock, advance } = fixture()
+  const stored = new Map<string, string>()
+  const objects = {
+    async put(path: string, data: string, _type: string, generation: string) {
+      assert.equal(generation, '0')
+      if (stored.has(path)) throw new Problem(409, 'Conflicto')
+      stored.set(path, data)
+      return '1'
+    },
+    async read(path: string) { return stored.get(path)! },
+  }
+  const files = { 'src/App.jsx': 'export default App', 'test/app.test.js': 'import "node:test"' }
+  const repairs: (string | undefined)[] = []
+  model.code = async (_goal, _design, repair) => { repairs.push(repair); return files }
+  model.projectRelease = async () => ({ private: true })
+  model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
+  model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({
+    ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>',
+  }) }, objects)
+  const inspected: string[] = []
+  const delivery = new ProjectDelivery(workspace, { inspectProject: async html => {
+    inspected.push(html)
+    return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0 } :
+      { ok: true, errors: 0, passed: 1, denied: 0, jpeg: '/9j/' }
+  } }, objects, 'nexo-artifacts-test')
+  const engine = new Engine(store, model, clock, undefined, workspace, delivery)
+  const { id } = await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })
+  for (let i = 0; i < 4; i++) await engine.work(id)
+  assert.equal((await store.read(id))?.steps.build.state, 'queued')
+  advance(5000)
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const waiting = (await store.read(id))!
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(waiting.projectRelease, undefined)
+  assert.equal(waiting.decisions[0].projectSha256, waiting.projectPreview?.sha256)
+  assert.match(repairs[1]!, /0\/1 comprobaciones/)
+  await engine.resolve(id, 'private-release', waiting.decisions[0].version, 'approve')
+  await engine.work(id)
+  await engine.work(id)
+  const complete = (await store.read(id))!
+  assert.equal(complete.state, 'completed')
+  assert.equal(complete.projectRelease?.active, 1)
+  assert.equal(inspected.length, 4)
+  assert.equal(inspected[2], inspected[3])
+  assert.equal(await delivery.releasedHtml(complete), inspected[3])
 })
 
 test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {
