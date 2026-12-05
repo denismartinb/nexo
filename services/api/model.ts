@@ -8,7 +8,7 @@ export interface Model {
   reply(goal: string, question: string, context: string[]): Promise<string>
 }
 
-const shape = 'Devuelve un array JSON de nodos con id (slug ASCII), title, instruction, tool, dependsOn (array de ids) y risks (array).'
+const shape = 'Devuelve un array JSON de nodos con id (slug ASCII breve, máximo 64 caracteres), title, instruction, tool, dependsOn (array de ids) y risks (array).'
 const tools = 'Herramientas: research (análisis sin fuentes externas), draft (borrador), review (validación), expand (descubrir y añadir un paso, máximo uno), authorize (pedir permiso; no ejecuta la acción externa). Riesgos: cost, publication, personal_data, irreversible. Los pasos sensibles deben declararlos.'
 
 export class Vertex implements Model {

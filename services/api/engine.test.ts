@@ -83,6 +83,10 @@ test('recupera un lease vencido sin repetir un paso ya confirmado', async () => 
 test('replantea receta, espera aprobación, valida la versión y resuelve una sola vez', async () => {
   const { store, model, clock } = fixture()
   const engine = new Engine(store, model, clock)
+  model.run = async (_, step, context) => {
+    if (step.id === 'final') assert.ok(context.includes('Resultado extra'), 'el resultado imprevisto forma parte del contexto final')
+    return 'Resultado ' + step.id
+  }
   const request = { goal: 'Resumen', recipe: 'review-brief', params: { topic: 'operación' } }
   const { id } = await engine.create('unique-mission-id', request)
   assert.equal((await engine.create('unique-mission-id', request)).id, id)
@@ -118,6 +122,11 @@ test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', 
   assert.throws(() => checkedPlan([node('one', ['two']), node('two', ['one'])]))
   assert.throws(() => checkedPlan([node('one', ['missing'])]))
   assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
+})
+
+test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {
+  const key = 'analizar-criterios-priorizacion'
+  assert.equal(checkedPlan([node(key), node('final', [key])])[1].dependsOn[0], key)
 })
 
 test('acepta la web local detrás del proxy Cloud Run y rechaza peticiones de otro origen', () => {

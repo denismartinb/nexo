@@ -4,7 +4,7 @@ import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
-import { Problem, summary } from './mission.ts'
+import { Problem, stepIdPattern, summary } from './mission.ts'
 import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
@@ -15,7 +15,7 @@ const engine = new Engine(store, new Vertex(project))
 const app = express()
 app.disable('x-powered-by')
 const id = z.string().regex(/^[a-f0-9]{64}$/)
-const decisionId = z.string().regex(/^[a-f0-9]{64}\.[a-z][a-z0-9-]{0,29}$/)
+const decisionId = z.string().regex(new RegExp('^[a-f0-9]{64}\\.' + stepIdPattern + '$'))
 const input = z.object({
   goal: z.string().trim().min(1).max(900),
   recipe: z.literal('review-brief').optional(),

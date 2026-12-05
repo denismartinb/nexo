@@ -2,7 +2,8 @@ import { z } from 'zod'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
 export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize'])
-const id = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/)
+export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
+const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
   id,
   title: z.string().trim().min(1).max(120),

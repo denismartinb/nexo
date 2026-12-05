@@ -10,6 +10,18 @@ const revision = z.object({ reason: z.string().trim().min(1).max(500), node: nod
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const fail = { state: 'failed', output: 'No se pudo completar el paso.' } as const
 
+function stepInputs(m: Mission, node: Node) {
+  const nodes = new Map(latest(m)!.nodes.map(step => [step.id, step]))
+  const visited = new Set<string>()
+  function visit(id: string) {
+    if (visited.has(id)) return
+    for (const predecessor of nodes.get(id)!.dependsOn) visit(predecessor)
+    visited.add(id)
+  }
+  for (const id of node.dependsOn) visit(id)
+  return [...visited].flatMap(id => m.steps[id].output ? [m.steps[id].output!.slice(0, 1500)] : [])
+}
+
 export class Engine {
   private store: Store
   private model: Model
@@ -98,7 +110,7 @@ export class Engine {
           event(m, 'decision.requested', node.id)
           return
         }
-        const inputs = node.dependsOn.map(dep => m.steps[dep].output ?? '').filter(Boolean)
+        const inputs = stepInputs(m, node)
         try {
           if (node.tool === 'expand') {
             const { reason, node: extra } = revision.parse(await this.model.expand(m.goal, node, inputs))
