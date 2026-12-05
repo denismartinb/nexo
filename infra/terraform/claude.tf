@@ -12,9 +12,14 @@ variable "nexo_enable_claude_codes" {
   default = false
 }
 
-variable "nexo_owner_iap_audience" {
-  type    = string
-  default = ""
+locals {
+  claude_env = var.nexo_claude_url == null ? {} : {
+    NEXO_CLAUDE_URL                    = var.nexo_claude_url
+    NEXO_CLAUDE_CA_PEM                 = var.nexo_claude_ca_pem
+    NEXO_CLAUDE_AUDIENCE               = "nexo-claude-worker"
+    NEXO_ENABLE_CLAUDE_CODES           = tostring(var.nexo_enable_claude_codes)
+    NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS = tostring(var.nexo_claude_monthly_fallback_cents)
+  }
 }
 
 variable "nexo_claude_ca_pem" {
