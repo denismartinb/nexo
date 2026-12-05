@@ -26,7 +26,7 @@ async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<P
     while (true) {
       try {
         const part = chunk.parse(await ask({ ...request, prefix, maxChars }, signal))
-        if (part.code.length > maxChars || Buffer.byteLength(JSON.stringify(prefix + part.code)) > maxFileBytes ||
+        if ((!part.done && part.code.length > maxChars) || Buffer.byteLength(JSON.stringify(prefix + part.code)) > maxFileBytes ||
           (!part.done && (!part.code.trim() || !part.code.endsWith('\n')))) {
           throw new ModelFormatError('El fragmento de código no respeta el límite o la continuación.')
         }
