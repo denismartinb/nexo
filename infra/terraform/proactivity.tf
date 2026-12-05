@@ -5,9 +5,10 @@ data "google_project" "nexo" {
 locals {
   automation_service_url = "https://nexo-callbacks-${data.google_project.nexo.number}.${local.region}.run.app"
   legacy_task_audience   = "https://nexo-api-${data.google_project.nexo.number}.${local.region}.run.app"
+  automation_queue_name  = "nexo-automations"
   automation_env = {
     NEXO_SERVICE_URL   = local.automation_service_url
-    NEXO_TASK_QUEUE    = "projects/${local.project}/locations/${local.region}/queues/${google_cloud_tasks_queue.automations.name}"
+    NEXO_TASK_QUEUE    = "projects/${local.project}/locations/${local.region}/queues/${local.automation_queue_name}"
     NEXO_TASK_INVOKER  = google_service_account.automation.email
     NEXO_WEBHOOK_TOPIC = google_pubsub_topic.automation_events.id
   }
@@ -43,7 +44,7 @@ resource "google_secret_manager_secret_iam_member" "email_sender" {
 }
 
 resource "google_cloud_tasks_queue" "automations" {
-  name     = "nexo-automations"
+  name     = local.automation_queue_name
   location = local.region
   rate_limits {
     max_dispatches_per_second = 2
@@ -55,7 +56,18 @@ resource "google_cloud_tasks_queue" "automations" {
     min_backoff        = "5s"
     max_backoff        = "60s"
   }
-  depends_on = [google_project_service.cloud_tasks]
+  http_target {
+    uri_override {
+      host                      = trimprefix(local.automation_service_url, "https://")
+      scheme                    = "HTTPS"
+      uri_override_enforce_mode = "ALWAYS"
+    }
+    oidc_token {
+      service_account_email = google_service_account.automation.email
+      audience              = local.automation_service_url
+    }
+  }
+  depends_on = [google_project_service.cloud_tasks, google_cloud_run_v2_service_iam_member.callbacks_invoker]
 }
 
 resource "google_service_account" "automation" {
