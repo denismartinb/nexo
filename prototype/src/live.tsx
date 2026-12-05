@@ -12,7 +12,7 @@ import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveSetup } from './live-setup'
 import { LiveConversation, readConversation } from './live-conversation'
-import type { Thread, ThreadItem } from './live-conversation'
+import type { Answer, Thread, ThreadItem } from './live-conversation'
 import { TemplateList, WebChannel } from './welcome'
 import { mergeSnapshot } from './live-sync'
 import { outputs } from './mission-plan'
@@ -80,6 +80,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [threads, setThreads] = useState<ThreadItem[]>([])
   const [preview, setPreview] = useState('')
   const [responding, setResponding] = useState(false)
+  const [draftingArtifact, setDraftingArtifact] = useState(false)
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
@@ -222,9 +223,11 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         body: JSON.stringify({ text, ...conversationOptions() }) })
       await readConversation(res, (event, data) => {
         if (event === 'delta' && typeof data === 'string') setPreview(text => text + data)
+        if (event === 'artifact.pending') setDraftingArtifact(true)
         if (event === 'answer') {
-          const answer = data as { text: string; sources: { title: string; url: string }[] }
-          setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', ...answer }] }))
+          const answer = data as Answer
+          setThread(current => current && ({ ...current, messages: [...current.messages, { role: 'assistant', ...answer }],
+            ...(answer.artifact ? { artifacts: [...(current.artifacts ?? []), answer.artifact], activeArtifact: answer.artifact.version } : {}) }))
         }
         if (event === 'mission') {
           const mission = data as Mission
@@ -234,7 +237,11 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         if (event === 'error') setError(String(data))
       })
     } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo responder.') }
-    finally { setResponding(false); setPreview('') }
+    finally { setResponding(false); setPreview(''); setDraftingArtifact(false) }
+  }
+  function restoreArtifact(version: number) {
+    if (!thread) return
+    void perform(async () => setThread(await post<Thread>('threads/' + thread.id + '/artifacts/restore', { version })))
   }
   function convert() {
     if (!thread) return
@@ -278,7 +285,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
           </HomeAgenda>
           <section className="surface dashboard-main">
             <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
-            {thread && <LiveConversation thread={thread} preview={preview} busy={responding || busy} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} />}
+            {thread && <LiveConversation key={thread.id} thread={thread} preview={preview} busy={responding || busy} draftingArtifact={draftingArtifact} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} restoreArtifact={restoreArtifact} />}
             <form className="composer" onSubmit={launch} hidden={!!thread}>
               <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
               <motion.div layout="size" transition={layoutSpring} className="quick-entry textured"><Plus size={23} strokeWidth={1.5} aria-hidden="true" /><textarea id="goal" rows={1} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} onKeyDown={event => {

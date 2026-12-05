@@ -287,6 +287,20 @@ app.get('/v1/threads/:id', async (req, res) => {
   if (!thread) throw new Problem(404, 'Conversación inexistente.')
   res.json({ ...thread, active: undefined })
 })
+app.get('/v1/threads/:id/artifacts/:version/:operation', async (req, res, next) => {
+  const operation = req.params.operation
+  if (operation !== 'preview' && operation !== 'download') return next()
+  const version = z.coerce.number().int().min(1).max(12).parse(req.params.version)
+  const artifact = await threads.readArtifact(threadId.parse(req.params.id), version)
+  if (!artifact) throw new Problem(404, 'Versión inexistente.')
+  if (operation === 'download') res.attachment('nexo-artefacto-v' + version + '.html')
+  res.set(previewHeaders).type('html').send(previewHtml(artifact))
+})
+app.post('/v1/threads/:id/artifacts/restore', async (req, res) => {
+  const { version } = z.object({ version: z.number().int().min(1).max(12) }).strict().parse(req.body)
+  const thread = await threads.restoreArtifact(threadId.parse(req.params.id), version)
+  res.json({ ...thread, active: undefined })
+})
 app.post('/v1/threads/:id/mission', async (req, res) => {
   const key = threadId.parse(req.params.id)
   const { provider, fallbackCents } = z.object({ provider: conversationProvider, fallbackCents: z.number().int().min(10).max(10000).optional() }).strict().parse(req.body)
@@ -312,21 +326,22 @@ app.post('/v1/threads/:id/messages', async (req, res) => {
   if (res.destroyed) disconnect.abort()
   const signal = AbortSignal.any([disconnect.signal, AbortSignal.timeout(334_000)])
   const send = (event: string, data: unknown) => { if (!res.destroyed) emit(res, event, data) }
-  const stream = conversationOutput(delta => send('delta', delta))
+  const stream = conversationOutput(delta => send('delta', delta), () => send('artifact.pending', true))
   const heartbeat = setInterval(() => { if (!res.destroyed) res.write(': keepalive\n\n') }, 8000)
   try {
     const response = provider === 'claude'
       ? { text: await claude.ask(conversationInstruction, { messages }, false, stream.push, true, signal), sources: [] }
       : await gemini.converse(conversationInstruction, messages, stream.push, signal)
-    const { escalate, answer } = stream.finish(response.text)
+    const { escalate, answer, chart, artifact } = stream.finish(response.text)
     if (escalate && !signal.aborted) {
       const mission = await threadMission(key, turn, text, provider, fallbackCents)
       await threads.finish(key, token, { role: 'assistant', text: 'Misión creada.', missionId: mission.id })
       send('mission', summary(mission))
     } else {
       if (!answer || signal.aborted) throw new Problem(502, 'No se completó la respuesta.')
-      await threads.finish(key, token, { role: 'assistant', text: answer, ...(response.sources.length ? { sources: response.sources } : {}) })
-      send('answer', { text: answer, sources: response.sources })
+      const result = { text: answer, ...(chart ? { chart } : {}), ...(response.sources.length ? { sources: response.sources } : {}) }
+      const thread = await threads.finish(key, token, { role: 'assistant', ...result }, artifact)
+      send('answer', thread.messages.at(-1))
     }
   } catch (error) {
     const message = error instanceof Problem ? error.message : 'No se pudo completar la respuesta.'

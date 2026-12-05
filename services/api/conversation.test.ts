@@ -23,6 +23,33 @@ test('escala solo ante la marca completa, sin crear una misión a partir de una 
   assert.equal(output.finish('La palabra MISION').escalate, false)
 })
 
+test('separa el gráfico validado del texto incluso si la marca llega fragmentada', () => {
+  const chart = { title: 'Incidencias', points: [{ label: 'A', value: 0 }, { label: 'B', value: 12 }] }
+  const deltas: string[] = []
+  const output = conversationOutput(delta => deltas.push(delta))
+  const json = JSON.stringify(chart)
+  for (const delta of ['CHAT\nDatos', '\nNEXO_', 'CHART\n', json]) output.push(delta)
+  assert.deepEqual(deltas, ['Datos'])
+  assert.deepEqual(output.finish('CHAT\nDatos\nNEXO_CHART\n' + json), { escalate: false, answer: 'Datos', chart })
+  assert.deepEqual(output.finish('CHAT\nDatos\nNEXO_CHART\n{"points":[]}'), { escalate: false, answer: 'Datos' })
+})
+
+test('anuncia el Lienzo mientras genera, valida el artefacto y no transmite su JSON', () => {
+  const artifact = { title: 'Diseño', sections: [{ title: 'Portada', body: 'Ideas para la portada.' }] }
+  const seen: string[] = []
+  const output = conversationOutput(delta => seen.push(delta), () => seen.push('Lienzo'))
+  const text = 'CHAT\nPropuesta\nNEXO_ARTIFACT\n' + JSON.stringify(artifact)
+  output.push(text.slice(0, 20))
+  output.push(text.slice(20))
+  assert.deepEqual(seen, ['Propuesta', 'Lienzo'])
+  assert.deepEqual(output.finish(text), { escalate: false, answer: 'Propuesta', artifact })
+  assert.deepEqual(output.finish('CHAT\nPropuesta\nNEXO_ARTIFACT\n{"html":"<script>x</script>"}'), { escalate: false, answer: 'Propuesta' })
+  const direct = conversationOutput(() => assert.fail('No transmite JSON sin introducción'))
+  direct.push('CHAT\nNEXO_ART')
+  direct.push('IFACT\n' + JSON.stringify(artifact))
+  assert.deepEqual(direct.finish('CHAT\nNEXO_ARTIFACT\n' + JSON.stringify(artifact)), { escalate: false, answer: 'He preparado un artefacto.', artifact })
+})
+
 test('acepta JSON envuelto por Markdown y diagnostica JSON incompleto', () => {
   assert.deepEqual(parseModelJson('\x60\x60\x60json\n{"ok":true}\n\x60\x60\x60'), { ok: true })
   assert.throws(() => parseModelJson('{"ok":'), ModelFormatError)
