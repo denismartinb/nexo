@@ -5,3 +5,7 @@ export function allowedEntrypoint(mode: string | undefined, path: string) {
   if (mode === 'web') return !/^\/(internal|hooks)(?:\/|$)/i.test(path)
   return false
 }
+
+export function requiresWebOwner(mode: string | undefined) {
+  return mode === 'web'
+}

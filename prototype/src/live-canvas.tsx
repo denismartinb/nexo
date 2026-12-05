@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-type Revision = { version: number; digest: string; author: string; createdAt: number; title: string }
+type Revision = { version: number; digest: string; author: string; createdAt: number; title: string; checkedAt?: number }
 type Approval = { id: string; version: number; digest: string; expiresAt: number; result?: 'approve' | 'reject' }
 type Canvas = { revisions: Revision[]; approvals: Approval[]; active?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
@@ -41,8 +41,10 @@ export function LiveCanvas({ id, request, post }: { id: string; request: Request
         {canvas?.revisions.map(item => <option value={item.version} key={item.version}>v{item.version} · {item.title}</option>)}
       </select></label>
       <small>{chosen.author} · SHA-256 {chosen.digest.slice(0, 12)}</small>
+      {chosen.checkedAt && <p role="status">Página verificada en el navegador aislado.</p>}
       <iframe title={'Vista privada v' + chosen.version} src={preview + chosen.version} sandbox="" style={{ width: '100%', minHeight: 280, border: 0 }} />
       <a className="button secondary" href={preview + chosen.version} target="_blank" rel="noreferrer">Ampliar vista privada</a>
+      <a className="button secondary" href={'/v1/' + path + '/download/' + chosen.version}>Descargar HTML</a>
       {canvas?.active !== chosen.version && <button className="button secondary" disabled={busy}
         onClick={() => void act('/request', { version: chosen.version })}>Pedir aprobación para activar v{chosen.version} en privado</button>}
     </>}

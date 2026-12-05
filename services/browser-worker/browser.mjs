@@ -5,6 +5,7 @@ import { allowed, fetchPage, Rejected } from './network.mjs'
 
 function compact(value, max = 250) { return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max) }
 const fieldsSelector = 'input:not([type=hidden]):not([type=password]):not([type=file]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button]):not([type=image]):not([type=reset]), textarea'
+const previewUrl = 'https://preview.nexo.invalid/'
 
 export class BrowserSessions {
   #sessions = new Map()
@@ -16,8 +17,18 @@ export class BrowserSessions {
     if (!session) throw new Rejected(404, 'Sesión de navegador inexistente o caducada.')
     return session
   }
-  async create(id, target) {
-    const url = allowed(target, this.hosts)
+  async inspect(html) {
+    const id = randomUUID()
+    try {
+      const view = await this.create(id, previewUrl, html)
+      if (!view.jpeg || !view.title || !view.text || view.fields.length || view.forms.length) {
+        throw new Rejected(422, 'El entregable no se pudo verificar como página estática.')
+      }
+      return { title: view.title }
+    } finally { await this.close(id) }
+  }
+  async create(id, target, html) {
+    const url = html === undefined ? allowed(target, this.hosts) : new URL(previewUrl)
     if (this.#sessions.has(id)) return this.get(id).view
     if (this.#sessions.size >= 3) throw new Rejected(503, 'Navegadores ocupados.')
     const session = { id, busy: true, phase: 'agent', revision: 0, expiresAt: Date.now() + this.ttl, remaining: 50 }
@@ -35,6 +46,11 @@ export class BrowserSessions {
       await session.ctx.route('**/*', async route => {
         try {
           const req = route.request()
+          if (html !== undefined) {
+            if (req.method() !== 'GET' || req.url() !== previewUrl || !req.isNavigationRequest()) return await route.abort()
+            return await route.fulfill({ body: html, contentType: 'text/html; charset=utf-8',
+              headers: { 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'" } })
+          }
           if (!['GET', 'HEAD'].includes(req.method()) || session.remaining-- <= 0) return await route.abort()
           const address = allowed(req.url(), this.hosts)
           if (address.search && req.isNavigationRequest()) return await route.abort()

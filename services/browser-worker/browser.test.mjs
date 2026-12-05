@@ -13,6 +13,18 @@ test('solo acepta hosts autorizados y direcciones IPv4 públicas', () => {
   assert.equal(publicIp('8.8.8.8'), true)
 })
 
+test('el operador lee el entregable privado en Chromium sin consultar la red ni aceptar formularios', async () => {
+  const network = []
+  const sessions = new BrowserSessions({
+    sandbox: false, hosts: new Set(['example.com']),
+    fetcher: async (...args) => { network.push(args); throw Error('No se esperaba una petición de red.') },
+  })
+  assert.deepEqual(await sessions.inspect('<title>Guía privada</title><main><h1>Lista de pasos</h1><img src="https://example.com/"></main>'),
+    { title: 'Guía privada' })
+  await assert.rejects(sessions.inspect('<title>Formulario</title><form><label>Nombre <input name="name"></label></form>'), { status: 422 })
+  assert.deepEqual(network, [])
+})
+
 test('Chromium separa sesiones; la toma de control bloquea al agente y ningún POST sale antes de aprobar', async () => {
   const network = []
   const sessions = new BrowserSessions({

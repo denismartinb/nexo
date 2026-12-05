@@ -14,12 +14,12 @@ const caller = process.env.NEXO_BROWSER_CALLER
 const audience = 'nexo-browser-worker'
 if (!preview && (!caller || !process.env.NEXO_BROWSER_TLS)) throw Error('Identidad y TLS son obligatorios.')
 
-async function body(req) {
+async function body(req, limit = 4096) {
   if (req.headers['content-type'] !== 'application/json') throw new Rejected(415, 'Se requiere JSON.')
   let data = ''
   for await (const part of req) {
     data += part
-    if (Buffer.byteLength(data) > 4096) throw new Rejected(413, 'Solicitud demasiado grande.')
+    if (Buffer.byteLength(data) > limit) throw new Rejected(413, 'Solicitud demasiado grande.')
   }
   try { return JSON.parse(data) } catch { throw new Rejected(400, 'Solicitud no válida.') }
 }
@@ -48,6 +48,11 @@ async function handle(req, res) {
       const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
       const identity = bearer ? await oauth.verifyIdToken({ idToken: bearer, audience }).then(token => token.getPayload()).catch(() => null) : null
       if (identity?.email !== caller || identity?.email_verified !== true) throw new Rejected(401, 'Identidad no autorizada.')
+    }
+    if (req.method === 'POST' && req.url === '/inspect') {
+      const { html } = await body(req, 96_000) ?? {}
+      if (typeof html !== 'string' || !html || Buffer.byteLength(html) > 90_000) throw new Rejected(400, 'Entregable no válido.')
+      return send(res, 200, await sessions.inspect(html))
     }
     const parts = /^\/sessions\/([a-f0-9]{64})(?:\/(action))?$/.exec(req.url ?? '')
     if (!parts) throw new Rejected(404, 'Ruta inexistente.')

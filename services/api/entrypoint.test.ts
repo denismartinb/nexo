@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allowedEntrypoint } from './entrypoint.ts'
+import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 
 test('la entrada IAM sirve únicamente callbacks y webhooks firmados', () => {
   for (const path of ['/internal/tick', '/internal/automation/tick', '/internal/automation/pubsub', '/internal/automation/task', '/hooks/v1/id']) {
@@ -12,4 +12,10 @@ test('la entrada IAM sirve únicamente callbacks y webhooks firmados', () => {
     assert.equal(allowedEntrypoint('callbacks', path), false)
   }
   assert.equal(allowedEntrypoint('misconfigured', '/v1/health'), false)
+})
+
+test('la web exige al titular sin cambiar la autenticación IAM de los callbacks', () => {
+  assert.equal(requiresWebOwner('web'), true)
+  assert.equal(requiresWebOwner('callbacks'), false)
+  assert.equal(requiresWebOwner('migration'), false)
 })

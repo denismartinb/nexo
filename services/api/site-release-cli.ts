@@ -1,0 +1,18 @@
+import { Canvases } from './canvas.ts'
+import { Problem } from './mission.ts'
+import { GcsSiteObjects, releaseInput, releaseSite } from './site-release.ts'
+import { FirestoreStore } from './store.ts'
+
+try {
+  const [mission, version, bucket, sha256, previousGeneration, extra] = process.argv.slice(2)
+  if (extra !== undefined || !previousGeneration) throw new Error()
+  const input = releaseInput.parse({ mission, version, bucket, sha256, previousGeneration })
+  const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
+  if (project !== 'mov-dev19' || bucket !== 'nexo-sites-mov-dev19') throw new Problem(403, 'Destino no autorizado.')
+  const result = await releaseSite(process.env.NEXO_ENABLE_SITE_RELEASE === 'true', input,
+    new Canvases(new FirestoreStore(project)), target => new GcsSiteObjects(target))
+  console.log(JSON.stringify(result))
+} catch (error) {
+  console.error(error instanceof Problem ? error.message : 'No se pudo confirmar la publicación. Usa misión, versión, bucket, SHA-256 HTML y generación anterior.')
+  process.exitCode = 1
+}

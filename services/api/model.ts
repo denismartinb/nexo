@@ -28,10 +28,11 @@ export abstract class PromptModel implements Model {
 }
 
 export class Vertex extends PromptModel {
-  private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
+  private auth: GoogleAuth
   private url: string
-  constructor(project: string) {
+  constructor(project: string, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })) {
     super()
+    this.auth = auth
     this.url = `https://europe-west1-aiplatform.googleapis.com/v1/projects/${project}/locations/europe-west1/publishers/google/models/gemini-2.5-flash:generateContent`
   }
   async ask(instruction: string, input: unknown, json = false, jpeg?: string) {

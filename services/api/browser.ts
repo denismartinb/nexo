@@ -34,7 +34,7 @@ export class BrowserWorker {
   private auth?: Promise<IdTokenClient>
   constructor(url?: string, root?: string) { this.url = url; this.root = root }
   get available() { return !!this.url }
-  private async call(path: string, data?: unknown) {
+  private async call(path: string, data?: unknown): Promise<unknown> {
     if (!this.url) throw new Problem(503, 'Operador de navegador no configurado.')
     const address = new URL(path, this.url)
     if (address.protocol !== 'https:') throw new Error('El operador requiere HTTPS.')
@@ -58,12 +58,13 @@ export class BrowserWorker {
       req.end(payload)
     }).catch(() => { throw new Problem(503, 'Operador no disponible.') })
     if (status !== 200) throw new Problem(status, 'El operador no completó la acción.')
-    return view.parse(JSON.parse(response))
+    return JSON.parse(response)
   }
-  snapshot(id: string) { return this.call('/sessions/' + id) }
-  open(id: string, url: string) { return this.call('/sessions/' + id, { url }) }
+  async snapshot(id: string) { return view.parse(await this.call('/sessions/' + id)) }
+  async open(id: string, url: string) { return view.parse(await this.call('/sessions/' + id, { url })) }
+  async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
   action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
-    return this.call('/sessions/' + id + '/action', { actor, action })
+    return this.call('/sessions/' + id + '/action', { actor, action }).then(value => view.parse(value))
   }
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Canvases, previewHeaders, previewHtml } from './canvas.ts'
+import { Canvases, htmlDigest, previewHeaders, previewHtml } from './canvas.ts'
 import type { Mission } from './mission.ts'
 import type { Store } from './store.ts'
 
@@ -31,6 +31,7 @@ test('versiones inmutables, aprobación de destino privado y vuelta a una versi�
   assert.equal(approvals[0].digest, revisions[1].digest)
   assert.equal((await canvases.read('m')).active, undefined)
   assert.equal((await canvases.resolve('m', approvals[0].id, 'approve')).active, 2)
+  assert.equal((await canvases.read('m')).approvals[0].resolvedAt, 0)
   await assert.rejects(canvases.resolve('m', approvals[0].id, 'approve'), { status: 409 })
   const rollback = (await canvases.request('m', 1)).approvals.at(-1)!
   const rolled = await canvases.resolve('m', rollback.id, 'approve')
@@ -50,4 +51,12 @@ test('el rechazo o la caducidad no cambian el activo y la vista no interpreta el
   assert.match(previewHeaders['Content-Security-Policy'], /default-src 'none'/)
   assert.match(previewHtml(draft), /&lt;script&gt;/)
   assert.doesNotMatch(previewHtml(draft), /<script|<img/)
+})
+
+test('una revisión verificada conserva la huella del HTML que recibió el operador', async () => {
+  const { canvases } = fixture()
+  const content = { title: 'Guía', sections: [{ title: 'Paso', body: 'Comprueba los resultados.' }] }
+  const { revisions: [revision] } = await canvases.save('m', content, 'Gemini', 42)
+  assert.equal(revision.checkedAt, 42)
+  assert.equal(revision.htmlDigest, htmlDigest(previewHtml(revision)))
 })
