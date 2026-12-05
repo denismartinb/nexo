@@ -1,0 +1,117 @@
+import { useState } from 'react'
+import type { FormEvent } from 'react'
+
+type Trigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } |
+  { kind: 'monitor'; everyMinutes: number; url: string; format: 'json' | 'html'; path: string; expected: string }
+type Action = { kind: 'mission'; goal: string } | { kind: 'notice'; text: string; email?: string }
+export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; trigger: Trigger; action: Action }
+type Run = { id: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
+  delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
+export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[] }
+type Mutate = <T>(path: string, data: unknown) => Promise<T>
+
+const triggers = { schedule: 'Horario', webhook: 'Webhook', monitor: 'Monitor' }
+const status = { dispatching: 'En curso', fired: 'Disparada', ignored: 'Sin novedad', failed: 'Error de comprobación' }
+const delivery = { pending: 'Pendiente', rejected: 'Rechazado', sending: 'En proceso', 'dry-run': 'Simulado', sent: 'Enviado', uncertain: 'Envío no confirmado' }
+const at = (ms: number) => new Date(ms).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
+
+export function LiveAgenda({ agenda, busy, attention = false, open, resolve }: {
+  agenda: Agenda; busy: boolean; attention?: boolean; open(id: string): void; resolve(id: string, choice: 'approve' | 'reject'): void;
+}) {
+  const recent = attention ? agenda.pendingEmail : agenda.recent
+  return <div className="stack">
+    {!attention && <section className="surface stack"><h2>Próximas ejecuciones</h2>
+      {agenda.next.length === 0 && <p>No hay ejecuciones programadas.</p>}
+      {agenda.next.map(rule => <div className="panel live-step" key={rule.id}>
+        <div className="card-top"><strong>{rule.title}</strong><span className="badge">{triggers[rule.trigger.kind]}</span></div>
+        <time dateTime={new Date(rule.nextAt!).toISOString()}>{at(rule.nextAt!)}</time>
+      </div>)}
+    </section>}
+    {(recent.length > 0 || !attention) && <section className="surface stack"><h2>{attention ? 'Correo por aprobar' : 'Actividad reciente'}</h2>
+      {!recent.length && <p>Todavía no hay actividad.</p>}
+      {recent.map(run => <article className="panel live-step" key={run.id}>
+        <div className="card-top"><h3>{run.title}</h3><span className="badge">{status[run.state]}</span></div>
+        <time dateTime={new Date(run.at).toISOString()}>{at(run.at)}</time>
+        {run.notice && <p className="live-text">{run.notice}</p>}
+        {run.missionId && <button className="button secondary compact" onClick={() => open(run.missionId!)}>Abrir misión</button>}
+        {run.delivery && <p>Correo a <strong>{run.delivery.to}</strong> · {delivery[run.delivery.state]}</p>}
+        {run.delivery?.state === 'pending' && <div className="card-top">
+          <button className="button primary" disabled={busy} onClick={() => resolve(run.id, 'approve')}>Aprobar correo</button>
+          <button className="button secondary" disabled={busy} onClick={() => resolve(run.id, 'reject')}>Rechazar</button>
+        </div>}
+      </article>)}
+    </section>}
+  </div>
+}
+
+export function LiveAutomations({ rules, post, perform, busy }: {
+  rules: Rule[]; post: Mutate; perform(action: () => Promise<void>): void; busy: boolean;
+}) {
+  const [editing, edit] = useState<Rule | undefined>()
+  const [nonce, increment] = useState(0)
+  const [trigger, chooseTrigger] = useState<Trigger['kind']>('schedule')
+  const [action, chooseAction] = useState<Action['kind']>('mission')
+  const [format, chooseFormat] = useState<'json' | 'html'>('json')
+  const [secret, setSecret] = useState<{ id: string; key: string }>()
+  function reset(rule?: Rule) {
+    edit(rule); increment(n => n + 1)
+    chooseTrigger(rule?.trigger.kind ?? 'schedule'); chooseAction(rule?.action.kind ?? 'mission')
+    chooseFormat(rule?.trigger.kind === 'monitor' ? rule.trigger.format : 'json')
+  }
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const text = (field: string) => String(data.get(field) ?? '').trim()
+    const everyMinutes = Number(data.get('interval'))
+    const source: Trigger = trigger === 'monitor' ? { kind: trigger, everyMinutes, url: text('url'), format, path: text('path'), expected: text('expected') }
+      : trigger === 'schedule' ? { kind: trigger, everyMinutes } : { kind: trigger }
+    const target: Action = action === 'mission' ? { kind: action, goal: text('goal') }
+      : { kind: action, text: text('notice'), ...(text('email') ? { email: text('email') } : {}) }
+    perform(async () => {
+      const result = await post<{ rule: Rule; signingKey?: string }>(editing ? 'automations/' + editing.id + '/edit' : 'automations',
+        { title: text('title'), trigger: source, action: target })
+      if (result.signingKey) setSecret({ id: result.rule.id, key: result.signingKey })
+      reset()
+    })
+  }
+  const current = editing?.trigger
+  const outcome = editing?.action
+  return <div className="stack">
+    {secret && <section className="surface stack">
+      <h2>Guarda el secreto del webhook</h2><p>Solo se muestra ahora. El endpoint exige autenticación de Google además de la firma.</p>
+      <p className="live-text"><code>/hooks/v1/{secret.id}</code></p>
+      <p className="live-text"><code>{secret.key}</code></p><button type="button" className="button secondary" onClick={() => setSecret(undefined)}>Ocultar secreto</button>
+    </section>}
+    <form key={nonce} className="surface form-stack" onSubmit={save}>
+      <h2>{editing ? 'Editar automatización' : 'Nueva automatización'}</h2>
+      <label>Nombre<input name="title" maxLength={100} defaultValue={editing?.title} required /></label>
+      <label>Disparador<select value={trigger} onChange={e => chooseTrigger(e.target.value as Trigger['kind'])}>
+        {Object.entries(triggers).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      {trigger !== 'webhook' && <label>Intervalo en minutos<input type="number" name="interval" min={1} max={10080} defaultValue={current && 'everyMinutes' in current ? current.everyMinutes : 15} required /></label>}
+      {trigger === 'monitor' && <>
+        <label>URL HTTPS pública<input type="url" name="url" defaultValue={current?.kind === 'monitor' ? current.url : ''} maxLength={500} required /></label>
+        <label>Formato<select value={format} onChange={e => chooseFormat(e.target.value as 'json' | 'html')}><option>json</option><option>html</option></select></label>
+        {format === 'json' && <label>Ruta JSON (opcional)<input name="path" placeholder="status.ready" maxLength={120} defaultValue={current?.kind === 'monitor' ? current.path : ''} /></label>}
+        <label>{format === 'json' ? 'Valor esperado' : 'Texto que debe contener'}<input name="expected" maxLength={240} defaultValue={current?.kind === 'monitor' ? current.expected : ''} required /></label>
+        <small>El monitor dispara al detectar que se cumple la condición, no en cada comprobación.</small>
+      </>}
+      <label>Al disparar<select value={action} onChange={e => chooseAction(e.target.value as Action['kind'])}><option value="mission">Crear misión</option><option value="notice">Crear aviso</option></select></label>
+      {action === 'mission'
+        ? <label>Objetivo<textarea name="goal" maxLength={900} defaultValue={outcome?.kind === 'mission' ? outcome.goal : ''} required /></label>
+        : <><label>Aviso<textarea name="notice" maxLength={900} defaultValue={outcome?.kind === 'notice' ? outcome.text : ''} required /></label>
+          <label>Correo opcional; requiere aprobación<input type="email" name="email" maxLength={254} defaultValue={outcome?.kind === 'notice' ? outcome.email : ''} /></label></>}
+      <div className="card-top"><button className="button primary" disabled={busy}>Guardar</button>
+        {editing && <button type="button" className="button secondary" onClick={() => reset()}>Cancelar edición</button>}</div>
+    </form>
+    <section className="surface stack"><h2>Tus automatizaciones</h2>
+      {!rules.length && <p>Aún no hay automatizaciones.</p>}
+      {rules.map(rule => <article className="panel live-step" key={rule.id}>
+        <div className="card-top"><h3>{rule.title}</h3><span className="badge">{triggers[rule.trigger.kind]} · {rule.active ? 'Activa' : 'Pausada'}</span></div>
+        {rule.trigger.kind === 'webhook' && <p className="live-text"><code>/hooks/v1/{rule.id}</code></p>}
+        <div className="card-top"><button className="button secondary compact" onClick={() => reset(rule)}>Editar</button>
+          <button className="button secondary compact" disabled={busy} onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Pausar' : 'Reactivar'}</button></div>
+      </article>)}
+    </section>
+  </div>
+}

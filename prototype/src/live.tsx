@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { ArrowRight, Plus } from 'lucide-react'
 import { Glyph } from './glyph'
+import { LiveAgenda, LiveAutomations } from './live-automations'
+import type { Agenda, Rule } from './live-automations'
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
@@ -45,16 +47,22 @@ function Live() {
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
-  const [tab, setTab] = useState<'missions' | 'attention'>('missions')
+  const [tab, setTab] = useState<'home' | 'missions' | 'attention' | 'automations'>('home')
+  const [rules, setRules] = useState<Rule[]>([])
+  const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
   const [goal, setGoal] = useState('')
   const [question, setQuestion] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const update = (next: Mission) => setMission(current => current?.id === next.id && current.events.length > next.events.length ? current : next)
-  const refresh = () => request<Item[]>('missions').then(setItems)
+  const refresh = (signal?: AbortSignal) => Promise.all([
+    request<Item[]>('missions', { signal }).then(setItems),
+    request<Agenda>('agenda', { signal }).then(setAgenda),
+    request<Rule[]>('automations', { signal }).then(setRules),
+  ])
   useEffect(() => {
     const abort = new AbortController()
-    const poll = () => request<Item[]>('missions', { signal: abort.signal }).then(setItems).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
+    const poll = () => refresh(abort.signal).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
     void poll()
     const timer = window.setInterval(poll, 8000)
     return () => { window.clearInterval(timer); abort.abort() }
@@ -73,6 +81,12 @@ function Live() {
   const displayed = mission?.id === selected ? mission : undefined
   const plan = displayed?.plan.at(-1)
   const pending = items.filter(item => item.pending > 0)
+  const pendingEmails = agenda.pendingEmail.length
+  const totalPending = pending.reduce((sum, item) => sum + item.pending, 0) + pendingEmails
+  const openMission = (id: string) => { select(id); setQuestion(''); setTab('missions') }
+  const resolveEmail = (id: string, choice: 'approve' | 'reject') => {
+    void perform(async () => { await post('agenda/' + id + '/email', { choice }) })
+  }
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError('')
     try { await action(); await refresh() }
@@ -107,17 +121,21 @@ function Live() {
       <header className="topbar"><div><span className="crumb">Espacio</span><strong>Principal</strong></div><div><a className="button secondary compact" href="?demo">Ver demo</a></div></header>
       <main className="content live-content">
         <nav className="live-nav" aria-label="Menú principal">
+          <button className="button secondary compact" aria-current={tab === 'home' ? 'page' : undefined} onClick={() => setTab('home')}>Inicio</button>
           <button className="button secondary compact" aria-current={tab === 'missions' ? 'page' : undefined} onClick={() => setTab('missions')}><Glyph name="mission" size={16} /> Misiones</button>
-          <button className="button secondary compact" aria-current={tab === 'attention' ? 'page' : undefined} onClick={() => { setTab('attention'); select(pending[0]?.id ?? '') }}><Glyph name="attention" size={16} /> Atención {pending.length > 0 && <small>{pending.reduce((sum, item) => sum + item.pending, 0)}</small>}</button>
+          <button className="button secondary compact" aria-current={tab === 'automations' ? 'page' : undefined} onClick={() => setTab('automations')}>Automatizaciones</button>
+          <button className="button secondary compact" aria-current={tab === 'attention' ? 'page' : undefined} onClick={() => { setTab('attention'); select(pending[0]?.id ?? '') }}><Glyph name="attention" size={16} /> Atención {totalPending > 0 && <small>{totalPending}</small>}</button>
         </nav>
-        <h1>{tab === 'attention' ? 'Necesita tu atención' : 'Misiones'}</h1>
+        <h1>{{ home: 'Inicio', missions: 'Misiones', automations: 'Automatizaciones', attention: 'Necesita tu atención' }[tab]}</h1>
         {error && <p className="callout" role="alert">{error}</p>}
-        {tab === 'missions' && <form className="surface form-stack" onSubmit={launch}>
+        {(tab === 'home' || tab === 'missions') && <form className="surface form-stack" onSubmit={launch}>
           <label>¿Qué quieres conseguir?<textarea rows={2} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} required /></label>
           <button className="button primary" disabled={busy}><Plus size={16} /> Nueva misión</button>
           <small>Gemini en Bélgica · Sin publicación ni acciones externas.</small>
         </form>}
-        <div className="live-grid">
+        {(tab === 'home' || tab === 'attention') && <LiveAgenda agenda={agenda} attention={tab === 'attention'} busy={busy} open={openMission} resolve={resolveEmail} />}
+        {tab === 'automations' && <LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} />}
+        {(tab === 'missions' || tab === 'attention') && <div className="live-grid">
           <nav className="surface stack" aria-label="Listado de misiones">{(tab === 'attention' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{states[item.state]}</small></span><ArrowRight size={14} /></button>)}
             {(tab === 'attention' ? pending : items).length === 0 && <p>{tab === 'attention' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
@@ -146,7 +164,7 @@ function Live() {
               <form className="form-stack" onSubmit={send}><label>Pregunta sobre esta misión<textarea rows={2} maxLength={900} value={question} onChange={event => setQuestion(event.target.value)} required /></label><button className="button primary" disabled={busy}>Enviar</button></form>
             </section>
           </div>}
-        </div>
+        </div>}
       </main>
     </div>
   </div>
