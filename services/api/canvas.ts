@@ -1,0 +1,80 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { Problem } from './mission.ts'
+import type { Store } from './store.ts'
+
+export const canvasInput = z.object({ title: z.string().trim().min(1).max(120),
+  sections: z.array(z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(1500) }).strict()).min(1).max(6),
+}).strict()
+export type Content = z.infer<typeof canvasInput>
+type Revision = Content & { version: number; digest: string; author: string; createdAt: number }
+type Approval = { id: string; version: number; digest: string; destination: 'private'; expiresAt: number; result?: 'approve' | 'reject' }
+export type Canvas = { revisions: Revision[]; approvals: Approval[]; active?: number }
+
+export class Canvases {
+  private store: Store
+  private now: () => number
+  constructor(store: Store, now = Date.now) { this.store = store; this.now = now }
+
+  private change(id: string, update: (canvas: Canvas) => void) {
+    return this.store.change(id, mission => {
+      if (!mission) throw new Problem(404, 'Misión inexistente.')
+      const canvas = mission.canvas ??= { revisions: [], approvals: [] }
+      update(canvas)
+      return { value: canvas, mission }
+    })
+  }
+
+  async read(id: string) {
+    const mission = await this.store.read(id)
+    if (!mission) throw new Problem(404, 'Misión inexistente.')
+    return mission.canvas ?? { revisions: [], approvals: [] } as Canvas
+  }
+
+  save(id: string, content: Content, author: string) {
+    return this.change(id, canvas => {
+      if (canvas.revisions.length >= 12) throw new Problem(409, 'Se alcanzó el límite de versiones del lienzo.')
+      const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex')
+      canvas.revisions.push({ ...content, version: canvas.revisions.length + 1, digest, author, createdAt: this.now() })
+    })
+  }
+
+  request(id: string, version: number) {
+    return this.change(id, canvas => {
+      const revision = canvas.revisions.find(item => item.version === version)
+      if (!revision) throw new Problem(404, 'Versión inexistente.')
+      if (canvas.approvals.some(item => item.version === version && !item.result && item.expiresAt > this.now())) {
+        throw new Problem(409, 'La versión ya tiene una aprobación pendiente.')
+      }
+      if (canvas.approvals.length >= 40) throw new Problem(409, 'Se alcanzó el límite de solicitudes del lienzo.')
+      canvas.approvals.push({ id: randomUUID(), version, digest: revision.digest, destination: 'private', expiresAt: this.now() + 86_400_000 })
+    })
+  }
+
+  resolve(id: string, approvalId: string, choice: 'approve' | 'reject') {
+    return this.change(id, canvas => {
+      const approval = canvas.approvals.find(item => item.id === approvalId)
+      const revision = canvas.revisions.find(item => item.version === approval?.version)
+      if (!approval || !revision || approval.digest !== revision.digest || approval.destination !== 'private' ||
+          approval.result || approval.expiresAt <= this.now()) throw new Problem(409, 'La aprobación ya no es válida.')
+      approval.result = choice
+      if (choice === 'approve') canvas.active = revision.version
+    })
+  }
+}
+
+export const previewHeaders = {
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; sandbox",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+}
+
+const escape = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+export function previewHtml(item: Content) {
+  return '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
+    '<title>' + escape(item.title) + '</title><style>body{font:1rem/1.6 system-ui;max-width:70ch;margin:3rem auto;padding:0 1rem}' +
+    'p{white-space:pre-wrap;overflow-wrap:anywhere}</style><main><h1>' + escape(item.title) +
+    '</h1>' + item.sections.map(section => '<section><h2>' + escape(section.title) + '</h2><p>' + escape(section.body) + '</p></section>').join('') +
+    '</main></html>'
+}

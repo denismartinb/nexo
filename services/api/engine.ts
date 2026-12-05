@@ -166,6 +166,7 @@ export class Engine {
       if (!current || current.lease?.id !== owner) return { value: undefined }
       delete m.lease
       m.chat = current.chat
+      if (current.canvas) m.canvas = current.canvas
       m.events = current.events.concat(m.events.slice(eventCount).map((e, i) => ({ ...e, id: current.events.length + i + 1 })))
       for (const decision of m.decisions) if (!decision.choice) decision.version = latest(m)!.version
       if (postponed) {

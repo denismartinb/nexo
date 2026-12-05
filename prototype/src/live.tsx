@@ -7,6 +7,8 @@ import type { Agenda, Rule } from './live-automations'
 import { LiveClaude } from './live-claude'
 import type { ClaudeStatus } from './live-claude'
 import { LiveBrowser } from './live-browser'
+import { LiveCanvas } from './live-canvas'
+import { LiveSetup } from './live-setup'
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
@@ -59,6 +61,7 @@ function Live() {
   const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
   const [goal, setGoal] = useState('')
   const [browserAvailable, setBrowserAvailable] = useState(false)
+  const [canvasAvailable, setCanvasAvailable] = useState(false)
   const [browserUrl, setBrowserUrl] = useState('')
   const [question, setQuestion] = useState('')
   const [error, setError] = useState('')
@@ -72,6 +75,7 @@ function Live() {
   useEffect(() => {
     const abort = new AbortController()
     void request<{ available: boolean }>('browser', { signal: abort.signal }).then(value => setBrowserAvailable(value.available)).catch(() => {})
+    void request<{ available: boolean }>('canvas', { signal: abort.signal }).then(value => setCanvasAvailable(value.available)).catch(() => {})
     return () => abort.abort()
   }, [])
   useEffect(() => {
@@ -167,7 +171,7 @@ function Live() {
         </form>}
         {tab === 'home' && claude.available && claude.state !== 'connected' && <details className="surface stack"><summary>Configurar Claude Pro (opcional)</summary>
           <LiveClaude status={claude} setStatus={setClaude} post={post} /></details>}
-        {tab === 'settings' && <LiveClaude status={claude} setStatus={setClaude} post={post} />}
+        {tab === 'settings' && <LiveSetup claude={claude} setClaude={setClaude} browser={browserAvailable} post={post} start={() => setTab('home')} />}
         {(tab === 'home' || tab === 'attention') && <LiveAgenda agenda={agenda} attention={tab === 'attention'} busy={busy} open={openMission} resolve={resolveEmail} />}
         {tab === 'automations' && <LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} />}
         {(tab === 'missions' || tab === 'attention') && <div className="live-grid">
@@ -175,6 +179,7 @@ function Live() {
             {(tab === 'attention' ? pending : items).length === 0 && <p>{tab === 'attention' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
+            {displayed.state === 'completed' && canvasAvailable && <LiveCanvas key={displayed.id} id={displayed.id} request={request} post={post} />}
             {displayed.browserUrl && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
               active={['queued', 'running', 'waiting'].includes(displayed.state)} />}
             <section className="surface stack" aria-label="Plan">

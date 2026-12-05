@@ -1,0 +1,59 @@
+import { useEffect, useState } from 'react'
+
+type Revision = { version: number; digest: string; author: string; createdAt: number; title: string }
+type Approval = { id: string; version: number; digest: string; expiresAt: number; result?: 'approve' | 'reject' }
+type Canvas = { revisions: Revision[]; approvals: Approval[]; active?: number }
+type Request = <T>(path: string, init?: RequestInit) => Promise<T>
+type Post = <T>(path: string, data: unknown) => Promise<T>
+
+export function LiveCanvas({ id, request, post }: { id: string; request: Request; post: Post }) {
+  const [canvas, setCanvas] = useState<Canvas>()
+  const [version, setVersion] = useState(0)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const path = 'canvas/' + id
+  useEffect(() => {
+    const abort = new AbortController()
+    void request<Canvas>(path, { signal: abort.signal }).then(setCanvas).catch(reason => {
+      if (!abort.signal.aborted) setError(reason.message)
+    })
+    return () => abort.abort()
+  }, [path, request])
+  async function act(suffix: string, body: unknown) {
+    setBusy(true); setError('')
+    try {
+      const next = await post<Canvas>(path + suffix, body)
+      setCanvas(next)
+      if (suffix === '/generate') setVersion(next.revisions.at(-1)?.version ?? 0)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'No se pudo actualizar el Lienzo.') }
+    finally { setBusy(false) }
+  }
+  const chosen = canvas?.revisions.find(item => item.version === (version || canvas.revisions.at(-1)?.version))
+  const preview = '/v1/' + path + '/preview/'
+  return <section className="surface stack" aria-label="Lienzo versionado">
+    <h2>Lienzo y entregables</h2>
+    <p>Genera una página a partir del resultado de la misión. El acceso es privado; no se publica en internet.</p>
+    {error && <p role="alert">{error}</p>}
+    <button className="button primary" disabled={busy || !canvas} onClick={() => void act('/generate', {})}>Generar versión</button>
+    {canvas?.active && <p>Versión privada activa: <a href={preview + 'active'} target="_blank" rel="noreferrer">v{canvas.active} · abrir entregable</a></p>}
+    {chosen && <>
+      <label>Versión <select value={chosen.version} onChange={event => setVersion(Number(event.target.value))}>
+        {canvas?.revisions.map(item => <option value={item.version} key={item.version}>v{item.version} · {item.title}</option>)}
+      </select></label>
+      <small>{chosen.author} · SHA-256 {chosen.digest.slice(0, 12)}</small>
+      <iframe title={'Vista privada v' + chosen.version} src={preview + chosen.version} sandbox="" style={{ width: '100%', minHeight: 280, border: 0 }} />
+      <a className="button secondary" href={preview + chosen.version} target="_blank" rel="noreferrer">Ampliar vista privada</a>
+      {canvas?.active !== chosen.version && <button className="button secondary" disabled={busy}
+        onClick={() => void act('/request', { version: chosen.version })}>Pedir aprobación para activar v{chosen.version} en privado</button>}
+    </>}
+    {canvas?.approvals.filter(item => !item.result && item.expiresAt > Date.now()).map(item =>
+      <article className="panel stack" key={item.id}>
+        <h3>Aprobación · entregable privado v{item.version}</h3>
+        <p>Activa esta versión en el enlace privado. No cambia la visibilidad en internet. SHA-256 {item.digest.slice(0, 12)}.</p>
+        <div className="card-top">
+          <button className="button primary" disabled={busy} onClick={() => void act('/resolve', { approval: item.id, choice: 'approve' })}>Aprobar activación privada</button>
+          <button className="button secondary" disabled={busy} onClick={() => void act('/resolve', { approval: item.id, choice: 'reject' })}>Rechazar</button>
+        </div>
+      </article>)}
+  </section>
+}
