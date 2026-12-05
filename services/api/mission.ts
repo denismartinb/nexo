@@ -20,11 +20,14 @@ export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed
 export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; expiresAt: number }
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string }
+export type Block = { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
 export type Mission = {
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   browserUrl?: string;
   canvas?: Canvas;
+  block?: Block;
+  recoveries?: number;
   lease?: { id: string; until: number }; attempts: number; plan: { version: number; reason: string; nodes: Node[] }[];
   steps: Record<string, Step>; decisions: Decision[]; chat: Chat[]; events: Event[];
 }
@@ -65,11 +68,12 @@ export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled
 export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
 export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
-  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, ...visible } = m
+  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries, ...visible } = m
   return visible
 }
 
 export function settle(m: Mission, now: number) {
+  if (m.block) { m.state = 'waiting'; m.nextRunAt = null; return }
   const plan = latest(m)!
   let changed: boolean
   do {

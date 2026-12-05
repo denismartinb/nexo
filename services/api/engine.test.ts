@@ -126,8 +126,8 @@ test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', 
   assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
 })
 
-test('Claude reintenta un paso con contexto reducido y conserva los pasos terminados al reanudar', async () => {
-  const { store, model, clock } = fixture()
+test('Claude reintenta con contexto reducido, replantea y conserva los pasos terminados al reanudar', async () => {
+  const { store, model, clock, advance } = fixture()
   const inputsSeen: number[] = []
   let available = false
   model.run = async (_, step, inputs) => {
@@ -143,16 +143,57 @@ test('Claude reintenta un paso con contexto reducido y conserva los pasos termin
   await engine.tick()
   assert.equal((await store.read(id))?.steps.final.state, 'queued')
   await engine.tick()
-  const failed = (await store.read(id))!
-  assert.equal(failed.state, 'failed')
-  assert.equal(failed.steps.final.error, 'Claude superó el tiempo de respuesta.')
-  assert.equal(failed.steps.one.state, 'done')
+  assert.deepEqual(inputsSeen, [1500])
+  advance(5000)
+  await engine.tick()
+  const replanned = (await store.read(id))!
+  assert.equal(replanned.plan.length, 2)
+  assert.equal(replanned.state, 'running')
+  assert.equal(replanned.steps.final.error, 'Claude superó el tiempo de respuesta.')
+  assert.equal(replanned.steps.one.state, 'done')
   assert.deepEqual(inputsSeen, [1500, 800])
+  for (let i = 0; i < 5; i++) { advance(120_000); await engine.tick() }
+  const blocked = (await store.read(id))!
+  assert.equal(blocked.state, 'waiting')
+  assert.equal(blocked.block?.kind, 'recovery')
+  assert.equal(blocked.nextRunAt, null)
   available = true
   assert.equal((await engine.retry(id)).state, 'running')
   await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
   await assert.rejects(() => engine.retry(id), { status: 409 })
+})
+
+test('un error transitorio se recupera sin cambiar el plan ni pedir intervención', async () => {
+  const { store, model, clock, advance } = fixture()
+  let calls = 0
+  model.plan = async () => [node('only')]
+  model.run = async () => { if (++calls === 1) throw new Problem(504, 'timeout'); return 'Listo' }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-transient-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  await engine.tick()
+  advance(5000)
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.equal((await store.read(id))?.plan.length, 1)
+})
+
+test('Claude sin cuota pausa la misión y permite reanudar tras recuperar el acceso', async () => {
+  const { store, model, clock } = fixture()
+  const plan = model.plan
+  model.plan = async () => { throw new Problem(429, 'detalle privado') }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-quota-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  const paused = (await store.read(id))!
+  assert.equal(paused.state, 'waiting')
+  assert.deepEqual(paused.block, { kind: 'quota', message: 'Cuota Claude agotada.' })
+  assert.equal(paused.nextRunAt, null)
+  model.plan = plan
+  await engine.retry(id)
+  await engine.tick()
+  assert.equal((await store.read(id))?.plan.length, 1)
 })
 
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {

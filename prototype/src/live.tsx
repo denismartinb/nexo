@@ -26,6 +26,7 @@ type Item = { id: string; goal: string; state: keyof typeof states; pending: num
 type Decision = { id: string; stepId: string; version: number; choice?: string; expiresAt: number }
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
+  block?: { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
   plan: { version: number; reason: string; nodes: { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }[] }[]
   steps: Record<string, { state: keyof typeof states; output?: string; error?: string }>
   decisions: Decision[]
@@ -230,6 +231,12 @@ function Live() {
             {displayed.state === 'completed' && canvasAvailable && <LiveCanvas key={displayed.id} id={displayed.id} request={request} post={post} />}
             {displayed.browserUrl && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
               active={['queued', 'running', 'waiting'].includes(displayed.state)} />}
+            {displayed.block && <section className="surface stack" aria-label="La misión necesita tu atención">
+              <h2>{displayed.block.kind === 'quota' ? 'Cuota de Claude agotada' : displayed.block.kind === 'access' ? 'Comprueba el acceso a Claude' : 'La misión necesita tu atención'}</h2>
+              <p>{displayed.block.message}</p>
+              <div className="card-top"><button className="button primary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/retry', {})) }) }}>Reanudar misión</button>
+                {displayed.block.kind === 'access' && <a className="button secondary compact" href="#ajustes">Abrir Ajustes</a>}</div>
+            </section>}
             <section className="surface stack" aria-label="Plan">
               <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
               <p role="status"><small>{lastSync && clock - lastSync < 15000 ? stream ? 'En directo' : 'Sondeo activo' : 'Esperando actualización'}{plan && ` · ${plan.nodes.filter(node => displayed.steps[node.id]?.state === 'done').length}/${plan.nodes.length} pasos completados`}</small></p>
