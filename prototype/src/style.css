@@ -1,14 +1,12 @@
 @import "tailwindcss";
 
-.live-content { display: grid; gap: 16px; align-content: start; }
 .live-grid { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr); gap: 16px; align-items: start; }
 .live-mission { width: 100%; justify-content: space-between; text-align: left; overflow-wrap: anywhere; }
 .live-mission small { display: block; margin-top: 4px; }
-.live-mission[aria-pressed="true"], .live-nav [aria-current="page"] { background: #d5e4ed; }
+.live-mission[aria-pressed="true"] { background: #d5e4ed; }
 .live-step { padding: 12px; overflow-wrap: anywhere; }
 .live-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .live-grid { grid-template-columns: minmax(0, 1fr); } }
-.live-nav { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @font-face {
   font-family: Inter;

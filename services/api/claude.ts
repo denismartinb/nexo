@@ -27,7 +27,7 @@ export class ClaudeWorker {
   }
   private async request(path: string, data?: unknown) {
     if (!this.url || !this.audience) throw new Problem(503, 'Worker Claude no configurado.')
-    const signal = AbortSignal.timeout(34_000)
+    const signal = AbortSignal.timeout(path === '/model' ? 55_000 : 34_000)
     this.auth ??= new GoogleAuth().getIdTokenClient(this.audience)
     const client = await this.auth.catch(error => { this.auth = undefined; throw error })
     const token = (await client.getRequestHeaders()).get('authorization')
@@ -53,7 +53,7 @@ export class ClaudeWorker {
         call.end(body)
       })
     } catch { throw new Problem(503, 'Worker Claude no disponible.') }
-    if (result.status < 200 || result.status >= 300) throw new Problem(result.status, result.status === 429 ? 'Cuota Claude agotada.' : 'Worker Claude no disponible.')
+    if (result.status < 200 || result.status >= 300) throw new Problem(result.status, claudeFailure(result.status))
     return JSON.parse(result.text)
   }
   private parse(response: unknown) {
@@ -80,6 +80,15 @@ export class ClaudeWorker {
     if (!this.allow) throw new Problem(403, 'Claude Pro no está habilitado.')
     return z.object({ text: z.string().min(1).max(18_000) }).parse(await this.request('/model', { instruction, input, json })).text
   }
+}
+
+export function claudeFailure(status: number) {
+  if (status === 429) return 'Cuota Claude agotada.'
+  if (status === 504) return 'Claude superó el tiempo de respuesta.'
+  if (status === 413) return 'La solicitud supera el tamaño admitido por Claude.'
+  if (status === 502) return 'Claude no pudo producir una respuesta válida.'
+  if (status === 409) return 'Claude no está disponible. Comprueba la conexión en Ajustes.'
+  return 'Worker Claude no disponible.'
 }
 
 const reservationCents = 10

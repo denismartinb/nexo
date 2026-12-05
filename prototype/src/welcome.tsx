@@ -64,8 +64,8 @@ export function ChannelList({ connected, toggle }: Connections) {
   })}</div>
 }
 
-export function TemplateList({ choose }: { choose: (template: Template) => void }) {
-  return <div className="templates">{templates.map(template => <button className="template-card" key={template.name} onClick={() => choose(template)}><Glyph name={'goal' in template ? 'target' : template.automation.kind === 'Horario' ? 'clock' : 'activity'} size={18} /><span><strong>{template.name}</strong></span><ChevronRight size={16} /></button>)}</div>
+export function TemplateList({ choose, items = templates }: { choose: (template: Template) => void; items?: Template[] }) {
+  return <div className="templates">{items.map(template => <button className="template-card" key={template.name} onClick={() => choose(template)}><Glyph name={'goal' in template ? 'target' : template.automation.kind === 'Horario' ? 'clock' : 'activity'} size={18} /><span><strong>{template.name}</strong></span><ChevronRight size={16} /></button>)}</div>
 }
 
 export function Welcome({ configured, open, setOpen, close, choose, proConnected, connectPro, permissions, setPermissions, connected, toggle }: Connections & {

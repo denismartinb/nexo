@@ -1,0 +1,19 @@
+import { WorkerError } from './session.mjs'
+
+export async function readModelResult(sdk, signal) {
+  try {
+    for await (const msg of sdk) {
+      if (msg.type === 'rate_limit_event' && msg.rate_limit_info?.status === 'rejected' ||
+          msg.type === 'assistant' && msg.error === 'rate_limit') throw new WorkerError(429, 'Cuota agotada.')
+      if (msg.type === 'assistant' && msg.error === 'authentication_failed') throw new WorkerError(409, 'Claude no disponible.')
+      if (msg.type === 'result' && msg.subtype === 'success' && !msg.is_error && msg.result.trim()) {
+        return { text: msg.result.slice(0, 18_000) }
+      }
+    }
+  } catch (error) {
+    if (error instanceof WorkerError) throw error
+    if (!signal.aborted) throw new WorkerError(502, 'Falló el proceso de Claude.')
+  }
+  if (signal.aborted) throw new WorkerError(504, 'Claude superó el tiempo de respuesta.')
+  throw new WorkerError(502, 'Claude no devolvió contenido.')
+}

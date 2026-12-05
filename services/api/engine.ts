@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { BrowserWaiting } from './browser.ts'
+import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, latest, needsDecision, nodeSchema, Problem, settle, terminal } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import { instantiate } from './recipes.ts'
@@ -21,7 +22,7 @@ const fail = { state: 'failed', output: 'No se pudo completar el paso.' } as con
 const temporaryClaude = (m: Mission, error: unknown) => m.execution?.provider === 'claude' &&
   error instanceof Problem && [409, 429, 503].includes(error.status)
 
-function stepInputs(m: Mission, node: Node) {
+function stepInputs(m: Mission, node: Node, limit: number) {
   const nodes = new Map(latest(m)!.nodes.map(step => [step.id, step]))
   const visited = new Set<string>()
   function visit(id: string) {
@@ -30,7 +31,7 @@ function stepInputs(m: Mission, node: Node) {
     visited.add(id)
   }
   for (const id of node.dependsOn) visit(id)
-  return [...visited].flatMap(id => m.steps[id].output ? [m.steps[id].output!.slice(0, 1500)] : [])
+  return [...visited].flatMap(id => m.steps[id].output ? [m.steps[id].output!.slice(0, limit)] : [])
 }
 
 export class Engine {
@@ -134,7 +135,8 @@ export class Engine {
           event(m, 'decision.requested', node.id)
           return
         }
-        const inputs = stepInputs(m, node)
+        const retries = m.steps[node.id].retries ?? 0
+        const inputs = stepInputs(m, node, retries ? 800 : 1500)
         try {
           if (node.tool === 'expand') {
             const { reason, node: extra } = revision.parse(await model.expand(m.goal, node, inputs))
@@ -153,7 +155,16 @@ export class Engine {
           event(m, 'step.completed', node.id)
         } catch (error) {
           if (temporaryClaude(m, error) || error instanceof BrowserWaiting) { postponed = true; return }
-          m.steps[node.id] = { ...fail }
+          if (m.execution?.provider === 'claude' && node.tool !== 'browser') {
+            const status = error instanceof Problem ? error.status : 502
+            const reason = claudeFailure(status)
+            if (retries < 1 && [413, 502, 504].includes(status)) {
+              m.steps[node.id] = { state: 'queued', retries: retries + 1, error: reason }
+              event(m, 'step.retrying', node.id)
+              return
+            }
+            m.steps[node.id] = { state: 'failed', error: reason }
+          } else m.steps[node.id] = { ...fail }
           event(m, 'step.failed', node.id)
         }
       }))
@@ -211,6 +222,25 @@ export class Engine {
       m.nextRunAt = null
       m.state = 'cancelled'
       event(m, 'mission.cancelled')
+      return { value: m, mission: m }
+    })
+  }
+
+  async retry(id: string) {
+    return this.store.change(id, m => {
+      if (!m) throw new Problem(404, 'Misión inexistente.')
+      const plan = latest(m)
+      if (m.state !== 'failed' || m.browserUrl || (plan && !plan.nodes.some(node => m.steps[node.id].state === 'failed' && dependencies(m, node)))) {
+        throw new Problem(409, 'Esta misión no se puede reintentar.')
+      }
+      for (const [stepId, step] of Object.entries(m.steps)) {
+        if (step.state === 'failed') m.steps[stepId] = { state: 'queued' }
+      }
+      m.attempts = 0
+      delete m.lease
+      event(m, 'mission.retried')
+      if (plan) settle(m, this.clock())
+      else { m.state = 'queued'; m.nextRunAt = this.clock() }
       return { value: m, mission: m }
     })
   }

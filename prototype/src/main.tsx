@@ -1,26 +1,17 @@
 import { createRoot } from 'react-dom/client'
-import { AnimatePresence, LayoutGroup, motion, MotionConfig, useIsPresent, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion } from 'motion/react'
 import { forwardRef, useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronRight, Menu, Mic, Plus, X } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, Check, ChevronDown, Mic, Plus, X } from 'lucide-react'
+import { AppShell, Count, Heading, HomeAgenda, layoutSpring, usePage } from './app-shell'
 import { defaultPermissions, defaultRouting, example, initialAutomations, initialDecisions, modelName, models, permissionIssue, type Automation, type AutomationKind, type Decision, type Entry, type Mission, type MissionMode, type Routing } from './simulation'
 import { demos, missionPlan, modes, outputs, readChoice, replanAt, type Output } from './mission-plan'
 import { MissionDetails } from './mission-view'
 import { Connected } from './live'
 import { ChannelList, TemplateList, WebChannel, Welcome, templates, type AutomationTemplate, type ChannelId, type Template } from './welcome'
 import { Agenda } from './agenda'
-import { Glyph, IconTile, type GlyphName } from './glyph'
+import { Glyph, IconTile } from './glyph'
 import './style.css'
 
-const pages = [
-  { id: 'inicio', name: 'Inicio', icon: 'home' },
-  { id: 'mision', name: 'Misiones', icon: 'mission' },
-  { id: 'atencion', name: 'Necesita tu atención', icon: 'attention' },
-  { id: 'automatizaciones', name: 'Automatizaciones', icon: 'automation' },
-  { id: 'canales', name: 'Canales', icon: 'channels' },
-  { id: 'actividad', name: 'Actividad', icon: 'activity' },
-  { id: 'ajustes', name: 'Ajustes', icon: 'settings' },
-] as const
-type Page = typeof pages[number]['id']
 type BotProfile = { name: string; goal: string }
 const initialBot = { name: 'Nexo de operaciones', goal: 'Supervisar y mejorar la operación del catálogo digital.' }
 const prompts = ['Revisa la calidad de un informe', 'Prepara un resumen de incidencias', 'Documenta un proceso del equipo']
@@ -30,10 +21,6 @@ const initialFeed: Entry[] = [
   { id: 'seed-2', kind: 'automation', time: 0, title: 'Revisión programada de CI', detail: 'Horario · Se registró el resumen en el espacio de demostración' },
   { id: 'seed-3', kind: 'mission', time: 0, title: 'Tres subagentes terminaron su trabajo', detail: example.goal + ' · La entrega espera tu decisión' },
 ]
-function readPage(): Page {
-  const id = window.location.hash.slice(1)
-  return pages.find(page => page.id === id)?.id ?? 'inicio'
-}
 function useLocal<T,>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try { const saved = localStorage.getItem('nexo:' + key); return saved ? JSON.parse(saved) as T : initial } catch { return initial }
@@ -50,18 +37,9 @@ function uid() { return Date.now().toString(36) + '-' + Math.random().toString(3
 function Badge({ children, tone = '' }: { children: React.ReactNode; tone?: string }) {
   return <span className={'badge ' + tone}>{children}</span>
 }
-const layoutSpring = { type: 'spring', stiffness: 340, damping: 31 } as const
-function Count({ value }: { value: number }) {
-  const reduce = useReducedMotion()
-  return <motion.span className="animated-count" key={value} initial={reduce ? false : { scale: .8 }} animate={{ scale: 1 }} transition={layoutSpring}>{value}</motion.span>
-}
-function Heading({ title, icon, action }: { title: string; icon: GlyphName; action?: React.ReactNode }) {
-  return <header className="page-heading"><IconTile><Glyph name={icon} /></IconTile><h1>{title}</h1>{action}</header>
-}
 function App() {
   const reduce = useReducedMotion()
-  const [page, setPage] = useState<Page>(readPage)
-  const [menu, setMenu] = useState(false)
+  const { page, navigate } = usePage()
   const [voice, setVoice] = useState(false)
   const [clock, setClock] = useState(Date.now)
   const [bots, setBots] = useLocal('bots', [initialBot])
@@ -92,12 +70,10 @@ function App() {
   const decisions = [...initialDecisions.map(decision => ({ ...decision, result: readChoice(results[decision.id]) })), ...plans.flatMap(([, item]) => item.requests)]
   const pending = decisions.filter(decision => !decision.result).sort((a, b) => urgency[a.type] - urgency[b.type])
   const blocked = permissionIssue(missionMode, permissions)
-  const selectedPage = pages.find(item => item.id === page)!
+  useEffect(() => { setVoice(false) }, [page])
   useEffect(() => {
-    const read = () => { setPage(readPage()); setMenu(false); setVoice(false) }
-    window.addEventListener('hashchange', read)
     const tick = window.setInterval(() => setClock(Date.now()), 400)
-    return () => { window.removeEventListener('hashchange', read); window.clearInterval(tick) }
+    return () => window.clearInterval(tick)
   }, [])
   useEffect(() => {
     const known = new Set(feed.map(entry => entry.id))
@@ -115,13 +91,6 @@ function App() {
     })
     if (events.length) setFeed(items => [...items, ...events].sort((a, b) => b.time - a.time))
   }, [clock, missions, feed, results, setFeed])
-  function navigate(destination: Page) {
-    window.location.hash = destination
-    setPage(destination)
-    setMenu(false)
-    setVoice(false)
-    window.scrollTo({ top: 0 })
-  }
   function record(kind: Entry['kind'], title: string, detail: string) {
     setFeed(items => [{ id: uid(), time: Date.now(), kind, title, detail }, ...items])
   }
@@ -179,28 +148,13 @@ function App() {
     record('mission', 'Bot creado', name + ' · ' + objective)
   }
 
-  return <div className="app">
-    <aside className={'sidebar ' + (menu ? 'open' : '')}>
-      <a className="brand" aria-label="Nexo · Inicio" href="#inicio" onClick={() => navigate('inicio')}><Glyph name="nexo" /></a>
-      <LayoutGroup><nav aria-label="Menú principal">{pages.map(item => <a href={'#' + item.id} key={item.id} onClick={() => navigate(item.id)} aria-label={item.name} aria-current={item.id === page ? 'page' : undefined} className="nav-item">{item.id === page && <motion.span layoutId="nav-indicator" className="nav-active" transition={layoutSpring} />}<Glyph name={item.icon} /><span className="nav-tooltip" aria-hidden="true">{item.name}</span>{item.id === 'atencion' && pending.length > 0 && <small aria-hidden="true"><Count value={pending.length} /></small>}</a>)}</nav></LayoutGroup>
-      <div className="sidebar-foot" title="Simulación local"><span className="sim-dot" /><span className="sr-only">Simulación local</span></div>
-    </aside>
-    <div className="shell">
-      <div className="topbar">
-        <div><button className="icon-btn mobile-menu" aria-label={menu ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={19} /> : <Menu size={19} />}</button><span className="crumb">Espacio</span><strong>Principal</strong><div className="voice"><button className="icon-btn voice-toggle" aria-label="Información sobre voz" aria-expanded={voice} onClick={() => setVoice(!voice)}><Mic size={18} strokeWidth={1.65} /></button>{voice && <motion.div className="voice-note motion-halo" role="status" initial={reduce ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}><span className="voice-wave" aria-hidden="true">{Array.from({ length: 11 }, (_, index) => <i key={index} style={{ animationDelay: index * 35 + 'ms' }} />)}</span>Micrófono no disponible en la demo.</motion.div>}</div></div>
-        <div><label className="workspace"><span className="sr-only">Asistente activo</span><select value={botIndex} onChange={event => setBotIndex(Number(event.target.value))}>{bots.map((item, index) => <option key={index} value={index}>{item.name}</option>)}</select></label><button className="button secondary compact top-new" onClick={() => { navigate('inicio'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }}><Plus size={16} /> Nueva misión</button></div>
-      </div>
-      <motion.main key={page} initial={reduce ? false : { opacity: 0, y: 10, filter: 'blur(4px)' }} animate={reduce ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: .30, ease: [0.22, 1, 0.36, 1] }} className={'content ' + (page === 'inicio' ? 'content-home' : '')} aria-label={selectedPage.name}>
+  return <AppShell demo page={page} navigate={navigate} pending={pending.length}
+    tools={<label className="workspace"><span className="sr-only">Asistente activo</span><select value={botIndex} onChange={event => setBotIndex(Number(event.target.value))}>{bots.map((item, index) => <option key={index} value={index}>{item.name}</option>)}</select></label>}
+    primaryTools={<div className="voice"><button className="icon-btn voice-toggle" aria-label="Información sobre voz" aria-expanded={voice} onClick={() => setVoice(!voice)}><Mic size={18} strokeWidth={1.65} /></button>{voice && <motion.div className="voice-note motion-halo" role="status" initial={reduce ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}><span className="voice-wave" aria-hidden="true">{Array.from({ length: 11 }, (_, index) => <i key={index} style={{ animationDelay: index * 35 + 'ms' }} />)}</span>Micrófono no disponible en la demo.</motion.div>}</div>}>
         {page === 'inicio' && <div className="dashboard">
-          <section className="surface agenda-column" aria-label="Agenda">
-            <div className="dashboard-heading"><Glyph name="agenda" size={20} /><h2>Agenda</h2></div>
-            <div className="agenda-nav">
-              <a className="agenda-row textured" href="#atencion" onClick={() => navigate('atencion')}><Glyph name="attention" size={20} /><span>Necesita tu atención</span><b><Count value={pending.length} /></b><ChevronRight size={16} /></a>
-              <a className="agenda-row" href="#automatizaciones" onClick={() => navigate('automatizaciones')}><Glyph name="agenda" size={20} /><span>Programadas</span><b><Count value={automations.filter(item => item.kind === 'Horario' && item.active).length} /></b><ChevronRight size={16} /></a>
-              <a className="agenda-row" href="#mision" onClick={() => navigate('mision')}><Glyph name="mission" size={20} /><span>Todas las misiones</span><b><Count value={missions.length} /></b><ChevronRight size={16} /></a>
-            </div>
-            <Agenda clock={clock} automations={automations} />
-          </section>
+          <HomeAgenda pending={pending.length} scheduled={automations.filter(item => item.kind === 'Horario' && item.active).length} missions={missions.length}>
+            <Agenda clock={clock} rules={automations.filter(item => item.kind === 'Horario' && item.active)} />
+          </HomeAgenda>
           <section className="surface dashboard-main">
           <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
           <form className="composer" onSubmit={launch}>
@@ -256,10 +210,7 @@ function App() {
           <section className="panel settings"><details><summary>Ver integraciones técnicas</summary>{['Webhook / Pub/Sub · eventos entrantes', 'Cloud Monitoring · métricas'].map(item => <div className="settings-row" key={item}><strong>{item}</strong><Badge>Sin conectar</Badge></div>)}</details></section>
           <section className="panel settings"><h2>Bot activo</h2><div className="settings-row"><span><strong>{bot.name}</strong><small>{bot.goal}</small></span><Badge tone="purple">Local</Badge></div></section></div>
         </>}
-      </motion.main>
-      <footer className="footer">Nexo <span>Demo local</span></footer>
-    </div>
-  </div>
+  </AppShell>
 }
 const DecisionCard = forwardRef<HTMLElement, { decision: Decision; resolve: (decision: Decision, result: string) => void; index?: number }>(function DecisionCard({ decision, resolve, index = 0 }, ref) {
   const reduce = useReducedMotion()

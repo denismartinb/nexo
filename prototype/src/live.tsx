@@ -1,14 +1,24 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowRight, Plus } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ChevronDown, Plus } from 'lucide-react'
+import { motion } from 'motion/react'
+import { AppShell, Heading, HomeAgenda, layoutSpring, usePage } from './app-shell'
+import { Agenda as AgendaWidgets } from './agenda'
 import { Glyph } from './glyph'
-import { LiveAgenda, LiveAutomations } from './live-automations'
+import { LiveRuns, LiveAutomations } from './live-automations'
 import type { Agenda, Rule } from './live-automations'
-import { LiveClaude } from './live-claude'
 import type { ClaudeStatus } from './live-claude'
 import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveSetup } from './live-setup'
+import { TemplateList, WebChannel } from './welcome'
+import { mergeSnapshot } from './live-sync'
+
+const templates = [
+  { name: 'Crear mi web', goal: 'Diseña una página web estática para presentar mi proyecto. Propón su estructura y su contenido.' },
+  { name: 'Revisar un informe', goal: 'Ayúdame a revisar un informe. Prepara una lista de comprobación de calidad y claridad.' },
+  { name: 'Documentar un proceso', goal: 'Prepara una plantilla breve para documentar un proceso del equipo.' },
+]
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
@@ -17,7 +27,7 @@ type Decision = { id: string; stepId: string; version: number; choice?: string; 
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
   plan: { version: number; reason: string; nodes: { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }[] }[]
-  steps: Record<string, { state: keyof typeof states; output?: string }>
+  steps: Record<string, { state: keyof typeof states; output?: string; error?: string }>
   decisions: Decision[]
   chat: { role: 'user' | 'assistant'; text: string }[]
   events: { id: number }[]
@@ -53,7 +63,8 @@ function Live() {
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
-  const [tab, setTab] = useState<'home' | 'missions' | 'attention' | 'automations' | 'settings'>('home')
+  const { page, navigate } = usePage()
+  const [clock, setClock] = useState(Date.now)
   const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected' })
   const [provider, setProvider] = useState<'gemini' | 'claude'>('gemini')
   const [fallback, setFallback] = useState('')
@@ -66,7 +77,13 @@ function Live() {
   const [question, setQuestion] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const update = (next: Mission) => setMission(current => current?.id === next.id && current.events.length > next.events.length ? current : next)
+  const [stream, setStream] = useState(false)
+  const [lastSync, setLastSync] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const update = (next: Mission) => setMission(current => mergeSnapshot(current, next))
   const refresh = (signal?: AbortSignal) => Promise.all([
     request<Item[]>('missions', { signal }).then(setItems),
     request<Agenda>('agenda', { signal }).then(setAgenda),
@@ -96,11 +113,27 @@ function Live() {
     if (!selected) return
     const abort = new AbortController()
     const url = 'missions/' + selected
-    const poll = () => request<Mission>(url, { signal: abort.signal }).then(update).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
+    setLastSync(0)
+    setStream(false)
+    let pendingRead = false
+    const receive = (next: Mission) => {
+      if (!abort.signal.aborted && next.id === selected) { update(next); setLastSync(Date.now()) }
+    }
+    async function poll() {
+      if (pendingRead) return
+      pendingRead = true
+      try { receive(await request<Mission>(url, { signal: AbortSignal.any([abort.signal, AbortSignal.timeout(6000)]) })) }
+      catch { /* El siguiente sondeo vuelve a intentar la lectura. */ }
+      finally { pendingRead = false }
+    }
     void poll()
     const source = new EventSource('/v1/' + url + '/events')
-    source.addEventListener('snapshot', e => update(JSON.parse(e.data) as Mission))
-    const timer = window.setInterval(poll, 12000)
+    source.addEventListener('open', () => setStream(true))
+    source.addEventListener('error', () => { setStream(false); void poll() })
+    source.addEventListener('snapshot', e => {
+      try { receive(JSON.parse(e.data) as Mission) } catch { void poll() }
+    })
+    const timer = window.setInterval(poll, 5000)
     return () => { abort.abort(); source.close(); window.clearInterval(timer) }
   }, [selected])
   const displayed = mission?.id === selected ? mission : undefined
@@ -108,7 +141,11 @@ function Live() {
   const pending = items.filter(item => item.pending > 0)
   const pendingEmails = agenda.pendingEmail.length
   const totalPending = pending.reduce((sum, item) => sum + item.pending, 0) + pendingEmails
-  const openMission = (id: string) => { select(id); setQuestion(''); setTab('missions') }
+  useEffect(() => {
+    if (page === 'atencion' && !pending.some(item => item.id === selected)) select(pending[0]?.id ?? '')
+    if (page === 'mision' && !selected) select(items[0]?.id ?? '')
+  }, [page, items, selected])
+  const openMission = (id: string) => { select(id); setQuestion(''); navigate('mision') }
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => {
     void perform(async () => { await post('agenda/' + id + '/email', { choice }) })
   }
@@ -126,7 +163,8 @@ function Live() {
       const execution = provider === 'claude' ? { provider, ...(fallback ? { fallbackCents: Number(fallback) } : {}) } : undefined
       const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}),
         ...(browserAvailable && provider === 'gemini' && browserUrl.trim() ? { browserUrl: browserUrl.trim() } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
-      select(next.id); update(next); setGoal(''); setBrowserUrl(''); setTab('missions')
+      setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
+      update(next); setGoal(''); setBrowserUrl(''); openMission(next.id)
     })
   }
   function send(event: FormEvent) {
@@ -140,43 +178,53 @@ function Live() {
   function resolve(decision: Decision, choice: 'approve' | 'reject') {
     void perform(async () => { update(await post<Mission>('decisions/' + decision.id + '/resolve', { version: decision.version, choice })) })
   }
-  return <div className="app">
-    <aside className="sidebar">
-      <a className="brand" href="/" aria-label="Nexo"><Glyph name="nexo" /></a>
-    </aside>
-    <div className="shell">
-      <header className="topbar"><div><span className="crumb">Espacio</span><strong>Principal</strong></div><div><a className="button secondary compact" href="?demo">Ver demo</a></div></header>
-      <main className="content live-content">
-        <nav className="live-nav" aria-label="Menú principal">
-          <button className="button secondary compact" aria-current={tab === 'home' ? 'page' : undefined} onClick={() => setTab('home')}>Inicio</button>
-          <button className="button secondary compact" aria-current={tab === 'missions' ? 'page' : undefined} onClick={() => setTab('missions')}><Glyph name="mission" size={16} /> Misiones</button>
-          <button className="button secondary compact" aria-current={tab === 'automations' ? 'page' : undefined} onClick={() => setTab('automations')}>Automatizaciones</button>
-          <button className="button secondary compact" aria-current={tab === 'attention' ? 'page' : undefined} onClick={() => { setTab('attention'); select(pending[0]?.id ?? '') }}><Glyph name="attention" size={16} /> Atención {totalPending > 0 && <small>{totalPending}</small>}</button>
-          <button className="button secondary compact" aria-current={tab === 'settings' ? 'page' : undefined} onClick={() => setTab('settings')}>Ajustes</button>
-        </nav>
-        <h1>{{ home: 'Inicio', missions: 'Misiones', automations: 'Automatizaciones', attention: 'Necesita tu atención', settings: 'Ajustes' }[tab]}</h1>
+  return <AppShell page={page} navigate={navigate} pending={totalPending} tools={<a className="button secondary compact" href="?demo">Ver demo</a>}>
         {error && <p className="callout" role="alert">{error}</p>}
-        {(tab === 'home' || tab === 'missions') && <form className="surface form-stack" onSubmit={launch}>
-          <label>¿Qué quieres conseguir?<textarea rows={2} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} required /></label>
-          <label>Modelo<select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
-            <option value="gemini">Gemini (Bélgica)</option>
-            <option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
-          </select></label>
-          {provider === 'claude' && <label>Autorizar respaldo Gemini en Vertex: límite estimado en céntimos USD (opcional)
-            <input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>}
-          <button className="button primary" disabled={busy}><Plus size={16} /> Nueva misión</button>
-          {browserAvailable && provider === 'gemini' && <label>URL para el operador (opcional)
-            <input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
-          <small>{browserAvailable ? 'Los envíos externos requieren aprobación.' : 'Solo trabajo de texto · Sin publicación ni acciones externas.'}</small>
-        </form>}
-        {tab === 'home' && claude.available && claude.state !== 'connected' && <details className="surface stack"><summary>Configurar Claude Pro (opcional)</summary>
-          <LiveClaude status={claude} setStatus={setClaude} post={post} /></details>}
-        {tab === 'settings' && <LiveSetup claude={claude} setClaude={setClaude} browser={browserAvailable} post={post} start={() => setTab('home')} />}
-        {(tab === 'home' || tab === 'attention') && <LiveAgenda agenda={agenda} attention={tab === 'attention'} busy={busy} open={openMission} resolve={resolveEmail} />}
-        {tab === 'automations' && <LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} />}
-        {(tab === 'missions' || tab === 'attention') && <div className="live-grid">
-          <nav className="surface stack" aria-label="Listado de misiones">{(tab === 'attention' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{states[item.state]}</small></span><ArrowRight size={14} /></button>)}
-            {(tab === 'attention' ? pending : items).length === 0 && <p>{tab === 'attention' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
+        {page === 'inicio' && <div className="dashboard">
+          <HomeAgenda pending={totalPending} scheduled={agenda.next.length} missions={items.length}>
+            <AgendaWidgets clock={clock} heading="Próximas ejecuciones" rules={agenda.next.flatMap(rule => rule.nextAt === null ? [] : [
+              { id: rule.id, title: rule.title, source: new Date(rule.nextAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) },
+            ])} />
+          </HomeAgenda>
+          <section className="surface dashboard-main">
+            <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
+            <form className="composer" onSubmit={launch}>
+              <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
+              <motion.div layout="size" transition={layoutSpring} className="quick-entry textured"><Plus size={23} strokeWidth={1.5} aria-hidden="true" /><textarea id="goal" rows={1} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} onKeyDown={event => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  if (goal.trim() && !busy) event.currentTarget.form?.requestSubmit()
+                }
+              }} placeholder="Añade un objetivo…" required /><span className="enter-hint" aria-hidden="true"><kbd>↵</kbd> ENTER</span></motion.div>
+              <div className="compose-actions"><div className="mission-options">
+                <label>Modelo <select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
+                  <option value="gemini">Gemini</option><option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
+                </select></label>
+                {(browserAvailable || provider === 'claude') && <details className="advanced"><summary>Más opciones</summary><div>
+                  {provider === 'claude' ? <label>Límite de respaldo Gemini (¢ USD)<input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>
+                    : <label>URL del operador<input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
+                </div></details>}
+              </div><button className="button primary" disabled={busy || !goal.trim()}>Iniciar misión <ArrowRight size={17} /></button></div>
+            </form>
+            <details className="home-group" open><summary><ChevronDown size={17} /><span className="group-title">Plantillas</span><span className="badge">{templates.length}</span></summary>
+              <TemplateList items={templates} choose={template => { if ('goal' in template) { setGoal(template.goal); document.getElementById('goal')?.focus() } }} />
+            </details>
+            <div className="section-title"><h2>Resumen</h2></div>
+            <div className="home-grid">
+              {items[0] && <article className="panel overview"><div className="over-icon purple"><Glyph name="mission" /></div><div className="overview-copy"><div className="eyebrow">MISIÓN RECIENTE</div><h3>{items[0].goal}</h3></div><button className="icon-btn" aria-label="Ver misión reciente" onClick={() => openMission(items[0].id)}><ArrowUpRight size={20} /></button></article>}
+              <article className="panel overview"><div className="over-icon amber"><Glyph name="attention" size={20} /></div><div className="overview-copy"><div className="eyebrow">ATENCIÓN</div><h3>{totalPending} {totalPending === 1 ? 'respuesta pendiente' : 'respuestas pendientes'}</h3></div><a className="icon-btn" href="#atencion" aria-label="Ver atención"><ArrowUpRight size={20} /></a></article>
+            </div>
+          </section>
+        </div>}
+        {page === 'ajustes' && <><Heading title="Ajustes" icon="settings" /><LiveSetup claude={claude} setClaude={setClaude} browser={browserAvailable} post={post} start={() => navigate('inicio')} /></>}
+        {page === 'canales' && <><Heading title="Canales" icon="channels" /><section className="panel settings"><WebChannel /></section></>}
+        {page === 'actividad' && <><Heading title="Actividad" icon="activity" /><LiveRuns runs={agenda.recent} busy={busy} open={openMission} resolve={resolveEmail} /></>}
+        {page === 'atencion' && <><Heading title="Necesita tu atención" icon="attention" /><LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={openMission} resolve={resolveEmail} /></>}
+        {page === 'automatizaciones' && <><Heading title="Automatizaciones" icon="automation" /><LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} /></>}
+        {page === 'mision' && <Heading title="Misiones" icon="mission" />}
+        {(page === 'mision' || page === 'atencion') && <div className="live-grid">
+          <nav className="surface stack" aria-label="Listado de misiones">{(page === 'atencion' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{states[item.id === displayed?.id ? displayed.state : item.state]}</small></span><ArrowRight size={14} /></button>)}
+            {(page === 'atencion' ? pending : items).length === 0 && <p>{page === 'atencion' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
             {displayed.state === 'completed' && canvasAvailable && <LiveCanvas key={displayed.id} id={displayed.id} request={request} post={post} />}
@@ -184,14 +232,18 @@ function Live() {
               active={['queued', 'running', 'waiting'].includes(displayed.state)} />}
             <section className="surface stack" aria-label="Plan">
               <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
-              {!plan && <p>Preparando el plan…</p>}
+              <p role="status"><small>{lastSync && clock - lastSync < 15000 ? stream ? 'En directo' : 'Sondeo activo' : 'Esperando actualización'}{plan && ` · ${plan.nodes.filter(node => displayed.steps[node.id]?.state === 'done').length}/${plan.nodes.length} pasos completados`}</small></p>
+              {!plan && <p>{displayed.state === 'queued' ? 'Esperando turno para preparar el plan.' : displayed.state === 'running' ? 'Preparando el plan…' : 'Sin plan.'}</p>}
               {displayed.plan.map(revision => <p key={revision.version}><strong>{revision.version === 1 ? 'v1' : `v${revision.version - 1} → v${revision.version}`}</strong> · {revision.reason}</p>)}
               {plan?.nodes.map(node => <article className="panel live-step" key={node.id}>
                 <div className="card-top"><h3>{node.title}</h3><span className="badge">{states[displayed.steps[node.id]?.state ?? 'queued']}</span></div>
                 {node.dependsOn.length > 0 && <small>Depende de: {node.dependsOn.map(id => plan.nodes.find(step => step.id === id)?.title).join(', ')}</small>}
-                {displayed.steps[node.id]?.output && <details><summary>Resultado</summary><p className="live-text">{displayed.steps[node.id].output}</p></details>}
+                {displayed.steps[node.id]?.error && <p className="callout">{displayed.steps[node.id].error}{displayed.steps[node.id].state === 'queued' && ' Reintento programado.'}</p>}
+                {displayed.steps[node.id]?.output && <details open={displayed.steps[node.id].state === 'failed' || undefined}><summary>Resultado</summary><p className="live-text">{displayed.steps[node.id].output}</p></details>}
               </article>)}
               {['queued', 'running', 'waiting'].includes(displayed.state) && <button className="button secondary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/cancel', {})) }) }}>Cancelar misión</button>}
+              {displayed.state === 'failed' && !displayed.browserUrl && (!plan || plan.nodes.some(node => displayed.steps[node.id]?.state === 'failed' && node.dependsOn.every(id => displayed.steps[id]?.state === 'done'))) &&
+                <button className="button primary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/retry', {})) }) }}>Reintentar</button>}
             </section>
             {['running', 'waiting'].includes(displayed.state) && displayed.decisions.filter(decision => !decision.choice).map(decision => {
               const node = plan?.nodes.find(step => step.id === decision.stepId)
@@ -207,7 +259,5 @@ function Live() {
             </section>
           </div>}
         </div>}
-      </main>
-    </div>
-  </div>
+  </AppShell>
 }

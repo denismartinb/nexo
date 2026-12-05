@@ -5,6 +5,7 @@ import { isAbsolute } from 'node:path'
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import { OAuth2Client } from 'google-auth-library'
 import { Session, WorkerError } from './session.mjs'
+import { readModelResult } from './model-result.mjs'
 
 const cli = process.env.NEXO_CLAUDE_CLI ?? '/opt/nexo/node_modules/.bin/claude'
 const profile = process.env.NEXO_CLAUDE_HOME ?? '/profile'
@@ -40,24 +41,18 @@ async function model({ instruction, input, json: structured }) {
   }
   return session.run(async () => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 25_000)
-    const sdk = query({ prompt: JSON.stringify(input ?? null), options: {
-      cwd: '/tmp', env: session.env(), pathToClaudeCodeExecutable: cli,
-      tools: [], allowedTools: [], settingSources: [], strictMcpConfig: true, mcpServers: {},
-      persistSession: false, maxTurns: 1, abortController: controller,
-      systemPrompt: instruction + '\nSolo texto. No tienes herramientas ni permiso para actuar fuera de esta conversación.'
-        + (structured ? ' Devuelve solo JSON válido, sin bloques Markdown.' : ''),
-    } })
+    const timeout = setTimeout(() => controller.abort(), 45_000)
+    let sdk
     try {
-      for await (const msg of sdk) {
-        if (msg.type === 'rate_limit_event' && msg.rate_limit_info?.status === 'rejected') throw new WorkerError(429, 'Cuota agotada.')
-        if (msg.type === 'assistant' && msg.error === 'rate_limit') throw new WorkerError(429, 'Cuota agotada.')
-        if (msg.type === 'result' && msg.subtype === 'success' && !msg.is_error && msg.result.trim()) {
-          return { text: msg.result.slice(0, 18_000) }
-        }
-      }
-      throw new WorkerError(502, 'Claude no devolvió contenido.')
-    } finally { clearTimeout(timeout); sdk.close() }
+      sdk = query({ prompt: JSON.stringify(input ?? null), options: {
+        cwd: '/tmp', env: session.env(), pathToClaudeCodeExecutable: cli,
+        tools: [], allowedTools: [], settingSources: [], strictMcpConfig: true, mcpServers: {},
+        persistSession: false, maxTurns: 1, abortController: controller,
+        systemPrompt: instruction + '\nSolo texto. No tienes herramientas ni permiso para actuar fuera de esta conversación.'
+          + (structured ? ' Devuelve solo JSON válido, sin bloques Markdown.' : ''),
+      } })
+      return await readModelResult(sdk, controller.signal)
+    } finally { clearTimeout(timeout); sdk?.close() }
   })
 }
 
@@ -84,6 +79,7 @@ async function handle(req, res) {
     if (req.method === 'POST' && req.url === '/model') return json(res, 200, await model((await body(req)) ?? {}))
     return json(res, 404, { error: 'Ruta inexistente.' })
   } catch (err) {
+    if (req.url === '/model') console.warn(JSON.stringify({ event: 'claude.model.failed', status: err instanceof WorkerError ? err.status : 502 }))
     if (err instanceof WorkerError) return json(res, err.status, { error: err.message })
     return json(res, 502, { error: 'El worker no completó la solicitud.' })
   }

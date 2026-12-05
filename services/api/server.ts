@@ -221,9 +221,13 @@ app.post('/v1/missions', async (req, res) => {
 app.get('/v1/missions/:id', async (req, res) => {
   const mission = await store.read(id.parse(req.params.id))
   if (!mission) throw new Problem(404, 'Misión inexistente.')
-  res.json(summary(mission))
+  res.set('Cache-Control', 'private, no-store').json(summary(mission))
 })
 app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
+app.post('/v1/missions/:id/retry', async (req, res) => {
+  await requireOwner(req, res)
+  res.json(summary(await engine.retry(id.parse(req.params.id))))
+})
 app.post('/v1/missions/:id/chat', async (req, res) => {
   const key = id.parse(req.params.id)
   if ((await store.read(key))?.execution?.provider === 'claude') await requireOwner(req, res)
@@ -245,13 +249,17 @@ app.get('/v1/missions/:id/events', async (req, res) => {
   let mission = await store.read(missionId)
   if (!mission) throw new Problem(404, 'Misión inexistente.')
   let from = Math.min(mission.events.length, Math.max(0, Number(req.get('Last-Event-ID')) || 0))
-  res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' }).flushHeaders()
+  res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
   const stopAt = Date.now() + 35_000
+  let initial = true
   while (!res.destroyed) {
     const changes = mission.events.filter(e => e.id > from)
     if (changes.length) {
       for (const e of changes) if (!emit(res, e.type, e, e.id)) return res.end()
       from = changes.at(-1)!.id
+    }
+    if (initial || changes.length) {
+      initial = false
       if (!emit(res, 'snapshot', summary(mission))) return res.end()
     } else res.write(': keepalive\n\n')
     if (Date.now() >= stopAt) break

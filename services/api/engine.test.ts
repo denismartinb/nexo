@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Engine } from './engine.ts'
-import { checkedPlan } from './mission.ts'
+import { checkedPlan, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { allowedOrigin } from './origin.ts'
@@ -124,6 +124,35 @@ test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', 
   assert.throws(() => checkedPlan([node('one', ['two']), node('two', ['one'])]))
   assert.throws(() => checkedPlan([node('one', ['missing'])]))
   assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
+})
+
+test('Claude reintenta un paso con contexto reducido y conserva los pasos terminados al reanudar', async () => {
+  const { store, model, clock } = fixture()
+  const inputsSeen: number[] = []
+  let available = false
+  model.run = async (_, step, inputs) => {
+    if (step.id !== 'final') return 'x'.repeat(1600)
+    inputsSeen.push(inputs[0].length)
+    if (!available) throw new Problem(504, 'detalle del proveedor que no debe persistirse')
+    return 'Comparativa terminada'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-retry-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.steps.final.state, 'queued')
+  await engine.tick()
+  const failed = (await store.read(id))!
+  assert.equal(failed.state, 'failed')
+  assert.equal(failed.steps.final.error, 'Claude superó el tiempo de respuesta.')
+  assert.equal(failed.steps.one.state, 'done')
+  assert.deepEqual(inputsSeen, [1500, 800])
+  available = true
+  assert.equal((await engine.retry(id)).state, 'running')
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  await assert.rejects(() => engine.retry(id), { status: 409 })
 })
 
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {

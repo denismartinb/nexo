@@ -22,6 +22,10 @@ El stack `terraform/cluster` se ejecuta cuando GKE está listo. Exporta `TF_VAR_
 
 En ambos stacks, ejecuta `terraform fmt -check`, `terraform validate` y revisa un plan guardado antes de aplicarlo. Para el aprovisionamiento inicial solo se autorizan las altas previstas: 0 cambios y 0 destrucciones. No añadas al repositorio estados, planes guardados, credenciales ni kubeconfig.
 
+### Acceso web con IAP
+
+La web se abre en [nexo-api](https://nexo-api-jq5zm7qymq-ew.a.run.app/) con la cuenta de Google de Denis. El titular configuró en IAP un cliente OAuth propio para `nexo-api` después de que el cliente administrado rechazara el acceso. Esta configuración se mantiene en IAP, fuera de Terraform; no guardes el secreto del cliente en variables, estado o repositorio. Al desplegar una imagen, conserva IAP y sus políticas, y deja `nexo-callbacks` con IAM directo. La API comprueba también la aserción IAP y el titular exacto antes de servir la web.
+
 ## Pruebas de humo en dev19
 
 | Prueba | Resultado |

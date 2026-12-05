@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { Glyph, IconTile } from './glyph'
 
 type Trigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } |
   { kind: 'monitor'; everyMinutes: number; url: string; format: 'json' | 'html'; path: string; expected: string }
@@ -15,23 +16,15 @@ const status = { dispatching: 'En curso', fired: 'Disparada', ignored: 'Sin nove
 const delivery = { pending: 'Pendiente', rejected: 'Rechazado', sending: 'En proceso', 'dry-run': 'Simulado', sent: 'Enviado', uncertain: 'Envío no confirmado' }
 const at = (ms: number) => new Date(ms).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
 
-export function LiveAgenda({ agenda, busy, attention = false, open, resolve }: {
-  agenda: Agenda; busy: boolean; attention?: boolean; open(id: string): void; resolve(id: string, choice: 'approve' | 'reject'): void;
+export function LiveRuns({ runs, busy, attention = false, open, resolve }: {
+  runs: Run[]; busy: boolean; attention?: boolean; open(id: string): void; resolve(id: string, choice: 'approve' | 'reject'): void;
 }) {
-  const recent = attention ? agenda.pendingEmail : agenda.recent
-  return <div className="stack">
-    {!attention && <section className="surface stack"><h2>Próximas ejecuciones</h2>
-      {agenda.next.length === 0 && <p>No hay ejecuciones programadas.</p>}
-      {agenda.next.map(rule => <div className="panel live-step" key={rule.id}>
-        <div className="card-top"><strong>{rule.title}</strong><span className="badge">{triggers[rule.trigger.kind]}</span></div>
-        <time dateTime={new Date(rule.nextAt!).toISOString()}>{at(rule.nextAt!)}</time>
-      </div>)}
-    </section>}
-    {(recent.length > 0 || !attention) && <section className="surface stack"><h2>{attention ? 'Correo por aprobar' : 'Actividad reciente'}</h2>
-      {!recent.length && <p>Todavía no hay actividad.</p>}
-      {recent.map(run => <article className="panel live-step" key={run.id}>
-        <div className="card-top"><h3>{run.title}</h3><span className="badge">{status[run.state]}</span></div>
-        <time dateTime={new Date(run.at).toISOString()}>{at(run.at)}</time>
+  if (attention && !runs.length) return null
+  if (!runs.length) return <section className="surface"><p>Todavía no hay actividad.</p></section>
+  return <section className="panel timeline" aria-label={attention ? 'Correo por aprobar' : 'Actividad reciente'}>
+      {runs.map(run => <article key={run.id}>
+        <IconTile><Glyph name={attention ? 'attention' : 'automation'} size={18} /></IconTile>
+        <div><strong>{run.title}</strong> <span className="badge">{status[run.state]}</span>
         {run.notice && <p className="live-text">{run.notice}</p>}
         {run.missionId && <button className="button secondary compact" onClick={() => open(run.missionId!)}>Abrir misión</button>}
         {run.delivery && <p>Correo a <strong>{run.delivery.to}</strong> · {delivery[run.delivery.state]}</p>}
@@ -39,9 +32,9 @@ export function LiveAgenda({ agenda, busy, attention = false, open, resolve }: {
           <button className="button primary" disabled={busy} onClick={() => resolve(run.id, 'approve')}>Aprobar correo</button>
           <button className="button secondary" disabled={busy} onClick={() => resolve(run.id, 'reject')}>Rechazar</button>
         </div>}
+        </div><time dateTime={new Date(run.at).toISOString()}>{at(run.at)}</time>
       </article>)}
-    </section>}
-  </div>
+  </section>
 }
 
 export function LiveAutomations({ rules, post, perform, busy }: {
