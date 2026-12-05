@@ -1,0 +1,11 @@
+{
+  "name": "nexo-browser-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test *.test.mjs" },
+  "dependencies": {
+    "google-auth-library": "10.5.0",
+    "playwright": "1.57.0"
+  }
+}

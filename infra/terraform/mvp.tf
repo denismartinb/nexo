@@ -37,7 +37,7 @@ resource "google_cloud_run_v2_service" "api" {
       max_instance_count = 2
     }
     dynamic "vpc_access" {
-      for_each = var.nexo_claude_url == null ? [] : [var.nexo_claude_url]
+      for_each = var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? [] : [1]
       content {
         egress = "PRIVATE_RANGES_ONLY"
         network_interfaces {
@@ -76,7 +76,6 @@ resource "google_cloud_run_v2_service" "api" {
         for_each = var.nexo_claude_url == null ? {} : {
           NEXO_CLAUDE_URL                    = var.nexo_claude_url
           NEXO_CLAUDE_CA_PEM                 = var.nexo_claude_ca_pem
-          NEXO_OWNER_IAP_AUDIENCE            = var.nexo_owner_iap_audience
           NEXO_CLAUDE_AUDIENCE               = "nexo-claude-worker"
           NEXO_ENABLE_CLAUDE_CODES           = tostring(var.nexo_enable_claude_codes)
           NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS = tostring(var.nexo_claude_monthly_fallback_cents)
@@ -85,6 +84,20 @@ resource "google_cloud_run_v2_service" "api" {
           name  = env.key
           value = env.value
         }
+      }
+      dynamic "env" {
+        for_each = var.nexo_browser_endpoint == null ? {} : {
+          NEXO_BROWSER_URL    = "https://${google_compute_address.browser_worker[0].address}:8443"
+          NEXO_BROWSER_CA_PEM = var.nexo_browser_endpoint.ca_pem
+        }
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      env {
+        name  = "NEXO_OWNER_IAP_AUDIENCE"
+        value = var.nexo_owner_iap_audience
       }
       resources {
         limits   = { cpu = "1", memory = "512Mi" }

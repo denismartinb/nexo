@@ -4,7 +4,8 @@ import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
-import { Problem, stepIdPattern, summary } from './mission.ts'
+import { Problem, stepIdPattern, summary, terminal } from './mission.ts'
+import { browserAction, browserUrl, BrowserWorker, operate } from './browser.ts'
 import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
@@ -21,7 +22,12 @@ const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
 const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE,
   process.env.NEXO_ENABLE_CLAUDE_CODES === 'true' && !!process.env.NEXO_OWNER_IAP_AUDIENCE, process.env.NEXO_CLAUDE_CA_PEM)
 const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
-const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini)
+const browser = new BrowserWorker(process.env.NEXO_BROWSER_URL, process.env.NEXO_BROWSER_CA_PEM)
+const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
+  Date.now, mission => {
+    if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
+    return operate(browser, gemini, mission.id, mission.browserUrl!, mission.goal)
+  })
 const automations = new Automations(new FirestoreAutomations(project), engine, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 const app = express()
 app.disable('x-powered-by')
@@ -32,7 +38,8 @@ const input = z.object({
   recipe: z.literal('review-brief').optional(),
   params: z.record(z.string(), z.string().trim().min(1).max(200)).optional(),
   execution: execution.optional(),
-}).strict().refine(value => value.recipe || !value.params)
+  browserUrl: browserUrl.optional(),
+}).strict().refine(value => (value.recipe || !value.params) && (!value.browserUrl || (!value.recipe && value.execution?.provider !== 'claude')))
 
 app.use('/v1', (req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -43,6 +50,39 @@ app.use('/v1', (req, res, next) => {
 }, express.json({ limit: '16kb' }))
 
 app.get('/v1/health', (_req, res) => { res.json({ service: 'nexo', version: 1 }) })
+app.get('/v1/browser', async (req, res) => {
+  await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+  res.json({ available: browser.available })
+})
+app.get('/v1/browser/:id/frames', async (req, res) => {
+  await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+  const key = id.parse(req.params.id)
+  if (!(await store.read(key))?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }).flushHeaders()
+  const end = Date.now() + 20_000
+  let seen = 0
+  while (!res.destroyed && Date.now() < end) {
+    try {
+      const frame = await browser.snapshot(key)
+      if (frame.revision !== seen) {
+        if (!emit(res, 'frame', frame)) break
+        seen = frame.revision
+      }
+      if (frame.phase === 'finished') break
+    } catch (error) {
+      if (!(error instanceof Problem) || ![404, 409].includes(error.status)) break
+    }
+    await new Promise(resolve => setTimeout(resolve, 750))
+  }
+  res.end()
+})
+app.post('/v1/browser/:id/action', async (req, res) => {
+  await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+  const key = id.parse(req.params.id)
+  const mission = await store.read(key)
+  if (!mission?.browserUrl || terminal(mission) || Date.now() - mission.createdAt >= 600_000) throw new Problem(409, 'Misión de navegador no activa.')
+  res.json(await browser.action(key, 'user', browserAction.parse(req.body)))
+})
 app.use('/v1/claude', async (req, _res, next) => {
   await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
   next()
@@ -115,6 +155,12 @@ app.get('/v1/missions', async (_req, res) => {
 app.post('/v1/missions', async (req, res) => {
   const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
   const config = input.parse(req.body)
+  if (config.browserUrl) {
+    await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+    if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')
+    const target = new URL(config.browserUrl)
+    if (target.username || target.password || target.search || target.port) throw new Problem(400, 'URL no válida para el navegador.')
+  }
   if (config.execution?.provider === 'claude') {
     await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
     const status = await claude.status()

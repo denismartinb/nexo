@@ -34,7 +34,7 @@ export class Vertex extends PromptModel {
     super()
     this.url = `https://europe-west1-aiplatform.googleapis.com/v1/projects/${project}/locations/europe-west1/publishers/google/models/gemini-2.5-flash:generateContent`
   }
-  async ask(instruction: string, input: unknown, json = false) {
+  async ask(instruction: string, input: unknown, json = false, jpeg?: string) {
     const client = await this.auth.getClient()
     const { data } = await client.request<{ candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> }>({
       url: this.url,
@@ -43,7 +43,7 @@ export class Vertex extends PromptModel {
       retry: false,
       data: {
         systemInstruction: { parts: [{ text: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
-        contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : [])] }],
         generationConfig: {
           maxOutputTokens: json ? 2200 : 850, temperature: 0.2, thinkingConfig: { thinkingBudget: 0 },
           ...(json ? { responseMimeType: 'application/json' } : {}),

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import { BrowserWaiting } from './browser.ts'
 import { checkedPlan, dependencies, event, latest, needsDecision, nodeSchema, Problem, settle, terminal } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import { instantiate } from './recipes.ts'
@@ -36,15 +37,18 @@ export class Engine {
   private store: Store
   private selectModel: (m: Mission) => Model
   private clock: () => number
-  constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now) {
+  private visit?: (m: Mission) => Promise<string>
+  constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission) => Promise<string>) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
+    this.visit = visit
   }
 
-  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution'] }) {
+  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string }) {
     const id = hash(key)
-    const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : [])]))
+    const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
+      ...(input.browserUrl ? [input.browserUrl] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
       try { recipe = instantiate(input.recipe, input.params ?? {}) }
@@ -59,11 +63,14 @@ export class Engine {
       const m: Mission = {
         id, goal: input.goal, requestHash: signature, ...(input.recipe ? { recipe: input.recipe } : {}),
         ...(input.execution ? { execution: input.execution } : {}),
+        ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),
         state: 'queued', createdAt: now, nextRunAt: now, attempts: 0, plan: [], steps: {},
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
       event(m, 'mission.requested')
       if (recipe) this.publish(m, recipe, 'Receta ' + input.recipe)
+      if (input.browserUrl) this.publish(m, [{ id: 'browser', title: 'Operar el navegador', instruction: input.goal.slice(0, 650),
+        tool: 'browser', dependsOn: [], risks: [] }], 'Solicitud explícita de navegador')
       return { value: m, mission: m }
     })
   }
@@ -104,7 +111,11 @@ export class Engine {
     const eventCount = m.events.length
     let postponed = false
     if (!latest(m)) {
-      try { this.publish(m, checkedPlan(await model.plan(m.goal)), 'Plan inicial') }
+      try {
+        const nodes = checkedPlan(await model.plan(m.goal))
+        if (nodes.some(node => node.tool === 'browser')) throw new Error('El navegador requiere una solicitud explícita.')
+        this.publish(m, nodes, 'Plan inicial')
+      }
       catch (error) {
         await this.finish(m, owner, eventCount, true, temporaryClaude(m, error))
         return
@@ -134,12 +145,14 @@ export class Engine {
           } else {
             const output = node.tool === 'authorize'
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
-              : (await model.run(m.goal, node, inputs)).slice(0, 6500)
+              : node.tool === 'browser'
+                ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
+                : (await model.run(m.goal, node, inputs)).slice(0, 6500)
             m.steps[node.id] = { state: 'done', output }
           }
           event(m, 'step.completed', node.id)
         } catch (error) {
-          if (temporaryClaude(m, error)) { postponed = true; return }
+          if (temporaryClaude(m, error) || error instanceof BrowserWaiting) { postponed = true; return }
           m.steps[node.id] = { ...fail }
           event(m, 'step.failed', node.id)
         }
@@ -158,7 +171,7 @@ export class Engine {
       if (postponed) {
         m.attempts = 0
         m.state = 'waiting'
-        m.nextRunAt = this.clock() + 5 * 60_000
+        m.nextRunAt = this.clock() + (m.browserUrl ? 30_000 : 5 * 60_000)
       } else if (retry) {
         if (m.attempts >= 3) {
           m.state = 'failed'; m.nextRunAt = null

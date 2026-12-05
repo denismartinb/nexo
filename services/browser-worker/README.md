@@ -1,0 +1,12 @@
+# Operador de navegador
+
+Un paso de navegador se solicita con la URL HTTPS en el formulario de misión. El orquestador entrega a Gemini texto, estructura DOM y una captura con los valores de los campos ocultos. El modelo puede rellenar, preparar un envío o terminar. La web recibe capturas SSE y el titular puede tomar el control, navegar y rellenar sin que el agente actúe al mismo tiempo. Las sesiones no persisten al reiniciar el worker y caducan tras 10 minutos; son navegadores independientes con perfiles temporales.
+
+Solo se admiten hosts HTTPS de la allowlist, sin redirecciones ni conexiones a redes privadas. No hay JavaScript de sitios, descargas, iframes ni pagos interactivos. Todos los envíos deben ser formularios POST explícitos con un destino exacto permitido y quedan pausados hasta una decisión del titular verificado por IAP, incluso bajo control manual. Los valores y las capturas se conservan únicamente en memoria del worker; no se guardan en Firestore. Solo autoriza hosts de confianza y deja vacía la lista de envíos por defecto.
+
+## Despliegue y comprobación
+
+- Construye `docker build -t nexo-browser-worker services/browser-worker` y publica en el repositorio privado de imágenes de Nexo.
+- Prepara un secreto TLS Kubernetes para el worker (SAN de la IP interna), configura `TF_VAR_nexo_browser_endpoint` con `private_ip` y `ca_pem`, y configura el stack del clúster con `TF_VAR_nexo_browser`: `image`, `private_ip`, `tls_secret`, `hosts` y opcionalmente `forms`.
+- La entrada web necesita la audiencia IAP del titular; los callbacks automáticos deben conservar su entrada directa autenticada por Cloud Run. No uses un modo preview en GKE. La política de red, gVisor y el sandbox de Chromium son independientes de la allowlist de aplicación.
+- `npm test` verifica el control, el aislamiento y la aprobación sin POST real. `node smoke.mjs` lee example.com y rellena httpbin.org sin enviar; para un entorno local aislado que no permita el sandbox de Chromium, usa `node smoke.mjs --local-no-sandbox`. Usa un montaje sin credenciales y no habilites el envío a sitios en producción para hacer la prueba.

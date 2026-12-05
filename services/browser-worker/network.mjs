@@ -1,0 +1,61 @@
+import { lookup } from 'node:dns/promises'
+import { request } from 'node:https'
+import { BlockList, isIP } from 'node:net'
+
+export class Rejected extends Error {
+  constructor(status, message) { super(message); this.status = status }
+}
+
+const deny = new BlockList()
+for (const [net, mask] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
+  ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
+]) deny.addSubnet(net, mask)
+
+export function allowed(value, hosts) {
+  let url
+  try { url = new URL(value) } catch { throw new Rejected(400, 'URL no válida.') }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || isIP(url.hostname) ||
+      !hosts.has(url.hostname) || url.href.length > 800) throw new Rejected(403, 'Destino fuera de la lista permitida.')
+  return url
+}
+
+export function publicIp(address) { return isIP(address) === 4 && !deny.check(address) }
+
+export async function fetchPage(url, { method = 'GET', body, signal = AbortSignal.timeout(8000) } = {}) {
+  const result = await Promise.race([
+    lookup(url.hostname, { family: 4, all: true }),
+    new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })),
+  ])
+  if (!result.length || result.some(({ address }) => !publicIp(address))) throw new Rejected(403, 'Destino no público.')
+  const bytes = body === undefined ? undefined : Buffer.from(body, 'utf8')
+  return new Promise((resolve, reject) => {
+    const req = request(url, {
+      method, signal, family: 4, agent: false,
+      lookup: (_host, _options, callback) => callback(null, result[0].address, 4),
+      headers: { Accept: '*/*', 'User-Agent': 'NexoBrowser/1.0', ...(bytes ? {
+        'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': bytes.length,
+      } : {}) },
+    }, response => {
+      if (!response.statusCode || response.statusCode >= 300 && response.statusCode < 400) {
+        response.destroy(); reject(new Rejected(403, 'No se siguen redirecciones.')); return
+      }
+      const chunks = []
+      let size = 0
+      response.on('data', chunk => {
+        size += chunk.length
+        if (size > 1024 * 1024) response.destroy(new Rejected(413, 'Recurso demasiado grande.'))
+        else chunks.push(chunk)
+      })
+      response.on('error', reject)
+      response.on('end', () => resolve({ status: response.statusCode, body: Buffer.concat(chunks), headers: {
+        'content-type': String(response.headers['content-type'] ?? 'application/octet-stream'),
+        'content-security-policy': "default-src 'none'; img-src https: data:; style-src https: 'unsafe-inline'; font-src https:; base-uri 'none'; form-action 'none'; frame-src 'none'",
+        'x-content-type-options': 'nosniff',
+      } }))
+    })
+    req.on('error', reject)
+    req.end(bytes)
+  })
+}

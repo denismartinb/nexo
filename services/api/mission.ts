@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -22,6 +22,7 @@ export type Chat = { role: 'user' | 'assistant'; text: string }
 export type Mission = {
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
+  browserUrl?: string;
   lease?: { id: string; until: number }; attempts: number; plan: { version: number; reason: string; nodes: Node[] }[];
   steps: Record<string, Step>; decisions: Decision[]; chat: Chat[]; events: Event[];
 }
