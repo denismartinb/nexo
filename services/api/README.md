@@ -2,7 +2,7 @@
 
 `nexo-api` sirve React y la API del mismo origen en Cloud Run (Bélgica). IAM exige un invocador autenticado; no hay vínculo público. Es un espacio privado único: concede `roles/run.invoker` **solo** a identidades que deban acceder a sus misiones. La imagen se crea desde la raíz con `docker build -f services/api/Dockerfile .`; el stack recibe su digest de Artifact Registry por `TF_VAR_nexo_api_image`.
 
-Imagen desplegada de fase 1: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:d691b5a910ed1ff86f214ade7067181bf4f065cdf070805182b915ccd2b2726a`.
+Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:7bd980e649991ff1718c080c44a66f2c366061f02f33c8420edc708fb75bc946`.
 
 ## Acceso local
 
