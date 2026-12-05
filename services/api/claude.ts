@@ -1,4 +1,5 @@
 import { Firestore } from '@google-cloud/firestore'
+import { request } from 'node:https'
 import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
 import { Problem, type Mission } from './mission.ts'
@@ -16,11 +17,13 @@ export class ClaudeWorker {
   private audience?: string
   private auth?: Promise<IdTokenClient>
   private allow: boolean
-  constructor(url?: string, audience?: string, allow = false) {
+  private root?: string
+  constructor(url?: string, audience?: string, allow = false, root?: string) {
     if (url && new URL(url).protocol !== 'https:') throw new Error('El worker requiere HTTPS.')
     this.url = url
     this.audience = audience
     this.allow = allow
+    this.root = root
   }
   private async request(path: string, data?: unknown) {
     if (!this.url || !this.audience) throw new Problem(503, 'Worker Claude no configurado.')
@@ -29,14 +32,29 @@ export class ClaudeWorker {
     const client = await this.auth.catch(error => { this.auth = undefined; throw error })
     const token = (await client.getRequestHeaders()).get('authorization')
     if (!token) throw new Problem(503, 'Identidad del worker no disponible.')
-    let result
+    let result: { status: number; text: string }
     try {
-      result = await fetch(new URL(path, this.url), { signal, redirect: 'error', headers: {
-        Authorization: token, ...(data === undefined ? {} : { 'Content-Type': 'application/json' }),
-      }, ...(data === undefined ? {} : { method: 'POST', body: JSON.stringify(data) }) })
+      result = await new Promise((resolve, reject) => {
+        const body = data === undefined ? undefined : Buffer.from(JSON.stringify(data))
+        const call = request(new URL(path, this.url), { signal, ca: this.root, method: body ? 'POST' : 'GET',
+          headers: { Authorization: token, ...(body ? { 'Content-Type': 'application/json', 'Content-Length': body.length } : {}) },
+        }, response => {
+          const chunks: Buffer[] = []
+          let size = 0
+          response.on('data', (chunk: Buffer) => {
+            size += chunk.length
+            if (size > 96_000) response.destroy(new Error('Respuesta demasiado grande.'))
+            else chunks.push(chunk)
+          })
+          response.on('error', reject)
+          response.on('end', () => resolve({ status: response.statusCode ?? 502, text: Buffer.concat(chunks).toString('utf8') }))
+        })
+        call.on('error', reject)
+        call.end(body)
+      })
     } catch { throw new Problem(503, 'Worker Claude no disponible.') }
-    if (!result.ok) throw new Problem(result.status, result.status === 429 ? 'Cuota Claude agotada.' : 'Worker Claude no disponible.')
-    return result.json()
+    if (result.status < 200 || result.status >= 300) throw new Problem(result.status, result.status === 429 ? 'Cuota Claude agotada.' : 'Worker Claude no disponible.')
+    return JSON.parse(result.text)
   }
   private parse(response: unknown) {
     const result = state.parse(response)
@@ -54,8 +72,9 @@ export class ClaudeWorker {
   async disconnect() { return this.parse(await this.request('/session/disconnect', {})) }
   async submit(code: unknown) {
     if (!this.allow) throw new Problem(403, 'No se ha habilitado el uso de códigos reales.')
-    const data = z.object({ attempt: z.uuid(), code: z.string().min(6).max(2048) }).strict().parse(code)
-    await this.request('/session/code', data)
+    const data = z.object({ attempt: z.uuid(), code: z.string().regex(/^[A-Za-z0-9._~#%/+=-]{6,2048}$/) }).strict().safeParse(code)
+    if (!data.success) throw new Problem(400, 'Código no válido.')
+    await this.request('/session/code', data.data)
   }
   async ask(instruction: string, input: unknown, json: boolean) {
     if (!this.allow) throw new Problem(403, 'Claude Pro no está habilitado.')

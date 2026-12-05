@@ -17,6 +17,11 @@ variable "nexo_enable_claude_codes" {
   default = false
 }
 
+variable "nexo_claude_private_ip" {
+  type    = string
+  default = null
+}
+
 locals {
   worker = var.nexo_claude_image == null ? {} : { claude = var.nexo_claude_image }
   tls    = var.nexo_claude_tls_secret == null ? {} : local.worker
@@ -212,6 +217,7 @@ resource "kubernetes_service_v1" "claude_internal" {
     type                        = "LoadBalancer"
     external_traffic_policy     = "Local"
     load_balancer_source_ranges = ["10.20.0.0/24"]
+    load_balancer_ip            = var.nexo_claude_private_ip
     selector                    = local.labels
     port { port = 8443 }
   }

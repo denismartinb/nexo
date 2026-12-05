@@ -12,6 +12,31 @@ variable "nexo_enable_claude_codes" {
   default = false
 }
 
+variable "nexo_owner_iap_audience" {
+  type    = string
+  default = ""
+}
+
+variable "nexo_claude_ca_pem" {
+  type    = string
+  default = ""
+}
+
+variable "nexo_claude_private_ip" {
+  type    = string
+  default = null
+}
+
+resource "google_compute_address" "claude_worker" {
+  count        = var.nexo_claude_private_ip == null ? 0 : 1
+  name         = "nexo-claude-private"
+  address      = var.nexo_claude_private_ip
+  address_type = "INTERNAL"
+  purpose      = "SHARED_LOADBALANCER_VIP"
+  region       = local.region
+  subnetwork   = google_compute_subnetwork.nexo.id
+}
+
 variable "nexo_claude_monthly_fallback_cents" {
   type    = number
   default = 0

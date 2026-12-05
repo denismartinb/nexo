@@ -14,3 +14,7 @@ Nexo mantiene Gemini en Vertex como modelo predeterminado. La conexión opcional
 ## API
 
 La web usa `GET /v1/claude`, `POST /v1/claude/start`, `POST /v1/claude/code` y `POST /v1/claude/disconnect`. Las misiones pueden pedir `execution: { "provider": "claude" }` y opcionalmente `fallbackCents` para aceptar el respaldo. El worker aísla su uso del SDK a tareas textuales sin herramientas ni MCP; un límite compartido de Claude Pro se detecta a partir de las señales del SDK. Gemini continúa siendo el motor de las misiones sin elección explícita y de las automatizaciones de fase 2.
+
+El servidor no acepta como identidad un correo enviado en la solicitud: verifica la firma, audiencia y emisor de `X-Goog-IAP-JWT-Assertion` y comprueba el correo exacto del titular. `TF_VAR_nexo_owner_iap_audience` debe corresponder al recurso IAP real. No traslades los callbacks de Scheduler/Pub/Sub al borde IAP: conservan su entrada privada autenticada por IAM. Sin audiencia IAP, las rutas de Claude devuelven 403 y Terraform no permite activar códigos reales en la API. Se puede probar el transporte privado mediante `GET /internal/claude/health` con un invocador Cloud Run autorizado; la ruta no devuelve información de sesión.
+
+Para TLS privado sin DNS, reserva `TF_VAR_nexo_claude_private_ip` en ambos stacks y usa un certificado cuyo SAN incluya esa IP. La API recibe el certificado público (no la clave) en `TF_VAR_nexo_claude_ca_pem` y verifica el hostname/IP. La clave se mantiene únicamente en el secreto TLS de Kubernetes.

@@ -75,6 +75,8 @@ resource "google_cloud_run_v2_service" "api" {
       dynamic "env" {
         for_each = var.nexo_claude_url == null ? {} : {
           NEXO_CLAUDE_URL                    = var.nexo_claude_url
+          NEXO_CLAUDE_CA_PEM                 = var.nexo_claude_ca_pem
+          NEXO_OWNER_IAP_AUDIENCE            = var.nexo_owner_iap_audience
           NEXO_CLAUDE_AUDIENCE               = "nexo-claude-worker"
           NEXO_ENABLE_CLAUDE_CODES           = tostring(var.nexo_enable_claude_codes)
           NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS = tostring(var.nexo_claude_monthly_fallback_cents)
@@ -92,6 +94,12 @@ resource "google_cloud_run_v2_service" "api" {
   }
 
   depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"], google_secret_manager_secret_iam_member.email_sender]
+  lifecycle {
+    precondition {
+      condition     = !var.nexo_enable_claude_codes || (var.nexo_claude_url != null && var.nexo_owner_iap_audience != "")
+      error_message = "Los códigos reales requieren una audiencia IAP verificada y un worker privado."
+    }
+  }
 }
 
 resource "google_service_account" "scheduler" {

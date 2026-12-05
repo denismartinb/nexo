@@ -12,11 +12,14 @@ import { Automations, FirestoreAutomations, GoogleTriggers } from './automations
 import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
 import { ProjectEmail } from './email.ts'
 import { ClaudeWorker, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
+import { Owner } from './owner.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
 const gemini = new Vertex(project)
-const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE, process.env.NEXO_ENABLE_CLAUDE_CODES === 'true')
+const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
+const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE,
+  process.env.NEXO_ENABLE_CLAUDE_CODES === 'true' && !!process.env.NEXO_OWNER_IAP_AUDIENCE, process.env.NEXO_CLAUDE_CA_PEM)
 const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini)
 const automations = new Automations(new FirestoreAutomations(project), engine, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
@@ -40,6 +43,14 @@ app.use('/v1', (req, res, next) => {
 }, express.json({ limit: '16kb' }))
 
 app.get('/v1/health', (_req, res) => { res.json({ service: 'nexo', version: 1 }) })
+app.use('/v1/claude', async (req, _res, next) => {
+  await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+  next()
+})
+app.get('/internal/claude/health', async (_req, res) => {
+  const status = await claude.status()
+  res.status(status.available ? 204 : 503).end()
+})
 app.get('/v1/claude', async (_req, res) => { res.json(await claude.status()) })
 app.post('/v1/claude/start', async (_req, res) => { res.json(await claude.start()) })
 app.post('/v1/claude/disconnect', async (_req, res) => { res.json(await claude.disconnect()) })
@@ -105,6 +116,7 @@ app.post('/v1/missions', async (req, res) => {
   const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
   const config = input.parse(req.body)
   if (config.execution?.provider === 'claude') {
+    await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
     const status = await claude.status()
     if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
   }
@@ -118,8 +130,10 @@ app.get('/v1/missions/:id', async (req, res) => {
 })
 app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
 app.post('/v1/missions/:id/chat', async (req, res) => {
+  const key = id.parse(req.params.id)
+  if ((await store.read(key))?.execution?.provider === 'claude') await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
   const { text } = z.object({ text: z.string().trim().min(1).max(900) }).strict().parse(req.body)
-  res.json(summary(await engine.chat(id.parse(req.params.id), text)))
+  res.json(summary(await engine.chat(key, text)))
 })
 app.post('/v1/decisions/:id/resolve', async (req, res) => {
   const [missionId, step] = decisionId.parse(req.params.id).split('.')
