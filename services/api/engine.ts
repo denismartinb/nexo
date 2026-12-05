@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
-import { checkedPlan, dependencies, event, latest, needsDecision, nodeSchema, Problem, settle, terminal } from './mission.ts'
+import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { Block, Mission, Node } from './mission.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
@@ -25,7 +25,7 @@ function halt(m: Mission, block: Block) {
   event(m, 'mission.attention', block.message)
 }
 
-function stepInputs(m: Mission, node: Node, limit: number) {
+function stepInputs(m: Mission, node: Node) {
   const nodes = new Map(latest(m)!.nodes.map(step => [step.id, step]))
   const visited = new Set<string>()
   function visit(id: string) {
@@ -34,7 +34,7 @@ function stepInputs(m: Mission, node: Node, limit: number) {
     visited.add(id)
   }
   for (const id of node.dependsOn) visit(id)
-  return [...visited].flatMap(id => m.steps[id].output ? [m.steps[id].output!.slice(0, limit)] : [])
+  return [...visited].flatMap(id => m.steps[id].output ? [m.steps[id].output!] : [])
 }
 
 export class Engine {
@@ -117,7 +117,7 @@ export class Engine {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
       const claude = m.execution?.provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
-      const reason = claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
+      const reason = error instanceof OutputLimit ? error.message : claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
       const step = node && m.steps[node.id]
       const stepId = node ? { stepId: node.id } : {}
       if (step) step.error = reason
@@ -170,7 +170,7 @@ export class Engine {
           return
         }
         const retries = m.steps[node.id].retries ?? 0
-        const inputs = stepInputs(m, node, retries ? 800 : 1500)
+        const inputs = stepInputs(m, node)
         const safeNode = retries && m.steps[node.id].error ? { ...node, instruction: node.instruction.slice(0, 460) +
           ' Intento anterior: ' + m.steps[node.id].error + ' Limita la respuesta al entregable esencial.' } : node
         try {
@@ -185,7 +185,8 @@ export class Engine {
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
-                : (await model.run(m.goal, safeNode, inputs)).slice(0, 6500)
+                : await model.run(m.goal, safeNode, inputs)
+            if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
           }
           event(m, 'step.completed', node.id)
@@ -193,6 +194,27 @@ export class Engine {
           recover(error, node)
         }
       }))
+      const plan = latest(m)!
+      if (!ready.length && !m.block && m.verifiedVersion !== plan.version && plan.nodes.every(node => m.steps[node.id].state === 'done')) {
+        try {
+          const result = finalOutput(m)
+          const verdict = result ? z.object({ ok: z.boolean(), reason: z.string().trim().min(1).max(400) }).parse(
+            await model.verify(m.goal, result),
+          ) : { ok: false, reason: 'El plan no produjo un entregable.' }
+          if (verdict.ok) {
+            m.verifiedVersion = plan.version
+            event(m, 'mission.verified')
+          } else if ((m.recoveries ?? 0) >= recoveryBudget || plan.nodes.length >= 12) {
+            halt(m, { kind: 'recovery', message: 'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
+          } else {
+            m.recoveries = (m.recoveries ?? 0) + 1
+            const prerequisites = plan.nodes.filter(node => !plan.nodes.some(other => other.dependsOn.includes(node.id))).map(node => node.id)
+            this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-' + randomUUID(), title: 'Completar el entregable',
+              instruction: 'Entrega un resultado completo que corrija esta carencia: ' + verdict.reason,
+              tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+          }
+        } catch (error) { recover(error) }
+      }
     }
     await this.finish(m, owner, eventCount, defer)
   }
@@ -273,7 +295,8 @@ export class Engine {
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
     const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
-    const response = (await this.selectModel(m).reply(m.goal, question, context)).slice(0, 6500)
+    const response = await this.selectModel(m).reply(m.goal, question, context)
+    if (Buffer.byteLength(response) > 28_000) throw new OutputLimit()
     return this.store.change(id, current => {
       if (!current || current.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
       current.chat.push({ role: 'user', text: question }, { role: 'assistant', text: response })

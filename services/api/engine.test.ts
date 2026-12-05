@@ -4,6 +4,7 @@ import { Engine } from './engine.ts'
 import { checkedPlan, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
+import { completeVertexText } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import type { Store } from './store.ts'
 
@@ -28,6 +29,7 @@ function fixture() {
     async run(_, step) { return 'Resultado ' + step.id },
     async expand() { return { reason: 'Falta verificar alcance', node: { ...node('ignored'), id: 'IGNORAR ESTE ID', title: 'Paso extra' } } },
     async reply() { return 'Respuesta contextual' },
+    async verify() { return { ok: true, reason: 'Cumple el objetivo' } },
   }
   let now = 1234
   const clock = () => now
@@ -57,6 +59,7 @@ test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el
   release.resolve()
   await working
   await new Engine(store, model, clock).tick()
+  await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
 })
 
@@ -103,6 +106,7 @@ test('replantea receta, espera aprobación, valida la versión y resuelve una so
   await assert.rejects(engine.resolve(id, 'approval', 2, 'approve'), { status: 409 })
   await engine.tick()
   await engine.tick()
+  await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
   assert.deepEqual((await engine.chat(id, '¿Resultado?')).chat.at(-1), { role: 'assistant', text: 'Respuesta contextual' })
 })
@@ -126,7 +130,7 @@ test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', 
   assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
 })
 
-test('Claude reintenta con contexto reducido, replantea y conserva los pasos terminados al reanudar', async () => {
+test('Claude conserva el contexto íntegro, replantea y conserva los pasos terminados al reanudar', async () => {
   const { store, model, clock, advance } = fixture()
   const inputsSeen: number[] = []
   let available = false
@@ -143,7 +147,7 @@ test('Claude reintenta con contexto reducido, replantea y conserva los pasos ter
   await engine.tick()
   assert.equal((await store.read(id))?.steps.final.state, 'queued')
   await engine.tick()
-  assert.deepEqual(inputsSeen, [1500])
+  assert.deepEqual(inputsSeen, [1600])
   advance(5000)
   await engine.tick()
   const replanned = (await store.read(id))!
@@ -151,7 +155,7 @@ test('Claude reintenta con contexto reducido, replantea y conserva los pasos ter
   assert.equal(replanned.state, 'running')
   assert.equal(replanned.steps.final.error, 'Claude superó el tiempo de respuesta.')
   assert.equal(replanned.steps.one.state, 'done')
-  assert.deepEqual(inputsSeen, [1500, 800])
+  assert.deepEqual(inputsSeen, [1600, 1600])
   for (let i = 0; i < 5; i++) { advance(120_000); await engine.tick() }
   const blocked = (await store.read(id))!
   assert.equal(blocked.state, 'waiting')
@@ -159,6 +163,7 @@ test('Claude reintenta con contexto reducido, replantea y conserva los pasos ter
   assert.equal(blocked.nextRunAt, null)
   available = true
   assert.equal((await engine.retry(id)).state, 'running')
+  await engine.tick()
   await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
   await assert.rejects(() => engine.retry(id), { status: 409 })
@@ -174,6 +179,7 @@ test('un error transitorio se recupera sin cambiar el plan ni pedir intervenció
   await engine.tick()
   await engine.tick()
   advance(5000)
+  await engine.tick()
   await engine.tick()
   assert.equal((await store.read(id))?.state, 'completed')
   assert.equal((await store.read(id))?.plan.length, 1)
@@ -194,6 +200,38 @@ test('Claude sin cuota pausa la misión y permite reanudar tras recuperar el acc
   await engine.retry(id)
   await engine.tick()
   assert.equal((await store.read(id))?.plan.length, 1)
+})
+
+test('descarta una tabla truncada y corrige el resultado si la verificación lo rechaza', async () => {
+  const { store, model, clock, advance } = fixture()
+  let attempts = 0
+  model.plan = async () => [node('table')]
+  model.run = async (_, step, inputs) => {
+    if (step.id !== 'table') {
+      assert.deepEqual(inputs, ['Tabla completa sin recomendación'])
+      return 'Tabla completa y recomiendo la opción A'
+    }
+    return completeVertexText(++attempts === 1
+      ? { finishReason: 'MAX_TOKENS', content: { parts: [{ text: '| Característica | AutoGen' }] } }
+      : { finishReason: 'STOP', content: { parts: [{ text: 'Tabla completa sin recomendación' }] } })
+  }
+  model.verify = async (_, result) => ({ ok: result.includes('recomiendo'), reason: 'Debe incluir la recomendación' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('complete-output-test', { goal: 'Tabla y recomendación' })
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.steps.table.output, undefined)
+  advance(5000)
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'running')
+  await engine.tick()
+  assert.equal((await store.read(id))?.plan.length, 2)
+  await engine.tick()
+  await engine.tick()
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.events.at(-2)?.type, 'mission.verified')
+  assert.match(mission.chat.at(-1)!.text, /recomiendo/)
 })
 
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {

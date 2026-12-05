@@ -28,7 +28,7 @@ async function body(req) {
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 48_000) throw new WorkerError(413, 'Solicitud demasiado grande.')
+    if (size > (req.url === '/model' ? 512_000 : 48_000)) throw new WorkerError(413, 'Solicitud demasiado grande.')
     chunks.push(chunk)
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }

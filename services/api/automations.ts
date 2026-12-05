@@ -9,7 +9,7 @@ import { evaluate, monitorUrl } from './monitor.ts'
 import type { z } from 'zod'
 
 export type TriggerJob = { ruleId: string; revision: number; key: number | string }
-type Change<T> = { value: T; rule?: Rule; run?: Occurrence }
+type Change<T> = { value: T; rule?: Rule | null; run?: Occurrence }
 export interface AutomationStore {
   list(): Promise<Rule[]>
   upcoming(at: number): Promise<Rule[]>
@@ -41,7 +41,8 @@ export class FirestoreAutomations implements AutomationStore {
       const event = this.runs.doc(key)
       const [rule, run] = await tx.getAll(doc, event)
       const result = update(rule.data() as Rule | undefined, run.data() as Occurrence | undefined)
-      if (result.rule) tx.set(doc, result.rule)
+      if (result.rule === null) tx.delete(doc)
+      else if (result.rule) tx.set(doc, result.rule)
       if (result.run) tx.set(event, result.run)
       return result.value
     })
@@ -125,6 +126,12 @@ export class Automations {
       return { value: rule, rule }
     })
   }
+  async remove(id: string) {
+    return this.store.change(id, id, current => {
+      if (!current) throw new Problem(404, 'Automatización inexistente.')
+      return { value: undefined, rule: null }
+    })
+  }
   async sweep() {
     const due = await this.store.upcoming(this.now())
     const results = await Promise.allSettled(due.filter(rule => rule.nextAt !== null)
@@ -150,7 +157,7 @@ export class Automations {
       try { matched = await this.monitor(rule.trigger) } catch { failed = true }
     }
     const pending = await this.store.change(rule.id, id, (current, run) => {
-      if (run) return { value: run.state === 'dispatching' }
+      if (run) return { value: run.state === 'dispatching' && current?.revision === job.revision && current.active }
       if (!current || !eligible(current)) return { value: false }
       const now = this.now()
       const updated = { ...current, nextAt: scheduledAt(current, now) }

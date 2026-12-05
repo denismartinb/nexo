@@ -6,8 +6,10 @@ export async function readModelResult(sdk, signal) {
       if (msg.type === 'rate_limit_event' && msg.rate_limit_info?.status === 'rejected' ||
           msg.type === 'assistant' && msg.error === 'rate_limit') throw new WorkerError(429, 'Cuota agotada.')
       if (msg.type === 'assistant' && msg.error === 'authentication_failed') throw new WorkerError(409, 'Claude no disponible.')
+      if (msg.type === 'result' && ['max_tokens', 'model_context_window_exceeded'].includes(msg.stop_reason)) throw new WorkerError(422, 'Salida incompleta.')
       if (msg.type === 'result' && msg.subtype === 'success' && !msg.is_error && msg.result.trim()) {
-        return { text: msg.result.slice(0, 18_000) }
+        if (msg.result.length > 18_000) throw new WorkerError(422, 'Salida incompleta.')
+        return { text: msg.result }
       }
     }
   } catch (error) {

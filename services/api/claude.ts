@@ -2,7 +2,7 @@ import { Firestore } from '@google-cloud/firestore'
 import { request } from 'node:https'
 import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
-import { Problem, type Mission } from './mission.ts'
+import { OutputLimit, Problem, type Mission } from './mission.ts'
 import { PromptModel, type Vertex } from './model.ts'
 
 export const execution = z.discriminatedUnion('provider', [
@@ -53,6 +53,7 @@ export class ClaudeWorker {
         call.end(body)
       })
     } catch { throw new Problem(503, 'Worker Claude no disponible.') }
+    if (path === '/model' && result.status === 422) throw new OutputLimit()
     if (result.status < 200 || result.status >= 300) throw new Problem(result.status, claudeFailure(result.status))
     return JSON.parse(result.text)
   }

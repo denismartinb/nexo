@@ -19,7 +19,8 @@ function fixture() {
     read: async id => rules.get(id),
     async change(id, key, update) {
       const { value, rule, run } = update(rules.get(id), runs.get(key))
-      if (rule) rules.set(id, rule)
+      if (rule === null) rules.delete(id)
+      else if (rule) rules.set(id, rule)
       if (run) runs.set(key, run)
       return value
     },
@@ -34,6 +35,24 @@ function fixture() {
 }
 
 const action = { kind: 'mission', goal: 'Resume la información.' } as const
+
+test('borrar una regla invalida tareas encoladas sin eliminar el historial', async () => {
+  const { automations, tasks, missions, advance } = fixture()
+  const { rule } = await automations.save({ title: 'Horario', trigger: { kind: 'schedule', everyMinutes: 1 }, action })
+  advance()
+  await automations.sweep()
+  assert.equal(tasks.length, 1)
+  await automations.process(tasks[0])
+  assert.equal((await automations.history()).length, 1)
+  advance()
+  await automations.sweep()
+  assert.equal(tasks.length, 2)
+  await automations.remove(rule.id)
+  await automations.process(tasks[1])
+  assert.equal((await automations.list()).length, 0)
+  assert.equal((await automations.history()).length, 1)
+  assert.equal(missions.size, 1)
+})
 const monitor = { kind: 'monitor', url: 'https://example.com/', everyMinutes: 1, format: 'json', path: 'status.ok', expected: 'true' } as const
 
 test('el horario dispara una sola misión por turno y pausar invalida tareas en cola', async () => {

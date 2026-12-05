@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { ArrowRight, ArrowUpRight, ChevronDown, Plus } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUpRight, ChevronDown, Plus } from 'lucide-react'
 import { motion } from 'motion/react'
 import { AppShell, Heading, HomeAgenda, layoutSpring, usePage } from './app-shell'
 import { Agenda as AgendaWidgets } from './agenda'
@@ -13,6 +13,7 @@ import { LiveCanvas } from './live-canvas'
 import { LiveSetup } from './live-setup'
 import { TemplateList, WebChannel } from './welcome'
 import { mergeSnapshot } from './live-sync'
+import { outputs } from './mission-plan'
 
 const templates = [
   { name: 'Crear mi web', goal: 'Diseña una página web estática para presentar mi proyecto. Propón su estructura y su contenido.' },
@@ -26,6 +27,7 @@ type Item = { id: string; goal: string; state: keyof typeof states; pending: num
 type Decision = { id: string; stepId: string; version: number; choice?: string; expiresAt: number }
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
+  result?: string
   block?: { kind: 'quota' | 'access' | 'recovery'; message: string; stepId?: string }
   plan: { version: number; reason: string; nodes: { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }[] }[]
   steps: Record<string, { state: keyof typeof states; output?: string; error?: string }>
@@ -36,37 +38,41 @@ type Mission = Omit<Item, 'pending'> & {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch('/v1/' + path, { ...init, cache: 'no-store' })
+  if (res.status === 401 || res.status === 403) throw new AccessDenied('Esta función requiere acceso de propietario.')
   if (!res.headers.get('content-type')?.includes('application/json')) throw new Error('No se pudo conectar con Nexo.')
   const data = await res.json()
   if (!res.ok) throw new Error(data.error ?? 'No se pudo completar la operación.')
   return data as T
 }
+class AccessDenied extends Error {}
 
 function post<T>(path: string, body: unknown, extra?: Record<string, string>) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', ...extra } })
 }
 
 export function Connected({ demo }: { demo: ReactNode }) {
+  const [ownerAccess, setOwnerAccess] = useState<boolean>()
   const [mode, setMode] = useState<'loading' | 'demo' | 'live'>(() => new URLSearchParams(location.search).has('demo') || location.protocol === 'file:' ? 'demo' : 'loading')
   useEffect(() => {
     if (mode !== 'loading') return
     const controller = new AbortController()
-    request<{ service: string }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
-      .then(res => setMode(res.service === 'nexo' ? 'live' : 'demo'))
+    request<{ service: string; ownerAccess?: boolean }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
+      .then(res => { setOwnerAccess(res.ownerAccess); setMode(res.service === 'nexo' ? 'live' : 'demo') })
       .catch(() => { if (!controller.signal.aborted) setMode('demo') })
     return () => controller.abort()
   }, [mode])
   if (mode === 'loading') return <div className="content" role="status">Abriendo Nexo…</div>
-  return mode === 'demo' ? demo : <Live />
+  return mode === 'demo' ? demo : <Live ownerAccess={ownerAccess} />
 }
 
-function Live() {
+function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [items, setItems] = useState<Item[]>([])
   const [selected, select] = useState('')
   const [mission, setMission] = useState<Mission>()
   const { page, navigate } = usePage()
   const [clock, setClock] = useState(Date.now)
-  const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected' })
+  const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected', restricted: ownerAccess === false })
+  const [restricted, setRestricted] = useState(ownerAccess === false)
   const [provider, setProvider] = useState<'gemini' | 'claude'>('gemini')
   const [fallback, setFallback] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
@@ -76,6 +82,7 @@ function Live() {
   const [canvasAvailable, setCanvasAvailable] = useState(false)
   const [browserUrl, setBrowserUrl] = useState('')
   const [question, setQuestion] = useState('')
+  const [output, setOutput] = useState<typeof outputs[number]>('Chat')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [stream, setStream] = useState(false)
@@ -91,11 +98,13 @@ function Live() {
     request<Rule[]>('automations', { signal }).then(setRules),
   ])
   useEffect(() => {
+    if (restricted) return
     const abort = new AbortController()
-    void request<{ available: boolean }>('browser', { signal: abort.signal }).then(value => setBrowserAvailable(value.available)).catch(() => {})
-    void request<{ available: boolean }>('canvas', { signal: abort.signal }).then(value => setCanvasAvailable(value.available)).catch(() => {})
+    const failed = (reason: unknown) => { if (reason instanceof AccessDenied && !abort.signal.aborted) setRestricted(true) }
+    void request<{ available: boolean }>('browser', { signal: abort.signal }).then(value => setBrowserAvailable(value.available)).catch(failed)
+    void request<{ available: boolean }>('canvas', { signal: abort.signal }).then(value => setCanvasAvailable(value.available)).catch(failed)
     return () => abort.abort()
-  }, [])
+  }, [restricted])
   useEffect(() => {
     const abort = new AbortController()
     const poll = () => refresh(abort.signal).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
@@ -104,12 +113,15 @@ function Live() {
     return () => { window.clearInterval(timer); abort.abort() }
   }, [])
   useEffect(() => {
+    if (restricted) { setClaude({ state: 'disconnected', restricted: true }); setProvider('gemini'); return }
     const abort = new AbortController()
-    const poll = () => request<ClaudeStatus>('claude', { signal: abort.signal }).then(setClaude).catch(() => {})
+    const poll = () => request<ClaudeStatus>('claude', { signal: abort.signal }).then(setClaude).catch(reason => {
+      if (!abort.signal.aborted && reason instanceof AccessDenied) setRestricted(true)
+    })
     void poll()
     const timer = window.setInterval(poll, claude.state === 'connecting' ? 2000 : 15000)
     return () => { window.clearInterval(timer); abort.abort() }
-  }, [claude.state])
+  }, [claude.state, restricted])
   useEffect(() => {
     if (!selected) return
     const abort = new AbortController()
@@ -139,6 +151,17 @@ function Live() {
   }, [selected])
   const displayed = mission?.id === selected ? mission : undefined
   const plan = displayed?.plan.at(-1)
+  const lastStep = [...(plan?.nodes ?? [])].reverse().find(node => displayed?.steps[node.id]?.output && displayed.steps[node.id]?.state === 'done')
+  const deliverable = displayed?.result ?? (lastStep ? displayed?.steps[lastStep.id]?.output : undefined)
+  const layers = new Map<string, number>()
+  function layer(id: string): number {
+    const known = layers.get(id)
+    if (known !== undefined) return known
+    const depth = Math.max(0, ...(plan?.nodes.find(node => node.id === id)?.dependsOn.map(dep => layer(dep) + 1) ?? []))
+    layers.set(id, depth)
+    return depth
+  }
+  const phases = Array.from(new Set(plan?.nodes.map(node => layer(node.id)) ?? [])).sort((a, b) => a - b)
   const pending = items.filter(item => item.pending > 0)
   const pendingEmails = agenda.pendingEmail.length
   const totalPending = pending.reduce((sum, item) => sum + item.pending, 0) + pendingEmails
@@ -163,7 +186,7 @@ function Live() {
     void perform(async () => {
       const execution = provider === 'claude' ? { provider, ...(fallback ? { fallbackCents: Number(fallback) } : {}) } : undefined
       const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}),
-        ...(browserAvailable && provider === 'gemini' && browserUrl.trim() ? { browserUrl: browserUrl.trim() } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
+        ...(!restricted && browserAvailable && provider === 'gemini' && browserUrl.trim() ? { browserUrl: browserUrl.trim() } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
       setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
       update(next); setGoal(''); setBrowserUrl(''); openMission(next.id)
     })
@@ -201,7 +224,7 @@ function Live() {
                 <label>Modelo <select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
                   <option value="gemini">Gemini</option><option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
                 </select></label>
-                {(browserAvailable || provider === 'claude') && <details className="advanced"><summary>Más opciones</summary><div>
+                {(!restricted && (browserAvailable || provider === 'claude')) && <details className="advanced"><summary>Más opciones</summary><div>
                   {provider === 'claude' ? <label>Límite de respaldo Gemini (¢ USD)<input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>
                     : <label>URL del operador<input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
                 </div></details>}
@@ -217,7 +240,7 @@ function Live() {
             </div>
           </section>
         </div>}
-        {page === 'ajustes' && <><Heading title="Ajustes" icon="settings" /><LiveSetup claude={claude} setClaude={setClaude} browser={browserAvailable} post={post} start={() => navigate('inicio')} /></>}
+        {page === 'ajustes' && <><Heading title="Ajustes" icon="settings" />{restricted && <p className="callout">El operador, el Lienzo y Claude Pro requieren acceso de propietario.</p>}<LiveSetup claude={claude} setClaude={setClaude} browser={!restricted && browserAvailable} post={post} start={() => navigate('inicio')} /></>}
         {page === 'canales' && <><Heading title="Canales" icon="channels" /><section className="panel settings"><WebChannel /></section></>}
         {page === 'actividad' && <><Heading title="Actividad" icon="activity" /><LiveRuns runs={agenda.recent} busy={busy} open={openMission} resolve={resolveEmail} /></>}
         {page === 'atencion' && <><Heading title="Necesita tu atención" icon="attention" /><LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={openMission} resolve={resolveEmail} /></>}
@@ -228,8 +251,7 @@ function Live() {
             {(page === 'atencion' ? pending : items).length === 0 && <p>{page === 'atencion' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
-            {displayed.state === 'completed' && canvasAvailable && <LiveCanvas key={displayed.id} id={displayed.id} request={request} post={post} />}
-            {displayed.browserUrl && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
+            {displayed.browserUrl && !restricted && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
               active={['queued', 'running', 'waiting'].includes(displayed.state)} />}
             {displayed.block && <section className="surface stack" aria-label="La misión necesita tu atención">
               <h2>{displayed.block.kind === 'quota' ? 'Cuota de Claude agotada' : displayed.block.kind === 'access' ? 'Comprueba el acceso a Claude' : 'La misión necesita tu atención'}</h2>
@@ -240,14 +262,19 @@ function Live() {
             <section className="surface stack" aria-label="Plan">
               <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
               <p role="status"><small>{lastSync && clock - lastSync < 15000 ? stream ? 'En directo' : 'Sondeo activo' : 'Esperando actualización'}{plan && ` · ${plan.nodes.filter(node => displayed.steps[node.id]?.state === 'done').length}/${plan.nodes.length} pasos completados`}</small></p>
+              {displayed.state === 'running' && plan?.nodes.every(node => displayed.steps[node.id]?.state === 'done') && <p>Verificando el resultado…</p>}
               {!plan && <p>{displayed.state === 'queued' ? 'Esperando turno para preparar el plan.' : displayed.state === 'running' ? 'Preparando el plan…' : 'Sin plan.'}</p>}
-              {displayed.plan.map(revision => <p key={revision.version}><strong>{revision.version === 1 ? 'v1' : `v${revision.version - 1} → v${revision.version}`}</strong> · {revision.reason}</p>)}
-              {plan?.nodes.map(node => <article className="panel live-step" key={node.id}>
+              {plan && <details className="panel mission-disclosure" open><summary><Glyph name="mission" size={19} /><div><strong>Ver detalle técnico</strong></div><ChevronDown className="disclosure-caret" size={19} /></summary>
+              <div className="graph" aria-label="Grafo de dependencias">
+              <div className="plan-history"><div className="eyebrow">HISTORIAL DEL PLAN</div>{displayed.plan.map(revision => <p key={revision.version}><strong>{revision.version === 1 ? 'v1' : `v${revision.version - 1} → v${revision.version}`}</strong> · {revision.reason}</p>)}</div>
+              {phases.map(phase => <section className="plan-phase" key={phase}><div className="phase"><ArrowDown size={16} /> Etapa {phase + 1}</div><div className="plan-nodes">
+              {plan.nodes.filter(node => layer(node.id) === phase).map(node => <motion.article layout="position" className="panel step-card" key={node.id}>
                 <div className="card-top"><h3>{node.title}</h3><span className="badge">{states[displayed.steps[node.id]?.state ?? 'queued']}</span></div>
-                {node.dependsOn.length > 0 && <small>Depende de: {node.dependsOn.map(id => plan.nodes.find(step => step.id === id)?.title).join(', ')}</small>}
+                <p className="node-deps">{node.dependsOn.length ? 'Depende de: ' + node.dependsOn.map(id => plan.nodes.find(step => step.id === id)?.title).join(' · ') : 'Sin dependencias'}</p>
                 {displayed.steps[node.id]?.error && <p className="callout">{displayed.steps[node.id].error}{displayed.steps[node.id].state === 'queued' && ' Reintento programado.'}</p>}
                 {displayed.steps[node.id]?.output && <details open={displayed.steps[node.id].state === 'failed' || undefined}><summary>Resultado</summary><p className="live-text">{displayed.steps[node.id].output}</p></details>}
-              </article>)}
+              </motion.article>)}
+              </div></section>)}</div></details>}
               {['queued', 'running', 'waiting'].includes(displayed.state) && <button className="button secondary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/cancel', {})) }) }}>Cancelar misión</button>}
               {displayed.state === 'failed' && !displayed.browserUrl && (!plan || plan.nodes.some(node => displayed.steps[node.id]?.state === 'failed' && node.dependsOn.every(id => displayed.steps[id]?.state === 'done'))) &&
                 <button className="button primary compact" disabled={busy} onClick={() => { void perform(async () => { update(await post<Mission>('missions/' + displayed.id + '/retry', {})) }) }}>Reintentar</button>}
@@ -259,10 +286,18 @@ function Live() {
                 <div className="card-top"><button className="button primary" disabled={busy} onClick={() => resolve(decision, 'approve')}>Aprobar</button><button className="button secondary" disabled={busy} onClick={() => resolve(decision, 'reject')}>Rechazar</button></div>
               </section>
             })}
-            <section className="surface stack" aria-label="Chat">
-              <h2>Chat</h2>
-              {displayed.chat.map((message, i) => <div className="panel live-step" key={i}><strong>{message.role === 'user' ? 'Tú' : 'Nexo'}</strong><p className="live-text">{message.text}</p></div>)}
+            <section className="panel outputs" aria-label="Salidas de misión">
+              <div className="outputs-head"><h2>Resultados</h2></div>
+              <div className="output-switch" role="group" aria-label="Tipo de salida">{outputs.map(item => <button key={item} aria-pressed={output === item} onClick={() => setOutput(item)}>{item}</button>)}</div>
+              {output === 'Chat' && <div className="output-body mission-chat">
+              {displayed.chat.map((message, i) => <article key={i}><span>{message.role === 'user' ? 'Tú' : 'Nexo'}</span><p className="live-text">{message.text}</p></article>)}
               <form className="form-stack" onSubmit={send}><label>Pregunta sobre esta misión<textarea rows={2} maxLength={900} value={question} onChange={event => setQuestion(event.target.value)} required /></label><button className="button primary" disabled={busy}>Enviar</button></form>
+              </div>}
+              {output !== 'Chat' && <div className="output-body stack">
+                {output === 'Entregables' && displayed.state === 'completed' && deliverable && <details open><summary>Resultado de la misión</summary><p className="live-text">{deliverable}</p></details>}
+                {!restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} />
+                  : <p>{restricted ? 'El Lienzo requiere acceso de propietario.' : 'El Lienzo no está disponible.'}</p>}
+              </div>}
             </section>
           </div>}
         </div>}

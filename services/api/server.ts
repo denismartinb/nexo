@@ -63,7 +63,14 @@ app.use('/v1', (req, res, next) => {
   next()
 }, express.json({ limit: '16kb' }))
 
-app.get('/v1/health', (_req, res) => { res.json({ service: 'nexo', version: 1 }) })
+app.get('/v1/health', async (req, res) => {
+  const assertion = req.get('X-Goog-IAP-JWT-Assertion')
+  let ownerAccess = res.locals.ownerVerified === true
+  if (!ownerAccess && assertion) {
+    try { await requireOwner(req, res); ownerAccess = true } catch (error) { if (!(error instanceof Problem) || error.status !== 403) throw error }
+  }
+  res.json({ service: 'nexo', version: 1, ownerAccess })
+})
 app.use('/v1/canvas', async (req, res, next) => {
   await requireOwner(req, res)
   next()
@@ -165,6 +172,10 @@ app.post('/v1/automations/:id/edit', async (req, res) => {
 app.post('/v1/automations/:id/state', async (req, res) => {
   const { active } = z.object({ active: z.boolean() }).strict().parse(req.body)
   res.json(exposedRule(await automations.enable(ruleId.parse(req.params.id), active)))
+})
+app.post('/v1/automations/:id/delete', async (req, res) => {
+  await automations.remove(ruleId.parse(req.params.id))
+  res.json({ deleted: true })
 })
 app.post('/v1/agenda/:id/email', async (req, res) => {
   const { choice } = z.object({ choice: z.enum(['approve', 'reject']) }).strict().parse(req.body)

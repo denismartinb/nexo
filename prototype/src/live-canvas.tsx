@@ -6,7 +6,7 @@ type Canvas = { revisions: Revision[]; approvals: Approval[]; active?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 type Post = <T>(path: string, data: unknown) => Promise<T>
 
-export function LiveCanvas({ id, request, post }: { id: string; request: Request; post: Post }) {
+export function LiveCanvas({ id, request, post, deliverables = false, completed = false }: { id: string; request: Request; post: Post; deliverables?: boolean; completed?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas>()
   const [version, setVersion] = useState(0)
   const [error, setError] = useState('')
@@ -30,11 +30,20 @@ export function LiveCanvas({ id, request, post }: { id: string; request: Request
   }
   const chosen = canvas?.revisions.find(item => item.version === (version || canvas.revisions.at(-1)?.version))
   const preview = '/v1/' + path + '/preview/'
+  if (deliverables) return <div className="stack">
+    {error && <p role="alert">{error}</p>}
+    {canvas?.revisions.map(item => <article className="panel live-step" key={item.version}>
+      <strong>{item.title} · v{item.version}{canvas.active === item.version && ' · Activa en privado'}</strong>
+      <a className="button secondary compact" href={'/v1/' + path + '/download/' + item.version}>Descargar HTML</a>
+    </article>)}
+    {canvas && !canvas.revisions.length && <p>No hay versiones HTML.</p>}
+  </div>
   return <section className="surface stack" aria-label="Lienzo versionado">
-    <h2>Lienzo y entregables</h2>
+    <h2>Lienzo versionado</h2>
     <p>Genera una página a partir del resultado de la misión. El acceso es privado; no se publica en internet.</p>
     {error && <p role="alert">{error}</p>}
-    <button className="button primary" disabled={busy || !canvas} onClick={() => void act('/generate', {})}>Generar versión</button>
+    <button className="button primary" disabled={busy || !canvas || !completed} onClick={() => void act('/generate', {})}>Generar versión</button>
+    {!completed && <small>Disponible cuando la misión termine.</small>}
     {canvas?.active && <p>Versión privada activa: <a href={preview + 'active'} target="_blank" rel="noreferrer">v{canvas.active} · abrir entregable</a></p>}
     {chosen && <>
       <label>Versión <select value={chosen.version} onChange={event => setVersion(Number(event.target.value))}>

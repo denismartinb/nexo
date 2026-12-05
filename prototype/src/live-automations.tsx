@@ -103,7 +103,11 @@ export function LiveAutomations({ rules, post, perform, busy }: {
         <div className="card-top"><h3>{rule.title}</h3><span className="badge">{triggers[rule.trigger.kind]} · {rule.active ? 'Activa' : 'Pausada'}</span></div>
         {rule.trigger.kind === 'webhook' && <p className="live-text"><code>/hooks/v1/{rule.id}</code></p>}
         <div className="card-top"><button className="button secondary compact" onClick={() => reset(rule)}>Editar</button>
-          <button className="button secondary compact" disabled={busy} onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Pausar' : 'Reactivar'}</button></div>
+          <button className="button secondary compact" disabled={busy} onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Pausar' : 'Reactivar'}</button>
+          <button className="button secondary compact" disabled={busy} onClick={() => {
+            if (!window.confirm(`¿Borrar «${rule.title}»? Se conservará su historial.`)) return
+            perform(async () => { await post('automations/' + rule.id + '/delete', {}); if (editing?.id === rule.id) reset(); if (secret?.id === rule.id) setSecret(undefined) })
+          }}>Borrar</button></div>
       </article>)}
     </section>
   </div>

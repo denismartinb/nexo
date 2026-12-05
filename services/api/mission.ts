@@ -28,6 +28,8 @@ export type Mission = {
   canvas?: Canvas;
   block?: Block;
   recoveries?: number;
+  verifiedVersion?: number;
+  result?: string;
   lease?: { id: string; until: number }; attempts: number; plan: { version: number; reason: string; nodes: Node[] }[];
   steps: Record<string, Step>; decisions: Decision[]; chat: Chat[]; events: Event[];
 }
@@ -38,6 +40,9 @@ export class Problem extends Error {
     super(message)
     this.status = status
   }
+}
+export class OutputLimit extends Problem {
+  constructor() { super(422, 'La salida no terminó. Se regenerará de forma más concisa.') }
 }
 
 export function checkedPlan(value: unknown): Node[] {
@@ -64,6 +69,12 @@ export function event(mission: Mission, type: string, detail?: string) {
 }
 
 export function latest(m: Mission) { return m.plan.at(-1) }
+export function finalOutput(m: Mission) {
+  return latest(m)?.nodes.filter(node => !['authorize', 'expand'].includes(node.tool) &&
+    m.steps[node.id].state === 'done' && m.steps[node.id].output &&
+    !latest(m)!.nodes.some(other => !['authorize', 'expand'].includes(other.tool) && other.dependsOn.includes(node.id)))
+    .map(node => m.steps[node.id].output!).join('\n\n')
+}
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
 export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
 export function needsDecision(node: Node) { return node.risks.length > 0 }
@@ -91,11 +102,15 @@ export function settle(m: Mission, now: number) {
   } else if (m.decisions.some(decision => !decision.choice)) {
     m.state = 'waiting'
     m.nextRunAt = Math.min(...m.decisions.filter(d => !d.choice).map(d => d.expiresAt))
+  } else if (plan.nodes.every(node => m.steps[node.id].state === 'done') && m.verifiedVersion !== plan.version) {
+    m.state = 'running'
+    m.nextRunAt = now
   } else {
     m.state = Object.values(m.steps).every(step => step.state === 'done') ? 'completed' : 'failed'
     m.nextRunAt = null
-    const last = [...plan.nodes].reverse().find(node => m.steps[node.id].output && m.steps[node.id].state === 'done')
-    if (last) m.chat.push({ role: 'assistant', text: m.steps[last.id].output! })
+    const result = finalOutput(m)
+    if (result && m.state === 'completed') m.result = result
+    if (result) m.chat.push({ role: 'assistant', text: result })
     event(m, 'mission.' + m.state)
   }
 }
