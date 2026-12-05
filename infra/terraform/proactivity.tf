@@ -3,7 +3,15 @@ data "google_project" "nexo" {
 }
 
 locals {
-  automation_service_url = "https://nexo-api-${data.google_project.nexo.number}.${local.region}.run.app"
+  automation_service_url = "https://nexo-callbacks-${data.google_project.nexo.number}.${local.region}.run.app"
+  legacy_task_audience   = "https://nexo-api-${data.google_project.nexo.number}.${local.region}.run.app"
+  automation_queue_name  = "nexo-automations"
+  automation_env = {
+    NEXO_SERVICE_URL   = local.automation_service_url
+    NEXO_TASK_QUEUE    = "projects/${local.project}/locations/${local.region}/queues/${local.automation_queue_name}"
+    NEXO_TASK_INVOKER  = google_service_account.automation.email
+    NEXO_WEBHOOK_TOPIC = google_pubsub_topic.automation_events.id
+  }
 }
 
 resource "google_project_service" "cloud_tasks" {
@@ -36,7 +44,7 @@ resource "google_secret_manager_secret_iam_member" "email_sender" {
 }
 
 resource "google_cloud_tasks_queue" "automations" {
-  name     = "nexo-automations"
+  name     = local.automation_queue_name
   location = local.region
   rate_limits {
     max_dispatches_per_second = 2
@@ -48,7 +56,18 @@ resource "google_cloud_tasks_queue" "automations" {
     min_backoff        = "5s"
     max_backoff        = "60s"
   }
-  depends_on = [google_project_service.cloud_tasks]
+  http_target {
+    uri_override {
+      host                      = trimprefix(local.automation_service_url, "https://")
+      scheme                    = "HTTPS"
+      uri_override_enforce_mode = "ALWAYS"
+    }
+    oidc_token {
+      service_account_email = google_service_account.automation.email
+      audience              = local.automation_service_url
+    }
+  }
+  depends_on = [google_project_service.cloud_tasks, google_cloud_run_v2_service_iam_member.callbacks_invoker]
 }
 
 resource "google_service_account" "automation" {
@@ -100,17 +119,17 @@ resource "google_pubsub_subscription" "automation_push" {
   name  = "nexo-automation-events-push"
   topic = google_pubsub_topic.automation_events.id
   push_config {
-    push_endpoint = "${google_cloud_run_v2_service.api.uri}/internal/automation/pubsub"
+    push_endpoint = "${google_cloud_run_v2_service.callbacks.uri}/internal/automation/pubsub"
     oidc_token {
       service_account_email = google_service_account.automation.email
-      audience              = google_cloud_run_v2_service.api.uri
+      audience              = google_cloud_run_v2_service.callbacks.uri
     }
   }
   ack_deadline_seconds = 30
   expiration_policy {
     ttl = ""
   }
-  depends_on = [google_cloud_run_v2_service_iam_member.automation_invoke, google_service_account_iam_member.automation_push_token]
+  depends_on = [google_cloud_run_v2_service_iam_member.callbacks_invoker, google_service_account_iam_member.automation_push_token]
 }
 
 resource "google_cloud_scheduler_job" "automations" {
@@ -119,16 +138,15 @@ resource "google_cloud_scheduler_job" "automations" {
   schedule         = "* * * * *"
   attempt_deadline = "30s"
   http_target {
-    uri         = "${google_cloud_run_v2_service.api.uri}/internal/automation/tick"
+    uri         = "${google_cloud_run_v2_service.callbacks.uri}/internal/automation/tick"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.api.uri
+      audience              = google_cloud_run_v2_service.callbacks.uri
     }
   }
   depends_on = [
-    google_cloud_run_v2_service_iam_member.invite,
-    google_cloud_run_v2_service_iam_member.automation_invoke,
+    google_cloud_run_v2_service_iam_member.callbacks_invoker,
     google_cloud_tasks_queue_iam_member.automation_enqueue,
     google_service_account_iam_member.automation_act_as,
   ]

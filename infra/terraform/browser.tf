@@ -15,3 +15,10 @@ resource "google_compute_address" "browser_worker" {
   region       = local.region
   subnetwork   = google_compute_subnetwork.nexo.id
 }
+
+locals {
+  browser_env = var.nexo_browser_endpoint == null ? {} : {
+    NEXO_BROWSER_URL    = "https://${google_compute_address.browser_worker[0].address}:8443"
+    NEXO_BROWSER_CA_PEM = var.nexo_browser_endpoint.ca_pem
+  }
+}

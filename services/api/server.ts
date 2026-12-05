@@ -15,6 +15,7 @@ import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-
 import { ProjectEmail } from './email.ts'
 import { ClaudeWorker, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
 import { Owner } from './owner.ts'
+import { allowedEntrypoint } from './entrypoint.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
@@ -33,6 +34,10 @@ const engine = new Engine(store, mission => mission.execution?.provider === 'cla
 const automations = new Automations(new FirestoreAutomations(project), engine, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 const app = express()
 app.disable('x-powered-by')
+app.use((req, res, next) => {
+  if (!allowedEntrypoint(process.env.NEXO_ENTRYPOINT, req.path)) { res.sendStatus(404); return }
+  next()
+})
 const id = z.string().regex(/^[a-f0-9]{64}$/)
 const decisionId = z.string().regex(new RegExp('^[a-f0-9]{64}\\.' + stepIdPattern + '$'))
 const input = z.object({
