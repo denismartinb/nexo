@@ -31,10 +31,9 @@ locals {
     gke-nodes     = "Nodos Autopilot"
   }
   project_roles = {
-    api-vertex             = { account = "api", role = "roles/aiplatform.user" }
-    orchestrator-vertex    = { account = "orchestrator", role = "roles/aiplatform.user" }
-    orchestrator-firestore = { account = "orchestrator", role = "roles/datastore.user" }
-    gke-nodes              = { account = "gke-nodes", role = "roles/container.defaultNodeServiceAccount" }
+    api-vertex          = { account = "api", role = "roles/aiplatform.user" }
+    orchestrator-vertex = { account = "orchestrator", role = "roles/aiplatform.user" }
+    gke-nodes           = { account = "gke-nodes", role = "roles/container.defaultNodeServiceAccount" }
   }
   bucket_roles = {
     api          = "roles/storage.objectViewer"

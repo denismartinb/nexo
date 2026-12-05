@@ -1,0 +1,88 @@
+variable "nexo_api_image" {
+  type        = string
+  nullable    = false
+  description = "Imagen por digest en el repositorio nexo."
+
+  validation {
+    condition     = can(regex("^europe-west1-docker[.]pkg[.]dev/mov-dev19/nexo/nexo-api@sha256:[a-f0-9]{64}$", var.nexo_api_image))
+    error_message = "Usa el digest de la imagen nexo-api en el Artifact Registry de Nexo."
+  }
+}
+
+resource "google_project_iam_member" "firestore_nexo" {
+  for_each = toset(["api", "orchestrator"])
+  project  = local.project
+  role     = "roles/datastore.user"
+  member   = google_service_account.nexo[each.key].member
+
+  condition {
+    title       = "nexo_named_database_only"
+    description = "Permitir acceso únicamente a la base de Nexo."
+    expression  = "resource.name == 'projects/${local.project}/databases/nexo'"
+  }
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  name                = "nexo-api"
+  location            = local.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = true
+
+  template {
+    service_account                  = google_service_account.nexo["api"].email
+    timeout                          = "110s"
+    max_instance_request_concurrency = 12
+    scaling {
+      max_instance_count = 2
+    }
+    containers {
+      image = var.nexo_api_image
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = local.project
+      }
+      resources {
+        limits   = { cpu = "1", memory = "512Mi" }
+        cpu_idle = true
+      }
+    }
+  }
+
+  depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"]]
+}
+
+resource "google_service_account" "scheduler" {
+  account_id   = "nexo-scheduler"
+  display_name = "Nexo · Recuperación de misiones"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "invite" {
+  for_each = toset(["scheduler", "deployer"])
+  project  = local.project
+  location = local.region
+  name     = google_cloud_run_v2_service.api.name
+  role     = "roles/run.invoker"
+  member   = each.key == "scheduler" ? google_service_account.scheduler.member : "serviceAccount:nexo-deployer@${local.project}.iam.gserviceaccount.com"
+}
+
+resource "google_cloud_scheduler_job" "recovery" {
+  name             = "nexo-recovery"
+  region           = local.region
+  schedule         = "* * * * *"
+  attempt_deadline = "100s"
+
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/tick"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = google_cloud_run_v2_service.api.uri
+    }
+  }
+
+  depends_on = [google_cloud_run_v2_service_iam_member.invite]
+}
+
+output "api_url" {
+  value = google_cloud_run_v2_service.api.uri
+}

@@ -1,0 +1,14 @@
+**
+!prototype/
+!prototype/src/
+!prototype/src/**
+!prototype/index.html
+!prototype/package.json
+!prototype/package-lock.json
+!prototype/tsconfig.json
+!prototype/vite.config.ts
+!services/
+!services/api/
+!services/api/*.ts
+!services/api/package.json
+!services/api/package-lock.json
