@@ -6,11 +6,15 @@ const base = new URL(process.env.NEXO_RUN_URL)
 assert.equal(base.protocol, 'https:')
 assert.ok(process.env.ID_TOKEN, 'Proporciona un token de identidad para Cloud Run.')
 const auth = { Authorization: 'Bearer ' + process.env.ID_TOKEN }
-async function api(path, { data, headers, status = 200 } = {}) {
+const hooks = new URL(process.env.NEXO_CALLBACK_URL ?? base)
+assert.equal(hooks.protocol, 'https:')
+assert.ok(hooks.origin === base.origin || process.env.CALLBACK_ID_TOKEN, 'Falta el token IAM para callbacks.')
+const hookAuth = hooks.origin === base.origin ? auth : { Authorization: 'Bearer ' + process.env.CALLBACK_ID_TOKEN }
+async function api(path, { data, headers, status = 200, hook = false } = {}) {
   const body = data === undefined ? undefined : typeof data === 'string' ? data : JSON.stringify(data)
-  const res = await fetch(new URL(path, base), {
+  const res = await fetch(new URL(path, hook ? hooks : base), {
     method: body === undefined ? 'GET' : 'POST', signal: AbortSignal.timeout(15000), body,
-    headers: { ...auth, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    headers: { ...(hook ? hookAuth : auth), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
   })
   assert.equal(res.status, status, path)
   if (res.headers.get('content-type')?.includes('application/json')) return res.json()
@@ -41,11 +45,11 @@ try {
     const signature = 'sha256=' + createHmac('sha256', result.signingKey).update(timestamp + '.' + event + '.' + body).digest('hex')
     const path = '/hooks/v1/' + id
     const headers = { 'X-Nexo-Timestamp': timestamp, 'X-Nexo-Event': event, 'X-Nexo-Signature': signature }
-    const denied = await fetch(new URL(path, base), { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body,
+    const denied = await fetch(new URL(path, hooks), { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body,
       signal: AbortSignal.timeout(15000) })
     assert.ok([401, 403].includes(denied.status), 'Un webhook no debe admitir acceso anónimo.')
-    await api(path, { data: body, headers: { ...headers, 'X-Nexo-Signature': 'invalida' }, status: 401 })
-    for (let i = 0; i < 2; i++) await api(path, { data: body, headers, status: 202 })
+    await api(path, { data: body, headers: { ...headers, 'X-Nexo-Signature': 'invalida' }, status: 401, hook: true })
+    for (let i = 0; i < 2; i++) await api(path, { data: body, headers, status: 202, hook: true })
   }
   const verified = new Set()
   const deadline = Date.now() + 180_000

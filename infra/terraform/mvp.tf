@@ -26,7 +26,8 @@ resource "google_cloud_run_v2_service" "api" {
   name                = "nexo-api"
   location            = local.region
   ingress             = "INGRESS_TRAFFIC_ALL"
-  custom_audiences    = [local.automation_service_url]
+  custom_audiences    = [local.legacy_task_audience]
+  iap_enabled         = var.nexo_enable_iap
   deletion_protection = true
 
   template {
@@ -53,51 +54,18 @@ resource "google_cloud_run_v2_service" "api" {
         value = local.project
       }
       env {
-        name  = "NEXO_SERVICE_URL"
-        value = local.automation_service_url
-      }
-      env {
-        name  = "NEXO_TASK_QUEUE"
-        value = "projects/${local.project}/locations/${local.region}/queues/${google_cloud_tasks_queue.automations.name}"
-      }
-      env {
-        name  = "NEXO_TASK_INVOKER"
-        value = google_service_account.automation.email
-      }
-      env {
-        name  = "NEXO_WEBHOOK_TOPIC"
-        value = google_pubsub_topic.automation_events.id
-      }
-      env {
         name  = "NEXO_EMAIL_SECRET"
         value = google_secret_manager_secret.email_sender.id
       }
       dynamic "env" {
-        for_each = var.nexo_claude_url == null ? {} : {
-          NEXO_CLAUDE_URL                    = var.nexo_claude_url
-          NEXO_CLAUDE_CA_PEM                 = var.nexo_claude_ca_pem
-          NEXO_CLAUDE_AUDIENCE               = "nexo-claude-worker"
-          NEXO_ENABLE_CLAUDE_CODES           = tostring(var.nexo_enable_claude_codes)
-          NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS = tostring(var.nexo_claude_monthly_fallback_cents)
-        }
+        for_each = merge(local.automation_env, local.claude_env, local.browser_env, {
+          NEXO_ENTRYPOINT         = var.nexo_enable_iap ? "web" : "migration"
+          NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
+        })
         content {
           name  = env.key
           value = env.value
         }
-      }
-      dynamic "env" {
-        for_each = var.nexo_browser_endpoint == null ? {} : {
-          NEXO_BROWSER_URL    = "https://${google_compute_address.browser_worker[0].address}:8443"
-          NEXO_BROWSER_CA_PEM = var.nexo_browser_endpoint.ca_pem
-        }
-        content {
-          name  = env.key
-          value = env.value
-        }
-      }
-      env {
-        name  = "NEXO_OWNER_IAP_AUDIENCE"
-        value = var.nexo_owner_iap_audience
       }
       resources {
         limits   = { cpu = "1", memory = "512Mi" }
@@ -109,7 +77,7 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"], google_secret_manager_secret_iam_member.email_sender]
   lifecycle {
     precondition {
-      condition     = !var.nexo_enable_claude_codes || (var.nexo_claude_url != null && var.nexo_owner_iap_audience != "")
+      condition     = !var.nexo_enable_claude_codes || (var.nexo_claude_url != null && var.nexo_enable_iap)
       error_message = "Los códigos reales requieren una audiencia IAP verificada y un worker privado."
     }
   }
@@ -136,15 +104,15 @@ resource "google_cloud_scheduler_job" "recovery" {
   attempt_deadline = "100s"
 
   http_target {
-    uri         = "${google_cloud_run_v2_service.api.uri}/internal/tick"
+    uri         = "${google_cloud_run_v2_service.callbacks.uri}/internal/tick"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.api.uri
+      audience              = google_cloud_run_v2_service.callbacks.uri
     }
   }
 
-  depends_on = [google_cloud_run_v2_service_iam_member.invite]
+  depends_on = [google_cloud_run_v2_service_iam_member.callbacks_invoker]
 }
 
 output "api_url" {
