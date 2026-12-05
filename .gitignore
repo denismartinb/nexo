@@ -1,0 +1,15 @@
+node_modules/
+.terraform/
+*.tfstate*
+*.tfplan
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json
+.DS_Store
