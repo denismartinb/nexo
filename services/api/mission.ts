@@ -21,6 +21,7 @@ export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string }
 export type Mission = {
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
+  execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   lease?: { id: string; until: number }; attempts: number; plan: { version: number; reason: string; nodes: Node[] }[];
   steps: Record<string, Step>; decisions: Decision[]; chat: Chat[]; events: Event[];
 }

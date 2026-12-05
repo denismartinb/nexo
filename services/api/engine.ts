@@ -17,6 +17,8 @@ const revision = z.object({
 })
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const fail = { state: 'failed', output: 'No se pudo completar el paso.' } as const
+const temporaryClaude = (m: Mission, error: unknown) => m.execution?.provider === 'claude' &&
+  error instanceof Problem && [409, 429, 503].includes(error.status)
 
 function stepInputs(m: Mission, node: Node) {
   const nodes = new Map(latest(m)!.nodes.map(step => [step.id, step]))
@@ -32,17 +34,17 @@ function stepInputs(m: Mission, node: Node) {
 
 export class Engine {
   private store: Store
-  private model: Model
+  private selectModel: (m: Mission) => Model
   private clock: () => number
-  constructor(store: Store, model: Model, clock = Date.now) {
+  constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now) {
     this.store = store
-    this.model = model
+    this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
   }
 
-  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string> }) {
+  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution'] }) {
     const id = hash(key)
-    const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort()]))
+    const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
       try { recipe = instantiate(input.recipe, input.params ?? {}) }
@@ -56,6 +58,7 @@ export class Engine {
       const now = this.clock()
       const m: Mission = {
         id, goal: input.goal, requestHash: signature, ...(input.recipe ? { recipe: input.recipe } : {}),
+        ...(input.execution ? { execution: input.execution } : {}),
         state: 'queued', createdAt: now, nextRunAt: now, attempts: 0, plan: [], steps: {},
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
@@ -96,12 +99,14 @@ export class Engine {
     })
     if (!claimed) return
     const m = claimed
+    const model = this.selectModel(m)
     const now = this.clock()
     const eventCount = m.events.length
+    let postponed = false
     if (!latest(m)) {
-      try { this.publish(m, checkedPlan(await this.model.plan(m.goal)), 'Plan inicial') }
-      catch {
-        await this.finish(m, owner, eventCount, true)
+      try { this.publish(m, checkedPlan(await model.plan(m.goal)), 'Plan inicial') }
+      catch (error) {
+        await this.finish(m, owner, eventCount, true, temporaryClaude(m, error))
         return
       }
     } else {
@@ -121,7 +126,7 @@ export class Engine {
         const inputs = stepInputs(m, node)
         try {
           if (node.tool === 'expand') {
-            const { reason, node: extra } = revision.parse(await this.model.expand(m.goal, node, inputs))
+            const { reason, node: extra } = revision.parse(await model.expand(m.goal, node, inputs))
             const extraId = 'step-' + randomUUID()
             const nodes = latest(m)!.nodes.map(n => n.dependsOn.includes(node.id) ? { ...n, dependsOn: [...n.dependsOn, extraId] } : n)
             this.publish(m, checkedPlan([...nodes, { ...extra, id: extraId, dependsOn: [node.id] }]), reason)
@@ -129,27 +134,32 @@ export class Engine {
           } else {
             const output = node.tool === 'authorize'
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
-              : (await this.model.run(m.goal, node, inputs)).slice(0, 6500)
+              : (await model.run(m.goal, node, inputs)).slice(0, 6500)
             m.steps[node.id] = { state: 'done', output }
           }
           event(m, 'step.completed', node.id)
-        } catch {
+        } catch (error) {
+          if (temporaryClaude(m, error)) { postponed = true; return }
           m.steps[node.id] = { ...fail }
           event(m, 'step.failed', node.id)
         }
       }))
     }
-    await this.finish(m, owner, eventCount)
+    await this.finish(m, owner, eventCount, false, postponed)
   }
 
-  private async finish(m: Mission, owner: string, eventCount: number, retry = false) {
+  private async finish(m: Mission, owner: string, eventCount: number, retry = false, postponed = false) {
     await this.store.change(m.id, current => {
       if (!current || current.lease?.id !== owner) return { value: undefined }
       delete m.lease
       m.chat = current.chat
       m.events = current.events.concat(m.events.slice(eventCount).map((e, i) => ({ ...e, id: current.events.length + i + 1 })))
       for (const decision of m.decisions) if (!decision.choice) decision.version = latest(m)!.version
-      if (retry) {
+      if (postponed) {
+        m.attempts = 0
+        m.state = 'waiting'
+        m.nextRunAt = this.clock() + 5 * 60_000
+      } else if (retry) {
         if (m.attempts >= 3) {
           m.state = 'failed'; m.nextRunAt = null
           event(m, 'mission.failed', 'El modelo no devolvió un plan válido.')
@@ -196,7 +206,7 @@ export class Engine {
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
     const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
-    const response = (await this.model.reply(m.goal, question, context)).slice(0, 6500)
+    const response = (await this.selectModel(m).reply(m.goal, question, context)).slice(0, 6500)
     return this.store.change(id, current => {
       if (!current || current.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
       current.chat.push({ role: 'user', text: question }, { role: 'assistant', text: response })

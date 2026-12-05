@@ -36,6 +36,16 @@ resource "google_cloud_run_v2_service" "api" {
     scaling {
       max_instance_count = 2
     }
+    dynamic "vpc_access" {
+      for_each = var.nexo_claude_url == null ? [] : [var.nexo_claude_url]
+      content {
+        egress = "PRIVATE_RANGES_ONLY"
+        network_interfaces {
+          network    = google_compute_network.nexo.name
+          subnetwork = google_compute_subnetwork.nexo.name
+        }
+      }
+    }
     containers {
       image = var.nexo_api_image
       env {
@@ -61,6 +71,18 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "NEXO_EMAIL_SECRET"
         value = google_secret_manager_secret.email_sender.id
+      }
+      dynamic "env" {
+        for_each = var.nexo_claude_url == null ? {} : {
+          NEXO_CLAUDE_URL                    = var.nexo_claude_url
+          NEXO_CLAUDE_AUDIENCE               = "nexo-claude-worker"
+          NEXO_ENABLE_CLAUDE_CODES           = tostring(var.nexo_enable_claude_codes)
+          NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS = tostring(var.nexo_claude_monthly_fallback_cents)
+        }
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       resources {
         limits   = { cpu = "1", memory = "512Mi" }

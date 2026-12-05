@@ -11,10 +11,14 @@ import { FirestoreStore } from './store.ts'
 import { Automations, FirestoreAutomations, GoogleTriggers } from './automations.ts'
 import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
 import { ProjectEmail } from './email.ts'
+import { ClaudeWorker, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
-const engine = new Engine(store, new Vertex(project))
+const gemini = new Vertex(project)
+const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE, process.env.NEXO_ENABLE_CLAUDE_CODES === 'true')
+const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
+const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini)
 const automations = new Automations(new FirestoreAutomations(project), engine, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 const app = express()
 app.disable('x-powered-by')
@@ -24,6 +28,7 @@ const input = z.object({
   goal: z.string().trim().min(1).max(900),
   recipe: z.literal('review-brief').optional(),
   params: z.record(z.string(), z.string().trim().min(1).max(200)).optional(),
+  execution: execution.optional(),
 }).strict().refine(value => value.recipe || !value.params)
 
 app.use('/v1', (req, res, next) => {
@@ -35,6 +40,15 @@ app.use('/v1', (req, res, next) => {
 }, express.json({ limit: '16kb' }))
 
 app.get('/v1/health', (_req, res) => { res.json({ service: 'nexo', version: 1 }) })
+app.get('/v1/claude', async (_req, res) => { res.json(await claude.status()) })
+app.post('/v1/claude/start', async (_req, res) => { res.json(await claude.start()) })
+app.post('/v1/claude/disconnect', async (_req, res) => { res.json(await claude.disconnect()) })
+app.post('/v1/claude/code', async (req, res) => {
+  const data = req.body
+  req.body = undefined
+  await claude.submit(data)
+  res.status(202).json({ state: 'connecting' })
+})
 app.get('/v1/automations', async (_req, res) => { res.json((await automations.list()).map(exposedRule)) })
 app.get('/v1/agenda', async (_req, res) => {
   const [rules, recent, pendingEmail] = await Promise.all([automations.list(), automations.history(), automations.pendingEmail()])
@@ -89,7 +103,12 @@ app.get('/v1/missions', async (_req, res) => {
 })
 app.post('/v1/missions', async (req, res) => {
   const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
-  const mission = await engine.create(key, input.parse(req.body))
+  const config = input.parse(req.body)
+  if (config.execution?.provider === 'claude') {
+    const status = await claude.status()
+    if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
+  }
+  const mission = await engine.create(key, config)
   res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
 })
 app.get('/v1/missions/:id', async (req, res) => {
