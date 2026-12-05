@@ -1,0 +1,7 @@
+**
+!prototype/
+!prototype/package.json
+!prototype/package-lock.json
+!services/
+!services/workspace/
+!services/workspace/runner.mjs

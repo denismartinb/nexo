@@ -4,6 +4,7 @@ import { BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
+import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import { ModelFormatError, type Model } from './model.ts'
@@ -43,11 +44,14 @@ export class Engine {
   private selectModel: (m: Mission) => Model
   private clock: () => number
   private visit?: (m: Mission) => Promise<string>
-  constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission) => Promise<string>) {
+  private projectWorkspace?: ProjectWorkspace
+  constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission) => Promise<string>,
+    projectWorkspace?: ProjectWorkspace) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
     this.visit = visit
+    this.projectWorkspace = projectWorkspace
   }
 
   async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
@@ -143,12 +147,16 @@ export class Engine {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
       const claude = m.execution?.provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
-      const reason = error instanceof OutputLimit || error instanceof ModelFormatError ? error.message
+      const reason = error instanceof OutputLimit || error instanceof ModelFormatError || error instanceof ProjectProblem ? error.message
         : error instanceof z.ZodError ? 'La respuesta no cumple el formato esperado.'
         : claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
       const step = node && m.steps[node.id]
       const stepId = node ? { stepId: node.id } : {}
       if (step) step.error = reason
+      if (error instanceof ProjectProblem && status === 403) {
+        halt(m, { kind: 'access', message: reason, ...stepId })
+        return
+      }
       if (claude && (status === 409 || status === 429)) {
         halt(m, { kind: status === 429 ? 'quota' : 'access', message: reason, ...stepId })
         return
@@ -177,8 +185,13 @@ export class Engine {
     try {
     if (!latest(m)) {
       try {
-        const nodes = checkedPlan(await model.plan(m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : '')))
-        if (nodes.some(node => node.tool === 'browser')) throw new Error('El navegador requiere una solicitud explícita.')
+        const nodes = m.project === 'web' && this.projectWorkspace?.available ? checkedPlan([
+          { id: 'design', title: 'Diseñar la experiencia', instruction: 'Define la estructura visual, interacciones, criterios de aceptación y contenidos para una web de una página.',
+            tool: 'draft', dependsOn: [], risks: [] },
+          { id: 'build', title: 'Implementar, compilar y probar', instruction: 'Genera el código y ejecuta las pruebas en el sandbox.',
+            tool: 'workspace', dependsOn: ['design'], risks: [] },
+        ]) : checkedPlan(await model.plan(m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : '')))
+        if (nodes.some(node => node.tool === 'browser' || (node.tool === 'workspace' && m.project !== 'web'))) throw new Error('La herramienta requiere una solicitud explícita.')
         this.publish(m, nodes, 'Plan inicial')
       }
       catch (error) {
@@ -216,7 +229,10 @@ export class Engine {
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
-                : await model.run(m.goal, safeNode, inputs, progress(node.id))
+                : node.tool === 'workspace'
+                  ? await (this.projectWorkspace?.build(m, model, inputs, progress(node.id), m.steps[node.id].error) ??
+                    Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
+                  : await model.run(m.goal, safeNode, inputs, progress(node.id))
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
           }

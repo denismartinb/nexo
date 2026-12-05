@@ -153,12 +153,12 @@ export class SubscriptionModel extends PromptModel {
       return limit ? budget.reserve(mission.id, limit) : Promise.resolve(false)
     }
   }
-  protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void) {
-    try { return await this.askClaude(instruction, input, json, progress) }
+  protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal) {
+    try { return await this.askClaude(instruction, input, json, progress, false, signal) }
     catch (error) {
       if (!(error instanceof Problem) || ![409, 429, 503].includes(error.status)) throw error
       if (Buffer.byteLength(JSON.stringify({ instruction, input })) <= 48_000 && await this.reserve()) {
-        return this.askVertex(instruction, input, json)
+        return this.askVertex(instruction, input, json, undefined, signal)
       }
       throw error
     }

@@ -10,6 +10,9 @@ import { conversationInstruction, conversationOutput, Threads } from './conversa
 import { browserAction, browserUrl, BrowserWorker, operate } from './browser.ts'
 import { Canvases, generateCanvas, htmlDigest, previewHeaders, previewHtml } from './canvas.ts'
 import { prototypeHtml } from './prototype-artifact.ts'
+import { Workspace } from './workspace.ts'
+import { ProjectWorkspace } from './project.ts'
+import { GcsSiteObjects } from './site-release.ts'
 import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
@@ -30,11 +33,14 @@ const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CL
 const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 const browser = new BrowserWorker(process.env.NEXO_BROWSER_URL, process.env.NEXO_BROWSER_CA_PEM)
 const canvases = new Canvases(store)
+const workspaceBucket = process.env.NEXO_WORKSPACE_BUCKET
+const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WORKSPACE_ENDPOINT, process.env.NEXO_WORKSPACE_IMAGE),
+  workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined)
 const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
     return operate(browser, gemini, mission.id, mission.browserUrl!, mission.goal)
-  })
+  }, projectWorkspace)
 const missionTasks = new MissionTasks()
 async function schedule(m: Mission) {
   try { await missionTasks.enqueue(m) }
@@ -91,6 +97,13 @@ app.use('/v1/canvas', async (req, res, next) => {
 app.get('/v1/canvas', (_req, res) => { res.json({ available: true }) })
 app.get('/v1/canvas/:id', async (req, res) => {
   res.json(await canvases.read(id.parse(req.params.id)))
+})
+app.get('/v1/projects/:id/build', async (req, res) => {
+  await requireOwner(req, res)
+  const mission = await store.read(id.parse(req.params.id))
+  if (!mission?.projectBuild) throw new Problem(404, 'No hay una compilación del proyecto.')
+  const { files, logs } = await projectWorkspace.read(mission)
+  res.set('Cache-Control', 'no-store').json({ ...mission.projectBuild, files, logs })
 })
 app.post('/v1/canvas/:id/generate', async (req, res) => {
   const key = id.parse(req.params.id)

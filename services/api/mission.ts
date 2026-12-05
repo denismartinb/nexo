@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { Canvas } from './canvas.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -31,6 +31,7 @@ export type Mission = {
   browserUrl?: string;
   threadId?: string;
   project?: 'web';
+  projectBuild?: { digest: string; at: number };
   canvas?: Canvas;
   block?: Block;
   activity?: Activity;
