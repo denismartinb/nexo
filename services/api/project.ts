@@ -7,24 +7,27 @@ import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
 
 const snapshot = z.object({ files: workspaceFiles, html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict()
 const manifest = z.array(z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(300) }).strict())
-  .min(2).max(12).refine(entries => {
+  .min(2).max(6).refine(entries => {
     const paths = new Set(entries.map(entry => entry.path))
     return paths.size === entries.length && paths.has('src/App.jsx') && paths.has('test/app.test.js')
   })
 const draft = z.object({ manifest, files: workspaceFiles }).strict().refine(value =>
   Object.keys(value.files).length === value.manifest.length && value.manifest.every(file => Object.hasOwn(value.files, file.path)))
 const chunk = z.object({ code: z.string(), done: z.boolean() }).strict()
-const maxFileChars = 6000
+const maxFileBytes = 3600
 export class ProjectProblem extends Problem {}
 
 async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<ProjectFileRequest, 'prefix' | 'maxChars'>, signal: AbortSignal) {
   let prefix = ''
-  for (let parts = 0; parts < 16 && prefix.length < maxFileChars; parts++) {
-    let maxChars = Math.min(2000, maxFileChars - prefix.length)
+  for (let parts = 0; parts < 16; parts++) {
+    const remaining = maxFileBytes - Buffer.byteLength(JSON.stringify(prefix))
+    if (remaining <= 0) break
+    let maxChars = Math.min(2000, remaining)
     while (true) {
       try {
         const part = chunk.parse(await ask({ ...request, prefix, maxChars }, signal))
-        if (part.code.length > maxChars || (!part.done && (!part.code.trim() || !part.code.endsWith('\n')))) {
+        if (part.code.length > maxChars || Buffer.byteLength(JSON.stringify(prefix + part.code)) > maxFileBytes ||
+          (!part.done && (!part.code.trim() || !part.code.endsWith('\n')))) {
           throw new ModelFormatError('El fragmento de código no respeta el límite o la continuación.')
         }
         prefix += part.code
