@@ -21,15 +21,24 @@ const imagePattern = /^europe-west1-docker\.pkg\.dev\/mov-dev19\/nexo\/nexo-work
 const safeReasons = new Set(['Unauthorized', 'Forbidden', 'Invalid', 'NotFound', 'AlreadyExists', 'Conflict',
   'TooManyRequests', 'BadRequest', 'ServiceUnavailable', 'InternalError', 'Timeout', 'ServerTimeout', 'PERMISSION_DENIED',
   'UNAUTHENTICATED', 'INVALID_ARGUMENT', 'RESOURCE_EXHAUSTED', 'SERVICE_DISABLED', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT'])
+const admissionPattern = /validatingadmissionpolicy|admission webhook|violates PodSecurity/i
+const rbacPattern = /cannot (?:create|get|list|delete) (?:resource|path)/i
 const safeMessages: [RegExp, string][] = [
   [/container\.clusters\.connect/i, 'Permiso mencionado: container.clusters.connect.'],
   [/container\.clusters\.get/i, 'Permiso mencionado: container.clusters.get.'],
   [/insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i, 'Ámbitos OAuth insuficientes.'],
-  [/validatingadmissionpolicy|admission webhook|violates PodSecurity/i, 'La respuesta menciona una política de admisión.'],
-  [/cannot (?:create|get|list|delete) (?:resource|path)/i, 'La respuesta menciona una denegación de autorización de Kubernetes.'],
+  [admissionPattern, 'La respuesta menciona una política de admisión.'],
+  [rbacPattern, 'La respuesta menciona una denegación de autorización de Kubernetes.'],
   [/security policy|VPC Service Controls|SECURITY_POLICY_VIOLATED/i, 'La respuesta menciona una política de seguridad del perímetro.'],
   [/unauthorized|invalid authentication credentials|invalid bearer token/i, 'La respuesta menciona credenciales de autenticación no válidas.'],
 ]
+const workspacePrincipal = 'nexo-api@mov-dev19.iam.gserviceaccount.com'
+const admissionChecks = [
+  [/El workspace requiere su sandbox/, 'sandbox'],
+  [/Solo se permite el runner fijado/, 'runner'],
+  [/El runner solo recibe archivos/, 'input'],
+  [/El workspace debe ser efímero/, 'limits'],
+] as const
 
 export function gkeDiagnostic(response: { status?: unknown; data?: unknown } | undefined) {
   const status = typeof response?.status === 'number' && Number.isInteger(response.status) &&
@@ -40,13 +49,29 @@ export function gkeDiagnostic(response: { status?: unknown; data?: unknown } | u
   }
   const body = data && typeof data === 'object' ? data as Record<string, unknown> : {}
   const inner = body.error && typeof body.error === 'object' ? body.error as Record<string, unknown> : body
-  const details = Array.isArray(inner.details) ? inner.details.slice(0, 12) as { reason?: unknown }[] : []
-  const reason = [inner.reason, ...details.map(item => item?.reason), inner.status]
+  const errorDetails = Array.isArray(inner.details) ? inner.details.slice(0, 12) as { reason?: unknown }[] : []
+  const reason = [inner.reason, ...errorDetails.map(item => item?.reason), inner.status]
     .find(value => typeof value === 'string' && safeReasons.has(value)) ?? null
-  const message = typeof inner.message === 'string'
-    ? safeMessages.find(([pattern]) => pattern.test((inner.message as string).slice(0, 16_384)))?.[1] ?? 'Mensaje de GKE omitido por seguridad.'
-    : null
-  return { status, reason, message }
+  const raw = typeof inner.message === 'string' ? inner.message.slice(0, 16_384) : ''
+  const match = /User "([^"]{1,512})" cannot (create|get|list|delete) resource "(jobs|pods|pods\/log)" in API group "(batch|)" in the namespace "([^"]{1,253})"/i.exec(raw)
+  const principal = match?.[1]
+  const detailsObject = inner.details && typeof inner.details === 'object' && !Array.isArray(inner.details)
+    ? inner.details as Record<string, unknown> : undefined
+  const target = detailsObject?.group === 'batch' && detailsObject.kind === 'jobs' ? 'batch/jobs'
+    : match ? (match[3] === 'jobs' ? 'batch/jobs' : match[3].toLowerCase()) : null
+  const check = admissionChecks.find(([pattern]) => pattern.test(raw))?.[1]
+  const matched = safeMessages.find(([pattern]) => pattern.test(raw))
+  const authorization = check || matched?.[0] === admissionPattern ? 'admission' : matched?.[0] === rbacPattern ? 'rbac' : null
+  const details = authorization || target ? {
+    authorization, target, ...(match ? {
+      verb: match[2].toLowerCase(),
+      namespace: match[5] === namespace ? namespace : 'other',
+      principal: principal === workspacePrincipal ? 'expected' : principal === 'system:anonymous' ? 'anonymous'
+        : /^\d{15,25}$/.test(principal ?? '') ? 'numeric' : principal?.endsWith('.iam.gserviceaccount.com') ? 'other_service_account' : 'other',
+    } : {}), ...(check ? { admissionCheck: check } : {}),
+  } : undefined
+  const message = matched?.[1] ?? (typeof inner.message === 'string' ? 'Mensaje de GKE omitido por seguridad.' : null)
+  return { status, reason, message, ...(details ? { details } : {}) }
 }
 
 export function workspaceJob(name: string, image: string, files: WorkspaceFiles) {
@@ -90,6 +115,14 @@ export class Workspace {
         : path.startsWith('/api/v1/') ? 'list_pods' : 'read_job'
       console.warn(JSON.stringify({ event: 'workspace.gke_request_failed', operation, ...diagnostic }))
       const { status } = diagnostic
+      if (status === 403 && diagnostic.details?.authorization === 'rbac') {
+        const suffix = diagnostic.details.principal === 'anonymous' ? ' La solicitud llegó como anónima.'
+          : diagnostic.details.principal && diagnostic.details.principal !== 'expected' ? ' La identidad recibida no coincide con la esperada.' : ''
+        throw new Problem(403, 'Kubernetes denegó el acceso del orquestador al workspace.' + suffix)
+      }
+      if (status === 403 && diagnostic.details?.authorization === 'admission') {
+        throw new Problem(403, 'Una política de admisión de Kubernetes rechazó el workspace.')
+      }
       if (status === 401 || status === 403) throw new Problem(403, 'GKE no autorizó al orquestador del workspace.')
       if (status === 409 || status === 429) throw new Problem(503, 'El workspace está ocupado.')
       throw new Problem(502, 'GKE no confirmó la operación del workspace.')
