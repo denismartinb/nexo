@@ -6,7 +6,15 @@ import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import type { Model } from './model.ts'
 
-const revision = z.object({ reason: z.string().trim().min(1).max(500), node: nodeSchema })
+const revision = z.object({
+  reason: z.string().trim().min(1).max(500),
+  node: z.object({
+    title: nodeSchema.shape.title,
+    instruction: nodeSchema.shape.instruction,
+    tool: z.enum(['draft', 'review', 'research']),
+    risks: nodeSchema.shape.risks,
+  }),
+})
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const fail = { state: 'failed', output: 'No se pudo completar el paso.' } as const
 
@@ -114,9 +122,9 @@ export class Engine {
         try {
           if (node.tool === 'expand') {
             const { reason, node: extra } = revision.parse(await this.model.expand(m.goal, node, inputs))
-            if (['expand', 'authorize'].includes(extra.tool) || Object.hasOwn(m.steps, extra.id)) throw new Error('Ampliación no válida')
-            const nodes = latest(m)!.nodes.map(n => n.dependsOn.includes(node.id) ? { ...n, dependsOn: [...n.dependsOn, extra.id] } : n)
-            this.publish(m, checkedPlan([...nodes, { ...extra, dependsOn: [node.id] }]), reason)
+            const extraId = 'step-' + randomUUID()
+            const nodes = latest(m)!.nodes.map(n => n.dependsOn.includes(node.id) ? { ...n, dependsOn: [...n.dependsOn, extraId] } : n)
+            this.publish(m, checkedPlan([...nodes, { ...extra, id: extraId, dependsOn: [node.id] }]), reason)
             m.steps[node.id] = { state: 'done', output: reason }
           } else {
             const output = node.tool === 'authorize'

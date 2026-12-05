@@ -26,7 +26,7 @@ function fixture() {
   const model: Model = {
     async plan() { return [node('one'), node('two'), node('final', ['one', 'two'])] },
     async run(_, step) { return 'Resultado ' + step.id },
-    async expand() { return { reason: 'Falta verificar alcance', node: node('extra') } },
+    async expand() { return { reason: 'Falta verificar alcance', node: { ...node('ignored'), id: 'IGNORAR ESTE ID', title: 'Paso extra' } } },
     async reply() { return 'Respuesta contextual' },
   }
   let now = 1234
@@ -84,8 +84,8 @@ test('replantea receta, espera aprobación, valida la versión y resuelve una so
   const { store, model, clock } = fixture()
   const engine = new Engine(store, model, clock)
   model.run = async (_, step, context) => {
-    if (step.id === 'final') assert.ok(context.includes('Resultado extra'), 'el resultado imprevisto forma parte del contexto final')
-    return 'Resultado ' + step.id
+    if (step.id === 'final') assert.ok(context.includes('Resultado Paso extra'), 'el resultado imprevisto forma parte del contexto final')
+    return 'Resultado ' + step.title
   }
   const request = { goal: 'Resumen', recipe: 'review-brief', params: { topic: 'operación' } }
   const { id } = await engine.create('unique-mission-id', request)
@@ -95,7 +95,9 @@ test('replantea receta, espera aprobación, valida la versión y resuelve una so
   const waiting = (await store.read(id))!
   assert.equal(waiting.state, 'waiting')
   assert.equal(waiting.plan[1].reason, 'Falta verificar alcance')
-  assert.deepEqual(waiting.plan[1].nodes.find(step => step.id === 'approval')?.dependsOn, ['inspect', 'extra'])
+  const extra = waiting.plan[1].nodes.find(step => step.title === 'Paso extra')!
+  assert.match(extra.id, /^step-/)
+  assert.deepEqual(waiting.plan[1].nodes.find(step => step.id === 'approval')?.dependsOn, ['inspect', extra.id])
   await assert.rejects(engine.resolve(id, 'approval', 1, 'approve'), { status: 409 })
   await engine.resolve(id, 'approval', 2, 'approve')
   await assert.rejects(engine.resolve(id, 'approval', 2, 'approve'), { status: 409 })
