@@ -8,10 +8,14 @@ import { Problem, stepIdPattern, summary } from './mission.ts'
 import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
+import { Automations, FirestoreAutomations, GoogleTriggers } from './automations.ts'
+import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
+import { ProjectEmail } from './email.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
 const engine = new Engine(store, new Vertex(project))
+const automations = new Automations(new FirestoreAutomations(project), engine, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 const app = express()
 app.disable('x-powered-by')
 const id = z.string().regex(/^[a-f0-9]{64}$/)
@@ -31,6 +35,53 @@ app.use('/v1', (req, res, next) => {
 }, express.json({ limit: '16kb' }))
 
 app.get('/v1/health', (_req, res) => { res.json({ service: 'nexo', version: 1 }) })
+app.get('/v1/automations', async (_req, res) => { res.json((await automations.list()).map(exposedRule)) })
+app.get('/v1/agenda', async (_req, res) => {
+  const [rules, recent, pendingEmail] = await Promise.all([automations.list(), automations.history(), automations.pendingEmail()])
+  res.json({ next: rules.map(exposedRule).filter(r => r.nextAt !== null).sort((a, b) => a.nextAt! - b.nextAt!), recent, pendingEmail })
+})
+app.post('/v1/automations', async (req, res) => {
+  const { rule, newKey } = await automations.save(ruleInput.parse(req.body))
+  res.status(201).json({ rule: exposedRule(rule), ...(newKey ? { signingKey: newKey } : {}) })
+})
+app.post('/v1/automations/:id/edit', async (req, res) => {
+  const { rule, newKey } = await automations.save(ruleInput.parse(req.body), ruleId.parse(req.params.id), true)
+  res.json({ rule: exposedRule(rule), ...(newKey ? { signingKey: newKey } : {}) })
+})
+app.post('/v1/automations/:id/state', async (req, res) => {
+  const { active } = z.object({ active: z.boolean() }).strict().parse(req.body)
+  res.json(exposedRule(await automations.enable(ruleId.parse(req.params.id), active)))
+})
+app.post('/v1/agenda/:id/email', async (req, res) => {
+  const { choice } = z.object({ choice: z.enum(['approve', 'reject']) }).strict().parse(req.body)
+  res.json(await automations.resolveEmail(eventKey.parse(req.params.id), choice))
+})
+app.post('/hooks/v1/:id', express.raw({ type: 'application/json', limit: '16kb', inflate: false }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body)) throw new Problem(415, 'Se requiere application/json sin compresión.')
+  await automations.webhook(ruleId.parse(req.params.id), req.get('X-Nexo-Timestamp') ?? '', req.get('X-Nexo-Event') ?? '',
+    req.body, req.get('X-Nexo-Signature') ?? '')
+  res.status(202).end()
+})
+const job = z.object({ ruleId, revision: z.number().int().positive(), key: z.union([eventId, z.number().int().nonnegative()]) }).strict()
+app.post('/internal/automation/task', express.json({ limit: '4kb' }), async (req, res) => {
+  const input = job.parse(req.body)
+  if (typeof input.key !== 'number') throw new Problem(400, 'Se requiere un disparo programado.')
+  await automations.process(input)
+  res.status(204).end()
+})
+app.post('/internal/automation/pubsub', express.json({ limit: '8kb' }), async (req, res) => {
+  const data = z.object({ message: z.object({ data: z.string().min(1) }) }).parse(req.body).message.data
+  let json: unknown
+  try { json = JSON.parse(Buffer.from(data, 'base64').toString('utf8')) } catch { throw new Problem(400, 'Evento no válido.') }
+  const input = job.parse(json)
+  if (typeof input.key !== 'string') throw new Problem(400, 'Se requiere un evento de webhook.')
+  await automations.process(input)
+  res.status(204).end()
+})
+app.post('/internal/automation/tick', async (_req, res) => {
+  await automations.sweep()
+  res.status(204).end()
+})
 app.get('/v1/missions', async (_req, res) => {
   res.json((await store.list()).map(({ id, goal, state, createdAt, decisions }) => ({
     id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length : 0,

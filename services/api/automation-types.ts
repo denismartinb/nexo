@@ -1,0 +1,54 @@
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { z } from 'zod'
+
+export const ruleId = z.uuid()
+export const eventId = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/)
+export const eventKey = z.string().regex(/^[a-f0-9]{64}$/)
+export const triggerSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('schedule'), everyMinutes: z.number().int().min(1).max(10080) }).strict(),
+  z.object({ kind: z.literal('webhook') }).strict(),
+  z.object({
+    kind: z.literal('monitor'),
+    everyMinutes: z.number().int().min(1).max(10080),
+    url: z.url({ protocol: /^https$/ }).max(500),
+    format: z.enum(['json', 'html']),
+    path: z.string().regex(/^(?:[\w-]+(?:\.[\w-]+)*)?$/).max(120),
+    expected: z.string().trim().min(1).max(240),
+  }).strict().refine(t => t.format === 'json' || !t.path, 'HTML no admite ruta JSON'),
+])
+export const actionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('mission'), goal: z.string().trim().min(1).max(900) }).strict(),
+  z.object({ kind: z.literal('notice'), text: z.string().trim().min(1).max(900), email: z.email().max(254).optional() }).strict(),
+])
+export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
+export type Rule = z.infer<typeof ruleInput> & {
+  id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
+}
+export type Occurrence = {
+  id: string; ruleId: string; title: string; kind: Rule['trigger']['kind']; at: number;
+  state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
+  delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' };
+}
+
+export function exposedRule(rule: Rule) {
+  const { signingKey: _key, matched: _matched, ...visible } = rule
+  return visible
+}
+
+export function scheduledAt(rule: Rule, after: number) {
+  if (rule.trigger.kind === 'webhook' || !rule.active) return null
+  const interval = rule.trigger.everyMinutes * 60_000
+  const base = rule.nextAt ?? after
+  return base + (Math.floor(Math.max(0, after - base) / interval) + 1) * interval
+}
+
+export function occurrenceKey(id: string, revision: number, key: string | number) {
+  return createHash('sha256').update(JSON.stringify([id, revision, key])).digest('hex')
+}
+
+export function verifySignature(key: string, timestamp: string, id: string, body: Buffer, signature: string, now: number) {
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(now - Number(timestamp) * 1000) > 300_000
+      || !eventId.safeParse(id).success || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false
+  const actual = createHmac('sha256', key).update(timestamp + '.' + id + '.').update(body).digest()
+  return timingSafeEqual(actual, Buffer.from(signature.slice(7), 'hex'))
+}

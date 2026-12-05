@@ -26,6 +26,7 @@ resource "google_cloud_run_v2_service" "api" {
   name                = "nexo-api"
   location            = local.region
   ingress             = "INGRESS_TRAFFIC_ALL"
+  custom_audiences    = [local.automation_service_url]
   deletion_protection = true
 
   template {
@@ -41,6 +42,26 @@ resource "google_cloud_run_v2_service" "api" {
         name  = "GOOGLE_CLOUD_PROJECT"
         value = local.project
       }
+      env {
+        name  = "NEXO_SERVICE_URL"
+        value = local.automation_service_url
+      }
+      env {
+        name  = "NEXO_TASK_QUEUE"
+        value = "projects/${local.project}/locations/${local.region}/queues/${google_cloud_tasks_queue.automations.name}"
+      }
+      env {
+        name  = "NEXO_TASK_INVOKER"
+        value = google_service_account.automation.email
+      }
+      env {
+        name  = "NEXO_WEBHOOK_TOPIC"
+        value = google_pubsub_topic.automation_events.id
+      }
+      env {
+        name  = "NEXO_EMAIL_SECRET"
+        value = google_secret_manager_secret.email_sender.id
+      }
       resources {
         limits   = { cpu = "1", memory = "512Mi" }
         cpu_idle = true
@@ -48,7 +69,7 @@ resource "google_cloud_run_v2_service" "api" {
     }
   }
 
-  depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"]]
+  depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"], google_secret_manager_secret_iam_member.email_sender]
 }
 
 resource "google_service_account" "scheduler" {

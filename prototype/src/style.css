@@ -8,7 +8,7 @@
 .live-step { padding: 12px; overflow-wrap: anywhere; }
 .live-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .live-grid { grid-template-columns: minmax(0, 1fr); } }
-.live-nav { display: flex; gap: 8px; }
+.live-nav { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @font-face {
   font-family: Inter;
