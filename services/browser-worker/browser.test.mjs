@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { BrowserSessions } from './browser.mjs'
+import { allowed, publicIp } from './network.mjs'
+
+test('solo acepta hosts autorizados y direcciones IPv4 públicas', () => {
+  const hosts = new Set(['example.com'])
+  assert.equal(allowed('https://example.com/forms', hosts).hostname, 'example.com')
+  for (const url of ['http://example.com', 'https://other.example', 'https://x@example.com', 'https://example.com:444', 'https://127.0.0.1']) {
+    assert.throws(() => allowed(url, hosts), { status: 403 })
+  }
+  for (const ip of ['127.0.0.1', '169.254.169.254', '10.0.0.1', '::ffff:127.0.0.1']) assert.equal(publicIp(ip), false)
+  assert.equal(publicIp('8.8.8.8'), true)
+})
+
+test('Chromium separa sesiones; la toma de control bloquea al agente y ningún POST sale antes de aprobar', async () => {
+  const network = []
+  const sessions = new BrowserSessions({
+    sandbox: false, hosts: new Set(['example.com']), writes: new Set(['https://example.com/send']),
+    fetcher: async (url, options) => {
+      network.push([url.href, options.method])
+      return { status: 200, body: '<title>Formulario</title><form method="post" action="/send"><label>Nombre <input name="name"></label></form>',
+        headers: { 'content-type': 'text/html' } }
+    },
+  })
+  try {
+    let first = await sessions.create('first', 'https://example.com/')
+    assert.equal(first.title, 'Formulario')
+    assert.ok(first.jpeg)
+    first = await sessions.action('first', 'user', { kind: 'take', revision: first.revision })
+    await assert.rejects(sessions.action('first', 'agent', { kind: 'fill', index: 0, value: 'X', revision: first.revision }), { status: 409 })
+    first = await sessions.action('first', 'user', { kind: 'fill', index: 0, value: 'Dato ficticio', revision: first.revision })
+    const second = await sessions.create('second', 'https://example.com/')
+    await assert.rejects(sessions.action('second', 'agent', { kind: 'prepare', index: 0, revision: second.revision }), { status: 400 })
+    first = await sessions.action('first', 'user', { kind: 'prepare', index: 0, revision: first.revision })
+    assert.equal(first.phase, 'approval')
+    assert.equal(JSON.stringify(first).includes('Dato ficticio'), false)
+    const decision = { kind: 'decision', id: first.approval.id, choice: 'approve', revision: first.revision }
+    await assert.rejects(sessions.action('first', 'agent', decision), { status: 409 })
+    assert.equal(network.filter(([, method]) => method === 'POST').length, 0)
+    assert.equal((await sessions.action('first', 'user', decision)).effect, 'enviado')
+    await assert.rejects(sessions.action('first', 'user', decision), { status: 409 })
+    assert.equal(network.filter(([, method]) => method === 'POST').length, 1)
+  } finally { await Promise.all(['first', 'second'].map(id => sessions.close(id))) }
+})

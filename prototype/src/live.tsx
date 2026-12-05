@@ -6,12 +6,14 @@ import { LiveAgenda, LiveAutomations } from './live-automations'
 import type { Agenda, Rule } from './live-automations'
 import { LiveClaude } from './live-claude'
 import type { ClaudeStatus } from './live-claude'
+import { LiveBrowser } from './live-browser'
 
 const states = { queued: 'En cola', running: 'En marcha', waiting: 'En espera', completed: 'Completada', failed: 'Incompleta', cancelled: 'Cancelada', done: 'Hecho', rejected: 'Rechazado' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
 type Item = { id: string; goal: string; state: keyof typeof states; pending: number }
 type Decision = { id: string; stepId: string; version: number; choice?: string; expiresAt: number }
 type Mission = Omit<Item, 'pending'> & {
+  browserUrl?: string
   plan: { version: number; reason: string; nodes: { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }[] }[]
   steps: Record<string, { state: keyof typeof states; output?: string }>
   decisions: Decision[]
@@ -56,6 +58,8 @@ function Live() {
   const [rules, setRules] = useState<Rule[]>([])
   const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
   const [goal, setGoal] = useState('')
+  const [browserAvailable, setBrowserAvailable] = useState(false)
+  const [browserUrl, setBrowserUrl] = useState('')
   const [question, setQuestion] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -65,6 +69,11 @@ function Live() {
     request<Agenda>('agenda', { signal }).then(setAgenda),
     request<Rule[]>('automations', { signal }).then(setRules),
   ])
+  useEffect(() => {
+    const abort = new AbortController()
+    void request<{ available: boolean }>('browser', { signal: abort.signal }).then(value => setBrowserAvailable(value.available)).catch(() => {})
+    return () => abort.abort()
+  }, [])
   useEffect(() => {
     const abort = new AbortController()
     const poll = () => refresh(abort.signal).catch(reason => { if (!abort.signal.aborted) setError(reason.message) })
@@ -111,8 +120,9 @@ function Live() {
     if (!objective) return
     void perform(async () => {
       const execution = provider === 'claude' ? { provider, ...(fallback ? { fallbackCents: Number(fallback) } : {}) } : undefined
-      const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
-      select(next.id); update(next); setGoal(''); setTab('missions')
+      const next = await post<Mission>('missions', { goal: objective, ...(execution ? { execution } : {}),
+        ...(browserAvailable && provider === 'gemini' && browserUrl.trim() ? { browserUrl: browserUrl.trim() } : {}) }, { 'Idempotency-Key': crypto.randomUUID() })
+      select(next.id); update(next); setGoal(''); setBrowserUrl(''); setTab('missions')
     })
   }
   function send(event: FormEvent) {
@@ -151,7 +161,9 @@ function Live() {
           {provider === 'claude' && <label>Autorizar respaldo Gemini en Vertex: límite estimado en céntimos USD (opcional)
             <input type="number" value={fallback} min={10} max={10000} step={10} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>}
           <button className="button primary" disabled={busy}><Plus size={16} /> Nueva misión</button>
-          <small>Solo trabajo de texto · Sin publicación ni acciones externas.</small>
+          {browserAvailable && provider === 'gemini' && <label>URL para el operador (opcional)
+            <input type="url" value={browserUrl} maxLength={800} onChange={event => setBrowserUrl(event.target.value)} placeholder="https://…" /></label>}
+          <small>{browserAvailable ? 'Los envíos externos requieren aprobación.' : 'Solo trabajo de texto · Sin publicación ni acciones externas.'}</small>
         </form>}
         {tab === 'home' && claude.available && claude.state !== 'connected' && <details className="surface stack"><summary>Configurar Claude Pro (opcional)</summary>
           <LiveClaude status={claude} setStatus={setClaude} post={post} /></details>}
@@ -163,6 +175,8 @@ function Live() {
             {(tab === 'attention' ? pending : items).length === 0 && <p>{tab === 'attention' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
+            {displayed.browserUrl && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
+              active={['queued', 'running', 'waiting'].includes(displayed.state)} />}
             <section className="surface stack" aria-label="Plan">
               <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
               {!plan && <p>Preparando el plan…</p>}
