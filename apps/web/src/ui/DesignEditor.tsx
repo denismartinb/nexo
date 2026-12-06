@@ -12,7 +12,7 @@ const layers = { background: 'Fondo', title: 'Título', subtitle: 'Fecha y lugar
 const swatches = ['Carbón', 'Azul', 'Ámbar', 'Verde']
 const tools = [
   { layer: 'background', name: 'Seleccionar fondo', path: 'M5 3l14 8-6 2-2 6z' },
-  { layer: 'title', name: 'Seleccionar texto', path: 'M5 6h14M12 6v13M8 19h8' },
+  { layer: 'title', name: 'Seleccionar texto' },
   { layer: 'shape', name: 'Seleccionar forma', path: 'M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z' },
 ] as const
 
@@ -58,7 +58,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
     {shown && toolbar && createPortal(<>
       <div className={s.tools} role="group" aria-label="Herramientas">{tools.map(tool =>
         <button key={tool.layer} type="button" aria-label={tool.name} aria-pressed={selected === tool.layer} onClick={() => select(tool.layer)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={tool.path} /></svg>
+          {tool.layer === 'title' ? <span aria-hidden="true">T</span> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d={tool.path} /></svg>}
         </button>)}</div>
       <div className={s.headerZoom} role="group" aria-label="Controles de zoom">{zoomControls}</div>
     </>, toolbar)}

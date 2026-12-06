@@ -60,12 +60,13 @@
   .designAgents>header { color:var(--nx-muted); letter-spacing:.08em; }
   .designAgents>header strong { font-weight:inherit; }
   .designAgents .agent>div { flex-flow:row; align-items:baseline; justify-content:space-between; }
+  .designAgents .agent { grid-template-columns:minmax(0,1fr); }
   .designAgents .agent span { overflow-wrap:normal; }
   .designAgents .agent small { font-weight:500; overflow-wrap:normal; }
   .designResult { display:flex; align-items:center; gap:var(--br-14); padding:var(--br-12); }
   .designThumb { width:var(--br-64); height:var(--br-80); overflow:hidden; border-radius:var(--nx-radius-10); flex:none; }
   .designResult .resultFooter { flex:1; min-width:0; padding:0; }
-  .designResult .resultFooter strong { font:600 var(--br-14) var(--nx-font-ui); }
+  .designResult .resultFooter strong { font:600 var(--br-16) var(--nx-font-ui); }
   .designResult .resultFooter>span { gap:var(--br-3); }
   .designResult .resultFooter small:not(.designDesktopHint) { display:none; }
   .designResult .designDesktopHint { display:block; font-size:var(--br-12); }

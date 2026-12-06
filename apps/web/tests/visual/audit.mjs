@@ -21,9 +21,9 @@ try {
         await page.goto(view === 'home' ? '/' : '/chat?m=' + id)
         await page.locator('form').first().waitFor()
         if (view === 'home') await page.getByRole('button', { name: 'Ventas online', exact: true }).filter({ visible: true }).waitFor()
-        else await page.getByRole('button', { name: 'Abrir diseño' }).waitFor()
+        else await page.getByRole('button', { name: 'Abrir lienzo de diseño' }).waitFor()
         if (view === 'chat-canvas') {
-          await page.getByRole('button', { name: 'Abrir diseño' }).click()
+          await page.getByRole('button', { name: 'Abrir lienzo de diseño' }).click()
           await page.getByRole('region', { name: 'Editor de diseño' }).waitFor()
         }
         await page.evaluate(() => document.fonts.ready.then(() => undefined))

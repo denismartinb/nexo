@@ -85,8 +85,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
           <small className={s.designHint}>Toca para abrir el lienzo</small>
-          <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo en Nexo</small></span><b>Abrir diseño</b></div>
-        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
+          <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
+        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}

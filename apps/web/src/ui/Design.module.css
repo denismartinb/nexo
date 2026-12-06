@@ -19,6 +19,7 @@
 .tools button,.headerZoom button { display:grid; place-items:center; width:var(--br-36); height:var(--br-36); border:0; border-radius:var(--nx-radius-9); background:transparent; }
 .tools button[aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
 .tools svg { width:var(--br-15); stroke:currentColor; stroke-width:1.8; fill:none; }
+.tools button { font-weight:600; }
 .headerZoom button { width:var(--br-32); height:var(--br-32); }
 .headerZoom output { width:var(--br-44); text-align:center; font:var(--br-11) var(--nx-font-mono),monospace; }
 .poster { display:flex; align-items:flex-end; width:100%; height:100%; padding:var(--br-8); overflow:hidden; white-space:nowrap; font:600 var(--br-10)/1 var(--nx-font-display),var(--nx-font-ui); }
@@ -49,7 +50,7 @@
   .titleControls .toolbar { justify-content:space-between; }
   .titleControls .toolbar span { flex-basis:100%; color:var(--nx-muted); font-size:var(--br-12); }
   .titleControls .toolbar output { font:var(--br-12) var(--nx-font-mono),monospace; }
-  .titleControls .toolbar button { min-width:var(--br-36); min-height:var(--br-36); background:var(--nx-surface); border:var(--br-line); }
+  .titleControls .toolbar button { min-width:var(--br-36); min-height:var(--br-36); background:var(--nx-surface); border:var(--br-1) solid var(--nx-line-14); }
   .more { margin-top:auto; }
   .more summary { display:flex; align-items:center; justify-content:center; min-height:var(--br-44); border-radius:var(--nx-radius-12); background:var(--nx-ink); color:var(--nx-ink-inverse); font-weight:500; }
   .export { display:inline; }.zoom { display:none; }

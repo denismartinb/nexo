@@ -18,7 +18,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await expect(hint).toBeVisible()
     await expect(hint).toHaveCSS('font-size', '12px')
   }
-  await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  await article.getByRole('button', { name: 'Abrir lienzo de diseño' }).click()
   const editor = page.getByRole('region', { name: 'Editor de diseño' })
   await editor.getByRole('button', { name: 'Preparar el cartel' }).click()
   const title = editor.getByRole('navigation', { name: 'Capas' }).getByRole('button', { name: 'Título', exact: true })
@@ -65,7 +65,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await expect(thumbnail).toHaveCSS('width', '64px')
     await expect(thumbnail).toHaveCSS('height', '80px')
   }
-  await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  await article.getByRole('button', { name: 'Abrir lienzo de diseño' }).click()
   await editor.getByLabel('Más opciones del cartel').click()
   await expect(versions).toHaveValue('4')
   await expect(editor.getByLabel('Color de fondo')).toHaveValue('#bb0000')
