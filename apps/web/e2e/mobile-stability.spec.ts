@@ -45,13 +45,15 @@ test('acompaña altura y desplazamiento del visual viewport sin reservar hueco a
   const nav = page.getByRole('navigation', { name: 'Navegación principal' })
   await expect(nav).toBeVisible()
   await page.evaluate(() => {
-    Object.assign(window.visualViewport!, { height: 388, offsetTop: 137 })
+    Object.assign(window.visualViewport!, { height: 320, offsetTop: 137 })
     window.visualViewport!.dispatchEvent(new Event('resize'))
   })
   const app = page.locator('[data-brisa-main]')
   await expect.poll(async () => Math.round((await app.boundingBox())!.y)).toBe(137)
-  expect(Math.round((await app.boundingBox())!.height)).toBe(388)
+  expect(Math.round((await app.boundingBox())!.height)).toBe(320)
   await expect(nav).toBeHidden()
+  const form = (await page.getByRole('form', { name: 'Nuevo encargo' }).boundingBox())!
+  expect(form.y + form.height).toBeLessThanOrEqual(137 + 320 - 8)
   await page.evaluate(() => {
     Object.assign(window.visualViewport!, { offsetTop: 181 })
     window.visualViewport!.dispatchEvent(new Event('scroll'))

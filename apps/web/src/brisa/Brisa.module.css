@@ -27,6 +27,7 @@
   .presets { margin:var(--br-14) 0 0; height:calc(var(--br-40) + var(--br-6)); padding:var(--br-3) var(--br-18); justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain none; touch-action:pan-x; scrollbar-width:none; }
   .presets button { min-height:var(--br-40); flex:none; box-shadow:var(--nx-shadow-frost-mobile); }
   :global(html[data-brisa-keyboard]) .bottomNav { display:none; }
+  :global(html[data-brisa-keyboard]) .homeComposer { position:absolute; left:var(--br-18); right:var(--br-18); bottom:var(--br-12); width:auto; margin:0; }
   :global(html[data-brisa-keyboard]) .chatComposer { margin-bottom:var(--br-12); }
   .bottomNav { position:absolute; z-index:var(--nx-z-m-nav); left:50%; bottom:calc(var(--br-nav-bottom) + env(safe-area-inset-bottom,0px)); transform:translateX(-50%); padding:var(--br-nav-pad); display:flex; border:var(--br-frost-border); border-radius:var(--nx-radius-pill); background:var(--nx-surface); box-shadow:var(--nx-shadow-nav-mobile); }
   .bottomNav button { min-height:var(--br-nav-minheight); width:var(--br-110); display:flex; align-items:center; justify-content:center; gap:var(--br-6); border:0; border-radius:var(--nx-radius-pill); background:transparent; font-size:var(--br-13); font-weight:500; }.bottomNav [aria-current] { background:var(--nx-ink); color:var(--nx-ink-inverse); }.bottomNav span { padding:var(--br-2) var(--br-6); border-radius:var(--nx-radius-pill); background:var(--nx-accent-bg); color:var(--nx-accent-ink); font-size:var(--br-10); }
