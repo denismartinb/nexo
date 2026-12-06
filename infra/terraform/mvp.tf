@@ -18,11 +18,12 @@ resource "google_project_iam_member" "firestore_nexo" {
   condition {
     title       = "nexo_named_database_only"
     description = "Permitir acceso únicamente a la base de Nexo."
-    expression  = "resource.name == 'projects/${local.project}/databases/${module.data.database}'"
+    expression  = "resource.name == 'projects/${local.project}/databases/${local.live_database}'"
   }
 }
 
 locals {
+  live_database = "nexo"
   vpc_access = var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? null : {
     network    = google_compute_network.nexo.name
     subnetwork = google_compute_subnetwork.nexo.name
@@ -34,9 +35,9 @@ locals {
     NEXO_VERTEX_RATES                 = jsonencode(var.nexo_vertex_rates)
   }
 
-  runtime_env = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, local.usage_env, {
+  runtime_env = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, local.usage_env, local.runner_env, local.project_env, {
     GOOGLE_CLOUD_PROJECT        = var.project
-    NEXO_FIRESTORE_DATABASE     = module.data.database
+    NEXO_FIRESTORE_DATABASE     = local.live_database
     NEXO_COLLECTION_PREFIX      = "agente_"
     NEXO_OWNER_IAP_AUDIENCE     = local.owner_iap_audience
     NEXO_ALLOWED_EMAILS         = join(",", sort(tolist(local.web_emails)))
@@ -56,15 +57,17 @@ module "api" {
   image           = var.nexo_api_image
   environment = merge(local.runtime_env, {
     NEXO_ENTRYPOINT   = "web"
+    NEXO_AUTH_MODE    = "iap"
     NEXO_EMAIL_SECRET = google_secret_manager_secret.email_sender.id
   })
-  secret_environment = local.approval_env
+  secret_environment = merge(local.approval_env, local.preview_secret_env)
   depends_on = [
     google_project_service.api["run.googleapis.com"],
     google_project_iam_member.firestore_nexo,
     google_project_iam_member.runtime["api-vertex"],
     google_secret_manager_secret_iam_member.email_sender,
     google_secret_manager_secret_iam_member.agente_web_keys,
+    google_secret_manager_secret_iam_member.project_preview_api,
   ]
 }
 

@@ -27,8 +27,64 @@ variable "nexo_vertex_rates" {
   default = {}
 }
 
+variable "nexo_engine" {
+  type    = string
+  default = "legacy"
+}
+variable "nexo_runner_image" {
+  type    = string
+  default = null
+}
+variable "nexo_runner_store_url" {
+  type    = string
+  default = null
+}
+variable "nexo_runner_proxy_ca" {
+  type    = string
+  default = null
+}
+variable "nexo_runner_npm_registry" {
+  type    = string
+  default = null
+}
+variable "project_gateway_image" {
+  type    = string
+  default = null
+}
+variable "project_app_origin" {
+  type    = string
+  default = null
+}
+variable "project_preview_signing_secret" {
+  type    = string
+  default = null
+}
+variable "sites_domain" {
+  type    = string
+  default = null
+}
+variable "sites_captcha_secret" {
+  type    = string
+  default = null
+}
+variable "project_notifications_url" {
+  type    = string
+  default = null
+}
+
 module "platform" {
   source                             = "../.."
+  nexo_engine                        = var.nexo_engine
+  nexo_runner_image                  = var.nexo_runner_image
+  nexo_runner_store_url              = var.nexo_runner_store_url
+  nexo_runner_proxy_ca               = var.nexo_runner_proxy_ca
+  nexo_runner_npm_registry           = var.nexo_runner_npm_registry
+  project_gateway_image              = var.project_gateway_image
+  project_app_origin                 = var.project_app_origin
+  project_preview_signing_secret     = var.project_preview_signing_secret
+  sites_domain                       = var.sites_domain
+  sites_captcha_secret               = var.sites_captcha_secret
+  project_notifications_url          = var.project_notifications_url
   environment                        = "prod"
   alert_emails                       = var.alert_emails
   daily_cost_limit_usd               = var.daily_cost_limit_usd
@@ -53,6 +109,9 @@ module "platform" {
 output "domain" { value = module.platform.domain }
 output "api_url" { value = module.platform.api_url }
 output "callbacks_url" { value = module.platform.callbacks_url }
+output "callbacks_service_account_unique_id" { value = module.platform.callbacks_service_account_unique_id }
+output "project_preview_origin" { value = module.platform.project_preview_origin }
+output "sites_dns" { value = module.platform.sites_dns }
 output "sites_bucket" { value = module.platform.sites_bucket }
 output "cluster_dns_endpoint" { value = module.platform.cluster_dns_endpoint }
 output "api_service_account" { value = module.platform.api_service_account }

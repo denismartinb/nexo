@@ -7,9 +7,9 @@ module "callbacks" {
   service_account = google_service_account.callbacks.email
   vpc             = null
   image           = var.nexo_api_image
-  environment = merge(local.automation_env, local.usage_env, {
+  environment = merge(local.automation_env, local.usage_env, local.runner_env, local.project_storage_env, {
     GOOGLE_CLOUD_PROJECT    = var.project
-    NEXO_FIRESTORE_DATABASE = module.data.database
+    NEXO_FIRESTORE_DATABASE = local.live_database
     NEXO_COLLECTION_PREFIX  = "agente_"
     NEXO_OUTPUT_BUCKET      = google_storage_bucket.agente_outputs.name
     NEXO_ENTRYPOINT         = "callbacks"
@@ -40,4 +40,8 @@ resource "google_cloud_run_v2_service_iam_member" "callbacks_invoker" {
 
 output "callbacks_url" {
   value = module.callbacks.url
+}
+
+output "callbacks_service_account_unique_id" {
+  value = google_service_account.callbacks.unique_id
 }

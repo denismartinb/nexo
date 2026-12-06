@@ -12,9 +12,15 @@ El output `internal_status_url` es el acceso privado al índice de estado; desde
 
 ### Datos
 
-Firestore usa una base independiente con PITR y protección contra borrado. Ante restauración, identifica la marca UTC sana, clona la base a otro ID y comprueba consultas, índices y recuentos antes de decidir un retorno con el propietario de datos; no sobrescribas la base activa durante el diagnóstico. Prueba este procedimiento con datos sintéticos en un entorno autorizado antes de asumir un RTO/RPO.
+El primer corte mantiene la base Firestore existente `nexo` y el prefijo `agente_` en web, callbacks y pasarelas; no se reasignan UIDs IAP ni se migran datos. El módulo F5 conserva la base independiente `nexo-agente` con PITR y protección contra borrado, pero no es la base activa de este corte. Revisar cualquier reemplazo de índices y reconciliar el estado de recursos ya provisionados antes de aplicar.
 
 Las capturas de navegador tienen un bucket privado dedicado (`browser_captures_bucket` / `NEXO_BROWSER_CAPTURE_BUCKET`), sin versionado ni retención de borrado recuperable y con caducidad a los 30 días. El productor debe usar este bucket para guardar nuevas capturas persistidas; hoy las capturas de revisión del workspace se escriben allí donde ya se guardaban, con sufijo `.jpeg.b64` y caducidad de 30 días. Los demás objetos no actuales de los buckets con versionado caducan a los 90 días desde que dejaron de ser actuales. Cloud Storage aplica las reglas de forma asíncrona.
+
+### Compatibilidad F1/F3
+
+- **F1:** `nexo_engine` queda en `legacy`. Para activar runner, configura `nexo_engine="runner"`, el mismo `nexo_runner_image` fijado por digest en plataforma y clúster (repositorio `nexo-agente`), y `nexo_runner_store_url="https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443"`. En el root de clúster usa los outputs de plataforma `callbacks_url` y `callbacks_service_account_unique_id` para `nexo_runner_callbacks_url` y `callbacks_service_account_unique_id`. Monta el certificado TLS del broker desde `nexo_runner_broker_tls_secret` en el namespace `nexo-agente-runner`; usa `nexo_runner_proxy_ca` si la CA es privada. El proxy npm opcional es externo a este stack y usa `nexo_runner_npm_registry`. La cola `nexo-agente-runner` y el barrido `nexo-agente-runner-heartbeat` apuntan a `nexo-agente-callbacks`, nunca al servicio legacy `nexo-callbacks` ni a `nexo-api`.
+- **F3:** con `project_gateway_image=null` no se crea ninguna pasarela. Para preview, configura imagen fijada por digest, `project_app_origin` y `project_preview_signing_secret`; el output `project_preview_origin` es un origen separado bajo IAP. La aplicación conserva la firma de preview además de IAP; no se habilita acceso anónimo.
+- **Publicación:** deja `sites_domain=null` para no crear pasarela pública, balanceador/CDN, IP ni certificado. Para un corte posterior, además del dominio, configura `sites_captcha_secret`, `project_notifications_url` y el DNS indicado en `sites_dns`. Coordina por separado la autorización OIDC sobre el destino de notificaciones y el permiso de invalidación CDN sobre el mapa `nexo-agente-public-sites`; no se conceden permisos de edición globales aquí.
 
 ### GitHub Actions y promoción
 
