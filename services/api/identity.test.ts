@@ -58,6 +58,11 @@ test('la web pública verifica sesión, admite al titular y canjea cada invitaci
     assert.equal((await api('owner', 'missions/' + id)).status, 404)
     assert.deepEqual(await (await api('ana', 'me')).json(), { name: 'ana', onboarded: false })
     assert.equal((await api('ana', 'me/onboarding', { name: 'Ana', timezone: 'Europe/Madrid' })).status, 200)
+    const usage = await (await api('ana', 'me/usage')).json()
+    assert.equal(usage.currency, 'USD')
+    assert.equal(usage.billable, false)
+    assert.equal(usage.plan, 'free')
+    assert.deepEqual(usage.missions, [])
     assert.deepEqual(await (await api('ana', 'me')).json(), { name: 'Ana', timezone: 'Europe/Madrid', onboarded: true })
     assert.deepEqual(await (await api('owner', 'me')).json(), { name: 'owner', onboarded: false })
     for (const [path, body] of [
