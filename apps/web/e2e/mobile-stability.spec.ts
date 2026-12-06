@@ -3,10 +3,13 @@ import { createMission, openMission, waitForState } from './helpers'
 
 test('las pills admiten gestos horizontales sin desplazar verticalmente el carrusel ni Inicio', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', 'Gestos táctiles móviles')
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
   await page.goto('/')
   const row = page.getByRole('group', { name: 'Sugerencias de encargo' })
   await expect(row).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Tarea en una web', exact: true })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(50)
   const bounds = (await row.boundingBox())!
   const main = page.locator('main')
   const before = await main.evaluate(element => element.scrollTop)

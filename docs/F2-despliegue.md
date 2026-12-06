@@ -19,7 +19,7 @@ para conceder los nuevos permisos. Objetivo, antes de habilitar F2:
 |---|---|---|
 | Servicio | `nexo-agente` | `nexo-agente-callbacks` |
 | URL devuelta por Cloud Run | `https://nexo-agente-jq5zm7qymq-ew.a.run.app` | `https://nexo-agente-callbacks-jq5zm7qymq-ew.a.run.app` |
-| SA de ejecución | `nexo-agente-web@mov-dev19.iam.gserviceaccount.com` (nueva, nombre propuesto) | `nexo-callbacks@mov-dev19.iam.gserviceaccount.com` (SA F5; aplicar solo el binding del servicio agente) |
+| SA de ejecución (F5, ya creadas) | `nexo-agente-api@mov-dev19.iam.gserviceaccount.com` | `nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com` |
 | Acceso | IAP, conservar política y cliente existentes | IAM directo; sin `allUsers` |
 | `NEXO_ENTRYPOINT` | `web` | `callbacks` |
 
@@ -40,15 +40,15 @@ numérica, no texto de credenciales ni `latest` (salvo donde el código lo lee).
 | `NEXO_VAPID_PUBLIC_KEY`, `NEXO_VAPID_PRIVATE_KEY`, `NEXO_VAPID_SUBJECT` | Ambos | `nexo-agente-vapid-public:<versión>`, `nexo-agente-vapid-private:<versión>`, `mailto:<buzón-operativo-confirmado>`; mismo par en ambas revisiones |
 | `NEXO_EMAIL_SECRET` | Ambos, para captura y barrido | `projects/mov-dev19/secrets/nexo-agente-email-sender` (nombre de recurso; el código lee su versión `latest`) |
 | `NEXO_OAUTH_STATE_SECRET` | Web | `nexo-agente-oauth-state:1`; omitir alias legacy `NEXO_CONNECTOR_STATE_SECRET` |
-| `NEXO_GOOGLE_OAUTH_CLIENT_ID`, `NEXO_GOOGLE_OAUTH_CLIENT_SECRET` | Ambos (callbacks refresca tokens para repaso/herramientas) | `nexo-agente-google-oauth-client-id:1`, `nexo-agente-google-oauth-client-secret:1`; esperar la corrección de redirects del titular |
+| `NEXO_GOOGLE_OAUTH_CLIENT_ID`, `NEXO_GOOGLE_OAUTH_CLIENT_SECRET` | Ambos (callbacks refresca tokens para repaso/herramientas) | `nexo-agente-google-oauth-client-id:1`, `nexo-agente-google-oauth-client-secret:1`; activar solo con las SA dedicadas y el IAM por contenedor listos |
 | `NEXO_GOOGLE_OAUTH_REDIRECT_URI` | Ninguno | No fijar uno común: la API deriva uno por proveedor desde `NEXO_NOTIFICATION_ORIGIN`. |
 | `NEXO_SLACK_OAUTH_CLIENT_ID`, `NEXO_SLACK_OAUTH_CLIENT_SECRET`, `NEXO_SLACK_OAUTH_REDIRECT_URI` | Ambos cuando haya app | `nexo-agente-slack-oauth-client-id:<versión>`, `nexo-agente-slack-oauth-client-secret:<versión>`, `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/slack/callback` |
 | `NEXO_APPROVAL_HMAC_KEY` (F5) | Ambos | `nexo-agente-approvals-hmac:<misma-versión>` |
-| `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` | Ambos | `https://browser.nexo-agente.internal:8443` (nombre DNS **propuesto**, resolver a la IP privada reservada del broker), CA del certificado para ese SAN |
-| `NEXO_BROWSER_HMAC_KEY` | Solo web y broker | `nexo-agente-browser-hmac:<misma-versión>`; nunca en callbacks ni Jobs |
+| `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` | Ambos | `https://browser.nexo-agente.internal:8443`, PEM de la CA que firma el certificado del broker full para ese SAN |
+| `NEXO_BROWSER_HMAC_KEY` | Solo web y los dos frontales de GKE | `nexo-agente-browser-hmac:<misma-versión-numérica>`; nunca en callbacks, preview ni Jobs |
 | `NEXO_WORKSPACE_IMAGE`, `NEXO_WORKSPACE_ENDPOINT`, `NEXO_WORKSPACE_BUCKET`, `NEXO_OUTPUT_BUCKET` | Ambos | Digest de workspace, `gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog` (sin esquema), bucket de workspace existente `nexo-artifacts-mov-dev19` solo si hay acceso aislado aprobado, outputs `nexo-agente-artifacts-mov-dev19` |
 | `NEXO_CLAUDE_URL`, `NEXO_CLAUDE_CA_PEM`, `NEXO_CLAUDE_AUDIENCE`, `NEXO_ENABLE_CLAUDE_CODES`, `NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS` | Solo si se conserva el contrato previo | Conservar endpoint/CA ya aprobados sin cambiarlos, audiencia `nexo-claude-worker`, flags y límite existentes. Vertex es independiente. |
-| `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM` | Solo consumidor previo de vistas de proyecto | Conservar endpoint/CA existentes, sin cambiar identidad o política del worker compartido; no usar para el navegador F2. |
+| `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM`, `NEXO_BROWSER_AUDIENCE` | Ambos | `https://browser-legacy.nexo-agente.internal:8443`, PEM de la CA del endpoint legacy para ese SAN, `nexo-agente-browser-worker`. No usar `10.20.0.91` con las SA nuevas. |
 | `NEXO_WEB_DIR`, `NEXO_PROJECT_DELIVERY`, `NEXO_ENABLE_SITE_RELEASE` | Ambos | `web`; conservar flags existentes, no activar publicación con F2. |
 | `NEXO_MODEL`, `NEXO_LOCAL_OWNER`, `NEXO_LEGACY_OWNER_EMAIL` | Ninguno | No inyectar (ni simular IAP, ni migrar titulares). |
 
@@ -63,9 +63,8 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
 
 ## Permisos e identidades
 
-- Titular: crear `nexo-agente-web` (p. ej. `gcloud iam service-accounts create
-  nexo-agente-web --project=mov-dev19` si no existe) y aprovisionar la SA F5
-  si falta. Conceder `roles/iam.serviceAccountUser` al desplegador solo
+- Titular: reutilizar las dos SA canónicas de F5, sin crear otras.
+  Conceder `roles/iam.serviceAccountUser` al desplegador solo
   sobre las dos SA de ejecución. Configurar `nexo_agente_web_service_account`
   y `nexo_agente_approval_key_version` donde se integren los recursos F5.
 - Titular, permisos de proyecto que no puede gestionar `claude-deployer`:
@@ -83,23 +82,87 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
   `nexo-agente-artifacts-mov-dev19` para ambas SA; publicar a Pub/Sub solo
   en el tema del agente si existe un adaptador aprobado.
 - `roles/secretmanager.secretAccessor` por secreto y consumidor, según la
-  tabla. Los tokens de usuario (no los clientes OAuth) se guardan en secretos
-  dinámicos `nexo-agente-conn-*`: la implementación hace
-  `secretmanager.secrets.create` en el proyecto y sobre los secretos
-  `secretmanager.versions.add`, `secretmanager.versions.access` y
-  `secretmanager.secrets.delete`. **No** dar Secret Manager Admin. El titular
-  debe aprobar el permiso de creación para las SA dedicadas y una concesión
-  separada condicionada a
-  `resource.name.startsWith('projects/70678129241/secrets/nexo-agente-conn-')`
-  para acceso/escritura/borrado (verificar el nombre efectivo del recurso en IAM).
-  La creación no se puede limitar con una condición sobre el nombre de un
-  secreto que todavía no existe; si no se aprueba ese permiso de proyecto,
-  dejar conectores apagados hasta tener aprovisionamiento acotado.
+  tabla. Antes de habilitar OAuth, el titular crea un contenedor vacío
+  **por UID IAP autenticado (`sub`, no correo) y proveedor enumerado por F5**.
+  F5 intenta borrar los cuatro cuando OAuth está configurado, aunque no
+  haya registro en Firestore, y solo tolera 404. Aprovisionar los cuatro
+  contenedores para cada UID del piloto, también el de Slack vacío (esto no
+  activa Slack); un 403 de Secret Manager bloquea el borrado de cuenta.
+  Nombre `nexo-agente-conn-<primeros 16 hex de SHA-256 sobre UID UTF-8>-<proveedor>`;
+  sufijos exactos `gmail`, `google-calendar`, `google-drive`, `slack`.
+  Crear con `gcloud secrets create "$ID" --project=mov-dev19
+  --replication-policy=automatic --labels=service=nexo-agente,kind=connector-oauth`,
+  sin versión inicial ni política de destrucción diferida. En **cada
+  contenedor**, conceder a ambas SA `roles/secretmanager.secretAccessor`;
+  a web `roles/secretmanager.secretVersionManager` (alta, listado y
+  destrucción); a callbacks `roles/secretmanager.secretVersionAdder` para
+  renovación. Para el borrado de cuenta, el titular define una vez el rol
+  personalizado con solo `secretmanager.secrets.delete`:
+  `gcloud iam roles create nexoAgenteConnectorSecretDeleter --project=mov-dev19
+  --title="Borrado de contenedor OAuth Nexo Agente" --permissions=secretmanager.secrets.delete --stage=GA`.
+  Vincularlo **solo en cada secreto**, **solo a la SA web**, con
+  `bash infra/f2-nexo-agente.sh --grant-connector-erase "$ID"`. No vincular
+  el rol en el proyecto ni conceder `secrets.create` o Secret Manager Admin
+  a las SA de ejecución. Desconectar un proveedor destruye sus versiones y
+  conserva contenedor e IAM; el borrado de cuenta de F5 elimina el
+  contenedor completo. Si el titular vuelve a autorizar el alta tras borrar
+  su cuenta, Infra debe reprovisionar contenedores y bindings antes de conectar.
 
 ## Navegador: KMS, bucket, STS y red
 
-Usar [los dos manifiestos aislados](../infra/k8s/nexo-agente-browser/) en
-`nexo-agente-browser`. Bucket privado `gs://nexo-agente-browser-mov-dev19`
+Los manifiestos de [nexo-agente-browser](../infra/k8s/nexo-agente-browser/)
+están pendientes de revisión; no se han aplicado. Incluyen dos balanceadores
+internos en `nexo-autopilot` y un Service ClusterIP sin salida de red para
+ejecutar previews. No cambian Claude, workspace ni Runner ni requieren
+acceso a sus namespaces.
+
+| Workload | Contrato y acceso |
+|---|---|
+| `nexo-agente-browser-legacy` | `GET/POST /sessions/:id`, `POST /sessions/:id/action`, `POST /inspect` y `POST /project-preview`. Ambas SA pueden leer y ejecutar acciones de agente; solo web puede delegar acciones de usuario firmadas. Sesiones efímeras, captura enmascarada y listas de destinos existentes. |
+| `nexo-agente-browser-preview` | Solo legacy llama a `POST /check` por ClusterIP. No recibe salida de red, token de Kubernetes, HMAC ni credenciales. Es el renderer de `NEXO_PROJECT_DELIVERY=true`; full no sustituye a `browser.legacyAvailable`. |
+| `nexo-agente-browser-broker` | `/operations/:id/*`: ambas SA operan como agente; `status` y `control` siguen reservados a web, y `control` exige HMAC. Cada Job conserva el perfil cifrado F2. |
+
+Con full configurado, las misiones de navegador lo siguen eligiendo;
+legacy conserva su API de sesiones y atiende la entrega de proyectos.
+No se reintentan acciones de full en legacy. El endpoint legacy no
+sustituye el workspace ni los objetos requeridos por `NEXO_PROJECT_DELIVERY`.
+
+| Titular | Permisos y acciones pendientes |
+|---|---|
+| Operador de red | Reservar dos IP privadas nuevas en `europe-west1`, publicar los dos registros A de la tabla en DNS privado visible desde `nexo-vpc`, verificar alcance desde el CIDR dedicado de Direct VPC egress y el destino del control plane. No ampliar la subred compartida; comprobar el origen con `externalTrafficPolicy: Local`. |
+| Infra/GKE y titular | El operador puede crear Namespace, ServiceAccount, NetworkPolicy, Secret, ConfigMap, Deployment y Service. El titular aplica `owner-rbac.yaml` junto con el bloque de RBAC del workspace de F5, tras crear los namespaces y antes de arrancar los brokers. Legacy y preview usan `nexo-agente-browser-runtime` sin RoleBinding, GSA ni token. Si faltan permisos del repositorio de imagen, conceder `roles/artifactregistry.reader` al lector de GKE y `roles/artifactregistry.writer` al publicador solo allí. |
+| Titular de Cloud Run y Secret Manager | OIDC de la propia SA de ejecución con audiencia `nexo-agente-browser-worker`, sin claves ni Token Creator adicional. Si falta, `roles/iam.serviceAccountUser` del desplegador sobre las dos SA nuevas. Solo web recibe `roles/secretmanager.secretAccessor` en `nexo-agente-browser-hmac`. Quien sincronice la versión necesita lectura solo de ese secreto y permiso de escribir el Secret del namespace; las KSA y callbacks no acceden a Secret Manager. |
+| Titular de WIF, KMS y GCS | Solo la identidad de sesión full requiere los permisos de perfiles descritos a continuación. |
+
+### Preflight de `claude-deployer` (solo lectura)
+
+Se consultó `projects.testIamPermissions`, los recursos dedicados y
+`SelfSubjectAccessReview` contra el endpoint DNS de `nexo-autopilot`.
+No se creó nada.
+
+| Ámbito | Verificado | Pendiente mínimo |
+|---|---|---|
+| IP y DNS | Permisos de proyecto `compute.addresses.createInternal`, `compute.subnetworks.use`, `dns.managedZones.create`, `dns.networks.bindPrivateDNSZone`, `dns.changes.create`, `dns.resourceRecordSets.create/update`. La lista de zonas privadas no contiene `nexo-agente.internal.`. | No se detectó un bloqueo IAM para reservar las IP y crear la zona/registros. Aún hay que verificar el CIDR de salida y el camino privado; un permiso de uso de subred no confirma que exista el rango dedicado. |
+| Kubernetes | SSAR también autoriza crear ValidatingAdmissionPolicy y Binding, pero deniega crear o hacer patch de Role y RoleBinding en `nexo-agente-browser`. | El titular ejecuta el bloque revisado de RBAC. Incluye admisión específica para impedir que el permiso de crear Jobs se use para montar secretos o adoptar otras identidades. |
+| WIF | El pool dedicado y el proveedor devolvieron `404`; no se conceden `iam.workloadIdentityPools.create` ni `iam.workloadIdentityPoolProviders.create`. Sí aparecen `iam.serviceAccounts.create/setIamPolicy`; la SA de sesión aún no existe. | El titular crea pool/proveedor con el script OIDC; el operador vuelve a comprobar el binding WIF sobre la SA de sesión al crearla. No hace falta dar IAM de proyecto a esa SA. |
+| GCS | Se concede `storage.buckets.create`, pero no `storage.buckets.update` ni `storage.buckets.setIamPolicy` a nivel de proyecto. El bucket dedicado responde `404`; todavía no se pueden comprobar permisos efectivos sobre él. | Tras crearlo, comprobar ambos permisos en el bucket. Si siguen ausentes, el titular configura allí el ciclo de vida JPEG y el IAM de la SA de sesión, sin roles de proyecto. No ejecutar el bootstrap completo suponiendo que el operador pueda actualizar el bucket. |
+| KMS | Se conceden `cloudkms.keyRings.create` y `cloudkms.cryptoKeys.create`, no `cloudkms.keyRings.setIamPolicy` ni `cloudkms.cryptoKeys.setIamPolicy`. El llavero aún responde `404`; la prueba de permisos del llavero devolvió solo `cloudkms.cryptoKeys.create`. Tampoco se concede `iam.roles.create` y el rol de creación aún no existe. | El operador crea el llavero; el titular crea el rol personalizado de un permiso y aplica ambos bindings sobre ese llavero. No se necesita IAM por cada clave ni un binding de proyecto. |
+
+El bloque del titular usa `owner-rbac.yaml` renderizado con el mismo digest
+que el ConfigMap del broker. Mantener su orden: política de admisión, binding
+de admisión, Role y RoleBinding. Agregar ese archivo al mismo bloque de
+aplicación que el RBAC de `nexo-agente-workspace` de F5, sin combinar
+identidades ni namespaces. El Role solo permite `create jobs.batch` y
+`list pods`: el controlador de Jobs crea los Pods, no el broker.
+
+Antes de arrancarlo, revisar que la política no tenga advertencias de
+tipado y comprobar como la KSA del broker, mediante dry-run autorizado,
+que la admisión acepte el Job generado y rechace variantes con otro digest,
+otra KSA, un Secret o privilegios. No se hizo esa prueba en este corte.
+
+### Perfiles y preparación
+
+Bucket privado `gs://nexo-agente-browser-mov-dev19`
 (`europe-west1`, acceso uniforme, prevención pública, solo `.jpg` expira
 tras un día). Llavero
 `projects/mov-dev19/locations/europe-west1/keyRings/nexo-agente-browser`.
@@ -116,16 +179,18 @@ pool; **no activar metadata como alternativa**. Para el contrato actual,
 el titular debe crear el pool y proveedor dedicados (operador no puede
 crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
 
-1. Crear un pool global `nexo-agente-browser` y proveedor OIDC
-   `nexo-autopilot` en `mov-dev19`. Obtener el `iss` y JWKS del API server
-   del clúster; si discovery/JWKS no es accesible a Google, adjuntar el JWKS
-   con `--jwk-json-path` y planificar su rotación. Usar
-   `gcloud iam workload-identity-pools create nexo-agente-browser --location=global --project=mov-dev19`
-   y `gcloud iam workload-identity-pools providers create-oidc nexo-autopilot
-   --location=global --workload-identity-pool=nexo-agente-browser --project=mov-dev19
-   --issuer-uri="$ISSUER" --allowed-audiences=nexo-agente-browser-sts
-   --attribute-mapping=google.subject=assertion.sub
-   --attribute-condition="assertion.sub=='system:serviceaccount:nexo-agente-browser:nexo-agente-browser-session'"`.
+1. En entorno autorizado del titular con `gcloud`, `curl` y `jq`, usar
+   [el script WIF](../infra/f2-nexo-agente-browser-wif.sh) con
+   `--apply-owner-wif`. Crea el pool global `nexo-agente-browser` y su
+   proveedor `nexo-autopilot`. Discovery verificado por REST en
+   `https://gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog/.well-known/openid-configuration`:
+   issuer `https://container.googleapis.com/v1/projects/mov-dev19/locations/europe-west1/clusters/nexo-autopilot`,
+   JWKS anunciado `https://10.20.0.2:443/openid/v1/jwks`. El script obtiene
+   las claves públicas del mismo API server por su endpoint DNS autenticado
+   (`/openid/v1/jwks`, verificado con una clave RSA/RS256) y las adjunta al
+   proveedor, sin depender del acceso de STS a esa IP privada. Ante rotación
+   del clúster, usar el mismo script con `--rotate-owner-jwks` y volver a
+   probar el intercambio antes de habilitar los Jobs.
 2. Crear la SA `nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com`
    sin clave. En **esa SA** conceder `roles/iam.workloadIdentityUser` solo a
    `principal://iam.googleapis.com/projects/70678129241/locations/global/workloadIdentityPools/nexo-agente-browser/subject/system:serviceaccount:nexo-agente-browser:nexo-agente-browser-session`.
@@ -144,18 +209,35 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    ADC es el recurso del proveedor prefijado por `//iam.googleapis.com/`.
    Validar desde un Job que el flujo STS/impersonación alcanza KMS/GCS por
    HTTPS sin metadata.
-4. El ConfigMap `nexo-agente-browser-config` lleva `NEXO_BROWSER_BUCKET`,
+4. El ConfigMap `nexo-agente-browser-config` lleva `NEXO_BROWSER_BUCKET=nexo-agente-browser-mov-dev19`,
    `NEXO_BROWSER_KMS_RING` como arriba, `NEXO_BROWSER_WIF_AUDIENCE=nexo-agente-browser-sts`,
    `NEXO_BROWSER_IMAGE` con digest, `NEXO_BROWSER_CALLER` con la SA web y
    `NEXO_BROWSER_CALLBACKS_CALLER` con la SA de callbacks. El cliente
    emite OIDC con audiencia fija `nexo-agente-browser-worker`.
-   Crear Secret TLS `nexo-agente-browser-tls` (`tls.crt`, `tls.key`) y
-   sincronizar el HMAC fijo como Secret `nexo-agente-browser-hmac`, clave
-   `value`, sin registrarlo. Aplicar solo `broker.yaml` y `network.yaml`
-   renderizados con digest, CIDR del control plane, IP/DNS privada y **CIDR
-   de salida dedicado** a agente. La subred compartida actual no sustituye
-   ese CIDR: el titular debe asignar ruta/subred dedicada antes de habilitar.
-   No ampliar ingress, no reutilizar TLS/SA del worker compartido.
+   Preparar Secrets TLS `nexo-agente-browser-tls` (SAN `browser.nexo-agente.internal`)
+   y `nexo-agente-browser-legacy-tls` (SAN `browser-legacy.nexo-agente.internal`),
+   ambos con `tls.crt` y `tls.key`. Sincronizar la versión del HMAC de web
+   como Secret `nexo-agente-browser-hmac`, clave `value`, sin registrarla.
+5. Renderizar `broker.yaml`, `legacy.yaml`, `network.yaml` y `owner-rbac.yaml` sustituyendo
+   `NEXO_AGENTE_BROWSER_IMAGE_TO_SET` por
+   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-agente-browser@sha256:<digest>`,
+   las dos marcas `NEXO_AGENTE_BROWSER_FULL_IP_TO_SET` y `NEXO_AGENTE_BROWSER_LEGACY_IP_TO_SET`
+   por sus IP privadas reservadas, `NEXO_AGENTE_EGRESS_CIDR_TO_SET` por el
+   CIDR dedicado y `CONTROL_PLANE_CIDR_TO_SET` por el destino del API server
+   que use realmente el broker a través de `kubernetes.default.svc:443`.
+   No adivinar los rangos ni reutilizar `10.20.0.91`. Tras revisión, instalar
+   primero namespace, ServiceAccounts y NetworkPolicy; después el bloque
+   del titular y los Secrets/ConfigMaps; por último Deployments/Services.
+   El ConfigMap legacy conserva los hosts y el destino POST exacto leídos
+   del Deployment vivo `nexo/nexo-browser-worker`; no requieren una nueva
+   aprobación. Revisar solo los cambios futuros a esas listas. La preview
+   se conserva por su ruta fija al ClusterIP dentro de `nexo-agente-browser`,
+   fuera de la allowlist de navegación HTTPS de Chromium.
+6. Antes de cambiar tráfico, probar ambas SA con la audiencia correcta,
+   comprobar el rechazo de `nexo-api@`, que callbacks no resuelve decisiones
+   y que Chromium y preview funcionan en gVisor. Verificar egress denegado
+   en preview, acceso STS de la sesión full y lectura/escritura de un perfil
+   de prueba. No usar la SA compartida como alternativa.
 
 ## Plan de imágenes y conmutación
 
@@ -166,7 +248,8 @@ selectores ni tags de despliegues compartidos.
 1. `docker build -f services/workspace/Dockerfile -t "$REGISTRY/nexo-workspace:$SHA" .`.
    Conservar nombre de imagen: código y política validan ese path exacto.
 2. `docker build -f services/browser-worker/Dockerfile -t "$REGISTRY/nexo-agente-browser:$SHA" services/browser-worker`.
-   El manifiesto fuerza `node full-server.mjs`, no el CMD legado.
+   Los manifiestos eligen `node full-server.mjs`, `node server.mjs --isolated`
+   o `node project-preview-server.mjs`; el CMD sin argumentos sigue intacto.
 3. `bash services/api/scripts/docker-smoke.sh`, después
    `docker build -f services/api/Dockerfile -t "$REGISTRY/nexo-agente:$SHA" .`.
    El mismo digest sirve ambos entrypoints. `docker push` de cada referencia
@@ -232,13 +315,13 @@ correo, memorias y repaso; `/internal/routines/sweep` no los barre.
   | `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/google_calendar/callback` | `calendar.readonly calendar.events` |
   | `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/google_drive/callback` | `drive.readonly drive.file` |
 
-  Del alta comunicada por el titular, solo coincide el redirect Gmail;
-  registrar `google_calendar` y `google_drive` en lugar de `calendar` y
-  `drive`. La aplicación solicita los scopes explícitos de la tabla, no
-  solo `gmail.modify calendar drive.file`. Añadirlos al consentimiento,
-  junto con usuarios de prueba/verificación cuando corresponda. No usar un
-  override común para intentar salvar la discrepancia. Gmail Pub/Sub y
-  Calendar Channels reales todavía no se dan de alta automáticamente.
+  El titular confirmó los redirects corregidos y los scopes de la tabla.
+  Para activar, verificar primero por revisión que web y callbacks ejecutan
+  con las SA dedicadas de esta guía, no con la identidad compartida
+  `nexo-api@`. Preparar el IAM por secreto y el borrado de cuenta; entonces
+  el dueño del despliegue puede inyectar las referencias versionadas de la
+  tabla. No usar un override común de redirect. Gmail Pub/Sub y Calendar
+  Channels reales todavía no se dan de alta automáticamente.
 - **Slack pendiente del titular**: crear app e instalarla en el workspace
   autorizado; registrar
   `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/slack/callback`

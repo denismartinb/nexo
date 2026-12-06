@@ -27,6 +27,19 @@ variable "nexo_runner_broker_tls_secret" {
   type    = string
   default = null
 }
+variable "nexo_runner_broker_service_account" {
+  type    = string
+  default = null
+}
+variable "nexo_runner_claude_relay" {
+  type = object({
+    owner_uid = string
+    url       = string
+    audience  = string
+    ca_secret = optional(string)
+  })
+  default = null
+}
 variable "callbacks_service_account_unique_id" {
   type    = string
   default = null
@@ -38,6 +51,8 @@ module "cluster" {
   nexo_runner_callbacks_url           = var.nexo_runner_callbacks_url
   nexo_runner_broker_tls_secret       = var.nexo_runner_broker_tls_secret
   callbacks_service_account_unique_id = var.callbacks_service_account_unique_id
+  nexo_runner_broker_service_account  = var.nexo_runner_broker_service_account
+  nexo_runner_claude_relay            = var.nexo_runner_claude_relay
   project                             = var.project
   region                              = var.region
   api_service_account_unique_id       = var.api_service_account_unique_id

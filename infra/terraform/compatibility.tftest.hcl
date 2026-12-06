@@ -18,6 +18,27 @@ variables {
 run "first_cut" {
   command = plan
 
+  override_resource {
+    target          = google_service_account.nexo["api"]
+    override_during = plan
+    values = {
+      name   = "projects/test-nexo/serviceAccounts/nexo-agente-api@test-nexo.iam.gserviceaccount.com"
+      member = "serviceAccount:nexo-agente-api@test-nexo.iam.gserviceaccount.com"
+    }
+  }
+
+  assert {
+    condition = (
+      local.runner_env.NEXO_ENGINE == "legacy" &&
+      length(google_service_account.runner_broker) == 0 &&
+      length(google_project_iam_member.runner_broker_vertex) == 0 &&
+      google_service_account_iam_member.runner_broker_identity.service_account_id == google_service_account.nexo["api"].name &&
+      google_cloud_run_v2_service_iam_member.runner_broker_callbacks.member == google_service_account.nexo["api"].member &&
+      google_cloud_run_v2_service_iam_member.runner_broker_callbacks.name == "nexo-agente-callbacks"
+    )
+    error_message = "El broker debe reutilizar la SA API sin activar Runner ni apuntar a callbacks compartidos."
+  }
+
   assert {
     condition = (
       local.runtime_env.NEXO_FIRESTORE_DATABASE == "nexo" &&
@@ -34,6 +55,22 @@ run "first_cut" {
       length(google_cloud_scheduler_job.runner_heartbeat) == 0
     )
     error_message = "El corte por defecto no activa pasarelas, publicación ni barrido runner."
+  }
+}
+
+run "dedicated_broker_identity" {
+  command = plan
+
+  variables {
+    nexo_runner_broker_service_account = "nexo-agente-broker@test-nexo.iam.gserviceaccount.com"
+  }
+
+  assert {
+    condition = (
+      google_service_account.runner_broker[0].account_id == "nexo-agente-broker" &&
+      length(google_project_iam_member.runner_broker_vertex) == 1
+    )
+    error_message = "La opción explícita conserva la cuenta dedicada y su binding Vertex."
   }
 }
 

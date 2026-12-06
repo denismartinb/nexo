@@ -1,13 +1,31 @@
 import { base as test, test as f1, expect } from './f1-fixture'
 import { openMission, accessible } from './helpers'
 
-test('la tarea en una web usa el operador real, no una respuesta de texto simulada', async ({ page }) => {
+test('Inicio oculta la tarea en una web si el operador no está configurado', async ({ page }) => {
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: false } }))
+  const capability = page.waitForResponse(response => response.url().endsWith('/v1/browser') && response.ok())
+  await page.goto('/')
+  await capability
+  const suggestions = page.getByRole('group', { name: 'Sugerencias de encargo' })
+  await expect(suggestions.getByRole('button', { name: 'Web', exact: true })).toBeVisible()
+  await expect(suggestions.getByRole('button', { name: 'Tarea en una web', exact: true })).toHaveCount(0)
+})
+
+test('la tarea en una web envía la URL al crear el encargo y conserva el borrador si falla', async ({ page }) => {
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
+  await page.route('**/v1/missions', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 503, json: { error: 'Operador de navegador no configurado.' } })
+    : route.fallback())
   await page.goto('/')
   await page.getByRole('button', { name: 'Tarea en una web', exact: true }).click()
-  await page.getByLabel('Pide lo que quieras', { exact: true }).fill('Comprueba https://example.com')
+  const composer = page.getByLabel('Pide lo que quieras', { exact: true })
+  await expect(composer).toHaveValue('')
+  await composer.fill('Comprueba https://example.com')
+  const submission = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/v1/missions'))
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  expect((await submission).postDataJSON()).toMatchObject({ goal: 'Comprueba https://example.com', browserUrl: 'https://example.com' })
   await expect(page.getByRole('alert')).toContainText('Operador de navegador no configurado')
-  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Comprueba https://example.com')
+  await expect(composer).toHaveValue('Comprueba https://example.com')
 })
 
 f1('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ page, request }, info) => {

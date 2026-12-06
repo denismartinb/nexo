@@ -16,6 +16,18 @@ variable "nexo_engine" {
   }
 }
 
+variable "nexo_runner_broker_service_account" {
+  type    = string
+  default = null
+  validation {
+    condition = var.nexo_runner_broker_service_account == null || contains([
+      "nexo-agente-api@${var.project}.iam.gserviceaccount.com",
+      "nexo-agente-broker@${var.project}.iam.gserviceaccount.com",
+    ], coalesce(var.nexo_runner_broker_service_account, "default"))
+    error_message = "El broker debe usar la SA API de Agente o su SA dedicada."
+  }
+}
+
 variable "nexo_runner_store_url" {
   type    = string
   default = null
@@ -65,13 +77,25 @@ resource "google_service_account_iam_member" "runner_workload_identity" {
   member             = "serviceAccount:${local.project}.svc.id.goog[nexo-agente-runner/nexo-agente-runner]"
 }
 
+locals {
+  manage_runner_broker_identity = var.nexo_runner_broker_service_account == "nexo-agente-broker@${var.project}.iam.gserviceaccount.com"
+  runner_broker_account_name    = local.manage_runner_broker_identity ? google_service_account.runner_broker[0].name : google_service_account.nexo["api"].name
+  runner_broker_account_member  = local.manage_runner_broker_identity ? google_service_account.runner_broker[0].member : google_service_account.nexo["api"].member
+}
+
 resource "google_service_account" "runner_broker" {
+  count        = local.manage_runner_broker_identity ? 1 : 0
   account_id   = "nexo-agente-broker"
   display_name = "Nexo · Proxy privado del runner"
 }
 
+moved {
+  from = google_service_account.runner_broker
+  to   = google_service_account.runner_broker[0]
+}
+
 resource "google_service_account_iam_member" "runner_broker_identity" {
-  service_account_id = google_service_account.runner_broker.name
+  service_account_id = local.runner_broker_account_name
   role               = "roles/iam.workloadIdentityUser"
   member             = "serviceAccount:${local.project}.svc.id.goog[nexo-agente-runner/nexo-agente-broker]"
 }
@@ -80,13 +104,19 @@ resource "google_cloud_run_v2_service_iam_member" "runner_broker_callbacks" {
   name     = module.callbacks.name
   location = local.region
   role     = "roles/run.invoker"
-  member   = google_service_account.runner_broker.member
+  member   = local.runner_broker_account_member
 }
 
 resource "google_project_iam_member" "runner_broker_vertex" {
+  count   = local.manage_runner_broker_identity ? 1 : 0
   project = local.project
   role    = "roles/aiplatform.user"
-  member  = google_service_account.runner_broker.member
+  member  = local.runner_broker_account_member
+}
+
+moved {
+  from = google_project_iam_member.runner_broker_vertex
+  to   = google_project_iam_member.runner_broker_vertex[0]
 }
 
 resource "google_project_iam_member" "runner_connect" {
