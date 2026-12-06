@@ -1,0 +1,10 @@
+{
+  "name": "nexo-project-verification",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "axe-core": "^4.11.1",
+    "lighthouse": "^13.0.0",
+    "playwright-core": "^1.65.2"
+  }
+}
