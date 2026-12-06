@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ModelCatalog, type VertexModelConfig } from './model-catalog.ts'
+import type { GoogleAuth } from 'google-auth-library'
+import { ModelCatalog, probeVertexModel, type VertexModelConfig } from './model-catalog.ts'
 
 const candidates: VertexModelConfig[] = [
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
@@ -33,4 +34,27 @@ test('Claude conectado queda disponible y es el modelo predeterminado', async ()
   assert.equal(result.default, 'claude')
   assert.equal(result.models.find(model => model.id === 'claude')?.label, 'Claude (tu cuenta)')
   assert.equal((await catalog.resolve('claude')).available, true)
+})
+
+test('un mensaje Anthropic truncado por tokens de razonamiento sigue indicando que el modelo está disponible', async () => {
+  const anthropic: VertexModelConfig = {
+    id: 'claude-opus-5-5', label: 'Claude Opus 5.5', publisher: 'anthropic', location: 'global', model: 'claude-opus-5-5',
+  }
+  let requestData: unknown
+  const auth = {
+    getClient: async () => ({
+      request: async ({ data }: { data: unknown }) => {
+        requestData = data
+        return { status: 200, data: {
+          type: 'message', role: 'assistant', model: 'claude-opus-5-5',
+          content: [{ type: 'thinking', thinking: 'reasoning consumed the output budget' }, { type: 'text', text: '' }],
+          stop_reason: 'max_tokens',
+        } }
+      },
+    }),
+  } as unknown as GoogleAuth
+
+  assert.deepEqual(await probeVertexModel('test', anthropic, auth), { available: true })
+  assert.equal((requestData as { max_tokens?: number }).max_tokens, 256)
+  assert.deepEqual((requestData as { thinking?: unknown }).thinking, { type: 'disabled' })
 })

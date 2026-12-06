@@ -17,11 +17,11 @@ import { GcsSiteObjects } from './site-release.ts'
 import { AnthropicVertex, OpenAIOnVertex, Vertex, type Model } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore, MemoryStore } from './store.ts'
-import { Automations, FirestoreAutomations, GoogleTriggers, MemoryAutomations } from './automations.ts'
+import { Automations, FirestoreAutomations, GoogleTriggers, MemoryAutomations, type TriggerJob } from './automations.ts'
 import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
 import { ProjectEmail } from './email.ts'
 import { ClaudeWorker, CodeSubscriptionModel, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
-import { Owner } from './owner.ts'
+import { localOwnerEnabled, Owner } from './owner.ts'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 import { ModelCatalog, vertexModels } from './model-catalog.ts'
 import { modelCatalogRoute } from './models-route.ts'
@@ -32,12 +32,14 @@ const storeMode = process.env.NEXO_STORE ?? 'firestore'
 const modelMode = process.env.NEXO_MODEL
 if (!['firestore', 'memory'].includes(storeMode)) throw new Error('NEXO_STORE debe ser firestore o memory.')
 if (modelMode && modelMode !== 'scripted') throw new Error('NEXO_MODEL solo admite scripted como proveedor local.')
+const localOwnerMode = localOwnerEnabled(process.env.NEXO_LOCAL_OWNER, process.env.NODE_ENV, storeMode)
 if (process.env.NODE_ENV === 'production' && storeMode === 'memory') throw new Error('NEXO_STORE=memory no está permitido en producción.')
 if (process.env.NODE_ENV === 'production' && modelMode === 'scripted') throw new Error('NEXO_MODEL=scripted no está permitido en producción.')
 const memoryMode = storeMode === 'memory'
 const scriptedMode = modelMode === 'scripted'
 if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
 const localMode = memoryMode && scriptedMode
+const localAccess = localMode || localOwnerMode
 const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
 const threads = new Threads(project)
 const gemini = new Vertex(project, 'gemini-2.5-flash', 'europe-west1')
@@ -80,7 +82,7 @@ const engine = new Engine(store, selectModel,
 const missionTasks = new MissionTasks()
 const localRuns = new Set<string>()
 async function schedule(m: Mission) {
-  if (localMode) {
+  if (memoryMode) {
     if (m.nextRunAt === null || terminal(m) || localRuns.has(m.id)) return
     localRuns.add(m.id)
     void (async () => {
@@ -100,25 +102,37 @@ async function schedule(m: Mission) {
   try { await missionTasks.enqueue(m) }
   catch { console.warn(JSON.stringify({ event: 'mission.enqueue_failed' })) }
 }
+let localAutomationProcess: ((job: TriggerJob) => Promise<void>) | undefined
+const localTriggers = {
+  async enqueue(job: TriggerJob) { await localAutomationProcess?.(job) },
+  async publish(job: TriggerJob) { await localAutomationProcess?.(job) },
+}
 const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
   const model = input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
   const mission = await engine.create(key, { ...input, model })
   await schedule(mission)
   return mission
-} }, memoryMode ? { async enqueue() {}, async publish() {} } : new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
+} }, memoryMode ? localTriggers : new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
+if (memoryMode) {
+  localAutomationProcess = job => automations.process(job)
+  const scheduler = setInterval(() => {
+    void automations.sweep().catch(() => console.warn(JSON.stringify({ event: 'automation.local_scheduler_failed' })))
+  }, 1000)
+  scheduler.unref()
+}
 const app = express()
 app.disable('x-powered-by')
 const entrypoint = process.env.NEXO_ENTRYPOINT
 app.use(async (req, res, next) => {
   if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
-  if (requiresWebOwner(entrypoint)) {
+  if (requiresWebOwner(entrypoint) && !localAccess) {
     await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
     res.locals.ownerVerified = true
   }
   next()
 })
 const requireOwner = (req: express.Request, res: express.Response) =>
-  localMode || res.locals.ownerVerified ? undefined : owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+  localAccess || res.locals.ownerVerified ? undefined : owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
 const id = z.string().regex(/^[a-f0-9]{64}$/)
 const decisionId = z.string().regex(new RegExp('^[a-f0-9]{64}\\.' + stepIdPattern + '$'))
 const input = z.object({
@@ -145,7 +159,7 @@ app.get('/v1/health', async (req, res) => {
   if (!ownerAccess && assertion) {
     try { await requireOwner(req, res); ownerAccess = true } catch (error) { if (!(error instanceof Problem) || error.status !== 403) throw error }
   }
-  res.json({ service: 'nexo', version: 1, ownerAccess: ownerAccess || localMode })
+  res.json({ service: 'nexo', version: 1, ownerAccess: ownerAccess || localAccess })
 })
 app.get('/v1/models', modelCatalogRoute(modelCatalog, requireOwner))
 app.use('/v1/canvas', async (req, res, next) => {

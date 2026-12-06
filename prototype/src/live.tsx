@@ -135,12 +135,21 @@ function LivePageHeader({ eyebrow, title, subtitle, action }: { eyebrow: string;
   </header>
 }
 
+const ownerAccessEvent = 'nexo-owner-access-required'
+const ownerAccessMessage = 'Se requiere tu identidad verificada (IAP). Vuelve a iniciar sesión.'
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch('/v1/' + path, { ...init, cache: 'no-store' })
-  if (response.status === 401 || response.status === 403) throw new Error('Esta función requiere acceso de propietario.')
-  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('No se pudo conectar con Nexo.')
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.error ?? 'No se pudo completar la operación.')
+  const isJson = response.headers.get('content-type')?.includes('application/json')
+  const data = isJson ? await response.json() as { error?: string } : undefined
+  const ownerRequired = response.status === 401 || response.status === 403 &&
+    data?.error === 'Se requiere la identidad verificada del titular.'
+  if (ownerRequired) {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(ownerAccessEvent))
+    throw new Error(ownerAccessMessage)
+  }
+  if (!isJson) throw new Error('No se pudo conectar con Nexo.')
+  if (!response.ok) throw new Error(data?.error ?? 'No se pudo completar la operación.')
   return data as T
 }
 function post<T>(path: string, data: unknown, extra?: Record<string, string>) {
@@ -282,9 +291,16 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [ownerAuthRequired, setOwnerAuthRequired] = useState(ownerAccess === false)
   const attentionIds = items.filter(item => item.pending > 0 || item.blocked).map(item => item.id).join(',')
 
   useEffect(() => { setRestricted(ownerAccess === false) }, [ownerAccess])
+  useEffect(() => {
+    const requireOwner = () => setOwnerAuthRequired(true)
+    window.addEventListener(ownerAccessEvent, requireOwner)
+    if (ownerAccess === false) requireOwner()
+    return () => window.removeEventListener(ownerAccessEvent, requireOwner)
+  }, [ownerAccess])
   useEffect(() => {
     const query = window.matchMedia('(max-width: 767px)')
     const update = () => setMobileLayout(query.matches)
@@ -427,6 +443,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
   const attentionCount = items.reduce((total, item) => total + item.pending, 0) + agenda.pendingEmail.length
   const activeItems = items.filter(item => running(item.state))
   const availableModels = models?.models.filter(model => model.available) ?? []
+  const modelPlaceholder = ownerAuthRequired ? 'Identidad requerida' : models ? 'No hay modelos disponibles' : 'Cargando modelos…'
   const selectedModelInfo = models?.models.find(model => model.id === selectedModel)
   const nodes = activeNodes(mission)
   const selectedNode = nodes.find(node => node.id === child)
@@ -442,7 +459,8 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     openMission={id => void openMission(id)} openChild={openChild} />
   return <AppShell page={page} navigate={navigate} pending={attentionCount} startNew={startNew} liveSidebar={sidebar}
     missionList={missionList} missionOpen={missionOpen} tools={selectedNode ? <span className="nx-top-context">Subagente</span> : undefined}>
-    {error && <p className="callout" role="alert">{error}</p>}
+    {error && error !== ownerAccessMessage && <p className="callout" role="alert">{error}</p>}
+    {ownerAuthRequired && <p className="callout" role="alert">{ownerAccessMessage}</p>}
     {page === 'inicio' && <div className="nx-home">
       <div className="nx-home-main">
         <HomeGreeting pending={attentionCount} runningCount={activeItems.length} />
@@ -452,6 +470,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
             onKeyDown={sendKey} placeholder={mobileLayout ? '¿Qué quieres conseguir?' : 'Pregunta, pide un diseño o encarga una web…'} required />
           <div className="nx-composer-footer">
             <label className="nx-model-inline">Modelo<select aria-label="Modelo" value={selectedModel} onChange={event => setSelectedModel(event.target.value)}>
+              {!availableModels.length && <option value={selectedModel}>{modelPlaceholder}</option>}
               {availableModels.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
             </select></label>
             <button type="submit" className="button primary nx-send" disabled={busy || !goal.trim() || !selectedModel || !selectedModelInfo?.available}>
@@ -460,11 +479,9 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
           </div>
         </form>
         <div className="nx-extra-controls">
-          <button type="button" className="nx-more" aria-expanded={more} aria-controls="nx-extra-options" onClick={() => setMore(value => !value)}>
-            <ChevronDown size={16} aria-hidden="true" /> Más opciones
-          </button>
           <div className="nx-options" id="nx-extra-options" hidden={!more}>
             <label className="nx-model-mobile">Modelo<select aria-label="Modelo" value={selectedModel} onChange={event => setSelectedModel(event.target.value)}>
+              {!availableModels.length && <option value={selectedModel}>{modelPlaceholder}</option>}
               {availableModels.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
             </select></label>
             <label>Receta<select value={recipe} onChange={event => setRecipe(event.target.value)}>
@@ -474,10 +491,15 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
             {selectedModel === 'claude' && <label>Límite de respaldo Gemini (¢ USD)<input type="number" min={10} max={10000} step={10} value={fallback} onChange={event => setFallback(event.target.value)} placeholder="Sin respaldo" /></label>}
           </div>
         </div>
-        <div className="nx-format-chips" role="group" aria-label="Formato de la misión">
-          <span className="nx-format-label">Prueba un tipo de resultado</span>
-          {formats.filter(value => value !== 'Diseño' || canvasAvailable).map(value =>
-            <button type="button" key={value} aria-pressed={format === value} onClick={() => { setFormat(value); setProject(value === 'Web' ? 'web' : undefined) }}>{value}</button>)}
+        <div className="nx-format-row">
+          <div className="nx-format-chips" role="group" aria-label="Formato de la misión">
+            <span className="nx-format-label">Prueba un tipo de resultado</span>
+            {formats.filter(value => value !== 'Diseño' || canvasAvailable).map(value =>
+              <button type="button" key={value} aria-pressed={format === value} onClick={() => { setFormat(value); setProject(value === 'Web' ? 'web' : undefined) }}>{value}</button>)}
+          </div>
+          <button type="button" className="nx-more nx-more-mobile" aria-expanded={more} aria-controls="nx-extra-options" onClick={() => setMore(value => !value)}>
+            <ChevronDown size={14} aria-hidden="true" /> Más opciones
+          </button>
         </div>
         <div className="nx-suggestions" aria-label="Ideas para empezar">
           {starters.filter(starter => !starter.automation).slice(0, 3).map(starter => <button type="button" key={starter.label} onClick={() => {

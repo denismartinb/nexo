@@ -5,6 +5,14 @@ export const ownerEmail = 'denis.martinbarroso@telefonica.com'
 const issuer = 'https://cloud.google.com/iap'
 type Claims = { email?: string; sub?: string } | undefined
 
+export function localOwnerEnabled(value: string | undefined, nodeEnv: string | undefined, storeMode: string) {
+  if (value === undefined) return false
+  if (nodeEnv === 'production') throw new Error('NEXO_LOCAL_OWNER no está permitido en producción.')
+  if (value !== '1') throw new Error('NEXO_LOCAL_OWNER solo admite el valor 1.')
+  if (storeMode !== 'memory') throw new Error('NEXO_LOCAL_OWNER requiere NEXO_STORE=memory.')
+  return true
+}
+
 export class Owner {
   private audience?: string
   private client = new OAuth2Client()

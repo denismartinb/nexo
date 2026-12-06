@@ -604,6 +604,7 @@ body { background: var(--color-ground); color: var(--color-ink); }
 .nx-options[hidden] { display: none; }
 .nx-options label { font-size: 12px; }
 .nx-options label input { width: 100%; }
+.nx-format-row { min-width: 0; }
 .nx-format-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .nx-format-label { flex: none; align-self: center; margin-right: 3px; color: var(--color-muted); font-size: 12px; }
 .nx-format-chips button { min-height: 44px; padding: 7px 14px; border: 1px solid var(--color-border-control); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-ink-2); font: 500 12px var(--font-text); white-space: nowrap; }
@@ -918,6 +919,7 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
 .nx-home-stats a.is-amber { background: var(--color-amber-bg); }
 .nx-home-stats a.is-amber span, .nx-home-stats a.is-amber strong { color: var(--color-amber-ink); }
 .nx-extra-controls { display: none; }
+.nx-more-mobile { display: none; }
 .nx-home { max-width: 1440px; grid-template-columns: minmax(0,1fr) 300px; gap: 34px; }
 .nx-home-main { gap: 18px; }
 .nx-setup-banner { grid-template-columns: 50px minmax(0,1fr) auto; align-items: center; gap: 14px; }
@@ -963,7 +965,10 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
   .nx-mobile-nav small { position: absolute; top: 1px; right: calc(50% - 21px); min-width: 17px; padding: 2px 4px; border-radius: 20px; background: var(--color-amber-bg); color: var(--color-amber-ink); text-align: center; font-size: 9px; }
   .app-live-mission .nx-mobile-nav { display: none !important; }
   .nx-extra-controls { display: grid; order: 4; gap: 4px; }
-  .nx-format-chips { order: 3; margin-inline: -14px; padding-inline: 14px; }
+  .nx-format-row { display: flex; align-items: center; gap: 4px; order: 3; min-width: 0; margin-inline: -14px; padding-inline: 14px; }
+  .nx-format-chips { flex: 1; min-width: 0; margin: 0; padding: 0; }
+  .nx-more-mobile { display: inline-flex; flex: none; min-height: 44px; padding: 0 4px; color: var(--color-muted); font-size: 11px; white-space: nowrap; }
+  .nx-format-row .nx-more-mobile { border: 0; border-radius: 0; background: transparent; }
   .nx-format-label { display: none; }
   .nx-options { padding: 4px; }
   .nx-model-mobile { display: grid !important; }
@@ -1080,7 +1085,7 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
 @media (max-width: 767px) {
   .nx-home-main > .nx-greeting { order: 0; }
   .nx-home-main > .nx-composer { order: 1; }
-  .nx-home-main > .nx-format-chips { order: 2; }
+  .nx-home-main > .nx-format-row { order: 2; }
   .nx-home-main > .nx-extra-controls { order: 3; }
   .nx-home-main > .nx-suggestions { order: 4; }
   .nx-home-main > .nx-setup-banner { order: 5; }

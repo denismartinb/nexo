@@ -40,26 +40,31 @@ function endpoint(project: string, config: VertexModelConfig) {
   return `${base}/publishers/${config.publisher}/models/${config.model}:${config.publisher === 'anthropic' ? 'rawPredict' : 'generateContent'}`
 }
 
-function hasText(data: any, publisher: VertexPublisher) {
-  if (publisher === 'google') return data?.candidates?.[0]?.content?.parts?.some((part: { text?: string; thought?: boolean }) => !part.thought && part.text?.trim())
-  if (publisher === 'anthropic') return data?.content?.some((part: { type?: string; text?: string }) => part.type === 'text' && part.text?.trim())
-  return typeof data?.choices?.[0]?.message?.content === 'string' && data.choices[0].message.content.trim().length > 0
+function validResponse(data: unknown, publisher: VertexPublisher) {
+  if (!data || typeof data !== 'object') return false
+  const response = data as Record<string, any>
+  if (publisher === 'google') return Array.isArray(response.candidates) && response.candidates.some((candidate: any) =>
+    Array.isArray(candidate?.content?.parts) && typeof candidate.finishReason === 'string')
+  if (publisher === 'anthropic') return response.type === 'message' && response.role === 'assistant' &&
+    typeof response.model === 'string' && Array.isArray(response.content) && typeof response.stop_reason === 'string'
+  return Array.isArray(response.choices) && response.choices.some((choice: any) =>
+    choice?.message && typeof choice.finish_reason === 'string')
 }
 
 export async function probeVertexModel(project: string, config: VertexModelConfig, auth: GoogleAuth) {
   const client = await auth.getClient()
   const data = config.publisher === 'google' ? {
     contents: [{ role: 'user', parts: [{ text: 'Responde únicamente OK.' }] }],
-    generationConfig: { maxOutputTokens: config.model === 'gemini-2.5-pro' ? 32 : 8, temperature: 0,
+    generationConfig: { maxOutputTokens: 256, temperature: 0,
       ...(config.model === 'gemini-2.5-pro' ? {} : { thinkingConfig: { thinkingBudget: 0 } }) },
   } : config.publisher === 'anthropic' ? {
-    anthropic_version: 'vertex-2023-10-16', max_tokens: config.model === 'claude-opus-5-5' ? 32 : 8,
+    anthropic_version: 'vertex-2023-10-16', max_tokens: 256, thinking: { type: 'disabled' },
     system: 'Responde únicamente OK.', messages: [{ role: 'user', content: 'OK' }],
-  } : { model: `openai/${config.model}`, messages: [{ role: 'user', content: 'Responde únicamente OK.' }], max_tokens: 128 }
+  } : { model: `openai/${config.model}`, messages: [{ role: 'user', content: 'Responde únicamente OK.' }], max_tokens: 256 }
   try {
     const response = await client.request<unknown>({ url: endpoint(project, config), method: 'POST', timeout: 12_000, retry: false, data })
-    const available = hasText(response.data, config.publisher)
-    return available ? { available: true } : { available: false, reason: 'HTTP 200 · sin texto de respuesta' }
+    const available = response.status >= 200 && response.status < 300 && validResponse(response.data, config.publisher)
+    return available ? { available: true } : { available: false, reason: `HTTP ${response.status} · respuesta no válida` }
   } catch (error) {
     const status = Number((error as { response?: { status?: number } }).response?.status)
     return { available: false, reason: Number.isFinite(status) && status ? `HTTP ${status}` : 'Probe fallida' }

@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ClaudeWorker } from './claude.ts'
-import { Owner, ownerEmail } from './owner.ts'
+import { localOwnerEnabled, Owner, ownerEmail } from './owner.ts'
+
+test('NEXO_LOCAL_OWNER solo habilita el titular en modo memoria fuera de producción', () => {
+  assert.equal(localOwnerEnabled(undefined, 'development', 'memory'), false)
+  assert.equal(localOwnerEnabled('1', 'development', 'memory'), true)
+  assert.equal(localOwnerEnabled('1', 'test', 'memory'), true)
+  assert.throws(() => localOwnerEnabled('1', 'production', 'memory'), /no está permitido en producción/)
+  assert.throws(() => localOwnerEnabled('1', 'development', 'firestore'), /requiere NEXO_STORE=memory/)
+  assert.throws(() => localOwnerEnabled('', 'production', 'firestore'), /no está permitido en producción/)
+})
 
 test('Claude requiere la aserción firmada de IAP y el titular exacto', async () => {
   const owner = new Owner('nexo-test', async (token, aud) => {
