@@ -22,9 +22,11 @@ export const actionSchema = z.discriminatedUnion('kind', [
 ])
 export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
 export type Rule = z.infer<typeof ruleInput> & {
+  userId: string;
   id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
 }
 export type Occurrence = {
+  userId: string;
   id: string; ruleId: string; title: string; kind: Rule['trigger']['kind']; at: number;
   state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' };

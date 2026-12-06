@@ -23,31 +23,34 @@ import { Automations, FirestoreAutomations, GoogleTriggers, MemoryAutomations, t
 import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
 import { ProjectEmail } from './email.ts'
 import { ClaudeWorker, CodeSubscriptionModel, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
-import { localOwnerEnabled, Owner } from './owner.ts'
+import { authConfiguration, ownerMiddleware, Owner } from './owner.ts'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 import { ModelCatalog, vertexModels } from './model-catalog.ts'
 import { modelCatalogRoute } from './models-route.ts'
 import { ScriptedModel } from './scripted-model.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
+import { Firestore } from '@google-cloud/firestore'
+import { firestoreDatabaseId } from './firestore-database.ts'
+import { legacyOwnerMigration } from './user-backfill.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const storeMode = process.env.NEXO_STORE ?? 'firestore'
 const modelMode = process.env.NEXO_MODEL
 if (!['firestore', 'memory'].includes(storeMode)) throw new Error('NEXO_STORE debe ser firestore o memory.')
 if (modelMode && modelMode !== 'scripted') throw new Error('NEXO_MODEL solo admite scripted como proveedor local.')
-const localOwnerMode = localOwnerEnabled(process.env.NEXO_LOCAL_OWNER, process.env.NODE_ENV, storeMode)
+const authConfig = authConfiguration()
 if (process.env.NODE_ENV === 'production' && storeMode === 'memory') throw new Error('NEXO_STORE=memory no está permitido en producción.')
 if (process.env.NODE_ENV === 'production' && modelMode === 'scripted') throw new Error('NEXO_MODEL=scripted no está permitido en producción.')
 const memoryMode = storeMode === 'memory'
 const scriptedMode = modelMode === 'scripted'
 if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
 const localMode = memoryMode && scriptedMode
-const localAccess = localMode || localOwnerMode
+const localAccess = authConfig.local
 const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
 const threads = new Threads(project, memoryMode)
 const gemini = new Vertex(project, 'gemini-2.5-flash', 'europe-west1')
 const geminiCode = new Vertex(project, 'gemini-2.5-pro', 'europe-west1')
-const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
+const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE, undefined, authConfig.allowedEmails)
 const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE,
   process.env.NEXO_ENABLE_CLAUDE_CODES === 'true' && !!process.env.NEXO_OWNER_IAP_AUDIENCE, process.env.NEXO_CLAUDE_CA_PEM)
 const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
@@ -134,16 +137,17 @@ if (memoryMode) {
 const app = express()
 app.disable('x-powered-by')
 const entrypoint = process.env.NEXO_ENTRYPOINT
+app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
+  ...(!memoryMode && process.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
+    new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), process.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
+}))
 app.use(async (req, res, next) => {
   if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
-  if (requiresWebOwner(entrypoint) && !localAccess) {
-    await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
-    res.locals.ownerVerified = true
-  }
   next()
 })
-const requireOwner = (req: express.Request, res: express.Response) =>
-  localAccess || res.locals.ownerVerified ? undefined : owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+const requireOwner = async (req: express.Request, res: express.Response) => {
+  if (!res.locals.ownerVerified) await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+}
 const id = z.string().regex(/^[a-f0-9]{64}$/)
 const decisionId = z.string().regex(new RegExp('^[a-f0-9]{64}\\.' + stepIdPattern + '$'))
 const input = z.object({
@@ -170,7 +174,7 @@ app.get('/v1/health', async (req, res) => {
   if (!ownerAccess && assertion) {
     try { await requireOwner(req, res); ownerAccess = true } catch (error) { if (!(error instanceof Problem) || error.status !== 403) throw error }
   }
-  res.json({ service: 'nexo', version: 1, ownerAccess: ownerAccess || localAccess })
+  res.json({ service: 'nexo', version: 1, ownerAccess: ownerAccess || localAccess, user: res.locals.user })
 })
 app.get('/v1/models', modelCatalogRoute(modelCatalog, requireOwner))
 app.use('/v1/canvas', async (req, res, next) => {

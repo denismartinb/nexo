@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from './test-fixture.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { Engine } from './engine.ts'
 import { MemoryStore, FirestoreStore } from './store.ts'
@@ -33,7 +33,7 @@ test('la consulta de memoria limita a veinte y prioriza el vencimiento más anti
   for (let i = 25; i >= 0; i--) {
     const id = 'm-' + i
     await store.change(id, () => ({ value: undefined, mission: {
-      id, goal: 'Informe', state: 'queued', requestHash: id, createdAt: 0,
+      id, userId: 'test-user', goal: 'Informe', state: 'queued', requestHash: id, createdAt: 0,
       nextRunAt: i, attempts: 0, plan: [], steps: {}, decisions: [], chat: [], events: [],
     } }))
     ids.unshift(id)

@@ -28,6 +28,7 @@ export type Activity = {
   stepIds: string[]; previews?: Record<string, string>;
 }
 export type Mission = {
+  userId: string
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
   model?: string;
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };

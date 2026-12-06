@@ -14,7 +14,7 @@ const model: Model = {
   projectRepair: async () => ({ cause: 'source', instruction: 'Corregir la vista', paths: ['src/App.jsx'] }),
 }
 const mission: Mission = {
-  id: 'a'.repeat(64), goal: 'Crea una web', requestHash: 'demo', project: 'web', state: 'running', createdAt: 1, nextRunAt: 1,
+  id: 'a'.repeat(64), userId: 'test-user', goal: 'Crea una web', requestHash: 'demo', project: 'web', state: 'running', createdAt: 1, nextRunAt: 1,
   attempts: 0, plan: [], chat: [], steps: {}, decisions: [], events: [],
 }
 
