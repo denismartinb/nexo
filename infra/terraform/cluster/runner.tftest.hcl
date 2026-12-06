@@ -1,16 +1,35 @@
 mock_provider "kubernetes" {}
 
 variables {
-  project                       = "test-nexo"
-  region                        = "europe-west1"
-  api_service_account_unique_id = "123456789012345678901"
-  nexo_runner_image             = "europe-west1-docker.pkg.dev/test-nexo/nexo-agente/nexo-runner@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  nexo_runner_broker_tls_secret = "broker-tls"
-  nexo_runner_callbacks_url     = "https://nexo-agente-callbacks-123.europe-west1.run.app"
+  project                             = "test-nexo"
+  region                              = "europe-west1"
+  api_service_account_unique_id       = "123456789012345678901"
+  callbacks_service_account_unique_id = "123456789012345678902"
+  nexo_runner_image                   = "europe-west1-docker.pkg.dev/test-nexo/nexo-agente/nexo-runner@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  nexo_runner_broker_tls_secret       = "broker-tls"
+  nexo_runner_callbacks_url           = "https://nexo-agente-callbacks-123.europe-west1.run.app"
 }
 
 run "runner_policy_and_relay_disabled" {
   command = plan
+
+  assert {
+    condition = (
+      toset(one(kubernetes_role_v1.runner_cleanup[0].rule).verbs) == toset(["get", "delete"]) &&
+      toset(one(kubernetes_role_v1.runner_cleanup[0].rule).api_groups) == toset(["batch"]) &&
+      toset(one(kubernetes_role_v1.runner_cleanup[0].rule).resources) == toset(["jobs"]) &&
+      toset(one(kubernetes_role_v1.runner_callbacks[0].rule).verbs) == toset(["create", "get", "delete"]) &&
+      kubernetes_role_binding_v1.runner_cleanup[0].role_ref[0].name == "nexo-agente-runner-cleanup" &&
+      kubernetes_role_binding_v1.runner_callbacks[0].role_ref[0].name == "nexo-agente-runner-api" &&
+      toset([for subject in kubernetes_role_binding_v1.runner_cleanup[0].subject : subject.name]) == toset([
+        "nexo-agente-api@test-nexo.iam.gserviceaccount.com", "123456789012345678901"
+      ]) &&
+      toset([for subject in kubernetes_role_binding_v1.runner_callbacks[0].subject : subject.name]) == toset([
+        "nexo-agente-callbacks@test-nexo.iam.gserviceaccount.com", "123456789012345678902"
+      ])
+    )
+    error_message = "Solo callbacks crea Jobs; API solo puede consultar y borrar en el Runner."
+  }
 
   assert {
     condition = anytrue([

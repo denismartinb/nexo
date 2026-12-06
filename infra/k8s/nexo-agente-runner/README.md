@@ -2,7 +2,7 @@
 
 Mientras `NEXO_ENGINE` sea `legacy` (por defecto), **no aplicar** estos pasos. Para un opt-in aprobado en `nexo-autopilot`, el Role y RoleBinding de limpieza conceden a API solo `get/delete` sobre `batch/jobs` en `nexo-agente-runner`. Callbacks conserva el RoleBinding existente y es quien crea Jobs. No se necesitan roles de proyecto ni cambios a los namespaces compartidos.
 
-La regla de admisión scripted y su allowlist ya están en [`cluster/runner.tf`](../../terraform/cluster/runner.tf). El generador lee esas dos reglas del source; no reemplaza la política ni su binding. Si la política no está en el estado esperado o la allowlist diverge, detenerse y reconciliar con el titular. No aplicar el RBAC de Runner del Terraform actual sin reconciliarlo: su Role conjunto también concede `create` a API.
+[`cluster/runner.tf`](../../terraform/cluster/runner.tf) define el mismo Role/RoleBinding de limpieza para API y conserva el Role de callbacks con `create/get/delete`. Si el clúster ya gestiona estos objetos con Terraform, revisar allí el plan en lugar de aplicar el manifiesto por separado. El generador toma del mismo archivo la regla de admisión scripted y su allowlist; no reemplaza la política ni su binding. Si la política no está en el estado esperado o la allowlist diverge, detenerse y reconciliar con el titular.
 
 Desde la raíz del repo, con el contexto del titular ya configurado para `mov-dev19/europe-west1/nexo-autopilot`:
 
