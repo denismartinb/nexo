@@ -32,9 +32,10 @@ export function LiveBrowser({ id, post, active }: { id: string; active: boolean;
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Acción no disponible.') }
     finally { setBusy(false) }
   }
+  if (!frame && !active) return null
   return <section className="surface stack" aria-label="Navegador de la misión">
     <h2>Navegador de la misión</h2>
-    {!frame && <p>{active ? 'Esperando la primera captura…' : 'No hay capturas disponibles.'}</p>}
+    {!frame && <p>Esperando la primera captura…</p>}
     {frame && <><p>{frame.title} · {frame.url}</p>
       {frame.jpeg && <img src={'data:image/jpeg;base64,' + frame.jpeg} alt="Última captura del navegador (campos ocultos)" style={{ width: '100%' }} />}
       {frame.effect && <p role="status">Resultado: {frame.effect}</p>}

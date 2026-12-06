@@ -345,7 +345,7 @@ export class AnthropicVertex extends PromptModel {
         signal,
         data: {
           anthropic_version: 'vertex-2023-10-16',
-          max_tokens: vertexReviewMaxTokens(context) ?? (json ? 8192 : 5000),
+          max_tokens: vertexReviewMaxTokens(context) ?? 8192,
           system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
             (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
           ...(json ? { output_config: { effort: 'low' } }

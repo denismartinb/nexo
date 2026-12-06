@@ -130,7 +130,7 @@ test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium'
   } finally {
     console.log = originalLog
   }
-  assert.equal(request!.data.max_tokens, 5000)
+  assert.equal(request!.data.max_tokens, 8192)
   assert.equal(request!.timeout, anthropicVertexTimeoutMs(false))
   assert.deepEqual(request!.data.output_config, { effort: 'medium' })
   const log = JSON.parse(logs[0]!)
@@ -174,7 +174,7 @@ test('amplía y configura el presupuesto de tokens para revisiones y entregables
   } finally {
     console.log = originalLog
   }
-  assert.deepEqual(anthropicRequests.map(request => request.data.max_tokens), [16_000, 16_000, 5_000])
+  assert.deepEqual(anthropicRequests.map(request => request.data.max_tokens), [16_000, 16_000, 8192])
 
   let geminiRequest: { data: Record<string, any> } | undefined
   const geminiAuth = {
