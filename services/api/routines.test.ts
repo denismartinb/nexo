@@ -120,7 +120,7 @@ test('una vigilancia notifica al titular mediante la bandeja de misiones', async
     assert.equal((await missions.read(run.missionId))?.result, 'Precio: 89 €')
     assert.equal(sent.length, 1)
     assert.equal(sent[0].to, 'owner@example.org')
-    assert.equal(sent[0].body, 'https://nexo.example.org/chat?m=' + run.missionId)
+    assert.equal(sent[0].body, 'Precio: 89 €\n\nhttps://nexo.example.org/chat?m=' + run.missionId)
     await automations.runNow(rule.id)
     assert.equal(sent.length, 1)
   })

@@ -212,7 +212,7 @@ export class Engine {
         m.nextRunAt = null
         m.result = input.routineNotice
         m.chat.push({ role: 'assistant', text: input.routineNotice })
-        event(m, 'mission.completed')
+        event(m, 'mission.completed', input.routineNotice)
       }
       if (recipe) this.publish(m, recipe, 'Receta ' + input.recipe)
       if (input.browserUrl) this.publish(m, [{ id: 'browser', title: 'Operar el navegador', instruction: input.goal.slice(0, 650),

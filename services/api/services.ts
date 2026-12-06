@@ -12,6 +12,10 @@ import type { Config } from './config.ts'
 import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
 import { missionInputs } from './mission-inputs.ts'
+import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
+import { ConnectorService } from './connectors/connector-service.ts'
+import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
+import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { LocalEmbeddings,Memories,VertexEmbeddings } from './memory.ts'
@@ -37,7 +41,7 @@ export async function routineWatchNotice(model: { prompt: NonNullable<Model['pro
   return z.object({ notice: z.string().trim().min(1).max(900).nullable() }).strict().parse(parseModelJson(answer)).notice ?? undefined
 }
 
-export function createServices(config: Config, reviewConnectors?: ReviewConnectors) {
+export function createServices(config: Config, reviewConnectors?: ReviewConnectors | ((connectors: ConnectorService) => ReviewConnectors)) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
   const email = new ProjectEmail(config.env.NEXO_EMAIL_SECRET)
@@ -158,6 +162,30 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     async publish(job: TriggerJob) { await localAutomationProcess?.(job) },
   }
 
+  const stateSecret = config.env.NEXO_OAUTH_STATE_SECRET ?? config.env.NEXO_CONNECTOR_STATE_SECRET
+  const connectors = new ConnectorService({
+    connections: memoryMode ? new MemoryConnectionStore() : new FirestoreConnectionStore(project, config.env),
+    tokens: memoryMode ? new MemoryTokenStore() : new SecretManagerTokenStore(project),
+    allowDoubles: memoryMode,
+    oauth: {
+      ...(config.env.NEXO_GOOGLE_OAUTH_CLIENT_ID && config.env.NEXO_GOOGLE_OAUTH_CLIENT_SECRET ? {
+        google: {
+          clientId: config.env.NEXO_GOOGLE_OAUTH_CLIENT_ID,
+          clientSecret: config.env.NEXO_GOOGLE_OAUTH_CLIENT_SECRET,
+          ...(config.env.NEXO_GOOGLE_OAUTH_REDIRECT_URI ? { redirectUri: config.env.NEXO_GOOGLE_OAUTH_REDIRECT_URI } : {}),
+        },
+      } : {}),
+      ...(config.env.NEXO_SLACK_OAUTH_CLIENT_ID && config.env.NEXO_SLACK_OAUTH_CLIENT_SECRET ? {
+        slack: {
+          clientId: config.env.NEXO_SLACK_OAUTH_CLIENT_ID,
+          clientSecret: config.env.NEXO_SLACK_OAUTH_CLIENT_SECRET,
+          ...(config.env.NEXO_SLACK_OAUTH_REDIRECT_URI ? { redirectUri: config.env.NEXO_SLACK_OAUTH_REDIRECT_URI } : {}),
+        },
+      } : {}),
+      ...(stateSecret ? { stateSecret } : {}),
+    },
+  })
+
   const automations: Automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
     const model = input.routineNotice !== undefined ? undefined : input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
     const mission = await engine.create(key, { ...input, model })
@@ -165,16 +193,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await notifications.capture(mission)
     } else await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), email, undefined, Date.now, {
+  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors), undefined, Date.now, {
     signingMaster: config.env.NEXO_ROUTINE_WEBHOOK_SECRET ?? (memoryMode ? randomBytes(32).toString('hex') : undefined),
     readMission: id => store.read(id),
     watch: (rule, previous, current) => routineWatchNotice(scripted ?? gemini, rule.instruction, previous, current),
   })
 
+  const reviewSources = typeof reviewConnectors === 'function' ? reviewConnectors(connectors) : reviewConnectors
   const review = new DailyReview(config, memories, (uid, now) => asUser({ uid, email: '' }, async () => {
     const [missions, history, mail, calendar] = await Promise.all([
-      store.active(), automations.history(), reviewConnectors?.unreadMail(uid).catch(() => undefined),
-      reviewConnectors?.eventsToday(uid, now).catch(() => undefined),
+      store.active(), automations.history(), reviewSources?.unreadMail(uid).catch(() => undefined),
+      reviewSources?.eventsToday(uid, now).catch(() => undefined),
     ])
     return {
       missions: missions.filter(mission => mission.state === 'waiting' && mission.nextRunAt === null).length,
@@ -246,6 +275,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await notifications.capture(mission)
     }
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
 }
 export type ApiContext = ReturnType<typeof createServices>

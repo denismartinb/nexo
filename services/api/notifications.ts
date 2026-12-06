@@ -30,6 +30,7 @@ type Subscription = z.infer<typeof pushSubscription>
 type Profile = { preferences: Preferences; subscriptions: Record<string, Subscription> }
 type Alert = {
   id: string; kind: Kind; decision?: { id: string; version: number };
+  body?: string;
   at: number; phase: 'push' | 'email'; claim?: string; opened?: boolean;
 }
 type Inbox = { uid: string; cursor: number; alerts: Alert[]; lastSent: number | null; nextAt: number | null }
@@ -87,7 +88,7 @@ export class FirestoreNotifications implements NotificationData {
   }
 }
 
-type Payload = { title: string; mission: string; id: string; decision?: Alert['decision'] }
+type Payload = { title: string; mission: string; id: string; decision?: Alert['decision']; body?: string }
 type Push = { publicKey: string; send(subscription: Subscription, payload: Payload): Promise<unknown> }
 export function vapid(publicKey?: string, privateKey?: string, subject?: string): Push | undefined {
   if (!publicKey || !privateKey || !subject) return
@@ -166,6 +167,7 @@ export class Notifications {
       const kind = eventKinds[candidate.type]
       inbox.alerts = inbox.alerts.filter(alert => alert.phase !== 'push' || alert.claim)
       inbox.alerts.push({ id: String(candidate.id), kind, phase: 'push', at: Math.max(now, (inbox.lastSent ?? -Infinity) + groupMs),
+        ...(kind === 'completed' && mission.routineRun && candidate.detail ? { body: candidate.detail.slice(0, 300) } : {}),
         ...(kind === 'attention' && pending ? { decision: { id: pending.id, version: pending.version } } : {}) })
       return save(inbox)
     })
@@ -202,11 +204,13 @@ export class Notifications {
         mission.decisions.some(decision => decision.id === alert.decision?.id && decision.version === alert.decision.version && !decision.choice)))
     let fallbackAt: number | undefined
     if (eligible) {
-      const payload: Payload = { title: title[alert.kind], mission: id, id: alert.id, ...(alert.decision ? { decision: alert.decision } : {}) }
+      const payload: Payload = { title: title[alert.kind], mission: id, id: alert.id, ...(alert.decision ? { decision: alert.decision } : {}),
+        ...(alert.body ? { body: alert.body } : {}) }
       const sent = alert.phase === 'push' && this.push ? await this.deliverPush(uid, profile, payload) : false
       if (sent && mission.notificationEmail) fallbackAt = this.now() + fallbackMs
       else if (!sent && mission.notificationEmail && this.origin) {
-        try { await this.email.send({ to: mission.notificationEmail, subject: payload.title, body: new URL('/chat?m=' + id, this.origin).href }) }
+        const link = new URL('/chat?m=' + id, this.origin).href
+        try { await this.email.send({ to: mission.notificationEmail, subject: payload.title, body: alert.body ? alert.body + '\n\n' + link : link }) }
         catch { fallbackAt = this.now() + groupMs }
       }
     }

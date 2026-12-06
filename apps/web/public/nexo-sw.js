@@ -5,6 +5,7 @@ self.addEventListener('push', event => {
   const actions = payload.decision ? [{ action: 'approve', title: 'Aprobar' }, { action: 'view', title: 'Ver' }] : [{ action: 'view', title: 'Ver' }]
   event.waitUntil(self.registration.showNotification(payload.title, {
     icon: '/nexo-icon.svg', tag: 'mission-' + payload.mission, data: payload, actions,
+    ...(typeof payload.body === 'string' ? { body: payload.body } : {}),
   }))
 })
 
