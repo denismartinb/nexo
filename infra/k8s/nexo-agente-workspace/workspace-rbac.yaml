@@ -1,0 +1,30 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nexo-agente-workspace-api
+  namespace: nexo-agente-workspace
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, get, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nexo-agente-workspace-api
+  namespace: nexo-agente-workspace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nexo-agente-workspace-api
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: nexo-agente-api@mov-dev19.iam.gserviceaccount.com}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "116354558946166495315"}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "105061234596050988114"}
