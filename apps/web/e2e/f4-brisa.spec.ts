@@ -127,6 +127,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
     await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
     await expect(page.getByRole('button', { name: /^Nexo .*Cuenta y ajustes$/ })).toContainText('Nexo')
     await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+    await expect(page.getByPlaceholder('Pide otra cosa…', { exact: true })).toHaveValue('')
   }
   await article.getByRole('button', { name: 'Abrir documento' }).click()
   const panel = page.getByRole(mobile ? 'dialog' : 'region', { name: mission.goal, exact: true })

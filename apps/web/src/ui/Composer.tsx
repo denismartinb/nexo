@@ -1,12 +1,21 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { copy } from '../copy/es'
 import s from './Composer.module.css'
+
+const mobileComposer = '(max-width:767px)'
+function subscribeToMobileComposer(notify: () => void) {
+  const media = matchMedia(mobileComposer)
+  media.addEventListener('change', notify)
+  return () => media.removeEventListener('change', notify)
+}
+const isMobileComposer = () => matchMedia(mobileComposer).matches
 
 export function Composer({ value, onChange, onSubmit, busy = false, chat = false, typing, ready = true }: {
   value: string; onChange: (value: string) => void; onSubmit: () => void; busy?: boolean; chat?: boolean;
   typing?: () => void; ready?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
+  const mobile = useSyncExternalStore(subscribeToMobileComposer, isMobileComposer)
   useLayoutEffect(() => {
     const element = input.current
     if (!element) return
@@ -17,7 +26,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}
-      placeholder={chat ? copy.reply : copy.ask + '…'}
+      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : copy.ask + '…'}
       onChange={event => { onChange(event.target.value); typing?.() }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

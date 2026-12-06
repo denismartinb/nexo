@@ -74,6 +74,7 @@
   .browserStatus strong { display:none; }.browserStatus span { display:inline; }
   .thread { padding:var(--br-mobile-thread-pad); }.threadInner { gap:var(--br-18); }
   .mission,.blocks { gap:var(--br-10); }.assistant { gap:0; }.avatar { display:none; }
+  .designMission .blocks>:global(.rich-response):first-child { line-height:1.55; }
   .bubble { max-width:84%; padding:var(--br-bubble-mobile-pad); border-radius:var(--nx-radius-bubble-mobile); }
   .agents { padding:var(--br-10) var(--br-12); border-radius:var(--nx-radius-18); gap:var(--br-7); }.agents>header { font-size:var(--br-10); padding:0; }
   .agents>div { flex-direction:column; gap:var(--br-6); }.agents>header { justify-content:flex-start; color:var(--nx-muted); }.agents>header strong::before { content:'· '; }.agent { flex:auto; padding:0; background:transparent; grid-template-columns:var(--br-96) minmax(0,1fr) var(--br-48); gap:var(--br-8); align-items:center; }.agent>div { display:contents; }.agent span { font-size:var(--br-12); }.agent small { grid-area:1/3; text-align:right; }
