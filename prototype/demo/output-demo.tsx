@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
 import { ArrowUpRight, BarChart3, Code2, Palette } from 'lucide-react'
-import { BarChart, RichResponse } from './rich-response'
+import { BarChart, RichResponse } from '../src/rich-response'
 
 const examples = [
   { id: 'answer', title: 'Pregunta y análisis', prompt: '¿Cómo cambia la preparación poscuántica?', icon: BarChart3 },
