@@ -66,6 +66,10 @@ for (const choice of ['approve', 'reject'] as const) test(`una decisión explíc
   expect(detail.decisions[0].choice).toBe(choice)
   expect(detail.steps.entrega.state).toBe(choice === 'approve' ? 'done' : 'rejected')
   await expect(article).toContainText(choice === 'approve' ? 'Autorizado' : 'Ese paso no se hará')
+  if (choice === 'reject') {
+    await expect(article).not.toContainText('No he podido terminar este encargo')
+    await expect(article.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0)
+  }
 })
 
 test('Tu día muestra una rutina real y permite pausarla y reactivarla', async ({ page, request }) => {
