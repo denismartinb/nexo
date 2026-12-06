@@ -89,7 +89,13 @@ test('geometría Brisa del héroe y compositor, con movimiento reducido', async 
   const composer = page.getByRole('form', { name: 'Nuevo encargo' })
   await geometry(composer, mobile ? [18, 330, 354, 58] : [340, 500, 760, 68], '999px')
   await expect(composer.locator('button[type=submit]')).toHaveCSS('height', mobile ? '44px' : '48px')
-  if (mobile) await geometry(page.locator('[class*="_bottomNav_"]'), [79, 766, 232, 56], '999px')
+  if (mobile) {
+    await expect(composer.getByPlaceholder('Pide lo que quieras…', { exact: true })).toHaveValue('')
+    const send = composer.getByRole('button', { name: 'Pedir' })
+    await expect(send).toBeDisabled()
+    await expect(send).toHaveCSS('opacity', '1')
+    await geometry(page.locator('[class*="_bottomNav_"]'), [79, 766, 232, 56], '999px')
+  }
   await expect(page.getByRole('navigation', { name: 'Navegación principal' }).filter({ visible: true })).not.toContainText('Atención')
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
 })

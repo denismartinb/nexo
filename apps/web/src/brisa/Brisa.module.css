@@ -28,7 +28,7 @@
   .home,.chatList { padding-bottom:calc(var(--br-96) + env(safe-area-inset-bottom,0px)); }
   .homeComposer { width:auto; margin:var(--br-home-composer-mobile-overlap) var(--br-18) 0; }
   .presets { margin:var(--br-14) 0 0; height:calc(var(--br-40) + var(--br-6)); padding:var(--br-3) var(--br-18); justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain none; touch-action:pan-x; scrollbar-width:none; }
-  .presets button { min-height:var(--br-40); flex:none; box-shadow:var(--nx-shadow-frost-mobile); }
+  .presets button { min-height:var(--br-40); flex:none; border:var(--br-frost-border); box-shadow:var(--nx-shadow-frost-mobile); }
   :global(html[data-brisa-keyboard]) .bottomNav { display:none; }
   :global(html[data-brisa-keyboard]) .homeComposer { position:absolute; left:var(--br-18); right:var(--br-18); bottom:var(--br-12); width:auto; margin:0; }
   :global(html[data-brisa-keyboard]) .chatComposer { margin-bottom:var(--br-12); }

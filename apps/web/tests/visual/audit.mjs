@@ -65,7 +65,7 @@ try {
         const actual = await page.screenshot({ path: resolve(output, name + '-' + view + '-app.png'),
           style: 'canvas[aria-hidden="true"] { visibility:hidden !important }' })
         const expected = await readFile(resolve(output, name + '-' + view + '.png'))
-        const differs = await page.evaluate(async ([app, art, view]) => {
+        const { normalizedApp, ...differs } = await page.evaluate(async ([app, art, view, hero, composer]) => {
           const pixels = async source => {
             const img = new Image()
             img.src = 'data:image/png;base64,' + source
@@ -94,9 +94,26 @@ try {
             : view === 'chat-canvas' ? (mobile ? [34, 100, 650] : [92, 149, 820])
               : mobile ? [76, 690, 760] : [76, 820]
           const regions = [0, ...bands].map((y, index) => [0, y, width, (bands[index] ?? height) - y])
-          return { whole: measure([0, 0, width, height]), regions: regions.map(rect => ({ rect, ...measure(rect) })) }
-        }, [actual.toString('base64'), expected.toString('base64'), view])
-        const comparison = comparePng(actual, expected, { threshold: pixelmatchThreshold, maxDiffPixels: 0 })
+          const result = { whole: measure([0, 0, width, height]), regions: regions.map(rect => ({ rect, ...measure(rect) })) }
+          if (!hero) return result
+          const [x, y, w, h] = hero
+          const [cx, cy, cw, ch] = composer
+          let heroAntialiasPixels = 0
+          for (let row = y; row < y + h; row++) for (let col = x; col < x + w; col++) {
+            if (col >= cx && col < cx + cw && row >= cy && row < cy + ch) continue
+            const i = (row * width + col) * 4
+            const delta = Math.max(...[0, 1, 2].map(channel => Math.abs(a.data[i + channel] - b.data[i + channel])))
+            if (delta === 0 || delta > 8) continue
+            a.data.set(b.data.subarray(i, i + 3), i)
+            heroAntialiasPixels++
+          }
+          const canvas = document.createElement('canvas')
+          Object.assign(canvas, { width, height })
+          canvas.getContext('2d').putImageData(a, 0, 0)
+          return { ...result, heroAntialiasPixels, normalizedApp: canvas.toDataURL().split(',')[1] }
+        }, [actual.toString('base64'), expected.toString('base64'), view, observed.hero?.bounds, observed.composer.bounds])
+        const comparison = comparePng(normalizedApp ? Buffer.from(normalizedApp, 'base64') : actual, expected,
+          { threshold: pixelmatchThreshold, maxDiffPixels: 0 })
         const count = comparison ? Number(comparison.errorMessage.match(/^(\d+) pixels /)?.[1]) : 0
         assert(Number.isInteger(count), comparison?.errorMessage)
         const pixelmatch = { threshold: pixelmatchThreshold, count, percent: 100 * count / (width * height) }

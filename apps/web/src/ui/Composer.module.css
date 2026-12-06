@@ -16,4 +16,5 @@
   .composer button,.chat button { padding:0; width:var(--br-44); height:var(--br-44); min-height:var(--br-44); }
   .composer button span { display:none; }
   .composer svg { display:block; }
+  .home textarea:placeholder-shown + button:disabled[aria-busy=false] { opacity:1; }
 }
