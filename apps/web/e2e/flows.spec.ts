@@ -225,9 +225,9 @@ test('el héroe y el compositor conservan las cajas Brisa', async ({ page }, inf
     const style = getComputedStyle(element)
     return { size: style.fontSize, weight: style.fontWeight, family: style.fontFamily }
   })
-  expect(type.size).toBe(mobile ? '24px' : '30px')
-  expect(type.weight).toBe('600')
-  expect(type.family.startsWith('"Inter Tight"')).toBe(true)
+  expect(type.size).toBe(mobile ? '24px' : '17px')
+  expect(type.weight).toBe(mobile ? '600' : '500')
+  expect(type.family.startsWith(mobile ? '"Inter Tight"' : 'Inter')).toBe(true)
   if (mobile) {
     const nav = await page.getByRole('navigation', { name: 'Navegación principal' }).boundingBox()
     expect(nav!.width).toBe(232)

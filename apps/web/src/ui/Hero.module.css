@@ -21,6 +21,9 @@
 .status>span { width:var(--br-8); height:var(--br-8); border-radius:var(--br-circle); background:var(--nx-ink); flex:none; }
 .intro h1 { margin:0; display:flex; flex-wrap:wrap; gap:0 .25em; font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--nx-text-30); font-weight:600; line-height:1.1; letter-spacing:var(--nx-tracking-title); }
 .intro h1>span { display:inline-flex; min-width:0; max-width:100%; white-space:nowrap; }
+.intro .greeting { display:block; max-width:var(--br-greeting-width); font-family:var(--nx-font-ui); font-size:var(--br-17); line-height:1.35; font-weight:500; letter-spacing:normal; }
+.intro .desktopGreeting { display:inline; white-space:normal; }
+.intro .mobileGreeting { display:none; }
 .name { max-width:20ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-left:.25em; }
 .counters { position:absolute; right:var(--br-28); bottom:var(--br-60); display:flex; gap:var(--br-10); z-index:var(--nx-z-hero-ui); }
 .counters button { width:var(--br-150); padding:var(--br-hero-counter-pad); display:flex; flex-direction:column; gap:var(--br-6); align-items:flex-start; text-align:left; border:0; border-radius:var(--nx-radius-18); background:var(--nx-surface); }
@@ -39,6 +42,8 @@
   .word { top:var(--br-150); font-size:var(--br-word-mobile); }
   .intro { top:var(--br-hero-greeting-mobile-top); left:var(--br-14); right:var(--br-14); bottom:auto; gap:var(--br-6); max-width:none; }
   .intro h1 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-hero-mobile-title); font-weight:600; line-height:1.1; letter-spacing:var(--br-title-track); }
+  .intro .desktopGreeting { display:none; }.intro .mobileGreeting { display:inline; }
+  .intro .greeting { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-hero-mobile-title); line-height:1.1; font-weight:600; letter-spacing:var(--br-title-track); }
   .status { font-size:var(--br-11); gap:var(--br-6); }.status>span { width:var(--br-7); height:var(--br-7); }
   .mobileAccount { display:flex; align-items:center; justify-content:center; position:absolute; right:var(--br-8); top:var(--br-18); z-index:calc(var(--nx-z-hero-ui) + 1); width:var(--br-44); height:var(--br-44); border:0; background:transparent; }
   .torch { display:none; }

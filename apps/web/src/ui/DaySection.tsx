@@ -29,7 +29,7 @@ export function DaySection({ missions, rules, recent, open, openRoutine, createR
   const displayTime = (at: number) => new Date(at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
   function routineCard(rule: Rule, topic = false) {
     const run = topic ? recent.find(item => item.ruleId === rule.id) : undefined
-    return <article className={s.card} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : rule.nextAt === null ? 'Rutina' : 'Rutina · ' + displayTime(rule.nextAt)}</span>
+    return <article className={`${s.card} ${topic ? rule === watches[0] ? s.featuredTopic : '' : rule === routines[0] ? s.darkRoutine : ''}`} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : rule.nextAt === null ? 'Rutina' : 'Rutina · ' + displayTime(rule.nextAt)}</span>
       <h3><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button></h3>
       <p>{description(rule)}</p>
       {rule.trigger.kind === 'monitor' && <TopicObservation observations={rule.observations} html={rule.trigger.format === 'html'} />}
@@ -62,9 +62,9 @@ export function DaySection({ missions, rules, recent, open, openRoutine, createR
       <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>{mission.decisions.some(decision => !decision.choice) || mission.block ? copy.approval : copy.working} ↗</small></button>)}</section>
       {!!completed.length && <section className={s.mobileCurrent}><h2>Encargos terminados</h2>{completed.map(mission =>
         <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>Ver resultado ↗</small></button>)}</section>}
-      {!!watches.length && <><h2>Lo que estoy vigilando</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true))}</div></>}
+      {!!watches.length && <><h2>Tus temas</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true))}</div></>}
       {!!routines.length && <section className={s.mobileRoutines}><h2>{copy.routines}</h2>{routines.map(rule => <div className={s.mobileRoutine} key={rule.id}>
-        <span><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button><small>{rule.active ? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}</section>}
+        <span><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button><small>{rule.active ? rule.humanSchedule ?? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}</section>}
     </div>
   </section>
 }
