@@ -282,13 +282,33 @@ export class RunnerService {
     if (!m) throw new Problem(404, 'Misión inexistente.')
     this.authorize(m, seq, token)
     const path = this.store.mission(userId, missionId)
-    const [messages, attention, policies] = await Promise.all([
+    const [messages, attention, policies, artifacts] = await Promise.all([
       this.store.list<MissionMessage>(path + '/messages'),
       this.store.list<AttentionItem>(path + '/attention'),
       this.store.policies(userId),
+      this.store.list<Artifact>(path + '/artifacts'),
     ])
     const { jobToken: _token, ...mission } = m
-    return { mission, messages: messages.filter(message => message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies }
+    return { mission, messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
+  }
+
+  async effect(launch: RunnerLaunch, token: string, id: string, result?: { text: string; error?: boolean }) {
+    type Effect = { state: 'pending' } | { state: 'done'; result: NonNullable<typeof result> }
+    return this.change(launch.userId, launch.missionId, async (tx, m, path) => {
+      this.authorize(m, launch.seq, token)
+      const key = path + '/toolUses/' + id
+      const previous = await tx.get<Effect>(key)
+      if (previous?.state === 'done') return previous
+      if (result) {
+        if (!previous) throw new Problem(409, 'No existe una reserva para la herramienta.')
+        const saved = { state: 'done', result } as const
+        tx.set(key, saved)
+        return saved
+      }
+      if (previous) return previous
+      tx.set(key, { state: 'pending' })
+      return { state: 'new' as const }
+    })
   }
 
   async checkpoint(launch: RunnerLaunch, token: string, input: {
@@ -296,7 +316,7 @@ export class RunnerService {
   }) {
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       const receipt = path + '/checkpoints/' + input.checkpointId
-      const saved = await tx.get<{ eventSeq: number }>(receipt)
+      const saved = await tx.get<{ eventSeq: number; at: number }>(receipt)
       if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
       this.authorize(m, launch.seq, token, 'checkpoint')
       m.heartbeatAt = at
@@ -308,13 +328,15 @@ export class RunnerService {
       }
       if (!active(m)) {
         if (input.events?.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
-        const result = { eventSeq: m.eventSeq }
+        const result = { eventSeq: m.eventSeq, at }
         tx.set(receipt, result)
         return result
       }
       for (const event of input.events ?? []) {
         if (!active(m)) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         switch (event.type) {
+          case 'mission.started':
+          case 'mission.resumed': m.state = 'running'; break
           case 'attention.requested': {
             const item = { ...event.item, missionId: m.id, createdAt: at, state: 'open' as const }
             if (await tx.get(path + '/attention/' + item.id) || await tx.get(this.store.user(m.userId) + '/attention/' + item.id))
@@ -338,7 +360,7 @@ export class RunnerService {
         }
         this.emit(tx, path, m, at, event)
       }
-      const result = { eventSeq: m.eventSeq }
+      const result = { eventSeq: m.eventSeq, at }
       tx.set(receipt, result)
       return result
     })
@@ -360,7 +382,7 @@ export class RunnerService {
       const turn = path + '/turns/' + turnId
       const previous = await tx.get<{ seq: number; continue: boolean }>(turn)
       if (previous && m.jobToken === token && m.launchSeq === launch.seq) return previous
-      this.authorize(m, launch.seq, token, 'pause')
+      this.authorize(m, launch.seq, token, 'checkpoint')
       const price = runnerPrices[m.model as keyof typeof runnerPrices]
       if (!price) throw new Problem(503, 'El precio del modelo no está configurado.')
       const cost = (tokens.inputTokens - tokens.cachedTokens) * price.input + tokens.outputTokens * price.output + tokens.cachedTokens * price.cached

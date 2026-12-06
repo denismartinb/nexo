@@ -23,9 +23,14 @@ contiene `result.json`, el perfil local y los artefactos. No publicar perfiles.
 
 ## Almacenamiento y contrato del Job
 
-- Job: `MISSION_ID`, `USER_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_ARTIFACT_BUCKET`,
-  `GOOGLE_CLOUD_PROJECT`, `NEXO_FIRESTORE_DATABASE`, `NEXO_COLLECTION_PREFIX`,
-  `NEXO_RUNNER_DAILY_BUDGET_CENTS` (por defecto 2500 céntimos).
+- Job: `MISSION_ID`, `USER_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_MODEL`,
+  `NEXO_RUNNER_STORE_URL`, `NEXO_RUNNER_TOKEN`, `NEXO_RUNNER_PROXY_CA` y
+  `NPM_REGISTRY` (si se configura).
+- El Job no tiene credenciales de Google. El broker valida el lanzamiento con
+  callbacks antes de llamar a Vertex global o consultar páginas públicas. Para
+  reproducir el circuito local con Opus, ejecutar `node smoke-proxy.mjs RUTA`
+  desde este directorio, con dependencias instaladas en runner/API y credenciales
+  de Vertex solo en el proceso padre.
 - Firestore: `{NEXO_COLLECTION_PREFIX}users/{uid}/missions/{missionId}`.
   `eventSeq` asigna los identificadores de `events/{seq}` (16 dígitos);
   `launchSeq` impide que un Job antiguo escriba eventos para un lanzamiento nuevo.

@@ -21,6 +21,11 @@ variable "nexo_runner_store_url" {
   default = null
 }
 
+variable "nexo_runner_proxy_ca" {
+  type    = string
+  default = null
+}
+
 variable "nexo_runner_npm_registry" {
   type    = string
   default = null
@@ -37,6 +42,8 @@ locals {
     NEXO_RUNNER_QUEUE    = google_cloud_tasks_queue.runner.id
     }, var.nexo_runner_store_url == null ? {} : {
     NEXO_RUNNER_STORE_URL = var.nexo_runner_store_url
+    }, var.nexo_runner_proxy_ca == null ? {} : {
+    NEXO_RUNNER_PROXY_CA = var.nexo_runner_proxy_ca
     }, var.nexo_runner_npm_registry == null ? {} : {
     NPM_REGISTRY = var.nexo_runner_npm_registry
   })
@@ -51,6 +58,30 @@ resource "google_service_account_iam_member" "runner_workload_identity" {
   service_account_id = google_service_account.runner.name
   role               = "roles/iam.workloadIdentityUser"
   member             = "serviceAccount:${local.project}.svc.id.goog[nexo-workspace/nexo-runner]"
+}
+
+resource "google_service_account" "runner_broker" {
+  account_id   = "nexo-runner-broker"
+  display_name = "Nexo · Proxy privado del runner"
+}
+
+resource "google_service_account_iam_member" "runner_broker_identity" {
+  service_account_id = google_service_account.runner_broker.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "serviceAccount:${local.project}.svc.id.goog[nexo/nexo-runner-broker]"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "runner_broker_callbacks" {
+  name     = google_cloud_run_v2_service.callbacks.name
+  location = local.region
+  role     = "roles/run.invoker"
+  member   = google_service_account.runner_broker.member
+}
+
+resource "google_project_iam_member" "runner_broker_vertex" {
+  project = local.project
+  role    = "roles/aiplatform.user"
+  member  = google_service_account.runner_broker.member
 }
 
 resource "google_project_iam_member" "runner_connect" {

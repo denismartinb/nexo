@@ -30,7 +30,9 @@ resource "google_cloud_run_v2_service" "callbacks" {
           GOOGLE_CLOUD_PROJECT    = local.project
           NEXO_ENTRYPOINT         = "callbacks"
           NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
-        }, local.claude_env, local.browser_env, local.workspace_env, local.runner_env)
+          }, local.claude_env, local.browser_env, local.workspace_env, local.runner_env, {
+          NEXO_RUNNER_ARTIFACT_BUCKET = google_storage_bucket.agente_outputs.name
+        })
         content {
           name  = env.key
           value = env.value

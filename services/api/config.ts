@@ -16,6 +16,7 @@ const schema = z.object({
   NEXO_RUNNER_IMAGE: optional,
   NEXO_RUNNER_QUEUE: optional,
   NEXO_RUNNER_STORE_URL: optionalUrl,
+  NEXO_RUNNER_PROXY_CA: optional,
   NEXO_RUNNER_ARTIFACT_BUCKET: optional,
   NEXO_APP_ORIGIN: optionalUrl,
   NEXO_PREVIEW_ORIGIN: optionalUrl,

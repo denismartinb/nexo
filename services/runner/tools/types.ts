@@ -18,6 +18,7 @@ export type ToolContext = {
   deliverable?: (input: z.infer<typeof deliverableToolInput>) => Promise<DeliverableRef>
   missionId: string
   search(query: string): Promise<SearchResult>
+  fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   addSearchUsage(usage: Usage): void
   signal: AbortSignal

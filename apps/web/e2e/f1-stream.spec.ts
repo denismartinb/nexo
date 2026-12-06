@@ -163,18 +163,19 @@ test('el navegador recibe los eventos de la API F1 real en memoria', async ({ pa
     const stream = page.waitForResponse(res => res.url() === origin + '/v1/stream' && res.status() === 200)
     await page.goto(origin + '/chat')
     await stream
-    for (const title of titles) await expect(page.getByRole('button', { name: new RegExp(title) })).toContainText('En curso')
+    for (const title of titles) await expect(page.getByRole('button', { name: new RegExp(title) })).toContainText('Terminada')
+    const detail = page.waitForResponse(res => res.url() === origin + '/v1/missions/' + ids[0] && res.ok())
     await page.getByRole('button', { name: new RegExp(titles[0]) }).click()
+    await detail
     const article = page.getByRole('article', { name: titles[0], exact: true })
-    await expect(article.getByRole('button', { name: 'Pausar', exact: true })).toBeVisible()
     const baseline = observed.length
     await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
     await page.getByRole('button', { name: 'Pedir', exact: true }).click()
     await expect(article.getByText(correction, { exact: true })).toBeVisible()
-    await article.getByRole('button', { name: 'Pausar', exact: true }).click()
-    await expect(article.getByRole('button', { name: 'Reanudar', exact: true })).toBeVisible()
+    await article.getByText('Ver progreso').click()
+    await expect(article.getByRole('progressbar', { name: correction, exact: true })).toBeVisible()
     expect(observed.filter(path => path === 'GET /v1/stream')).toHaveLength(1)
-    expect(observed.slice(baseline)).toEqual([`POST /v1/missions/${ids[0]}/messages`, `POST /v1/missions/${ids[0]}/control`])
+    expect(observed.slice(baseline)).toEqual([`POST /v1/missions/${ids[0]}/messages`])
   } finally {
     await Promise.all(ids.map(id => request.post(origin + '/v1/missions/' + id + '/control', { data: { action: 'cancel' } })))
   }

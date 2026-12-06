@@ -7,6 +7,7 @@ import type { F1Mission } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
+import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -158,6 +159,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const launchInput = z.object({ userId: segment, missionId: id, seq: z.number().int().positive() }).strict()
     const envelope = z.object({ launch: launchInput, payload: z.unknown().optional() }).strict()
     const token = (header: string | undefined) => z.string().regex(/^[a-f0-9]{64}$/).parse(header)
+    const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
+      ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
     app.post('/internal/runner/start', express.json({ limit: '4kb' }), async (req, res) => {
       const launch = launchInput.parse(req.body)
       await runner.start(launch)
@@ -202,6 +205,28 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const { turnId, ...tokens } = turnInput.parse(payload)
       res.json(await runner.recordTurn(launch, token(req.get('X-Nexo-Runner-Token')), turnId, tokens))
+    })
+    app.post('/internal/runner/effect', express.json({ limit: '256kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { id, result } = z.object({ id: segment, result: z.object({ text: z.string().max(200_000), error: z.boolean().optional() }).optional() }).strict().parse(payload)
+      res.json(await runner.effect(launch, token(req.get('X-Nexo-Runner-Token')), id, result))
+    })
+    app.post('/internal/runner/object', express.raw({ type: 'application/gzip', limit: maxRunnerObject }), async (req, res) => {
+      if (!objects) throw new Problem(503, 'El almacenamiento de la misión no está configurado.')
+      const launch = launchInput.parse({ userId: req.query.userId, missionId: req.query.missionId, seq: Number(req.query.seq) })
+      const kind = z.enum(['sessions', 'artifacts']).parse(req.query.kind)
+      const object = z.uuid().parse(req.query.id)
+      const mission = await runner.read(launch.userId, launch.missionId)
+      const upload = Buffer.isBuffer(req.body)
+      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')), kind === 'sessions' && upload ? 'checkpoint' : 'none')
+      const path = `users/${launch.userId}/missions/${launch.missionId}/${kind}/${object}.tar.gz`
+      if (upload) {
+        if (req.body.length < 2 || req.body[0] !== 31 || req.body[1] !== 139) throw new Problem(400, 'El objeto debe estar comprimido.')
+        res.json({ uri: await objects.write(path, req.body) })
+      } else {
+        if (kind !== 'sessions' || !mission?.sessionRef?.endsWith(':' + object)) throw new Problem(404, 'Objeto inexistente.')
+        res.type('application/gzip').send(await objects.read(path))
+      }
     })
   }
 }

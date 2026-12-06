@@ -1,14 +1,14 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cp, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import type { GoogleAuth } from 'google-auth-library'
+import type { RunnerHttp } from './remote.ts'
 import type { RunnerWorkspace } from './workspace.ts'
 
 const exec = promisify(execFile)
-const maxBytes = 50 * 1024 * 1024
+const maxBytes = 24 * 1024 * 1024
 export interface RunnerObjects {
   load(object: string, profile: string): Promise<void>
   save(profile: string): Promise<string>
@@ -44,52 +44,36 @@ export class FileRunnerObjects implements RunnerObjects {
   }
 }
 
-export class GcsRunnerObjects implements RunnerObjects {
-  private readonly auth: GoogleAuth
-  private readonly bucket: string
-  private readonly prefix: string
-  constructor(auth: GoogleAuth, bucket: string, uid: string, missionId: string) {
-    if (!/^[a-z0-9][a-z0-9._-]{1,220}$/.test(bucket)) throw new Error('Bucket no válido.')
-    this.auth = auth
-    this.bucket = bucket
-    this.prefix = `users/${uid}/missions/${missionId}/`
+export class HttpRunnerObjects implements RunnerObjects {
+  private readonly http: RunnerHttp
+  constructor(http: RunnerHttp) { this.http = http }
+
+  private object(kind: string, id: string) {
+    const { userId, missionId, seq } = this.http.launch
+    return '/internal/runner/object?' + new URLSearchParams({ kind, id, userId, missionId, seq: String(seq) })
   }
 
   async save(profile: string) {
-    const object = `${this.prefix}sessions/${randomUUID()}.tar.gz`
-    await this.put(object, await archive(profile, 'projects'))
+    const object = randomUUID()
+    await this.http.request(this.object('sessions', object), new Uint8Array(await archive(profile, 'projects')), 'application/gzip')
     return object
   }
 
   async load(object: string, profile: string) {
-    const sessionPrefix = this.prefix + 'sessions/'
-    if (!object.startsWith(sessionPrefix) || !/^[a-f\d-]{36}\.tar\.gz$/.test(object.slice(sessionPrefix.length))) {
-      throw new Error('Referencia de sesión no válida.')
-    }
-    const client = await this.auth.getClient()
-    const { data } = await client.request<ArrayBuffer>({
-      url: `https://storage.googleapis.com/storage/v1/b/${this.bucket}/o/${encodeURIComponent(object)}?alt=media`,
-      responseType: 'arraybuffer', timeout: 10_000,
-    })
+    if (!/^[a-f\d-]{36}$/.test(object)) throw new Error('Referencia de sesión no válida.')
+    const response = await this.http.request(this.object('sessions', object))
     const dataPath = join(profile, '.restore.tar.gz')
-    const bytes = Buffer.from(data)
+    const bytes = Buffer.from(await response.arrayBuffer())
     if (bytes.length > maxBytes) throw new Error('La sesión supera el tamaño permitido.')
     await writeFile(dataPath, bytes, { flag: 'wx', mode: 0o600 })
-    await exec('tar', ['-xzf', dataPath, '--no-same-owner', '--no-same-permissions', '-C', profile], { timeout: 10_000 })
+    try { await exec('tar', ['-xzf', dataPath, '--no-same-owner', '--no-same-permissions', '-C', profile], { timeout: 10_000 }) }
+    finally { await rm(dataPath, { force: true }) }
   }
 
   upload: RunnerWorkspace['uploadArtifact'] = async dir => {
     const artifactId = randomUUID()
-    const object = `${this.prefix}artifacts/${artifactId}.tar.gz`
-    await this.put(object, await archive(dir, '.'))
-    return { uri: `gs://${this.bucket}/${object}`, artifactId }
-  }
-
-  private async put(object: string, data: Buffer) {
-    const client = await this.auth.getClient()
-    await client.request({
-      url: `https://storage.googleapis.com/upload/storage/v1/b/${this.bucket}/o?uploadType=media&ifGenerationMatch=0&name=${encodeURIComponent(object)}`,
-      method: 'POST', data, headers: { 'Content-Type': 'application/gzip' }, timeout: 12_000, retry: false,
-    })
+    const response = await this.http.request(this.object('artifacts', artifactId), new Uint8Array(await archive(dir, '.')), 'application/gzip')
+    const { uri } = await response.json() as { uri: string }
+    return { uri, artifactId }
   }
 }
