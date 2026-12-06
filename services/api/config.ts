@@ -31,6 +31,8 @@ const schema = z.object({
   NEXO_BROWSER_URL: optionalUrl,
   NEXO_BROWSER_CA_PEM: optional,
   NEXO_BROWSER_CAPTURE_BUCKET: optional,
+  NEXO_BROWSER_BUCKET: optional,
+  NEXO_BROWSER_KMS_RING: optional,
   NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
   NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
   NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),
@@ -84,6 +86,10 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   const identityMode = !callbacks && env.NEXO_AUTH_MODE === 'identity'
   const memoryMode = env.NEXO_STORE === 'memory'
   const scriptedMode = env.NEXO_MODEL === 'scripted'
+  if (Boolean(env.NEXO_BROWSER_BUCKET) !== Boolean(env.NEXO_BROWSER_KMS_RING) ||
+      (env.NEXO_BROWSER_BUCKET && !/^nexo-agente-browser-[a-z0-9-]{1,48}$/.test(env.NEXO_BROWSER_BUCKET)) ||
+      (env.NEXO_BROWSER_KMS_RING && !/^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/keyRings\/nexo-agente-browser$/.test(env.NEXO_BROWSER_KMS_RING)))
+    throw new Error('Configura juntos el bucket y el llavero del navegador aislado.')
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (callbacks && env.NODE_ENV === 'production' && !env.NEXO_APPROVAL_HMAC_KEY) throw new Error('Callbacks requiere NEXO_APPROVAL_HMAC_KEY.')

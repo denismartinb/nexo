@@ -22,7 +22,7 @@ export class GcsSiteObjects implements Objects {
   private auth: GoogleAuth
   private bucket: string
   constructor(bucket: string, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/devstorage.read_write' })) {
-    this.bucket = z.string().regex(/^nexo-(?:sites|artifacts|agente-artifacts|agente-captures)-[a-z0-9-]{1,48}$/).parse(bucket)
+    this.bucket = z.string().regex(/^nexo-(?:sites|artifacts|agente-artifacts|agente-captures|agente-browser)-[a-z0-9-]{1,48}$/).parse(bucket)
     this.auth = auth
   }
 
@@ -62,7 +62,19 @@ export class GcsSiteObjects implements Objects {
     return items
   }
   async erasePrefix(prefix: string) {
-    for (const { name, generation } of await this.listVersions(prefix)) {
+    await this.eraseVersions(await this.listVersions(prefix))
+  }
+
+  async eraseObject(name: string) {
+    const versions = await this.listVersions(name).catch(error => {
+      if (error.response?.status === 404) return []
+      throw error
+    })
+    await this.eraseVersions(versions.filter(item => item.name === name))
+  }
+
+  private async eraseVersions(versions: Awaited<ReturnType<GcsSiteObjects['listVersions']>>) {
+    for (const { name, generation } of versions) {
       const url = new URL('/storage/v1/b/' + this.bucket + '/o/' + encodeURIComponent(name), root)
       url.search = new URLSearchParams({ generation, ifGenerationMatch: generation }).toString()
       await this.auth.request({ url: url.href, method: 'DELETE', timeout: 15_000, retry: false }).catch(error => {
