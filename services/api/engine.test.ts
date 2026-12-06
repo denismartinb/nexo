@@ -145,6 +145,7 @@ test('los fallos de tests no consumen el presupuesto genérico y solo paran al a
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: 'not ok 1 - validarEmail' }) },
     { put: async () => '1', read: async () => '' })
   workspace.build = async mission => {
+    if (mission.projectRepairState) mission.projectRepairState.attempts++
     mission.projectRepair = 'not ok 1 - validarEmail'
     throw new ProjectRepairPending('Falló validarEmail.')
   }
@@ -160,6 +161,26 @@ test('los fallos de tests no consumen el presupuesto genérico y solo paran al a
   const stopped = (await store.read(id))!
   assert.equal(stopped.state, 'waiting')
   assert.match(stopped.block!.message, /35 minutos de reparación.*validarEmail/)
+})
+
+test('el selector opcional solo sustituye el modelo del paso de código', async () => {
+  const { store, model, clock } = fixture()
+  const code = { ...model }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: '' }) },
+    { put: async () => '1', read: async () => '' })
+  const roles: string[] = []
+  model.run = async () => { roles.push('diseño'); return 'Diseño' }
+  model.verify = async () => { roles.push('verificación'); return { ok: true, reason: 'Cumple' } }
+  workspace.build = async (_mission, selected) => {
+    assert.equal(selected, code)
+    roles.push('código')
+    return 'Compilación verificada'
+  }
+  const engine = new Engine(store, model, clock, undefined, workspace, undefined, () => ({ model: code, provider: 'claude' }))
+  const { id } = await engine.create('seleccion-por-paso', { goal: 'Crea una web', project: 'web' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  assert.deepEqual(roles, ['diseño', 'código', 'verificación'])
+  assert.equal((await store.read(id))?.state, 'completed')
 })
 
 test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {

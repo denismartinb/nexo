@@ -3,7 +3,7 @@ import { request } from 'node:https'
 import { createInterface } from 'node:readline'
 import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
-import { OutputLimit, Problem, type Mission } from './mission.ts'
+import { event, OutputLimit, Problem, type Mission } from './mission.ts'
 import { PromptModel, type Vertex } from './model.ts'
 
 export const execution = z.discriminatedUnion('provider', [
@@ -153,14 +153,46 @@ export class SubscriptionModel extends PromptModel {
       return limit ? budget.reserve(mission.id, limit) : Promise.resolve(false)
     }
   }
-  protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal) {
-    try { return await this.askClaude(instruction, input, json, progress, false, signal) }
+  protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal, responseSchema?: Record<string, unknown>) {
+    try { return await this.askClaude(instruction, responseSchema ? { input, responseSchema } : input, json, progress, false, signal) }
     catch (error) {
       if (!(error instanceof Problem) || ![409, 429, 503].includes(error.status)) throw error
       if (Buffer.byteLength(JSON.stringify({ instruction, input })) <= 48_000 && await this.reserve()) {
-        return this.askVertex(instruction, input, json, undefined, signal)
+        return this.askVertex(instruction, input, json, undefined, signal, responseSchema)
       }
       throw error
+    }
+  }
+}
+
+export class CodeSubscriptionModel extends PromptModel {
+  private claude: Pick<ClaudeWorker, 'ask'>
+  private gemini: Pick<Vertex, 'ask'>
+  private mission: Mission
+  constructor(claude: Pick<ClaudeWorker, 'ask'>, gemini: Pick<Vertex, 'ask'>, mission: Mission) {
+    super()
+    this.claude = claude
+    this.gemini = gemini
+    this.mission = mission
+  }
+  protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal, responseSchema?: Record<string, unknown>) {
+    try {
+      const text = await this.claude.ask(instruction, responseSchema ? { input, responseSchema } : input, json, progress, false, signal)
+      event(this.mission, 'step.model', 'build: Claude Pro')
+      return text
+    } catch (error) {
+      if (!(error instanceof Problem) || error.status !== 429) throw error
+      event(this.mission, 'step.model_fallback', 'build: Claude Pro → Gemini 2.5 Pro (cuota)')
+      try {
+        const text = await this.gemini.ask(instruction, input, json, undefined, signal, responseSchema)
+        event(this.mission, 'step.model', 'build: Gemini 2.5 Pro')
+        return text
+      } catch (error) {
+        if (error instanceof OutputLimit) throw error
+        if (typeof error === 'object' && error && 'status' in error && error.status === 429)
+          throw new Problem(429, 'Cuota agotada en Claude Pro y Gemini 2.5 Pro.')
+        throw new Problem(502, 'Gemini 2.5 Pro no completó el respaldo de código.')
+      }
     }
   }
 }

@@ -2,12 +2,12 @@ import { z } from 'zod'
 import { htmlDigest } from './canvas.ts'
 import { OutputLimit, Problem, type Mission } from './mission.ts'
 import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest, type ProjectRepairRequest, type ProjectSplitRequest } from './model.ts'
+import { projectFileEntry as entry, repairDiagnosis } from './project-repair-schema.ts'
 import { testShape } from './project-test-shape.ts'
 import type { GcsSiteObjects } from './site-release.ts'
 import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
 
 const snapshot = z.object({ files: workspaceFiles, html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict()
-const entry = z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(300) }).strict()
 const manifest = z.array(entry).min(2).max(12).refine(entries => {
     const paths = new Set(entries.map(entry => entry.path))
     return paths.size === entries.length && paths.has('src/App.jsx') && paths.has('test/app.test.js')
@@ -25,18 +25,36 @@ export class ProjectProblem extends Problem {}
 export class ProjectRepairPending extends ProjectProblem {
   constructor(message: string) { super(422, message) }
 }
+export class ProjectDiagnosisPending extends ProjectRepairPending {}
 class SplitFile extends Error {}
 const testPath = 'test/app.test.js'
-const diagnosis = z.object({
-  cause: z.enum(['source', 'expectation', 'integration']),
-  instruction: z.string().trim().min(1).max(1500),
-  paths: z.array(workspacePath).min(1).max(12),
-  add: z.array(entry).max(10).optional(),
-  testEdits: z.array(z.object({
-    before: z.string().min(1).max(500), after: z.string().max(500), occurrences: z.number().int().min(1).max(24),
-  }).strict()).min(1).max(8).optional(),
-}).strict()
 const treeHash = (files: Record<string, string>) => htmlDigest(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))))
+
+function checkedRepair(response: unknown, request: ProjectRepairRequest) {
+  const plan = repairDiagnosis.parse(response)
+  if (plan.paths.includes(testPath) && plan.cause !== 'expectation') {
+    throw new ModelFormatError('El diagnóstico no justifica cambiar el archivo de pruebas.')
+  }
+  if (plan.paths.some(path => !Object.hasOwn(request.files, path))) {
+    throw new ModelFormatError('La reparación seleccionó una ruta inexistente sin declararla como módulo nuevo.')
+  }
+  let revisedTest: string | undefined
+  if (plan.testEdits) {
+    if (plan.cause !== 'expectation' || !plan.paths.includes(testPath)) {
+      throw new ModelFormatError('Los cambios puntuales del test requieren justificar la expectativa incorrecta.')
+    }
+    revisedTest = request.files[testPath]
+    for (const edit of plan.testEdits) {
+      const parts: string[] = revisedTest.split(edit.before)
+      if (parts.length - 1 !== edit.occurrences) throw new ModelFormatError('La edición propuesta no coincide con el archivo de pruebas.')
+      revisedTest = parts.join(edit.after)
+    }
+  }
+  const additions = plan.add ?? []
+  if (additions.length && request.strategy !== 'replan') throw new ModelFormatError('Solo una replanificación puede añadir módulos.')
+  const entries = manifest.parse([...request.manifest, ...additions])
+  return { entries, revisedTest, instruction: plan.instruction, pending: [...entries.filter(file => plan.paths.includes(file.path)), ...additions] }
+}
 
 function unfence(code: string) {
   const blocks = [...code.matchAll(/^[ \t]*\x60{3,}(?:jsx?|javascript|css)?[ \t]*\r?\n([\s\S]*?)^[ \t]*\x60{3,}[ \t]*\r?$/gim)]
@@ -146,40 +164,27 @@ export class ProjectWorkspace {
       const attempts = state?.attempts ?? 0
       const request: ProjectRepairRequest = {
         goal: mission.goal, design, manifest: entries, files: previous.files, diagnostic, failure: state?.failure ?? 'build',
-        strategy: attempts >= 4 || state?.repeated && state.lastStrategy === 'rewrite' ? 'replan' :
-          attempts === 3 || state?.repeated ? 'rewrite' : 'patch',
+        strategy: attempts >= 3 || state?.repeated && state.lastStrategy === 'rewrite' ? 'replan' :
+          attempts === 2 || state?.repeated ? 'rewrite' : 'patch',
         repeated: state?.repeated ?? false,
-      }
-      if (state) {
-        state.lastStrategy = request.strategy
-        state.repeated = false
+        ...(mission.projectTestFailures?.length ? { failingTests: mission.projectTestFailures } : {}),
       }
       progress('Estrategia de reparación: ' + ({ patch: 'cambio puntual', rewrite: 'reescritura del módulo', replan: 'replanificación de la parte afectada' })[request.strategy] + '.\n')
-      const plan = diagnosis.parse(await model.projectRepair!(request, signal))
-      if (plan.paths.includes(testPath) && plan.cause !== 'expectation') {
-        throw new ModelFormatError('El diagnóstico no justifica cambiar el archivo de pruebas.')
+      let plan: ReturnType<typeof checkedRepair>
+      try {
+        plan = checkedRepair(await model.projectRepair!(request, signal), request)
+      } catch (error) {
+        if (!(error instanceof z.ZodError || error instanceof ModelFormatError || error instanceof OutputLimit)) throw error
+        throw new ProjectDiagnosisPending(error instanceof ModelFormatError ? error.message : 'La propuesta de reparación no cumple el esquema.')
       }
-      if (plan.paths.some(path => !Object.hasOwn(previous.files, path))) {
-        throw new ModelFormatError('La reparación seleccionó una ruta inexistente sin declararla como módulo nuevo.')
-      }
-      if (plan.testEdits) {
-        if (plan.cause !== 'expectation' || !plan.paths.includes(testPath)) {
-          throw new ModelFormatError('Los cambios puntuales del test requieren justificar la expectativa incorrecta.')
-        }
-        revisedTest = previous.files[testPath]
-        for (const edit of plan.testEdits) {
-          const parts: string[] = revisedTest.split(edit.before)
-          if (parts.length - 1 !== edit.occurrences) {
-            throw new ModelFormatError('La edición propuesta no coincide con el archivo de pruebas.')
-          }
-          revisedTest = parts.join(edit.after)
-        }
-      }
-      const additions = plan.add ?? []
-      if (additions.length && request.strategy !== 'replan') throw new ModelFormatError('Solo una replanificación puede añadir módulos.')
-      entries = manifest.parse([...entries, ...additions])
+      const accepted = mission.projectRepairState ??= { attempts: 0, startedAt: Date.now(), hashes: [], repeated: false, failure: request.failure }
+      accepted.attempts++
+      accepted.lastStrategy = request.strategy
+      accepted.repeated = false
+      entries = plan.entries
+      revisedTest = plan.revisedTest
       repair = { ...request, manifest: entries, instruction: plan.instruction }
-      pending = [...entries.filter(file => plan.paths.includes(file.path)), ...additions]
+      pending = plan.pending
     }
     const files = { ...previous?.files }
     try {
@@ -244,6 +249,8 @@ export class ProjectWorkspace {
     if (!result.ok) {
       const message = 'Compilación o pruebas no válidas: ' + result.logs.replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 800)
       mission.projectRepair = result.logs
+      if ('failures' in result && result.failures?.length) mission.projectTestFailures = result.failures
+      else delete mission.projectTestFailures
       const state = mission.projectRepairState
       mission.projectRepairState = { attempts: state?.attempts ?? 0, startedAt: state?.startedAt ?? Date.now(),
         hashes: [...new Set([...(state?.hashes ?? []), treeHash(files)])], repeated: false, failure: 'build',
@@ -254,6 +261,7 @@ export class ProjectWorkspace {
     const digest = await this.save(mission.id, document)
     mission.projectBuild = { digest, at: Date.now() }
     delete mission.projectRepair
+    delete mission.projectTestFailures
     return 'Compilación de React correcta en gVisor. Pruebas unitarias aprobadas. Workspace privado: ' + digest.slice(0, 12) + '.'
   }
   private async save(id: string, document: string) {

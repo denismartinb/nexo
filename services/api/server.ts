@@ -20,7 +20,7 @@ import { FirestoreStore } from './store.ts'
 import { Automations, FirestoreAutomations, GoogleTriggers } from './automations.ts'
 import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
 import { ProjectEmail } from './email.ts'
-import { ClaudeWorker, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
+import { ClaudeWorker, CodeSubscriptionModel, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
 import { Owner } from './owner.ts'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 
@@ -28,6 +28,7 @@ const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
 const threads = new Threads(project)
 const gemini = new Vertex(project)
+const geminiCode = new Vertex(project, undefined, 'gemini-2.5-pro')
 const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
 const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE,
   process.env.NEXO_ENABLE_CLAUDE_CODES === 'true' && !!process.env.NEXO_OWNER_IAP_AUDIENCE, process.env.NEXO_CLAUDE_CA_PEM)
@@ -44,7 +45,7 @@ const engine = new Engine(store, mission => mission.execution?.provider === 'cla
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
     return operate(browser, gemini, mission.id, mission.browserUrl!, mission.goal)
-  }, projectWorkspace, projectDelivery)
+  }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }))
 const missionTasks = new MissionTasks()
 async function schedule(m: Mission) {
   try { await missionTasks.enqueue(m) }

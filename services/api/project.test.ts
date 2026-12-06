@@ -104,7 +104,9 @@ test('validarEmail debe retornar true para emails válidos', () => {
   comprobar(validarEmail('sin-arroba'), false)
 })`
   const output = 'TAP version 13\nnot ok 1 - validarEmail debe retornar true para emails válidos\n  Expected: true\n  Actual: false\n'
+  const failure = { name: 'validarEmail debe retornar true para emails válidos', expected: 'true', actual: 'false', stack: 'AssertionError\n    at test.cjs:39' }
   const strategies: RepairStrategy[] = []
+  let invalid = true
   let jobs = 0
   const project = new ProjectWorkspace({ available: true, run: async submitted => {
     jobs++
@@ -112,7 +114,7 @@ test('validarEmail debe retornar true para emails válidos', () => {
     const { validarEmail } = await import('data:text/javascript,' + encodeURIComponent(submitted[logic]))
     return validarEmail('cliente@example.com') && !validarEmail('sin-arroba')
       ? { ok: true, html: '<html>Cafetería</html>', logs: '# pass 1' }
-      : { ok: false, logs: output }
+      : { ok: false, logs: output, failures: [failure] }
   } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
   const repairModel: Model = {
     ...model,
@@ -121,6 +123,8 @@ test('validarEmail debe retornar true para emails válidos', () => {
       assert.equal(request.diagnostic, output)
       assert.equal(request.files[suite], tests)
       assert.equal(request.files[logic], original)
+      assert.deepEqual(request.failingTests, [failure])
+      if (invalid) { invalid = false; return { cause: 'source', paths: [logic] } }
       strategies.push(request.strategy)
       return request.strategy === 'rewrite'
         ? { cause: 'expectation', instruction: 'Contrastar la expectativa con el objetivo', paths: [suite] }
@@ -135,6 +139,9 @@ test('validarEmail debe retornar true para emails válidos', () => {
   }
   const build = () => project.build(working, repairModel, [], () => {})
   await assert.rejects(build(), /validarEmail/)
+  await assert.rejects(build(), /no cumple el esquema/)
+  assert.equal(working.projectRepairState!.attempts, 0)
+  assert.equal(jobs, 1)
   working.projectRepairState!.attempts = 1
   await assert.rejects(build(), /repitió una versión/)
   working.projectRepairState!.attempts = 2
@@ -144,6 +151,7 @@ test('validarEmail debe retornar true para emails válidos', () => {
   assert.deepEqual(strategies, ['patch', 'rewrite', 'replan'])
   assert.equal(jobs, 2)
   assert.equal(working.projectRepair, undefined)
+  assert.equal(working.projectTestFailures, undefined)
 })
 
 test('corrige el dato fijo de un test de reserva sin reescribirlo ni reducir aserciones', async () => {

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const validPath = /^(?:src\/[a-zA-Z0-9_-]+\.(?:jsx|js|css)|test\/app\.test\.js)$/
 const main = `import React from 'react'; import { createRoot } from 'react-dom/client'; import App from './src/App.jsx';
@@ -12,21 +12,29 @@ const html = (js, css) => '<!doctype html><html lang="es"><head><meta charset="u
 
 function testBundle(path, workdir) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--test', '--test-reporter=tap', path], {
+    const reporter = fileURLToPath(new URL('./test-reporter.mjs', import.meta.url))
+    const child = spawn(process.execPath, ['--test', '--test-reporter=' + reporter, path], {
       cwd: workdir, env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: workdir, NODE_ENV: 'test' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
-    let logs = '', size = 0
+    let stdout = '', stderr = '', size = 0
     const timer = setTimeout(() => child.kill('SIGKILL'), 10_000)
-    function collect(data) {
-      size += data.length
-      if (size > 16_384) { child.kill('SIGKILL'); return }
-      logs += data.toString()
+    function collect(data, report) {
+      size += Buffer.byteLength(data)
+      if (size > 65_536) { child.kill('SIGKILL'); return }
+      if (report) stdout += data
+      else stderr += data
     }
-    child.stdout.on('data', collect)
-    child.stderr.on('data', collect)
+    child.stdout.setEncoding('utf8').on('data', data => collect(data, true))
+    child.stderr.setEncoding('utf8').on('data', data => collect(data, false))
     child.once('error', error => { clearTimeout(timer); reject(error) })
-    child.once('close', code => { clearTimeout(timer); resolve({ ok: code === 0 && /(?:^|\n)# pass [1-9]\d*(?:\n|$)/.test(logs), logs }) })
+    child.once('close', code => {
+      clearTimeout(timer)
+      const marker = /^NEXO_TEST_FAILURES (\[.*\])\n?$/m.exec(stdout)
+      const failures = marker ? JSON.parse(marker[1]) : []
+      resolve({ ok: code === 0 && !!marker && /(?:^|\n)# pass [1-9]\d*(?:\n|$)/.test(stdout),
+        logs: stdout.replace(/^NEXO_TEST_FAILURES .*\n?/m, '') + stderr, failures })
+    })
   })
 }
 
@@ -55,7 +63,7 @@ export async function buildProject(files, workdir, modules, progress = () => {})
   }
   progress('Compilación lista. Ejecutando las pruebas unitarias.')
   const tests = await testBundle(join(workdir, 'test.cjs'), workdir)
-  if (!tests.ok) return { ok: false, logs: tests.logs.slice(0, 4000) || 'Las pruebas no terminaron.' }
+  if (!tests.ok) return { ok: false, logs: tests.logs.slice(0, 4000) || 'Las pruebas no terminaron.', failures: tests.failures }
   const js = bundled.outputFiles.find(file => file.path.endsWith('.js'))?.text
   const css = bundled.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? ''
   if (!js || /<\/script/i.test(js) || /<\/style/i.test(css)) return { ok: false, logs: 'No se pudo incrustar el bundle de forma segura.' }
