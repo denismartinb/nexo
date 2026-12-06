@@ -12,6 +12,7 @@
 .properties label { display: grid; gap: var(--br-4); }
 .properties input { min-height: var(--br-44); min-width: var(--br-44); }
 .swatches { display:none; }
+.palette>span { display:none; }
 .selection,.export { display:none; }
 .more summary { cursor:pointer; }
 .options { display:grid; gap:var(--br-8); }
@@ -27,12 +28,14 @@
   .stage p { position:absolute; left:var(--br-14); bottom:var(--br-14); max-width:var(--br-240); padding:var(--br-10) var(--br-12); box-shadow:var(--nx-shadow-note); font-size:var(--br-12); line-height:1.4; }
   .properties { padding:var(--br-14); border-left:var(--br-separator); gap:var(--br-14); }
   .selection { display:grid; gap:var(--br-4); }
+  .palette>span { display:block; margin-bottom:var(--br-8); color:var(--nx-muted); font-size:var(--br-12); }
   .swatches { display:flex; align-items:center; gap:var(--br-10); }
   .swatch { width:var(--br-28); height:var(--br-28); border:0; border-radius:var(--br-circle); }
   .swatch[aria-pressed=true] { outline:var(--br-2) solid var(--nx-ink); outline-offset:var(--br-2); }
   .titleControls legend { display:none; }
   .titleControls .toolbar { justify-content:space-between; }
   .titleControls .toolbar span { flex-basis:100%; color:var(--nx-muted); font-size:var(--br-12); }
+  .titleControls .toolbar output { font:var(--br-12) var(--nx-font-mono),monospace; }
   .titleControls .toolbar button { min-width:var(--br-36); min-height:var(--br-36); background:var(--nx-surface); border:var(--br-line); }
   .more { margin-top:auto; }
   .more summary { display:flex; align-items:center; justify-content:center; min-height:var(--br-44); border-radius:var(--nx-radius-12); background:var(--nx-ink); color:var(--nx-ink-inverse); font-weight:500; }

@@ -56,6 +56,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
       </div>
       <aside className={s.properties} aria-label="Propiedades">
         <div className={s.selection}><span>Seleccionado</span><strong>{layers[selected]}</strong></div>
+        <div className={s.palette}><span>Color de fondo</span>
         <div className={s.swatches} role="group" aria-label="Colores de fondo">
           {swatches.map((name, index) => {
             const background = colors.getPropertyValue(`--nx-swatch-${index + 1}`).trim().toLowerCase()
@@ -63,6 +64,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
               style={{ backgroundColor: background }} aria-pressed={shown.background.toLowerCase() === background}
               disabled={busy || !!older} onClick={() => void save({ background })} />
           })}
+        </div>
         </div>
         <fieldset className={s.titleControls} disabled={busy || !!older}>
           <legend>Tamaño del título</legend>

@@ -11,7 +11,7 @@
 .modal>header { position:relative; padding-top:var(--br-24); }
 .handle { position:absolute; top:var(--br-10); left:50%; transform:translateX(-50%); width:var(--br-40); height:var(--br-5); border-radius:var(--nx-radius-pill); background:var(--nx-grid-dot); }
 @media (min-width:1100px) {
-  .design>header { min-height:0; }
+  .design>header { min-height:calc(var(--br-42) + var(--br-20) + var(--br-1)); }
   .design>header>button { min-width:var(--br-36); min-height:var(--br-36); font-size:var(--br-16); border-radius:var(--nx-radius-10); }
   .design h2 { margin:0; padding-inline:var(--br-8); font:600 var(--br-13) var(--nx-font-ui); }
   .design .body { padding:0; }

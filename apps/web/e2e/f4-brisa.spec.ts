@@ -30,6 +30,8 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await geometry(panel, [540, 92, 876, 788], '28px')
     const grid = editor.locator('[class*="_layout_"]')
     await expect(grid).toHaveCSS('grid-template-columns', '170px 504px 200px')
+    await geometry(editor.getByRole('img'), [838, 347.5, 250, 340], '6px')
+    await expect(editor.getByText('Color de fondo', { exact: true }).and(editor.locator('span'))).toBeVisible()
   }
   await editor.getByRole('button', { name: 'Aumentar tamaño del título' }).click()
   await expect(versions).toHaveValue('2')
