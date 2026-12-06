@@ -100,7 +100,7 @@ async function schedule(m: Mission) {
   try { await missionTasks.enqueue(m) }
   catch { console.warn(JSON.stringify({ event: 'mission.enqueue_failed' })) }
 }
-const automations = new Automations(memoryMode ? new MemoryAutomations() : new FirestoreAutomations(project), { async create(key, input) {
+const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
   const model = input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
   const mission = await engine.create(key, { ...input, model })
   await schedule(mission)
@@ -160,8 +160,8 @@ app.get('/v1/projects/:id/build', async (req, res) => {
   await requireOwner(req, res)
   const mission = await store.read(id.parse(req.params.id))
   if (!mission?.projectBuild) throw new Problem(404, 'No hay una compilación del proyecto.')
-  const { files, logs } = await projectWorkspace.read(mission)
-  res.json({ ...mission.projectBuild, files, logs, preview: mission.projectPreview, release: mission.projectRelease })
+  const { files, logs, html } = await projectWorkspace.read(mission)
+  res.json({ ...mission.projectBuild, files, logs, previewHtml: html, preview: mission.projectPreview, release: mission.projectRelease })
 })
 app.get('/v1/projects/:id/screenshot', async (req, res) => {
   await requireOwner(req, res)

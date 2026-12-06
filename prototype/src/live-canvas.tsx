@@ -53,13 +53,7 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
     </article>)}
     {canvas && !canvas.revisions.length && <p>No hay versiones HTML.</p>}
   </div>
-  if (!canvas?.revisions.length) return completed ? <details className="nx-canvas-entry">
-    <summary>{project ? 'Crear una vista web del proyecto' : 'Crear una vista web del resultado'}</summary>
-    <div className="stack"><p>Genera una página estática privada a partir de esta misión. No se publica en internet.</p>
-      {error && <p role="alert">{error}</p>}
-      <button className="button primary" disabled={busy || !canvas} onClick={() => void act('/generate', {})}>Generar versión</button>
-    </div>
-  </details> : null
+  if (!canvas?.revisions.length) return null
   return <section className="surface stack" aria-label={project ? 'Proyecto web estático' : 'Lienzo versionado'}>
     <h2>{project ? 'Proyecto web estático' : 'Lienzo versionado'}</h2>
     <p>{project ? 'Código HTML generado y vista privada. No ejecuta código de servidor ni publica en internet.'

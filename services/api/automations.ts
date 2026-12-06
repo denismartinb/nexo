@@ -24,6 +24,22 @@ export interface AutomationStore {
 export class MemoryAutomations implements AutomationStore {
   private rules = new Map<string, Rule>()
   private runs = new Map<string, Occurrence>()
+  constructor(scripted = false) {
+    if (!scripted) return
+    const now = Date.now()
+    const rules: Rule[] = [
+      { id: randomUUID(), title: 'Resumen de la mañana', revision: 1, createdAt: now, active: true, nextAt: now + 3_600_000,
+        trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara un resumen diario de novedades.' } },
+      { id: randomUUID(), title: 'Vigilar cambios importantes', revision: 1, createdAt: now - 60_000, active: true, nextAt: now + 900_000,
+        trigger: { kind: 'monitor', everyMinutes: 15, url: 'https://example.com', format: 'html', path: '', expected: 'example' },
+        action: { kind: 'notice', text: 'Se ha detectado un cambio en la página.' } },
+      { id: randomUUID(), title: 'Aviso de despliegue', revision: 1, createdAt: now - 120_000, active: false, nextAt: null,
+        trigger: { kind: 'webhook' }, action: { kind: 'mission', goal: 'Revisa el último despliegue.' } },
+    ]
+    for (const rule of rules) this.rules.set(rule.id, rule)
+    const first = rules[0]!
+    this.runs.set('seed-run', { id: 'seed-run', ruleId: first.id, title: first.title, kind: 'schedule', at: now - 300_000, state: 'fired' })
+  }
   async list() { return structuredClone([...this.rules.values()].sort((a, b) => b.createdAt - a.createdAt)) }
   async upcoming(at: number) {
     return structuredClone([...this.rules.values()].filter(rule => rule.nextAt !== null && rule.nextAt <= at))

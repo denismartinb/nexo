@@ -6,7 +6,7 @@ type Trigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } 
   { kind: 'monitor'; everyMinutes: number; url: string; format: 'json' | 'html'; path: string; expected: string }
 type Action = { kind: 'mission'; goal: string } | { kind: 'notice'; text: string; email?: string }
 export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; trigger: Trigger; action: Action }
-type Run = { id: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
+type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
 export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[] }
 type Mutate = <T>(path: string, data: unknown) => Promise<T>
@@ -38,10 +38,11 @@ export function LiveRuns({ runs, busy, attention = false, open, resolve }: {
   </section>
 }
 
-export function LiveAutomations({ rules, post, perform, busy, prefillGoal = '' }: {
-  rules: Rule[]; post: Mutate; perform(action: () => Promise<void>): void; busy: boolean; prefillGoal?: string;
+export function LiveAutomations({ rules, runs, post, perform, busy, prefillGoal = '' }: {
+  rules: Rule[]; runs: Run[]; post: Mutate; perform(action: () => Promise<void>): void; busy: boolean; prefillGoal?: string;
 }) {
   const [editing, edit] = useState<Rule | undefined>()
+  const [formOpen, setFormOpen] = useState(false)
   const [nonce, increment] = useState(0)
   const [trigger, chooseTrigger] = useState<Trigger['kind']>('schedule')
   const [action, chooseAction] = useState<Action['kind']>('mission')
@@ -66,6 +67,7 @@ export function LiveAutomations({ rules, post, perform, busy, prefillGoal = '' }
         { title: text('title'), trigger: source, action: target })
       if (result.signingKey) setSecret({ id: result.rule.id, key: result.signingKey })
       reset()
+      setFormOpen(false)
     })
   }
   const current = editing?.trigger
@@ -76,7 +78,8 @@ export function LiveAutomations({ rules, post, perform, busy, prefillGoal = '' }
       <p className="live-text"><code>/hooks/v1/{secret.id}</code></p>
       <p className="live-text"><code>{secret.key}</code></p><button type="button" className="button secondary" onClick={() => setSecret(undefined)}>Ocultar secreto</button>
     </section>}
-    <form key={nonce} className="surface form-stack" onSubmit={save}>
+    <button type="button" className="button primary nx-new-automation" onClick={() => { reset(); setFormOpen(true) }}>Nueva automatización</button>
+    {formOpen && <form key={nonce} className="surface form-stack" onSubmit={save}>
       <h2>{editing ? 'Editar automatización' : 'Nueva automatización'}</h2>
       <label>Nombre<input name="title" maxLength={100} defaultValue={editing?.title} required /></label>
       <label>Disparador<select value={trigger} onChange={e => chooseTrigger(e.target.value as Trigger['kind'])}>
@@ -96,20 +99,31 @@ export function LiveAutomations({ rules, post, perform, busy, prefillGoal = '' }
         : <><label>Aviso<textarea name="notice" maxLength={900} defaultValue={outcome?.kind === 'notice' ? outcome.text : ''} required /></label>
           <label>Correo opcional; requiere aprobación<input type="email" name="email" maxLength={254} defaultValue={outcome?.kind === 'notice' ? outcome.email : ''} /></label></>}
       <div className="card-top"><button className="button primary" disabled={busy}>Guardar</button>
-        {editing && <button type="button" className="button secondary" onClick={() => reset()}>Cancelar edición</button>}</div>
-    </form>
-    <section className="surface stack"><h2>Tus automatizaciones</h2>
+        <button type="button" className="button secondary" onClick={() => { reset(); setFormOpen(false) }}>Cancelar</button></div>
+    </form>}
+    <section className="nx-automation-grid" aria-label="Tus automatizaciones">
       {!rules.length && <p>Aún no hay automatizaciones.</p>}
-      {rules.map(rule => <article className="panel live-step" key={rule.id}>
-        <div className="card-top"><h3>{rule.title}</h3><span className="badge">{triggers[rule.trigger.kind]} · {rule.active ? 'Activa' : 'Pausada'}</span></div>
-        {rule.trigger.kind === 'webhook' && <p className="live-text"><code>/hooks/v1/{rule.id}</code></p>}
-        <div className="card-top"><button className="button secondary compact" onClick={() => reset(rule)}>Editar</button>
+      {rules.map(rule => {
+        const lastRun = runs.find(run => run.ruleId === rule.id)
+        const schedule = rule.trigger.kind === 'schedule' ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor'
+          ? `Cada ${rule.trigger.everyMinutes} min · ${rule.trigger.url}` : `/hooks/v1/${rule.id}`
+        return <article className="nx-automation-card" key={rule.id}>
+        <header><span className="eyebrow">{rule.trigger.kind === 'schedule' ? 'HORARIO' : rule.trigger.kind === 'monitor' ? 'MONITOR' : 'EVENTO'}</span>
+          <button className="nx-rule-toggle" role="switch" aria-checked={rule.active} aria-label={`Activar ${rule.title}`} disabled={busy}
+            onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Activa' : 'Pausada'}</button></header>
+        <h3>{rule.title}</h3><p>{rule.action.kind === 'mission' ? rule.action.goal : rule.action.text}</p>
+        <code>{schedule}</code><small>{lastRun ? `Última ejecución · ${at(lastRun.at)}` : 'Sin ejecuciones todavía'}</small>
+        <div className="card-top"><button className="button secondary compact" onClick={() => { reset(rule); setFormOpen(true) }}>Editar</button>
           <button className="button secondary compact" disabled={busy} onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Pausar' : 'Reactivar'}</button>
           <button className="button secondary compact" disabled={busy} onClick={() => {
             if (!window.confirm(`¿Borrar «${rule.title}»? Se conservará su historial.`)) return
             perform(async () => { await post('automations/' + rule.id + '/delete', {}); if (editing?.id === rule.id) reset(); if (secret?.id === rule.id) setSecret(undefined) })
           }}>Borrar</button></div>
-      </article>)}
+      </article>})}
+    </section>
+    <section className="nx-trigger-timeline"><h2>Cronología de disparadores</h2>
+      {runs.map(run => <article key={run.id}><span className="nx-dot is-done" aria-hidden="true" /><div><strong>{run.title}</strong><small>{status[run.state]}</small></div><time>{at(run.at)}</time></article>)}
+      {!runs.length && <p>Todavía no hay disparadores.</p>}
     </section>
   </div>
 }

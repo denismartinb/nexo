@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowRight, ArrowUp, ChevronDown, Plus } from 'lucide-react'
-import { AppShell, Heading, usePage } from './app-shell'
+import { ArrowRight, ArrowUp, ChevronDown, ChevronRight, Ellipsis, List, Plus, TriangleAlert } from 'lucide-react'
+import { AppShell, usePage } from './app-shell'
+import { missionTitle } from './mission-title'
 import { Glyph } from './glyph'
 import { LiveRuns, LiveAutomations } from './live-automations'
 import type { Agenda, Rule } from './live-automations'
@@ -13,8 +14,8 @@ import { mergeSnapshot } from './live-sync'
 import { extractHtmlDocument, removeHtmlDocumentFence } from './web-preview'
 import { HtmlPreview } from './web-preview-view'
 
-const labels = { queued: 'Trabajando', running: 'Trabajando', waiting: 'Necesita tu atención', completed: 'Completada', failed: 'Incompleta', cancelled: 'Incompleta' }
-const stepLabels = { queued: 'En cola', running: 'Trabajando', waiting: 'Necesita tu atención', done: 'Completado', rejected: 'Rechazado', failed: 'Incompleto' }
+const labels = { queued: 'En curso', running: 'En curso', waiting: 'Te necesita', completed: 'Completado', failed: 'Incompleto', cancelled: 'Cancelada' }
+const stepLabels = { queued: 'En curso', running: 'En curso', waiting: 'Te necesita', done: 'Completado', rejected: 'Rechazado', failed: 'Incompleto' }
 const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
 type MissionState = keyof typeof labels
 type StepState = keyof typeof stepLabels
@@ -29,7 +30,7 @@ type Mission = Item & {
   block?: { kind: 'quota' | 'access' | 'recovery'; message: string }
   plan: { version: number; reason: string; nodes: Node[] }[]
   steps: Record<string, { state: StepState; output?: string; error?: string }>
-  decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number }[]
+  decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number; question?: string; actionSummary?: string }[]
   chat: { role: 'user' | 'assistant'; text: string }[]
   events: { id: number }[]
 }
@@ -62,9 +63,9 @@ function LocalAgenda({ pending, runningCount, missionCount, agenda, rules, navig
   return <aside className="nx-home-rail" aria-label="Agenda y hora local">
     <section className="nx-rail-card nx-agenda">
       <h2>Agenda</h2>
-      <a href="#atencion" onClick={() => navigate('atencion')}><span>Necesita tu atención</span><strong className={pending ? 'is-amber' : ''}>{pending}</strong></a>
-      <a href="#automatizaciones" onClick={() => navigate('automatizaciones')}><span>Programadas</span><strong>{scheduled}</strong></a>
-      <a href="#mision" onClick={() => navigate('mision')}><span>Todas las misiones</span><strong>{missionCount}</strong></a>
+      <a className={pending ? 'is-pending' : ''} href="#atencion" onClick={() => navigate('atencion')}><span>Necesita tu atención</span><strong className={pending ? 'is-amber' : ''}>{pending}</strong><ChevronRight size={16} /></a>
+      <a href="#automatizaciones" onClick={() => navigate('automatizaciones')}><span>Programadas</span><strong>{scheduled}</strong><ChevronRight size={16} /></a>
+      <a href="#mision" onClick={() => navigate('mision')}><span>Todas las misiones</span><strong>{missionCount}</strong><ChevronRight size={16} /></a>
     </section>
     <section className="nx-rail-card nx-clock" aria-label="Hora local">
       <h2>Hora local</h2>
@@ -80,12 +81,12 @@ function LocalAgenda({ pending, runningCount, missionCount, agenda, rules, navig
           ? <span aria-current={day === now.getDate() ? 'date' : undefined} aria-label={`${day} de ${now.toLocaleDateString('es-ES', { month: 'long' })}`} key={index}>{day}</span>
           : <span aria-hidden="true" key={index} />)}
       </div>
-    </section>
-    <section className="nx-rail-card nx-schedules">
-      <h2>Horarios activos <span className="nx-count">{activeRules.length}</span></h2>
-      {activeRules.length ? activeRules.slice(0, 3).map(rule => <button key={rule.id} onClick={() => navigate('automatizaciones')}>
-        <strong>{rule.title}</strong><small>{rule.trigger.kind === 'schedule' ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor' ? 'Monitor activo' : 'Webhook activo'}</small>
-      </button>) : <p className="nx-empty">No hay horarios activos.</p>}
+      <div className="nx-schedules">
+        <h3>Horarios activos <span className="nx-count">{activeRules.length}</span></h3>
+        {activeRules.length ? activeRules.slice(0, 3).map(rule => <button key={rule.id} onClick={() => navigate('automatizaciones')}>
+          <strong>{rule.title}</strong><small>{rule.trigger.kind === 'schedule' ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor' ? 'Monitor activo' : 'Webhook activo'}</small>
+        </button>) : <p className="nx-empty">No hay horarios activos.</p>}
+      </div>
     </section>
   </aside>
 }
@@ -101,10 +102,36 @@ function HomeGreeting({ pending, runningCount }: { pending: number; runningCount
   const date = now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
   const status = pending ? 'Esperando tu decisión' : runningCount ? `${runningCount} en curso` : 'Todo al día'
   return <header className="nx-greeting">
-    <span className="nx-orb nx-orb-large" aria-hidden="true" />
+    <OrbGlyph large animated />
     <div><p className="nx-date-line">{date.charAt(0).toUpperCase() + date.slice(1)} <span className="nx-date-status">· {status}</span></p>
       <h1><span className="nx-greeting-hello">{greeting}</span><span className="nx-greeting-rest">. ¿Qué quieres conseguir?</span></h1>
       <p className="nx-mobile-status">{status}</p></div>
+  </header>
+}
+
+function OrbGlyph({ large = false, animated = false }: { large?: boolean; animated?: boolean }) {
+  const angles = [-60, 0, 60]
+  return <svg className={'nx-orb' + (large ? ' nx-orb-large' : '') + (animated ? ' is-animated' : '')}
+    viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+    {angles.map((tilt, orbit) => {
+      const rotation = tilt * Math.PI / 180
+      return <g key={tilt} className="nx-orbit">
+        {Array.from({ length: 22 }, (_, index) => {
+          const angle = index / 22 * Math.PI * 2
+          const x = Math.cos(angle) * 15
+          const y = Math.sin(angle) * 4.8
+          return <circle key={index} cx={20 + x * Math.cos(rotation) - y * Math.sin(rotation)}
+            cy={20 + x * Math.sin(rotation) + y * Math.cos(rotation)} r={index % 4 === 0 ? 1.45 : 1.05} />
+        })}
+        {orbit === 1 && <circle cx="20" cy="20" r="2.2" />}
+      </g>
+    })}
+  </svg>
+}
+
+function LivePageHeader({ eyebrow, title, subtitle, action }: { eyebrow: string; title: string; subtitle: string; action?: ReactNode }) {
+  return <header className="nx-page-header">
+    <p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{subtitle}</p>{action}
   </header>
 }
 
@@ -128,7 +155,10 @@ function currentOutput(node: Node, mission: Mission) {
   return mission.steps[node.id]?.output ?? mission.activity?.previews?.[node.id] ?? ''
 }
 function statusClass(state: string) {
-  return ['queued', 'running'].includes(state) ? 'is-active' : state === 'done' || state === 'completed' ? 'is-done' : ''
+  if (['queued', 'running'].includes(state)) return 'is-active'
+  if (state === 'waiting' || state === 'blocked') return 'is-waiting'
+  if (state === 'done' || state === 'completed') return 'is-done'
+  return 'is-failed'
 }
 
 export function Connected({ demo }: { demo: ReactNode }) {
@@ -146,83 +176,49 @@ export function Connected({ demo }: { demo: ReactNode }) {
   return mode === 'demo' ? demo : <Live ownerAccess={ownerAccess} />
 }
 
-function LiveSidebar({ page, navigate, items, selected, mission, child, openMission, openChild, startNew, agenda, claude, attentionCount, automationCount }: {
+function LiveSidebar({ page, navigate, startNew, items, claude, attentionCount, automationCount, missionOpen }: {
   page: string; navigate(page: 'inicio' | 'mision' | 'atencion' | 'automatizaciones' | 'actividad' | 'ajustes'): void
-  items: Item[]; selected: string; mission?: Mission; child: string
-  openMission(id: string): void; openChild(id: string): void; startNew(): void; agenda: Agenda; claude: ClaudeStatus
-  attentionCount: number; automationCount: number
+  items: Item[]; startNew(): void; claude: ClaudeStatus; attentionCount: number; automationCount: number; missionOpen: boolean
 }) {
-  const openMissionItem = page === 'mision'
-    ? items.find(item => item.id === selected) ?? (mission?.id === selected ? mission : undefined)
-    : undefined
-  const active = items.filter(item => running(item.state) || item.id === openMissionItem?.id)
-  if (openMissionItem && !active.some(item => item.id === openMissionItem.id)) active.unshift(openMissionItem)
-  const done = items.filter(item => !running(item.state) && item.id !== openMissionItem?.id)
-  const needs = items.filter(item => item.pending > 0)
-  const nodes = activeNodes(mission)
+  const nav = [
+    { id: 'inicio', title: 'Inicio', icon: 'home' as const },
+    { id: 'mision', title: 'Misiones', icon: 'mission' as const, count: items.length },
+    { id: 'atencion', title: 'Necesita tu atención', icon: 'attention' as const, count: attentionCount, amber: true },
+    { id: 'automatizaciones', title: 'Automatizaciones', icon: 'automation' as const, count: automationCount },
+    { id: 'actividad', title: 'Actividad', icon: 'activity' as const },
+    { id: 'ajustes', title: 'Ajustes', icon: 'settings' as const },
+  ]
   return <div className="nx-sidebar">
-    <a href="#inicio" className="nx-brand" onClick={() => navigate('inicio')}><span className="nx-orb" aria-hidden="true" /><span><strong>Nexo</strong><small>Nexo de operaciones</small></span></a>
-    <button type="button" className="button primary nx-new" onClick={startNew}><Plus size={17} /> Nueva misión</button>
-    <nav className="nx-primary-nav" aria-label="Navegación principal">
-      <a href="#inicio" aria-current={page === 'inicio' ? 'page' : undefined} onClick={() => navigate('inicio')}><Glyph name="home" size={17} /> Inicio</a>
-    </nav>
-    <section className="nx-side-section" aria-labelledby="nx-attention-title">
-      <h2 id="nx-attention-title"><a href="#atencion" aria-current={page === 'atencion' ? 'page' : undefined} onClick={() => navigate('atencion')}>Necesita tu atención</a><span className={'nx-count ' + (attentionCount ? 'is-amber' : '')}>{attentionCount}</span></h2>
-      {needs.length || agenda.pendingEmail.length
-        ? <div className="nx-attention-list">{needs.map(item => <button key={item.id} onClick={() => openMission(item.id)}>{item.goal}<small>{item.pending} {item.pending === 1 ? 'decisión pendiente' : 'decisiones pendientes'}</small></button>)}
-          {agenda.pendingEmail.length > 0 && <button onClick={() => navigate('atencion')}>{agenda.pendingEmail.length} correos esperan tu aprobación</button>}</div>
-        : <p className="nx-empty">Nada está esperando tu atención</p>}
-    </section>
-    <nav className="nx-side-section nx-mission-nav" aria-label="Misiones">
-      <h2><a href="#mision" aria-current={page === 'mision' ? 'page' : undefined} onClick={() => navigate('mision')}>Misiones</a><span className="nx-count">{items.length}</span></h2>
-      {active.map(item => {
-        const expanded = item.id === selected
-        return <div className="nx-mission-entry" key={item.id}>
-          <button className="nx-mission-link" aria-expanded={expanded} aria-current={expanded && page === 'mision' ? child ? 'location' : 'page' : undefined} onClick={() => openMission(item.id)}>
-            <span className={'nx-dot ' + (item.state === 'running' || item.state === 'queued' ? 'is-active' : '')} aria-hidden="true" />
-            <span className="nx-mission-copy"><strong>{item.goal}</strong><small>{missionStatus(item)}</small></span>
-            <ChevronDown className={expanded ? 'nx-chevron is-open' : 'nx-chevron'} size={15} aria-hidden="true" />
-          </button>
-          {expanded && nodes.length > 0 && <ul className="nx-subagent-list">{nodes.map(node => {
-            const current = node.id === child
-            const state = stepState(node, mission!)
-            return <li key={node.id}><button className="nx-subagent-link" aria-current={current ? 'page' : undefined} onClick={() => openChild(node.id)}>
-              <span className={'nx-dot ' + statusClass(state)} aria-hidden="true" /><span>{node.title}</span><small>{subagentStatus(node, mission!)}</small>
-            </button></li>
-          })}</ul>}
-        </div>
-      })}
-      {active.length === 0 && !openMissionItem && <p className="nx-empty">Todavía no hay misiones en curso.</p>}
-    </nav>
-    <details className="nx-side-section nx-done-group">
-      <summary>Hechas <span className="nx-count">{done.length}</span></summary>
-      {done.map(item => <div key={item.id}><button className="nx-mission-link" aria-expanded={item.id === selected}
-        aria-current={item.id === selected && page === 'mision' && !child ? 'page' : undefined} onClick={() => openMission(item.id)}>
-        <span className={'nx-dot ' + statusClass(item.state)} aria-hidden="true" /><span className="nx-mission-copy"><strong>{item.goal}</strong><small>{missionStatus(item)}</small></span>
-      </button>
-        {item.id === selected && nodes.length > 0 && <ul className="nx-subagent-list">{nodes.map(node => {
-          const current = node.id === child
-          const state = stepState(node, mission!)
-          return <li key={node.id}><button className="nx-subagent-link" aria-current={current ? 'page' : undefined} onClick={() => openChild(node.id)}>
-            <span className={'nx-dot ' + statusClass(state)} aria-hidden="true" /><span>{node.title}</span><small>{subagentStatus(node, mission!)}</small>
-          </button></li>
-        })}</ul>}
-      </div>)}
-      {done.length === 0 && <p className="nx-empty">Aún no hay misiones terminadas.</p>}
-    </details>
-    <nav className="nx-side-footer" aria-label="Herramientas">
-      <a href="#automatizaciones" aria-current={page === 'automatizaciones' ? 'page' : undefined} onClick={() => navigate('automatizaciones')}><Glyph name="automation" size={17} /> Automatizaciones <span className="nx-count">{automationCount}</span></a>
-      <a href="#actividad" aria-current={page === 'actividad' ? 'page' : undefined} onClick={() => navigate('actividad')}><Glyph name="activity" size={17} /> Actividad</a>
-      <a href="#ajustes" aria-current={page === 'ajustes' ? 'page' : undefined} onClick={() => navigate('ajustes')}><Glyph name="settings" size={17} /> Ajustes</a>
-    </nav>
-    <a href="#ajustes" className="nx-claude-status" aria-label={claude.state === 'connected' ? 'Claude conectado. Abrir Ajustes' : 'Conectar Claude en Ajustes'}
-      onClick={() => navigate('ajustes')}><span className={'nx-dot ' + (claude.state === 'connected' ? 'is-done' : '')} aria-hidden="true" />
-      <span>{claude.state === 'connected' ? 'Claude · Conectado' : 'Conectar Claude'}</span><ArrowRight size={15} aria-hidden="true" /></a>
+    {missionOpen ? <>
+      <a href="#inicio" className="nx-rail-brand" aria-label="Nexo, Inicio" onClick={() => navigate('inicio')}><OrbGlyph /></a>
+      <button type="button" className="nx-rail-new" aria-label="Nueva misión" title="Nueva misión" onClick={startNew}><Plus size={19} /></button>
+      <nav className="nx-icon-nav" aria-label="Navegación principal">
+        {nav.map(item => <a href={'#' + item.id} key={item.id} aria-label={item.title} title={item.title}
+          aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id as 'inicio' | 'mision' | 'atencion' | 'automatizaciones' | 'actividad' | 'ajustes')}>
+          <Glyph name={item.icon} size={18} />
+        </a>)}
+      </nav>
+      <a href="#ajustes" className="nx-rail-account" aria-label={claude.state === 'connected' ? 'Claude conectado' : 'Conectar Claude'} onClick={() => navigate('ajustes')}>
+        <span className={'nx-dot ' + (claude.state === 'connected' ? 'is-done' : '')} aria-hidden="true" />
+      </a>
+    </> : <>
+      <a href="#inicio" className="nx-brand" onClick={() => navigate('inicio')}><OrbGlyph /><span><strong>Nexo</strong><small>Nexo de operaciones</small></span></a>
+      <button type="button" className="button primary nx-new" onClick={startNew}><Plus size={17} /> Nueva misión</button>
+      <nav className="nx-primary-nav" aria-label="Navegación principal">
+        {nav.map(item => <a href={'#' + item.id} key={item.id} aria-current={page === item.id ? 'page' : undefined}
+          onClick={() => navigate(item.id as 'inicio' | 'mision' | 'atencion' | 'automatizaciones' | 'actividad' | 'ajustes')}>
+          <Glyph name={item.icon} size={17} /><span>{item.title}</span>{item.count !== undefined && <strong className={'nx-count ' + (item.amber && attentionCount ? 'is-amber' : '')}>{item.count}</strong>}
+        </a>)}
+      </nav>
+      <a href="#ajustes" className="nx-claude-status" aria-label={claude.state === 'connected' ? 'Claude conectado. Abrir Ajustes' : 'Conectar Claude en Ajustes'}
+        onClick={() => navigate('ajustes')}><span className={'nx-dot ' + (claude.state === 'connected' ? 'is-done' : '')} aria-hidden="true" />
+        <span>{claude.state === 'connected' ? 'Claude · Conectado' : 'Conectar Claude'}</span><ArrowRight size={15} aria-hidden="true" /></a>
+    </>}
     <nav className="nx-mobile-nav" aria-label="Navegación móvil">
       <a href="#inicio" aria-current={page === 'inicio' ? 'page' : undefined} onClick={() => navigate('inicio')}><Glyph name="home" size={18} /><span>Inicio</span></a>
-      <a href="#mision" aria-current={page === 'mision' ? 'page' : undefined} onClick={() => navigate('mision')}><Glyph name="mission" size={18} /><span>Misiones</span></a>
-      <a href="#atencion" aria-current={page === 'atencion' ? 'page' : undefined} onClick={() => navigate('atencion')}><Glyph name="attention" size={18} /><span>Atención</span>{attentionCount > 0 && <small>{attentionCount}</small>}</a>
-      <details className="nx-mobile-more"><summary><Glyph name="settings" size={18} /><span>Más</span></summary>
+      <a href="#mision" aria-current={page === 'mision' ? 'page' : undefined} onClick={() => navigate('mision')}><List size={18} /><span>Misiones</span></a>
+      <a href="#atencion" aria-current={page === 'atencion' ? 'page' : undefined} onClick={() => navigate('atencion')}><TriangleAlert size={18} /><span>Atención</span>{attentionCount > 0 && <small>{attentionCount}</small>}</a>
+      <details className={'nx-mobile-more' + (['automatizaciones', 'actividad', 'ajustes'].includes(page) ? ' is-current' : '')}><summary><Ellipsis size={18} /><span>Más</span></summary>
         <div><a href="#automatizaciones" onClick={() => navigate('automatizaciones')}>Automatizaciones</a>
           <a href="#actividad" onClick={() => navigate('actividad')}>Actividad</a><a href="#ajustes" onClick={() => navigate('ajustes')}>Ajustes</a></div>
       </details>
@@ -230,39 +226,37 @@ function LiveSidebar({ page, navigate, items, selected, mission, child, openMiss
   </div>
 }
 
-function SubagentLinks({ mission, select }: { mission: Mission; select(id: string): void }) {
+function LiveMissionList({ items, selected, mission, child, openMission, openChild }: {
+  items: Item[]; selected: string; mission?: Mission; child: string
+  openMission(id: string): void; openChild(id: string): void
+}) {
   const nodes = activeNodes(mission)
-  if (!nodes.length) return null
-  const counts = nodes.reduce<Record<StepState, number>>((result, node) => {
-    const state = stepState(node, mission)
-    result[state]++
-    return result
-  }, { queued: 0, running: 0, waiting: 0, done: 0, rejected: 0, failed: 0 })
-  const status = counts.running === nodes.length
-    ? `${counts.running} ${counts.running === 1 ? 'subagente' : 'subagentes'} trabajando`
-    : counts.done === nodes.length
-      ? `${counts.done} ${counts.done === 1 ? 'subagente · completado' : 'subagentes · completados'}`
-      : [
-        counts.running && `${counts.running} trabajando`,
-        counts.queued && `${counts.queued} en cola`,
-        counts.waiting && `${counts.waiting} ${counts.waiting === 1 ? 'necesita' : 'necesitan'} atención`,
-        counts.done && `${counts.done} completado${counts.done === 1 ? '' : 's'}`,
-        counts.failed && `${counts.failed} incompleto${counts.failed === 1 ? '' : 's'}`,
-        counts.rejected && `${counts.rejected} rechazado${counts.rejected === 1 ? '' : 's'}`,
-      ].filter(Boolean).join(' · ')
-  return <section className="nx-child-card" aria-label="Subagentes de la misión">
-    <div><strong>{status}</strong><span>Abre un subagente para ver su instrucción y resultado.</span></div>
-    <div className="nx-child-links">{nodes.map(node => <button key={node.id} onClick={() => select(node.id)}>
-      <span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" />
-      <span className="nx-child-copy"><strong>{node.title}</strong><small>{subagentStatus(node, mission)}</small></span>
-      <ArrowRight size={14} aria-hidden="true" />
-    </button>)}</div>
-  </section>
+  const selectedItem = items.find(item => item.id === selected) ?? (mission?.id === selected ? mission : undefined)
+  const doneItems = items.filter(item => item.state === 'completed' && item.id !== selectedItem?.id)
+  return <div className="nx-mission-list">
+    <header><h2>Misiones</h2><span className="nx-count">{items.length}</span></header>
+    <div className="nx-mission-cards">{items.filter(item => running(item.state) || item.id === selectedItem?.id).map(item =>
+      <article className={'nx-mission-card' + (item.id === selectedItem?.id ? ' is-selected' : '')} key={item.id}>
+        <button aria-current={item.id === selected ? 'page' : undefined} onClick={() => openMission(item.id)}>
+          <span className="eyebrow">Misión con agentes</span><strong>{missionTitle(item.goal)}</strong><span className={'nx-status-pill ' + statusClass(item.state)}>{missionStatus(item)}</span>
+        </button>
+        {item.id === selected && nodes.length > 0 && <ul>{nodes.map(node =>
+          <li key={node.id}><button aria-current={node.id === child ? 'page' : undefined} onClick={() => openChild(node.id)}>
+            <span className={'nx-dot ' + statusClass(stepState(node, mission!))} aria-hidden="true" /><span>{node.title}</span><small>{subagentStatus(node, mission!)}</small>
+          </button></li>)}</ul>}
+      </article>)}</div>
+    <details className="nx-mission-done">
+      <summary>Hechas <span className="nx-count">{doneItems.length}</span></summary>
+      {doneItems.map(item =>
+        <button key={item.id} onClick={() => openMission(item.id)}><strong>{missionTitle(item.goal)}</strong><span className={'nx-status-pill ' + statusClass(item.state)}>{missionStatus(item)}</span></button>)}
+    </details>
+  </div>
 }
 
 function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const { page, navigate } = usePage()
   const [items, setItems] = useState<Item[]>([])
+  const [attentionDetails, setAttentionDetails] = useState<Record<string, Mission>>({})
   const [selected, setSelected] = useState('')
   const [mission, setMission] = useState<Mission>()
   const [child, setChild] = useState('')
@@ -270,13 +264,15 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [claude, setClaude] = useState<ClaudeStatus>({ state: 'disconnected', available: false, restricted: ownerAccess === false })
   const [restricted, setRestricted] = useState(ownerAccess === false)
   const [models, setModels] = useState<ModelCatalog>()
-  const [selectedModel, setSelectedModel] = useState('')
+  const [selectedModel, setSelectedModel] = useState(() => {
+    try { return window.localStorage.getItem('nexo.defaultModel') ?? '' } catch { return '' }
+  })
   const [rules, setRules] = useState<Rule[]>([])
   const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
   const [browserAvailable, setBrowserAvailable] = useState(false)
   const [canvasAvailable, setCanvasAvailable] = useState(false)
   const [goal, setGoal] = useState('')
-  const [format, setFormat] = useState<(typeof formats)[number]>('Texto')
+  const [format, setFormat] = useState<(typeof formats)[number] | ''>('')
   const [automationGoal, setAutomationGoal] = useState('')
   const [question, setQuestion] = useState('')
   const [recipe, setRecipe] = useState('')
@@ -286,6 +282,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [more, setMore] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const attentionIds = items.filter(item => item.pending > 0 || item.blocked).map(item => item.id).join(',')
 
   useEffect(() => { setRestricted(ownerAccess === false) }, [ownerAccess])
   useEffect(() => {
@@ -326,6 +323,11 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
     if (!selectedModel || !models.models.some(model => model.id === selectedModel && model.available)) setSelectedModel(models.default)
   }, [models, selectedModel])
   useEffect(() => {
+    try {
+      if (selectedModel) window.localStorage.setItem('nexo.defaultModel', selectedModel)
+    } catch { return }
+  }, [selectedModel])
+  useEffect(() => {
     if (!selected) { setMission(undefined); return }
     let active = true
     const load = () => { void request<Mission>('missions/' + selected).then(next => {
@@ -339,6 +341,16 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
     const timer = window.setInterval(load, 1200)
     return () => { active = false; window.clearInterval(timer) }
   }, [selected])
+  useEffect(() => {
+    let active = true
+    const ids = attentionIds.split(',').filter(Boolean)
+    void Promise.all(ids.map(id => request<Mission>('missions/' + id).catch(() => undefined))).then(results => {
+      if (!active) return
+      const next = Object.fromEntries(results.filter((value): value is Mission => !!value).map(value => [value.id, value]))
+      setAttentionDetails(current => ({ ...current, ...next }))
+    })
+    return () => { active = false }
+  }, [attentionIds])
 
   function startNew() {
     setSelected(''); setMission(undefined); setChild(''); setGoal(''); setQuestion(''); setProject(undefined); setError('')
@@ -358,15 +370,15 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   }
   function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const formatInstruction = {
+    const formatInstruction: Record<(typeof formats)[number], string> = {
       Texto: '',
       Tabla: 'Entrega el resultado en una tabla Markdown completa.',
       Gráfico: 'Incluye un gráfico de datos claro en el resultado.',
       Misión: 'Organiza el trabajo en pasos concretos y entrega un resultado completo.',
       Diseño: 'Prepara un diseño claro y una vista previa visual del resultado.',
       Web: 'Entrega una web estática completa y comprobable.',
-    }[format]
-    const objective = [formatInstruction, goal.trim()].filter(Boolean).join('\n\n')
+    }
+    const objective = [format ? formatInstruction[format] : '', goal.trim()].filter(Boolean).join('\n\n')
     if (!objective || busy || !selectedModel) return
     void perform(async () => {
       const next = await post<Mission>('missions', {
@@ -401,31 +413,42 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
       if (missionId !== mission?.id || !step) return
     })
   }
+  function resolveAttention(detail: Mission, decision: Mission['decisions'][number], choice: 'approve' | 'reject') {
+    void perform(async () => {
+      const next = await post<Mission>('decisions/' + decision.id + '/resolve', { version: decision.version, choice })
+      setAttentionDetails(current => ({ ...current, [detail.id]: next }))
+      setItems(current => current.map(item => item.id === detail.id ? { ...item, pending: next.pending, blocked: !!next.block } : item))
+    })
+  }
   function resolveEmail(id: string, choice: 'approve' | 'reject') {
     void perform(async () => { await post('agenda/' + id + '/email', { choice }) })
   }
-  const pending = items.filter(item => item.pending > 0)
-  const attentionCount = pending.length + agenda.pendingEmail.length
+  const pending = items.filter(item => item.pending > 0 || item.blocked)
+  const attentionCount = items.reduce((total, item) => total + item.pending, 0) + agenda.pendingEmail.length
   const activeItems = items.filter(item => running(item.state))
   const availableModels = models?.models.filter(model => model.available) ?? []
   const selectedModelInfo = models?.models.find(model => model.id === selectedModel)
   const nodes = activeNodes(mission)
   const selectedNode = nodes.find(node => node.id === child)
   const output = mission?.result ?? (mission ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined)
-  const outputHtml = output ? extractHtmlDocument(output) : undefined
+  const chatHtml = mission?.chat.slice().reverse().filter(message => message.role === 'assistant')
+    .map(message => extractHtmlDocument(message.text)).find((html): html is string => !!html)
+  const outputHtml = (output ? extractHtmlDocument(output) : undefined) ?? chatHtml
 
-  const sidebar = <LiveSidebar page={page} navigate={navigate} items={items} selected={selected} mission={mission} child={child}
-    openMission={id => void openMission(id)} openChild={openChild} startNew={startNew} agenda={agenda} claude={claude}
-    attentionCount={attentionCount} automationCount={rules.filter(rule => rule.active).length} />
+  const missionOpen = page === 'mision' && !!selected
+  const sidebar = <LiveSidebar page={page} navigate={navigate} items={items} startNew={startNew} claude={claude}
+    attentionCount={attentionCount} automationCount={rules.length} missionOpen={missionOpen} />
+  const missionList = missionOpen && <LiveMissionList items={items} selected={selected} mission={mission} child={child}
+    openMission={id => void openMission(id)} openChild={openChild} />
   return <AppShell page={page} navigate={navigate} pending={attentionCount} startNew={startNew} liveSidebar={sidebar}
-    tools={selectedNode ? <span className="nx-top-context">Subagente</span> : undefined}>
+    missionList={missionList} missionOpen={missionOpen} tools={selectedNode ? <span className="nx-top-context">Subagente</span> : undefined}>
     {error && <p className="callout" role="alert">{error}</p>}
     {page === 'inicio' && <div className="nx-home">
       <div className="nx-home-main">
         <HomeGreeting pending={attentionCount} runningCount={activeItems.length} />
         <form className="nx-composer" onSubmit={launch}>
           <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
-          <textarea id="goal" rows={1} maxLength={format === 'Texto' ? 900 : 780} value={goal} onChange={event => setGoal(event.target.value)}
+          <textarea id="goal" rows={1} maxLength={!format || format === 'Texto' ? 900 : 780} value={goal} onChange={event => setGoal(event.target.value)}
             onKeyDown={sendKey} placeholder={mobileLayout ? '¿Qué quieres conseguir?' : 'Pregunta, pide un diseño o encarga una web…'} required />
           <div className="nx-composer-footer">
             <label className="nx-model-inline">Modelo<select aria-label="Modelo" value={selectedModel} onChange={event => setSelectedModel(event.target.value)}>
@@ -457,38 +480,37 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
             <button type="button" key={value} aria-pressed={format === value} onClick={() => { setFormat(value); setProject(value === 'Web' ? 'web' : undefined) }}>{value}</button>)}
         </div>
         <div className="nx-suggestions" aria-label="Ideas para empezar">
-          {starters.map(starter => <button type="button" key={starter.label} onClick={() => {
+          {starters.filter(starter => !starter.automation).slice(0, 3).map(starter => <button type="button" key={starter.label} onClick={() => {
             if (starter.automation) { setAutomationGoal(starter.goal); navigate('automatizaciones'); return }
             setFormat(starter.project ? 'Web' : 'Texto'); setGoal(starter.goal); setProject(starter.project)
             requestAnimationFrame(() => document.getElementById('goal')?.focus())
-          }}>{starter.label}<ArrowRight size={14} aria-hidden="true" /></button>)}
+          }}>{starter.label}</button>)}
         </div>
         {claude.state !== 'connected' && <section className="nx-setup-banner" aria-label="Configura tu asistente">
-          <div><span className="eyebrow">TU ASISTENTE</span><h2>Deja listo tu asistente</h2>
-            <p>Conecta tu cuenta oficial de Claude para usarla en tus misiones.</p>
-            <button type="button" className="button primary" onClick={() => navigate('ajustes')}>Configurar mi asistente</button></div>
-          <div className="nx-setup-claude"><strong>Usa tu cuenta de Claude</strong><LiveClaude status={claude} setStatus={setClaude} post={post} /></div>
+          <OrbGlyph />
+          <div><h2>Deja listo tu asistente</h2><p>Conecta Claude para usarlo en tus misiones.</p></div>
+          <button type="button" className="button primary" onClick={() => navigate('ajustes')}>Configurar mi asistente</button>
         </section>}
         <div className="nx-home-stats" aria-label="Resumen de agenda">
-          <a href="#atencion" onClick={() => navigate('atencion')}><span>Necesita tu atención</span><strong className={attentionCount ? 'is-amber' : ''}>{attentionCount}</strong></a>
+          <a className={attentionCount ? 'is-amber' : ''} href="#atencion" onClick={() => navigate('atencion')}><span>Necesita tu atención</span><strong>{attentionCount}</strong></a>
           <a href="#automatizaciones" onClick={() => navigate('automatizaciones')}><span>Programadas</span><strong>{agenda.next.length}</strong></a>
         </div>
         <section className="nx-home-recent" aria-labelledby="nx-recent-title">
           <header><h2 id="nx-recent-title">Misiones recientes</h2><a href="#mision" onClick={() => navigate('mision')}>Ver todas · {items.length}</a></header>
-          {items.length ? items.slice(0, 5).map(item => <button className="nx-home-mission" key={item.id} onClick={() => void openMission(item.id)}>
-            <span className={'nx-dot ' + (running(item.state) ? 'is-active' : statusClass(item.state))} aria-hidden="true" />
-            <strong>{item.goal}</strong><span className={'nx-status-text ' + (item.pending ? 'is-amber' : '')}>{item.pending ? 'Necesita decisión' : missionStatus(item)}</span><ArrowRight size={16} aria-hidden="true" />
-          </button>) : <p className="nx-empty">Tus misiones aparecerán aquí.</p>}
+          {items.length ? <div className="nx-home-cards">{items.slice(0, 5).map(item => <button className="nx-home-card" key={item.id} onClick={() => void openMission(item.id)}>
+            <span className="eyebrow">Misión con agentes</span><span className={'nx-status-pill ' + statusClass(item.state)}>{item.pending ? 'Te necesita' : missionStatus(item)}</span>
+            <strong>{missionTitle(item.goal)}</strong><small>{running(item.state) ? 'Responde en línea' : item.createdAt ? new Date(item.createdAt).toLocaleDateString('es-ES') : 'Resultado listo'}</small>
+          </button>)}</div> : <p className="nx-empty">Tus misiones aparecerán aquí.</p>}
         </section>
       </div>
       <LocalAgenda pending={attentionCount} runningCount={activeItems.length} missionCount={items.length} agenda={agenda} rules={rules} navigate={navigate} />
     </div>}
     {page === 'mision' && !selected && <section className="nx-list-page">
-      <Heading title="Misiones" icon="mission" />
+      <LivePageHeader eyebrow="MISIONES" title="Misiones" subtitle="Sigue el estado de tus encargos y sus resultados." />
       <div className="nx-list-stats"><span>{items.length} misiones</span><span>{activeItems.length} en curso</span></div>
       {items.length ? items.map(item => <button className="nx-list-mission" key={item.id} onClick={() => void openMission(item.id)}>
         <span className={'nx-dot ' + (running(item.state) ? 'is-active' : statusClass(item.state))} aria-hidden="true" />
-        <span><strong>{item.goal}</strong><small>{item.pending ? 'Necesita tu atención' : missionStatus(item)}</small></span>
+        <span><strong>{missionTitle(item.goal)}</strong><small>{item.pending ? 'Necesita tu atención' : missionStatus(item)}</small></span>
         <ArrowRight size={17} aria-hidden="true" />
       </button>) : <p className="nx-empty">Todavía no hay misiones.</p>}
     </section>}
@@ -504,15 +526,15 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
         <button className="button secondary" onClick={() => setChild('')}>Volver a la misión</button>
       </div>}
       {mission && !selectedNode && <>
-        <header className="nx-mission-heading"><span className="eyebrow">MISIÓN</span><h1>{mission.goal}</h1><span className="badge nx-status">{missionStatus(mission)}</span></header>
+        <header className="nx-mission-heading">
+          <button className="nx-mission-back" aria-label="Volver a Misiones" onClick={() => { setSelected(''); setChild(''); navigate('mision') }}>‹</button>
+          <OrbGlyph /><div><span className="eyebrow">MISIÓN</span><h1>{missionTitle(mission.goal)}</h1><p>Respuesta en línea</p></div>
+          <span className={'nx-status-pill ' + statusClass(mission.state)}>{missionStatus(mission)}</span>
+        </header>
         {mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{mission.block.message}</p>
           <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reanudar misión</button></section>}
         {mission.projectBuild && !restricted && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />}
-        {output && <section className="nx-result" aria-labelledby="nx-result-title"><span className="eyebrow">ENTREGA</span><h2 id="nx-result-title">Resultado</h2>
-          {outputHtml && <HtmlPreview html={outputHtml} title="Vista previa del resultado web" />}
-          <p className="live-text">{outputHtml ? removeHtmlDocumentFence(output) : output}</p></section>}
         {canvasAvailable && !restricted && <LiveCanvas id={mission.id} request={request} post={post} completed={mission.state === 'completed'} project={mission.project === 'web'} />}
-        <SubagentLinks mission={mission} select={openChild} />
         {mission.browserUrl && !restricted && browserAvailable && <LiveBrowser key={mission.id} id={mission.id} post={post} active={running(mission.state)} />}
         {mission.decisions.filter(decision => !decision.choice).map(decision => {
           const node = nodes.find(item => item.id === decision.stepId)
@@ -522,41 +544,77 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
               <button className="button secondary" disabled={busy} onClick={() => resolve(decision, 'reject')}>Rechazar</button></div>
           </section>
         })}
-        <section className="nx-thread" aria-label="Conversación de la misión">
-          <h2>Conversación</h2>
-          <div className="nx-message-list">{mission.chat.filter(message => !(output && message.role === 'assistant' && message.text === output)).map((message, index) =>
-            <article className={'nx-chat-message ' + (message.role === 'user' ? 'nx-user-message' : 'nx-agent-message')} key={index}>
-              <span>{message.role === 'user' ? 'Tú' : 'Nexo'}</span>
-              {message.role === 'assistant' && extractHtmlDocument(message.text) && <HtmlPreview html={extractHtmlDocument(message.text)!} title="Vista previa de la respuesta web" />}
-              <p className="live-text">{removeHtmlDocumentFence(message.text)}</p>
-            </article>)}</div>
-          <form className="nx-followup" onSubmit={send}><label htmlFor="mission-message">Pide un cambio o añade instrucciones</label>
-            <textarea id="mission-message" rows={2} maxLength={900} value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={sendKey} />
-            <button className="button primary" disabled={busy || !question.trim()}>Enviar</button>
-          </form>
-        </section>
-        <details className={'nx-plan ' + (nodes.length ? 'has-subagents' : '')} open={running(mission.state)}><summary>Plan y progreso <span>{nodes.filter(node => mission.steps[node.id]?.state === 'done').length}/{nodes.length}</span></summary>
-          <div className="nx-plan-history">{mission.plan.map(revision => <p key={revision.version}><strong>v{revision.version}</strong> · {revision.reason}</p>)}</div>
-          <div className="nx-plan-list">{nodes.map(node => <article className="nx-plan-step" key={node.id}>
-            <div className="nx-step-title"><span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" /><h3>{node.title}</h3><small>{subagentStatus(node, mission)}</small></div>
-            <p>{node.instruction}</p>{mission.steps[node.id]?.error && <p role="alert">{mission.steps[node.id].error}</p>}
-            {currentOutput(node, mission) && <details><summary>Ver resultado del paso</summary><p className="live-text">{currentOutput(node, mission)}</p></details>}
-          </article>)}</div>
-        </details>
+        <div className="nx-chat-thread" aria-label="Conversación de la misión">
+          {mission.chat.filter(message => message.role === 'user').map((message, index) =>
+            <article className="nx-user-bubble" key={index}><span>Tú</span><p>{removeHtmlDocumentFence(message.text)}</p></article>)}
+          <article className="nx-nexo-reply"><span>Nexo</span>
+            {outputHtml && <HtmlPreview html={outputHtml} title="Vista previa del resultado web" />}
+            <section className="nx-plan" aria-label="Plan de la misión">
+              <header><strong>PLAN V{mission.plan.at(-1)?.version ?? 1} · {nodes.length} DE {nodes.length}</strong>
+                <span>{nodes.length ? Math.round(nodes.filter(node => mission.steps[node.id]?.state === 'done').length / nodes.length * 100) : 100}%</span></header>
+              <div className="nx-plan-progress"><span style={{ width: `${nodes.length ? Math.round(nodes.filter(node => mission.steps[node.id]?.state === 'done').length / nodes.length * 100) : 100}%` }} /></div>
+              <div className="nx-plan-list">{nodes.map(node => <button className="nx-plan-step" key={node.id} onClick={() => openChild(node.id)}>
+                <span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" />
+                <span className="nx-plan-copy"><strong>{node.title}</strong><small>{node.instruction}</small></span>
+                <span className="nx-step-progress" aria-label={stepState(node, mission) === 'done' ? '100%' : stepState(node, mission) === 'running' ? '50%' : '0%'}><span style={{ width: stepState(node, mission) === 'done' ? '100%' : stepState(node, mission) === 'running' ? '50%' : '0%' }} /></span>
+                <span className={'nx-status-pill ' + statusClass(stepState(node, mission))}>{subagentStatus(node, mission)}</span>
+              </button>)}</div>
+            </section>
+          </article>
+          {mission.state === 'completed' && <p className="nx-outcome">✓ Resultado preparado y guardado en la misión</p>}
+          {output && <section className="nx-result" aria-labelledby="nx-result-title"><span className="eyebrow">ENTREGA</span><h2 id="nx-result-title">Salida</h2>
+            <p className="live-text">{outputHtml ? 'Vista web lista para revisar.' : removeHtmlDocumentFence(output)}</p>
+            <div className="nx-result-actions">
+              <button className="button secondary compact" onClick={() => {
+                const url = URL.createObjectURL(new Blob([output], { type: 'text/plain;charset=utf-8' }))
+                const link = document.createElement('a'); link.href = url; link.download = 'resultado.txt'; link.click(); URL.revokeObjectURL(url)
+              }}>Descargar</button>
+              <button className="button secondary compact" onClick={() => {
+                const escaped = output.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+                const url = URL.createObjectURL(new Blob([`<!doctype html><meta charset="utf-8"><pre>${escaped}</pre>`], { type: 'text/html' }))
+                window.open(url, '_blank', 'noopener')
+              }}>Abrir como documento</button>
+              <button className="button secondary compact" onClick={() => void navigator.clipboard?.writeText(output)}>Copiar</button>
+            </div>
+            <button className="button secondary compact" onClick={() => setQuestion('Crea una vista web a partir de esta salida.')}>Crear una vista web</button>
+          </section>}
+        </div>
+        <form className="nx-followup" onSubmit={send}>
+          <label className="sr-only" htmlFor="mission-message">Nuevo encargo o pregunta</label>
+          <textarea id="mission-message" rows={1} maxLength={900} placeholder="Nuevo encargo o pregunta…" value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={sendKey} />
+          <button className="nx-followup-send" aria-label="Enviar" disabled={busy || !question.trim()}><ArrowUp size={18} /></button>
+        </form>
         {running(mission.state) && <button className="button secondary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/cancel', {})))}>Cancelar misión</button>}
         {mission.state === 'failed' && <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reintentar misión</button>}
       </>}
     </section>}
     {page === 'ajustes' && <div className="nx-settings">
-      <Heading title="Ajustes" icon="settings" />
-      <section className="surface stack" aria-labelledby="nx-claude-title"><div><h2 id="nx-claude-title">Cuenta de Claude</h2>
-        <p>Una suscripción Pro o Max no se conecta directamente desde una aplicación de terceros. Nexo conserva el inicio de sesión oficial del CLI: abre claude.ai y pega aquí el código que te proporciona Claude Code.</p></div>
-        <LiveClaude status={claude} setStatus={setClaude} post={post} />
+      <LivePageHeader eyebrow="PREFERENCIAS" title="Ajustes" subtitle="Modelos, cuenta y permisos de Nexo." />
+      <section className="surface nx-claude-card" aria-labelledby="nx-claude-title"><div>
+        <h2 id="nx-claude-title">Cuenta de Claude</h2><span className={'nx-status-pill ' + (claude.state === 'connected' ? 'is-done' : '')}>{{
+          disconnected: 'Desconectada', connecting: 'Conectando', connected: 'Conectada', expired: 'Caducada', quota_exhausted: 'Cuota agotada',
+        }[claude.state]}</span>
+        <p>Inicia sesión con Claude y pega el código de verificación.</p></div><LiveClaude compact status={claude} setStatus={setClaude} post={post} />
+      </section>
+      <section className="surface stack nx-default-model" aria-labelledby="nx-default-model-title">
+        <h2 id="nx-default-model-title">Modelo predeterminado</h2>
+        <div className="nx-model-tiles">
+          {models?.models.find(model => model.id === 'claude') && <button type="button" aria-pressed={selectedModel === 'claude'}
+            disabled={!models.models.find(model => model.id === 'claude')?.available} onClick={() => setSelectedModel('claude')}>
+            <span>Claude (tu cuenta)</span><small>{models.models.find(model => model.id === 'claude')?.available ? 'Disponible' : 'Conecta tu cuenta para usarlo'}</small>
+          </button>}
+          {availableModels.filter(model => model.provider === 'vertex').map(model => <button type="button" key={model.id} aria-pressed={selectedModel === model.id}
+            onClick={() => setSelectedModel(model.id)}><span>{model.label}</span>{selectedModel === model.id && <small>Seleccionado</small>}</button>)}
+        </div>
       </section>
       <section className="surface stack" aria-labelledby="nx-models-title"><h2 id="nx-models-title">Modelos en Vertex AI</h2>
         <p>La disponibilidad se comprueba con una consulta breve a Vertex AI. Claude usa la cuenta conectada mediante el worker oficial; solo se pueden elegir modelos disponibles.</p>
-        <ul className="nx-model-list">{models?.models.map(model => <li key={model.id}><span className={'nx-model-state ' + (model.available ? 'available' : '')} aria-hidden="true" />
-          <div><strong>{model.label}</strong><small>{model.available ? 'Disponible' : model.reason ?? 'No disponible'}</small></div></li>) ?? <li role="status">Comprobando modelos…</li>}</ul>
+        <ul className="nx-model-list">{availableModels.filter(model => model.provider === 'vertex').map(model => <li key={model.id}><span className="nx-model-state available" aria-hidden="true" />
+          <div><strong>{model.label}</strong><small>Disponible</small></div><span className="nx-status-pill is-done">Disponible</span></li>)}</ul>
+        {models && <details className="nx-unavailable-models"><summary>No disponibles ({models.models.filter(model => model.provider === 'vertex' && !model.available).length})</summary>
+          <ul className="nx-model-list">{models.models.filter(model => model.provider === 'vertex' && !model.available).map(model => <li key={model.id}>
+            <div><strong>{model.label}</strong><small>{model.reason ?? 'No disponible en este entorno'}</small></div><span className="nx-status-pill">No disponible</span></li>)}</ul>
+        </details>}
       </section>
       <section className="surface stack" aria-labelledby="nx-permissions-title"><h2 id="nx-permissions-title">Permisos y capacidades</h2>
         {restricted && <p className="callout">Algunas capacidades requieren acceso de propietario.</p>}
@@ -565,18 +623,51 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
           <li>Los envíos externos requieren una aprobación explícita antes de ejecutarse.</li></ul>
       </section>
     </div>}
-    {page === 'automatizaciones' && <div className="nx-automation-page"><Heading title="Automatizaciones" icon="automation" />
-      <LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} prefillGoal={automationGoal} /></div>}
-    {page === 'actividad' && <div className="nx-activity-page"><Heading title="Actividad" icon="activity" />
-      <LiveRuns runs={agenda.recent} busy={busy} open={id => void openMission(id)} resolve={resolveEmail} /></div>}
-    {page === 'atencion' && <div className="nx-attention-page"><Heading title="Necesita tu atención" icon="attention" />
+    {page === 'automatizaciones' && <div className="nx-automation-page"><LivePageHeader eyebrow="PROACTIVIDAD" title="Automatizaciones" subtitle="Define qué debe hacer Nexo cuando se active un disparador." />
+      <LiveAutomations rules={rules} runs={agenda.recent} post={post} perform={action => { void perform(action) }} busy={busy} prefillGoal={automationGoal} /></div>}
+    {page === 'actividad' && <div className="nx-activity-page"><LivePageHeader eyebrow="TRAZABILIDAD" title="Actividad" subtitle="Movimientos recientes de tus misiones y automatizaciones." />
+      <section className="nx-activity-list" aria-label="Actividad reciente">
+        {items.map(item => <article key={item.id}><span className="nx-activity-icon"><Glyph name="mission" size={17} /></span>
+          <div><strong>{missionTitle(item.goal)}</strong><small>{item.pending ? 'Necesita una decisión' : missionStatus(item)}</small></div>
+          <time>{item.createdAt ? new Date(item.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '—'}</time></article>)}
+        {agenda.recent.map(run => <article key={run.id}><span className="nx-activity-icon"><Glyph name="automation" size={17} /></span>
+          <div><strong>{run.title}</strong><small>{run.state === 'fired' ? 'Disparador ejecutado' : run.state}</small></div>
+          <time>{new Date(run.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time></article>)}
+        {!items.length && !agenda.recent.length && <p className="nx-empty">Todavía no hay actividad.</p>}
+      </section></div>}
+    {page === 'atencion' && <div className="nx-attention-page"><LivePageHeader eyebrow="CONTROL HUMANO" title="Necesita tu atención" subtitle="Revisa decisiones, bloqueos y aprobaciones." />
       <LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={id => void openMission(id)} resolve={resolveEmail} />
-      {pending.map(item => <article className="nx-attention-card" key={item.id}>
-        <span className="nx-attention-kind">{item.blocked ? 'Bloqueo' : 'Decisión'}</span><h2>{item.goal}</h2>
-        <p>{item.pending} {item.pending === 1 ? 'decisión pendiente' : 'decisiones pendientes'}</p>
-        <div><button className="button primary" onClick={() => void openMission(item.id)}>Revisar misión</button>
-          <button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
-      </article>)}
+      <h2 className="nx-attention-section-title">Pendientes · {attentionCount} · bloqueos primero</h2>
+      <div className="nx-attention-grid">{pending.flatMap(item => {
+        const detail = attentionDetails[item.id]
+        if (detail?.block) return [<article className="nx-attention-card" key={item.id}>
+          <span className="nx-attention-kind">Bloqueo</span><h2>{missionTitle(item.goal)}</h2><p>{detail.block.message}</p>
+          <small className="nx-attention-meta">Misión bloqueada · Requiere revisión</small>
+          <div><button className="button primary" disabled={busy} onClick={() => void perform(async () => {
+            const next = await post<Mission>('missions/' + item.id + '/retry', {})
+            setAttentionDetails(current => ({ ...current, [item.id]: next }))
+            setItems(current => current.map(value => value.id === item.id ? { ...value, state: next.state, blocked: !!next.block } : value))
+          })}>Reanudar</button><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
+        </article>]
+        const decisions = detail?.decisions.filter(decision => !decision.choice) ?? []
+        if (!decisions.length) return [<article className="nx-attention-card" key={item.id} role="status">
+          <span className="nx-attention-kind">Decisión</span><h2>{missionTitle(item.goal)}</h2><p>Abriendo los detalles de la decisión…</p>
+          <div><button className="button primary" onClick={() => void openMission(item.id)}>Revisar misión</button><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
+        </article>]
+        return decisions.map(decision => {
+          const node = detail?.plan.at(-1)?.nodes.find(value => value.id === decision.stepId)
+          const goal = item.goal.toLocaleLowerCase('es')
+          const kind = goal.includes('bloqueo') ? 'Bloqueo' : goal.includes('aprueba') ? 'Aprobación' : 'Decisión'
+          return <article className="nx-attention-card" key={decision.id}>
+            <span className={'nx-attention-kind is-' + kind.toLocaleLowerCase('es')}>{kind}</span><h2>{decision.question?.trim() || decision.actionSummary?.trim() || detail?.chat.find(message => message.role === 'user')?.text || item.goal}</h2>
+            <p>{node?.instruction ?? 'Nexo espera una decisión para continuar.'}</p>
+            <small className="nx-attention-meta">{node ? `Paso · ${node.title} · ` : ''}Misión · {missionTitle(item.goal)}</small>
+            <div><button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button>
+              <button className="button secondary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'reject')}>Rechazar</button></div>
+          </article>
+        })
+      })}</div>
+      <h2 className="nx-attention-section-title">Respondidas · {Object.values(attentionDetails).reduce((sum, value) => sum + value.decisions.filter(decision => !!decision.choice).length, 0)}</h2>
       {!pending.length && !agenda.pendingEmail.length && <p className="nx-empty">No hay nada esperando tu atención.</p>}
     </div>}
   </AppShell>

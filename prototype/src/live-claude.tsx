@@ -8,8 +8,9 @@ export type ClaudeStatus = {
 }
 const states = { disconnected: 'Desconectado', connecting: 'Conectando', connected: 'Conectado', expired: 'Caducado', quota_exhausted: 'Cuota agotada' }
 
-export function LiveClaude({ status, setStatus, post }: {
+export function LiveClaude({ status, setStatus, post, compact = false }: {
   status: ClaudeStatus; setStatus(status: ClaudeStatus): void; post<T>(path: string, data: unknown): Promise<T>;
+  compact?: boolean;
 }) {
   const [busy, setBusy] = useState(false)
   const [submitted, setSubmitted] = useState('')
@@ -35,9 +36,7 @@ export function LiveClaude({ status, setStatus, post }: {
     setSubmitted(attempt)
     void perform(async () => { await post('claude/code', { attempt, code }) })
   }
-  return <section className="surface stack">
-    <div className="card-top"><h2>Cuenta de Claude</h2><span className="badge" role="status">{states[status.state]}</span></div>
-    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini 2.5 Flash es el modelo predeterminado mientras no haya una cuenta conectada.</p>
+  const controls = <>
     {error && <p role="alert">{error}</p>}
     {!status.available && <p>{status.restricted ? 'Claude requiere acceso de propietario.' : 'El worker oficial de Claude no está habilitado en esta instalación.'}</p>}
     {status.available && !status.canSubmit && <p>Vista previa: puedes generar el enlace oficial, pero no se aceptan códigos reales.</p>}
@@ -53,5 +52,10 @@ export function LiveClaude({ status, setStatus, post }: {
     {connecting && submitted === status.attempt && <p role="status">Código entregado o pendiente de confirmación. Si no se conecta, inicia un nuevo intento.</p>}
     {status.available && status.state !== 'disconnected' && <button className="button secondary" disabled={busy}
       onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/disconnect', {})))}>{connecting ? 'Cancelar intento' : 'Desconectar Claude'}</button>}
+  </>
+  return compact ? <div className="nx-claude-actions">{controls}</div> : <section className="surface stack">
+    <div className="card-top"><h2>Cuenta de Claude</h2><span className="badge" role="status">{states[status.state]}</span></div>
+    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini 2.5 Flash es el modelo predeterminado mientras no haya una cuenta conectada.</p>
+    {controls}
   </section>
 }
