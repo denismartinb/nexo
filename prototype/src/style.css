@@ -899,7 +899,7 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
 .nx-mission-card > button { width: 100%; min-height: 96px; display: grid; grid-template-columns: 1fr auto; gap: 7px; padding: 13px; border: 0; background: transparent; color: inherit; text-align: left; }
 .nx-mission-card > button[aria-current="page"] { background: var(--color-subtle); }
 .nx-mission-card .eyebrow { grid-column: 1 / -1; }
-.nx-mission-card > button > strong { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font: 600 14px/1.25 var(--font-display); }
+.nx-mission-card > button > strong { align-self: start; max-height: 2.5em; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font: 600 14px/1.25 var(--font-display); }
 .nx-status-pill { justify-self: end; align-self: start; padding: 5px 8px; border-radius: 99px; background: var(--color-subtle); color: var(--color-ink-2); font-size: 10px; font-weight: 650; white-space: nowrap; }
 .nx-status-pill.is-active, .nx-status-pill.is-done { background: #dcefe4; color: #226b4b; }
 .nx-status-pill.is-waiting { background: var(--color-amber-bg); color: var(--color-amber-ink); }
@@ -918,8 +918,8 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
 .nx-agenda > a { min-height: 44px; }
 .nx-home-stats a.is-amber { background: var(--color-amber-bg); }
 .nx-home-stats a.is-amber span, .nx-home-stats a.is-amber strong { color: var(--color-amber-ink); }
-.nx-extra-controls { display: none; }
-.nx-more-mobile { display: none; }
+.nx-extra-controls { display: grid; gap: 4px; }
+.nx-more-mobile { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: transparent; color: var(--color-muted); font-size: 12px; white-space: nowrap; }
 .nx-home { max-width: 1440px; grid-template-columns: minmax(0,1fr) 300px; gap: 34px; }
 .nx-home-main { gap: 18px; }
 .nx-setup-banner { grid-template-columns: 50px minmax(0,1fr) auto; align-items: center; gap: 14px; }

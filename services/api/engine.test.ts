@@ -676,3 +676,16 @@ test('conserva el modelo elegido durante los pasos y las respuestas de una misi�
   assert.ok(calls.includes('reply'))
   await assert.rejects(engine.create('chosen-model-mission', { goal: 'Resumen', model: 'gemini-2.5-flash' }), { status: 409 })
 })
+
+test('el navegador fuera de la lista permitida bloquea la misión con un motivo claro', async () => {
+  const { store, model, clock } = fixture()
+  const engine = new Engine(store, model, clock, async () => { throw new Problem(403, 'El operador no completó la acción.') })
+  const { id } = await engine.create('browser-denied-test', { goal: 'Resume la portada', browserUrl: 'https://www.movistar.es/' })
+  await engine.tick()
+  const blocked = (await store.read(id))!
+  assert.equal(blocked.state, 'waiting')
+  assert.equal(blocked.block?.kind, 'access')
+  assert.match(blocked.block!.message, /lista de sitios autorizados/)
+  assert.equal(blocked.steps.browser?.error, blocked.block!.message)
+  assert.equal(blocked.nextRunAt, null)
+})

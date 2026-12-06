@@ -104,7 +104,10 @@ async function schedule(m: Mission) {
     return
   }
   try { await missionTasks.enqueue(m) }
-  catch { console.warn(JSON.stringify({ event: 'mission.enqueue_failed' })) }
+  catch (error) {
+    const status = error instanceof Error && 'status' in error ? error.status : undefined
+    console.warn(JSON.stringify({ event: 'mission.enqueue_failed', status: typeof status === 'number' ? status : null }))
+  }
 }
 let localAutomationProcess: ((job: TriggerJob) => Promise<void>) | undefined
 const localTriggers = {

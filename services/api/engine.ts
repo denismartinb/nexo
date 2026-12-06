@@ -225,6 +225,14 @@ export class Engine {
         halt(m, { kind: 'access', message: reason, ...stepId })
         return
       }
+      if (node?.tool === 'browser' && error instanceof Problem && (status === 401 || status === 403)) {
+        const message = status === 403
+          ? 'El navegador no puede abrir esta web porque no está en la lista de sitios autorizados.'
+          : 'El operador de navegador rechazó la identidad del servicio.'
+        if (step) step.error = message
+        halt(m, { kind: 'access', message, ...stepId })
+        return
+      }
       if (claude && (status === 409 || status === 429)) {
         halt(m, { kind: status === 429 ? 'quota' : 'access', message: node?.tool === 'workspace' && status === 429 && error instanceof Problem ? error.message : reason, ...stepId })
         return
