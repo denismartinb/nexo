@@ -1,6 +1,13 @@
 type PendingItem = { pending?: number | null }
 export type AttentionCardKind = 'Bloqueo' | 'Decisión' | 'Aprobación'
 
+export function missionAttention(mission: { state: string; decisions: { choice?: string }[]; block?: unknown }) {
+  const blocked = !!mission.block
+  const pending = ['waiting', 'running'].includes(mission.state)
+    ? mission.decisions.filter(decision => !decision.choice).length + Number(blocked) : 0
+  return { pending, blocked }
+}
+
 export function sumAttentionCount(items: readonly PendingItem[], extra = 0) {
   const itemCount = items.reduce((total, item) =>
     total + (typeof item.pending === 'number' && Number.isFinite(item.pending) ? Math.max(0, item.pending) : 0), 0)
