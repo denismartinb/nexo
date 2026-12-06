@@ -40,7 +40,7 @@ numérica, no texto de credenciales ni `latest` (salvo donde el código lo lee).
 | `NEXO_VAPID_PUBLIC_KEY`, `NEXO_VAPID_PRIVATE_KEY`, `NEXO_VAPID_SUBJECT` | Ambos | `nexo-agente-vapid-public:<versión>`, `nexo-agente-vapid-private:<versión>`, `mailto:<buzón-operativo-confirmado>`; mismo par en ambas revisiones |
 | `NEXO_EMAIL_SECRET` | Ambos, para captura y barrido | `projects/mov-dev19/secrets/nexo-agente-email-sender` (nombre de recurso; el código lee su versión `latest`) |
 | `NEXO_OAUTH_STATE_SECRET` | Web | `nexo-agente-oauth-state:1`; omitir alias legacy `NEXO_CONNECTOR_STATE_SECRET` |
-| `NEXO_GOOGLE_OAUTH_CLIENT_ID`, `NEXO_GOOGLE_OAUTH_CLIENT_SECRET` | Ambos (callbacks refresca tokens para repaso/herramientas) | `nexo-agente-google-oauth-client-id:1`, `nexo-agente-google-oauth-client-secret:1`; esperar la corrección de redirects del titular |
+| `NEXO_GOOGLE_OAUTH_CLIENT_ID`, `NEXO_GOOGLE_OAUTH_CLIENT_SECRET` | Ambos (callbacks refresca tokens para repaso/herramientas) | `nexo-agente-google-oauth-client-id:1`, `nexo-agente-google-oauth-client-secret:1`; activar solo con las SA dedicadas y el IAM por contenedor listos |
 | `NEXO_GOOGLE_OAUTH_REDIRECT_URI` | Ninguno | No fijar uno común: la API deriva uno por proveedor desde `NEXO_NOTIFICATION_ORIGIN`. |
 | `NEXO_SLACK_OAUTH_CLIENT_ID`, `NEXO_SLACK_OAUTH_CLIENT_SECRET`, `NEXO_SLACK_OAUTH_REDIRECT_URI` | Ambos cuando haya app | `nexo-agente-slack-oauth-client-id:<versión>`, `nexo-agente-slack-oauth-client-secret:<versión>`, `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/slack/callback` |
 | `NEXO_APPROVAL_HMAC_KEY` (F5) | Ambos | `nexo-agente-approvals-hmac:<misma-versión>` |
@@ -83,7 +83,11 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
   en el tema del agente si existe un adaptador aprobado.
 - `roles/secretmanager.secretAccessor` por secreto y consumidor, según la
   tabla. Antes de habilitar OAuth, el titular crea un contenedor vacío
-  **por UID IAP autenticado (`sub`, no correo) y proveedor autorizado**.
+  **por UID IAP autenticado (`sub`, no correo) y proveedor enumerado por F5**.
+  F5 intenta borrar los cuatro cuando OAuth está configurado, aunque no
+  haya registro en Firestore, y solo tolera 404. Aprovisionar los cuatro
+  contenedores para cada UID del piloto, también el de Slack vacío (esto no
+  activa Slack); un 403 de Secret Manager bloquea el borrado de cuenta.
   Nombre `nexo-agente-conn-<primeros 16 hex de SHA-256 sobre UID UTF-8>-<proveedor>`;
   sufijos exactos `gmail`, `google-calendar`, `google-drive`, `slack`.
   Crear con `gcloud secrets create "$ID" --project=mov-dev19
@@ -92,13 +96,17 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
   contenedor**, conceder a ambas SA `roles/secretmanager.secretAccessor`;
   a web `roles/secretmanager.secretVersionManager` (alta, listado y
   destrucción); a callbacks `roles/secretmanager.secretVersionAdder` para
-  renovación. El runtime nunca llama a `secrets.create` ni
-  `secrets.delete`; no conceder esos permisos ni Secret Manager Admin
-  a nivel de proyecto. Desconectar revoca el token según el proveedor y
-  destruye las versiones de todas las páginas, conservando contenedor e
-  IAM para reconectar. Coordinar con F5 el borrado de cuenta: retirar los
-  contenedores vacíos o sus bindings desde Infra cuando corresponda, no
-  desde la API.
+  renovación. Para el borrado de cuenta, el titular define una vez el rol
+  personalizado con solo `secretmanager.secrets.delete`:
+  `gcloud iam roles create nexoAgenteConnectorSecretDeleter --project=mov-dev19
+  --title="Borrado de contenedor OAuth Nexo Agente" --permissions=secretmanager.secrets.delete --stage=GA`.
+  Vincularlo **solo en cada secreto**, **solo a la SA web**, con
+  `bash infra/f2-nexo-agente.sh --grant-connector-erase "$ID"`. No vincular
+  el rol en el proyecto ni conceder `secrets.create` o Secret Manager Admin
+  a las SA de ejecución. Desconectar un proveedor destruye sus versiones y
+  conserva contenedor e IAM; el borrado de cuenta de F5 elimina el
+  contenedor completo. Si el titular vuelve a autorizar el alta tras borrar
+  su cuenta, Infra debe reprovisionar contenedores y bindings antes de conectar.
 
 ## Navegador: KMS, bucket, STS y red
 
@@ -238,13 +246,13 @@ correo, memorias y repaso; `/internal/routines/sweep` no los barre.
   | `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/google_calendar/callback` | `calendar.readonly calendar.events` |
   | `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/google_drive/callback` | `drive.readonly drive.file` |
 
-  Del alta comunicada por el titular, solo coincide el redirect Gmail;
-  registrar `google_calendar` y `google_drive` en lugar de `calendar` y
-  `drive`. La aplicación solicita los scopes explícitos de la tabla, no
-  solo `gmail.modify calendar drive.file`. Añadirlos al consentimiento,
-  junto con usuarios de prueba/verificación cuando corresponda. No usar un
-  override común para intentar salvar la discrepancia. Gmail Pub/Sub y
-  Calendar Channels reales todavía no se dan de alta automáticamente.
+  El titular confirmó los redirects corregidos y los scopes de la tabla.
+  Para activar, verificar primero por revisión que web y callbacks ejecutan
+  con las SA dedicadas de esta guía, no con la identidad compartida
+  `nexo-api@`. Preparar el IAM por secreto y el borrado de cuenta; entonces
+  el dueño del despliegue puede inyectar las referencias versionadas de la
+  tabla. No usar un override común de redirect. Gmail Pub/Sub y Calendar
+  Channels reales todavía no se dan de alta automáticamente.
 - **Slack pendiente del titular**: crear app e instalarla en el workspace
   autorizado; registrar
   `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/slack/callback`
