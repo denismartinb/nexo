@@ -91,6 +91,47 @@ test('AnthropicVertex usa global por defecto y limita el esfuerzo en JSON', asyn
   assert.deepEqual(request!.data.output_config, { effort: 'low' })
 })
 
+test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium', async () => {
+  let request: { url: string; data: Record<string, any> } | undefined
+  const auth = {
+    getClient: async () => ({
+      request: async (options: { url: string; data: Record<string, any> }) => {
+        request = options
+        return {
+          data: {
+            content: [{ type: 'text', text: 'Resultado del análisis' }],
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 321, output_tokens: 54 },
+          },
+        }
+      },
+    }),
+  } as any
+  const model = new AnthropicVertex({ project: 'test', model: 'claude-opus-5-5', auth })
+  const logs: string[] = []
+  const originalLog = console.log
+  console.log = ((...args: unknown[]) => { logs.push(String(args[0])) }) as typeof console.log
+  try {
+    await model.run('Objetivo', {
+      id: 'analisis', title: 'Análisis', instruction: 'Analiza', tool: 'research', dependsOn: [], risks: [],
+    }, [], undefined, { missionId: 'mission-1' })
+  } finally {
+    console.log = originalLog
+  }
+  assert.equal(request!.data.max_tokens, 5000)
+  assert.deepEqual(request!.data.output_config, { effort: 'medium' })
+  const log = JSON.parse(logs[0]!)
+  assert.equal(log.event, 'anthropic_vertex.model_call')
+  assert.equal(log.model, 'claude-opus-5-5')
+  assert.equal(log.kind, 'step')
+  assert.equal(log.mission_id, 'mission-1')
+  assert.equal(typeof log.latency_ms, 'number')
+  assert.equal(log.stop_reason, 'end_turn')
+  assert.equal(log.input_tokens, 321)
+  assert.equal(log.output_tokens, 54)
+  assert.equal(log.effort, 'medium')
+})
+
 test('genera un borrador interactivo por bloques completos sin interpretar el código del modelo', () => {
   const drafts: string[] = []
   const visible: string[] = []

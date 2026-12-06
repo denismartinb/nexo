@@ -26,6 +26,7 @@ import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 import { ModelCatalog, vertexModels } from './model-catalog.ts'
 import { modelCatalogRoute } from './models-route.ts'
 import { ScriptedModel } from './scripted-model.ts'
+import { startInProcessMissionTick } from './local-scheduler.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const storeMode = process.env.NEXO_STORE ?? 'firestore'
@@ -118,6 +119,7 @@ const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedM
 } }, memoryMode ? localTriggers : new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 if (memoryMode) {
   localAutomationProcess = job => automations.process(job)
+  startInProcessMissionTick(() => engine.tick())
   const scheduler = setInterval(() => {
     void automations.sweep().catch(() => console.warn(JSON.stringify({ event: 'automation.local_scheduler_failed' })))
   }, 1000)

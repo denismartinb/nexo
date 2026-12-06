@@ -8,7 +8,9 @@ import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
-import { ModelFormatError, VertexQuotaError, type Model } from './model.ts'
+import {
+  modelResponseDiagnostic, ModelFormatError, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
+} from './model.ts'
 
 const revision = z.object({
   reason: z.string().trim().min(1).max(500),
@@ -163,6 +165,23 @@ export class Engine {
         : claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
       const step = node && m.steps[node.id]
       const stepId = node ? { stepId: node.id } : {}
+      const retryDetail = (eventType: 'plan.retrying' | 'step.retrying') => {
+        const diagnostic = modelResponseDiagnostic(error) ?? model.lastResponseDiagnostic?.()
+        const errorClass = error instanceof Error ? error.constructor.name : typeof error
+        const errorMessage = sanitizeModelDiagnosticText(reason).slice(0, 200)
+        const textPreview = sanitizeModelDiagnosticText(diagnostic?.text_preview ?? '').slice(0, 200)
+        console.warn(JSON.stringify({
+          event: eventType,
+          mission_id: m.id,
+          ...(node ? { step_id: node.id } : {}),
+          error_class: errorClass,
+          error_message: errorMessage,
+          stop_reason: diagnostic?.stop_reason ?? null,
+          text_preview: textPreview,
+        }))
+        return `${node ? `step_id=${node.id} · ` : ''}error_class=${errorClass} · error_message=${errorMessage} · ` +
+          `stop_reason=${diagnostic?.stop_reason ?? 'unknown'} · text_preview=${textPreview}`
+      }
       if (step) step.error = reason
       if (error instanceof ProjectProblem && status === 403) {
         halt(m, { kind: 'access', message: reason, ...stepId })
@@ -193,7 +212,7 @@ export class Engine {
           delete m.projectPreview
           this.publish(m, latest(m)!.nodes, 'Corregir React tras la prueba del navegador: ' + reason)
         }
-        event(m, 'step.retrying', node!.id)
+        event(m, 'step.retrying', retryDetail('step.retrying'))
         return
       }
       const count = m.recoveries ?? 0
@@ -213,15 +232,9 @@ export class Engine {
           } : item)
           this.publish(m, checkedPlan(revised), 'Enfoque alternativo para «' + node.title + '»: ' + reason)
         }
-        event(m, 'step.retrying', node.id)
+        event(m, 'step.retrying', retryDetail('step.retrying'))
       } else {
-        const diagnostic = model.lastResponseDiagnostic?.()
-        if (diagnostic) {
-          const detail = `${reason} · stop_reason=${diagnostic.stop_reason ?? 'unknown'} · text=${diagnostic.text_preview}`
-          event(m, 'plan.retrying', detail)
-          console.warn(JSON.stringify({ event: 'plan.retrying', mission_id: m.id, stop_reason: diagnostic.stop_reason ?? null,
-            text_preview: diagnostic.text_preview }))
-        } else event(m, 'plan.retrying', reason)
+        event(m, 'plan.retrying', retryDetail('plan.retrying'))
       }
     }
     delete m.retrying
@@ -241,7 +254,10 @@ export class Engine {
           ...(publishPrivate ? [{ id: 'private-release', title: 'Activar el despliegue privado',
             instruction: 'Con aprobación del titular, activa una versión privada y vuelve a probar el HTML almacenado.',
             tool: 'project-release', dependsOn: ['preview'], risks: ['publication'] }] : []),
-        ]) : checkedPlan(await model.plan(m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : '')))
+        ]) : checkedPlan(await model.plan(
+          m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
+          { missionId: m.id, kind: 'plan' },
+        ))
         if (!project && nodes.some(node => ['browser', 'workspace', 'project-preview', 'project-release'].includes(node.tool))) {
           throw new Error('La herramienta requiere una solicitud explícita.')
         }
@@ -275,7 +291,7 @@ export class Engine {
         try {
           if (node.tool === 'workspace') code = this.selectCodeModel?.(m)
           if (node.tool === 'expand') {
-            const { reason, node: extra } = revision.parse(await model.expand(m.goal, safeNode, inputs))
+            const { reason, node: extra } = revision.parse(await model.expand(m.goal, safeNode, inputs, { missionId: m.id, kind: 'plan' }))
             const extraId = 'step-' + randomUUID()
             const nodes = latest(m)!.nodes.map(n => n.dependsOn.includes(node.id) ? { ...n, dependsOn: [...n.dependsOn, extraId] } : n)
             this.publish(m, checkedPlan([...nodes, { ...extra, id: extraId, dependsOn: [node.id] }]), reason)
@@ -294,7 +310,10 @@ export class Engine {
                       ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
                         d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
                         : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
-                      : await model.run(m.goal, safeNode, inputs, progress(node.id))
+                      : await model.run(m.goal, safeNode, inputs, progress(node.id), {
+                        missionId: m.id,
+                        kind: node.tool === 'review' ? 'review' : 'step',
+                      })
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
             if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
@@ -314,7 +333,7 @@ export class Engine {
             !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
             : result ? z.object({ ok: z.boolean(), reason: z.string().trim().min(1).max(400) }).parse(
-            await model.verify(m.goal, result),
+            await model.verify(m.goal, result, { missionId: m.id, kind: 'review' }),
           ) : { ok: false, reason: 'El plan no produjo un entregable.' }
           if (verdict.ok) {
             m.verifiedVersion = plan.version
@@ -424,7 +443,7 @@ export class Engine {
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
     const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
-    const response = await this.selectModel(m).reply(m.goal, question, context)
+    const response = await this.selectModel(m).reply(m.goal, question, context, { missionId: id, kind: 'step' })
     if (Buffer.byteLength(response) > 28_000) throw new OutputLimit()
     return this.store.change(id, current => {
       if (!current || current.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')

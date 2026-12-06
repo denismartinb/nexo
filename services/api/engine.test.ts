@@ -4,7 +4,7 @@ import { Engine } from './engine.ts'
 import { checkedPlan, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
-import { completeVertexText, normalizeModelPlan, VertexQuotaError } from './model.ts'
+import { completeVertexText, ModelFormatError, normalizeModelPlan, VertexQuotaError } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
@@ -49,6 +49,67 @@ test('Vertex quota errors retry with backoff and a visible quota message', async
   assert.equal(mission.retrying?.at - clock(), 30_000)
   assert.equal(mission.events.at(-1)?.type, 'plan.retrying')
   assert.match(mission.events.at(-1)?.detail ?? '', /Cuota de Vertex agotada/)
+})
+
+test('step.retrying incluye diagnóstico redactado y clase/mensaje del error', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  model.run = async () => { throw new ModelFormatError('El modelo no devolvió JSON válido.') }
+  model.lastResponseDiagnostic = () => ({
+    stop_reason: 'max_tokens',
+    text_preview: 'Bearer hidden-value token=private-value',
+  })
+  const warnings: string[] = []
+  const originalWarn = console.warn
+  console.warn = ((...args: unknown[]) => { warnings.push(String(args[0])) }) as typeof console.warn
+  try {
+    const engine = new Engine(store, model, clock)
+    const { id } = await engine.create('step-diagnostic', { goal: 'Brief sobre IA' })
+    await engine.work(id)
+    await engine.work(id)
+    const mission = (await store.read(id))!
+    const retry = mission.events.find(event => event.type === 'step.retrying')
+    assert.match(retry?.detail ?? '', /error_class=ModelFormatError/)
+    assert.match(retry?.detail ?? '', /error_message=El modelo no devolvió JSON válido\./)
+    assert.match(retry?.detail ?? '', /stop_reason=max_tokens/)
+    assert.match(retry?.detail ?? '', /Bearer \[REDACTED\]/)
+    assert.doesNotMatch(retry?.detail ?? '', /hidden-value|private-value/)
+    const log = JSON.parse(warnings[0]!)
+    assert.equal(log.event, 'step.retrying')
+    assert.equal(log.mission_id, id)
+    assert.equal(log.step_id, 'one')
+    assert.equal(log.error_class, 'ModelFormatError')
+    assert.equal(log.stop_reason, 'max_tokens')
+    assert.match(log.text_preview, /Bearer \[REDACTED\]/)
+  } finally {
+    console.warn = originalWarn
+  }
+})
+
+test('step.retrying conserva el mensaje visible de VertexQuotaError', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  model.run = async () => { throw new VertexQuotaError() }
+  const warnings: string[] = []
+  const originalWarn = console.warn
+  console.warn = ((...args: unknown[]) => { warnings.push(String(args[0])) }) as typeof console.warn
+  try {
+    const engine = new Engine(store, model, clock)
+    const { id } = await engine.create('step-quota-retry', { goal: 'Brief sobre IA' })
+    await engine.work(id)
+    await engine.work(id)
+    const mission = (await store.read(id))!
+    const message = 'Cuota de Vertex agotada para este modelo; reintentando…'
+    assert.equal(mission.retrying?.message, message)
+    assert.equal(mission.steps.one?.error, message)
+    assert.match(mission.events.find(event => event.type === 'step.retrying')?.detail ?? '', /error_class=VertexQuotaError/)
+    assert.match(mission.events.find(event => event.type === 'step.retrying')?.detail ?? '', /error_message=Cuota de Vertex agotada para este modelo; reintentando…/)
+    const log = JSON.parse(warnings[0]!)
+    assert.equal(log.error_class, 'VertexQuotaError')
+    assert.equal(log.error_message, message)
+  } finally {
+    console.warn = originalWarn
+  }
 })
 
 test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {
@@ -288,6 +349,10 @@ test('Claude conserva el contexto íntegro, replantea y conserva los pasos termi
   assert.equal(replanned.state, 'running')
   assert.equal(replanned.steps.final.error, 'Claude superó el tiempo de respuesta.')
   assert.equal(replanned.steps.one.state, 'done')
+  const retryEvent = replanned.events.find(event => event.type === 'step.retrying')
+  assert.match(retryEvent?.detail ?? '', /error_class=Problem/)
+  assert.match(retryEvent?.detail ?? '', /error_message=Claude superó el tiempo de respuesta\./)
+  assert.doesNotMatch(retryEvent?.detail ?? '', /detalle del proveedor que no debe persistirse/)
   assert.deepEqual(inputsSeen, [1600, 1600])
   for (let i = 0; i < 5; i++) { advance(120_000); await engine.tick() }
   const blocked = (await store.read(id))!
