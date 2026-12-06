@@ -18,7 +18,7 @@ async function tolerateMissing<T>(operation: Promise<T>) {
 }
 
 export async function eraseBrowserProfile(uid: string, bucket: string, ring: string,
-  kmsAuth: Pick<GoogleAuth, 'request'> = auth, objects: Pick<GcsSiteObjects, 'eraseObject'> = new GcsSiteObjects(bucket)) {
+  kmsAuth: Pick<GoogleAuth, 'request'> = auth, objects: Pick<GcsSiteObjects, 'eraseObject' | 'erasePrefix'> = new GcsSiteObjects(bucket)) {
   const digest = quotaKey(uid)
   const versions = ring + '/cryptoKeys/browser-' + digest + '/cryptoKeyVersions'
   try {
@@ -38,7 +38,9 @@ export async function eraseBrowserProfile(uid: string, bucket: string, ring: str
         await tolerateMissing(kmsAuth.request({ url: kms + version.name + ':destroy', method: 'POST', data: {}, timeout: 8000, retry: false }))
       }
     } while (token)
-    await objects.eraseObject('users/' + digest + '/browser/profile-v1.enc')
+    const prefix = 'users/' + digest + '/browser/'
+    await objects.eraseObject(prefix + 'profile-v1.enc')
+    await tolerateMissing(objects.erasePrefix(prefix + 'frames/'))
   } catch {
     throw new Problem(503, 'No se pudo eliminar el perfil del navegador. Vuelve a intentarlo.')
   }
