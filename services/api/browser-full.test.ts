@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import WebSocket from 'ws'
 import { createApp } from './app.ts'
 import { signBrowserDelegation } from './browser-delegation.ts'
+import { BrowserWaiting, operateFull, type FullBrowserView } from './browser.ts'
 import { loadConfig } from './config.ts'
 import { registerBrowserSocket } from './routes/browser.ts'
 
@@ -14,6 +15,18 @@ async function start(server: Server) {
   await once(server, 'listening')
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port
 }
+
+test('el operador interpreta las referencias numéricas del modelo al rellenar un formulario', async () => {
+  const view = { phase: 'agent', revision: 2, tree: 'textbox Nombre [ref=37]' } as FullBrowserView
+  const actions: unknown[] = []
+  const worker = { async operation(_id: string, endpoint: string, action: unknown) {
+    if (endpoint === 'agent') actions.push(action)
+    return view
+  } }
+  await assert.rejects(operateFull(worker, { async prompt() { return '{"kind":"type","ref":"37","text":"Alba Ejemplo"}' } },
+    'mission', 'owner', 'https://example.org/', 'Rellena el nombre'), BrowserWaiting)
+  assert.deepEqual(actions, [{ kind: 'type', ref: 37, text: 'Alba Ejemplo', revision: 2 }])
+})
 
 test('las rutas de misión y el visor autorizan solo entradas manuales y registran antes de ejecutar', async t => {
   let phase = 'manual', revision = 1

@@ -120,17 +120,18 @@ const fullView = z.object({
 export type FullBrowserView = z.infer<typeof fullView>
 const kind = <T extends string>(value: T) => ({ kind: z.literal(value) })
 const ref = z.number().int().positive()
+const modelRef = z.union([ref, z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(ref)])
 const key = z.string().min(1).max(15)
 const address = z.url({ protocol: /^https$/ }).max(4096)
 const delta = z.number().int().min(-1800).max(1800)
 const fullAgentAction = z.discriminatedUnion('kind', [
   z.object({ ...kind('navigate'), url: address }), z.object(kind('snapshot')), z.object(kind('download')),
-  z.object({ ...kind('click'), ref: z.coerce.number().int().positive() }), z.object({ ...kind('type'), ref, text: z.string().min(1).max(1000) }),
-  z.object({ ...kind('press'), key }), z.object({ ...kind('select'), ref, value: z.string().min(1).max(250) }),
+  z.object({ ...kind('click'), ref: modelRef }), z.object({ ...kind('type'), ref: modelRef, text: z.string().min(1).max(1000) }),
+  z.object({ ...kind('press'), key }), z.object({ ...kind('select'), ref: modelRef, value: z.string().min(1).max(250) }),
   z.object({ ...kind('scroll'), delta }), z.object({ ...kind('wait'), text: z.string().min(1).max(200).optional(),
     ms: z.number().int().min(0).max(2500).optional() }),
   z.object({ ...kind('tabs'), operation: z.enum(['list', 'new', 'switch', 'close']), url: address.optional(), tab: z.uuid().optional() }),
-  z.object({ ...kind('upload'), ref, path: z.string().min(1).max(300) }),
+  z.object({ ...kind('upload'), ref: modelRef, path: z.string().min(1).max(300) }),
   z.object({ ...kind('request_user'), reason: z.string().min(1).max(250) }),
   z.object({ ...kind('close'), summary: z.string().min(1).max(1200) }),
 ])
