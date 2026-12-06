@@ -1,4 +1,4 @@
-.day { padding:var(--br-home-day-pad); display:grid; gap:var(--br-14); }
+.day { padding:var(--br-home-day-pad); display:grid; grid-template-columns:minmax(0,1fr); gap:var(--br-14); }
 .day>header { display:flex; align-items:center; justify-content:space-between; gap:var(--br-14); }
 .day h2 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-day-title); font-weight:600; letter-spacing:var(--br-title-track); }
 .filters { display:flex; flex-wrap:wrap; gap:var(--br-6); }
@@ -10,6 +10,7 @@
 .card:hover { transform:translateY(calc(-1 * var(--br-6))); box-shadow:var(--nx-shadow-card-hover); }
 @media (min-width:768px) {
   .day>header h2 { margin-right:auto; }
+  .day>header>.createRoutine { min-height:var(--br-36); font-size:var(--br-13); }
   .day .card h3 { font-size:var(--br-24); line-height:1.05; }
   .day .ruleLink { min-height:0; }
   .topicCard .observation { margin-top:auto; }

@@ -37,7 +37,7 @@ export function DaySection({ missions, rules, open, openRoutine, createRoutine, 
         <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>}
     </article>
   }
-  const addRoutine = createRoutine && <button className="button secondary" onClick={createRoutine}>Crear rutina</button>
+  const addRoutine = createRoutine && <button className={`button secondary ${s.createRoutine}`} onClick={createRoutine}>Crear rutina</button>
   return <section className={s.day} aria-labelledby="day-title"><header><h2 id="day-title">{copy.day}</h2>
     {addRoutine}<div className={s.filters} aria-label="Filtrar tu día">{copy.filters.map(item => <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>)}</div></header>
     {filter === 'Temas' && <p>Datos y páginas que me pediste vigilar.</p>}

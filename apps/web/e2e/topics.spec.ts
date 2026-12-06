@@ -37,6 +37,19 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
   await expect(page.getByText('Último dato: 14')).toHaveCount(0)
 })
 
+test('el carrusel de Tu día no recorta sus filtros de escritorio', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Móvil muestra grupos en lugar de filtros.')
+  const rules = Array.from({ length: 8 }, (_, id) => ({
+    id: String(id), title: 'Tema ' + id, active: true, nextAt: null,
+    trigger: { kind: 'monitor', format: 'json' }, action: { kind: 'notice', text: 'Observación' },
+  }))
+  await page.route('**/v1/automations', route => route.fulfill({ json: rules }))
+  await page.goto('/')
+  const day = page.getByRole('region', { name: 'Tu día' })
+  await expect(day.getByRole('button', { name: 'Tema 0', exact: true })).toBeVisible()
+  await expect(day.getByRole('button', { name: 'Rutinas', exact: true })).toBeInViewport({ ratio: 1 })
+})
+
 test('cada filtro de Tu día explica qué falta cuando está vacío', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile', 'Móvil muestra grupos en lugar de filtros.')
   await page.route('**/v1/automations', route => route.fulfill({ json: [] }))
