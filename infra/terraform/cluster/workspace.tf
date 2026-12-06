@@ -79,7 +79,7 @@ resource "kubernetes_manifest" "workspace_job_policy" {
       }
       matchConditions = [{
         name       = "nexo-api"
-        expression = "request.userInfo.username in ${jsonencode(local.workspace_api_principals)}"
+        expression = "request.userInfo.username in ${jsonencode(local.workspace_api_principals)}${var.nexo_runner_image == null ? "" : " && !object.metadata.name.startsWith('nexo-f1-')"}"
       }]
       variables = [
         { name = "pod", expression = "object.spec.template.spec" },
@@ -106,7 +106,7 @@ resource "kubernetes_manifest" "workspace_job_policy_binding" {
 }
 
 resource "kubernetes_role_v1" "workspace_api" {
-  count = var.nexo_workspace_image == null ? 0 : 1
+  count = var.nexo_workspace_image == null && var.nexo_runner_image == null ? 0 : 1
   metadata {
     name      = "nexo-workspace-api"
     namespace = kubernetes_namespace_v1.workspace.metadata[0].name
@@ -129,7 +129,7 @@ resource "kubernetes_role_v1" "workspace_api" {
 }
 
 resource "kubernetes_role_binding_v1" "workspace_api" {
-  count = var.nexo_workspace_image == null ? 0 : 1
+  count = var.nexo_workspace_image == null && var.nexo_runner_image == null ? 0 : 1
   metadata {
     name      = "nexo-workspace-api"
     namespace = kubernetes_namespace_v1.workspace.metadata[0].name
@@ -147,5 +147,5 @@ resource "kubernetes_role_binding_v1" "workspace_api" {
       name      = subject.value
     }
   }
-  depends_on = [kubernetes_manifest.workspace_job_policy_binding, kubernetes_network_policy_v1.workspace]
+  depends_on = [kubernetes_manifest.workspace_job_policy_binding, kubernetes_manifest.runner_job_policy_binding, kubernetes_network_policy_v1.workspace]
 }

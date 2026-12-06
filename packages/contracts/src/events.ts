@@ -56,6 +56,42 @@ export type Usage = {
   budgetCents: number
 }
 
+export type MissionQuality = 'rapida' | 'equilibrada' | 'maxima'
+
+export type MissionMessage = {
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  attachments: string[]
+  createdAt: number
+  deliveredAt?: number
+}
+
+export type RunnerMission = MissionSummary & {
+  userId: string
+  goal: string
+  attachments: string[]
+  projectId?: string
+  quality: MissionQuality
+  model: string
+  heartbeatAt: number
+  launchSeq: number
+  eventSeq: number
+  usage: Usage
+  sessionRef?: string
+  plan?: PlanStep[]
+}
+
+export type RunnerLaunch = { userId: string; missionId: string; seq: number }
+
+export type RunnerPolicy = {
+  id: string
+  verb: string
+  target: string
+  risks: Risk[]
+  createdAt: number
+}
+
 type Base = { seq: number; at: number; missionId: string; parentId?: string }
 
 export type MissionEvent = Base & (
@@ -70,10 +106,12 @@ export type MissionEvent = Base & (
   | { type: 'artifact.created' | 'artifact.updated'; artifact: Artifact }
   | { type: 'attention.requested'; item: AttentionItem }
   | { type: 'attention.resolved'; itemId: string; resolution: NonNullable<AttentionItem['resolution']> }
+  | { type: 'attention.reminded'; itemId: string; afterDays: 1 | 3 }
   | { type: 'subagent.started'; subagentId: string; title: string }
   | { type: 'subagent.completed'; subagentId: string; summary: string }
   | { type: 'memory.written'; memoryId: string; text: string }
   | { type: 'usage.updated'; usage: Usage }
+  | { type: 'usage.warning'; scope: 'mission' | 'daily'; costCents: number; budgetCents: number }
   | { type: 'mission.paused'; reason: 'user' | 'budget' | 'no_response' }
   | { type: 'mission.completed'; summary: string; artifactIds: string[] }
   | { type: 'mission.failed'; message: string; retryable: boolean }

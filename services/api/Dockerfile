@@ -6,8 +6,9 @@ COPY apps/web/ ./
 RUN npm run build
 
 FROM node:24-bookworm-slim
-WORKDIR /app
+WORKDIR /app/services/api
 ENV NODE_ENV=production
+COPY --chown=node:node packages/contracts/ /app/packages/contracts/
 COPY --chown=node:node services/api/package.json services/api/package-lock.json ./
 RUN npm ci --omit=dev
 COPY --chown=node:node services/api/*.ts ./
