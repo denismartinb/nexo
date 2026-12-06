@@ -68,14 +68,15 @@
   .mobileCurrent>button { display:flex; align-items:center; justify-content:space-between; gap:var(--br-12); min-height:var(--br-44); text-align:left; padding:var(--br-10) 0; background:none; border:0; border-top:var(--br-separator); }
   .mobileCurrent>button>span { overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; font-size:var(--br-13); }
   .mobileCurrent small { font-size:var(--br-11); color:var(--nx-muted); flex:none; }
-  .mobileRoutine { display:flex; align-items:center; justify-content:space-between; gap:var(--br-12); border-bottom:var(--br-separator); min-height:var(--br-56); }
+  .mobileCurrent>header small { font-size:var(--br-12); }
+  .mobileRoutine { display:flex; align-items:center; justify-content:space-between; gap:var(--br-12); border-bottom:var(--br-separator); padding:var(--br-11) 0; }
   .mobileRoutine>span { font-size:var(--br-14); font-weight:500; }.mobileRoutine small { display:block; font-size:var(--br-12); font-weight:400; color:var(--nx-muted); margin-top:var(--br-2); }
-  .mobileRoutine .switchRow { margin:0; }
+  .mobileRoutine .switchRow { margin:0; min-height:0; }
   .mobileRoutine .switchRow button>span { box-shadow:var(--nx-shadow-knob-mobile); }
   .filters { gap:var(--br-6); }
   .filters button { font-size:var(--br-12); padding:0 var(--br-12); }
   .cards { margin-inline:calc(-1 * var(--br-18)); padding:0; gap:var(--br-10); }
-  .card { flex-basis:var(--br-200); height:auto; min-height:0; border:var(--br-frost-border); border-radius:var(--nx-radius-22); padding:var(--br-14); gap:var(--br-2); box-shadow:var(--nx-shadow-frost-mobile); }
+  .card { box-sizing:content-box; flex-basis:var(--br-200); height:auto; min-height:0; border:var(--br-frost-border); border-radius:var(--nx-radius-22); padding:var(--br-14); gap:var(--br-2); box-shadow:var(--nx-shadow-frost-mobile); }
   .card h3 { font-family:var(--nx-font-ui); font-size:var(--br-14); letter-spacing:normal; line-height:normal; }
   .card .ruleLink,.mobileRoutine .ruleLink { min-height:0; }
   .card .ruleDescription,.card .observation p { font-size:var(--br-12); }

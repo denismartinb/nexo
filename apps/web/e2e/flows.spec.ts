@@ -136,11 +136,13 @@ test('Inicio móvil muestra un encargo terminado y deja acceder a la última rut
   await expect(create).toBeInViewport({ ratio: 1 })
   const routines = page.getByRole('region', { name: 'Rutinas', exact: true })
   await expect(routines.locator(':scope > :first-child').getByRole('switch')).toBeVisible()
+  const nav = page.getByRole('navigation', { name: 'Navegación principal' }).filter({ visible: true })
+  await expect(nav.getByRole('button', { name: /^Chat(?: \d+)?$/ })).toBeVisible()
   const lastRoutine = page.getByRole('switch').last()
   await page.locator('main').evaluate(node => { node.scrollTop = node.scrollHeight })
   await expect(lastRoutine).toBeInViewport({ ratio: 1 })
   expect((await lastRoutine.boundingBox())!.y + (await lastRoutine.boundingBox())!.height)
-    .toBeLessThan((await page.locator('nav[aria-label="Navegación principal"]').filter({ visible: true }).boundingBox())!.y)
+    .toBeLessThan((await nav.boundingBox())!.y)
 })
 
 test('muestra destinatario, asunto y mensaje antes de enviar un aviso', async ({ page }) => {

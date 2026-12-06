@@ -183,7 +183,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
         {selected && !activeMission?.readOnly && <div className={s.chatComposer}>{composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
-    <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
+    <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>Chat{pending ? <span>{pending}</span> : null}</button></nav>
   </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} design={!settings && canvasKind === 'design'}
     title={settings ? copy.settings : canvasKind === 'design' && canvasMission?.designVersion?.title ? 'Cartel · ' + canvasMission.designVersion.title : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
     <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />

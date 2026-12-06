@@ -6,7 +6,9 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
     trigger: { kind: 'monitor', format: 'json' },
     action: { kind: 'notice', text: 'Cambio en las ventas.' },
     observations: [{ at: 1800000000000, value: 12 }, { at: 1800000060000, value: 14 }],
-  }]
+  }, { id: 'web', title: 'Tu web', active: true, nextAt: null,
+    trigger: { kind: 'monitor', format: 'json' }, action: { kind: 'notice', text: 'Visitas recientes.' },
+    observations: [] }]
   await page.route('**/v1/automations', route => route.fulfill({ json: rules }))
   await page.goto('/')
   const mobile = test.info().project.name === 'mobile'
@@ -18,6 +20,8 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
     const card = page.getByRole('article').filter({ has: chart })
     await expect(card).toHaveCSS('width', '200px')
     await expect.poll(async () => (await card.boundingBox())?.x).toBe(0)
+    const second = page.getByRole('article').filter({ has: page.getByRole('button', { name: 'Tu web', exact: true }) })
+    await expect.poll(async () => (await second.boundingBox())?.x).toBe(240)
   } else {
     await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toHaveCSS('height', '70px')
   }

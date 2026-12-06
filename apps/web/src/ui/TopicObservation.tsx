@@ -15,7 +15,7 @@ export function TopicObservation({ observations, html, chart }: { observations?:
   const normalized = series.map(value => value / scale)
   const low = Math.min(...normalized), high = Math.max(...normalized)
   const proportional = chart && low >= 0 && high > 0
-  const chartWidth = chart === 'desktop' ? 210 : chart === 'mobile' ? 170 : 120
+  const chartWidth = chart === 'desktop' ? 210 : chart === 'mobile' ? 200 : 120
   const chartHeight = chart === 'desktop' ? 70 : chart === 'mobile' ? 44 : 40
   const gap = chart === 'desktop' ? 4 : chart === 'mobile' ? 3 : 2
   const barWidth = (chartWidth + (chart ? gap : 0)) / normalized.length
