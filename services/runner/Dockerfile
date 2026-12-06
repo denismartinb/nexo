@@ -11,6 +11,7 @@ USER root
 WORKDIR /opt/nexo
 COPY --from=dependencies /opt/nexo/services/runner/node_modules services/runner/node_modules
 COPY services/runner/ services/runner/
+COPY services/claude-worker/runner-user-id.mjs services/claude-worker/runner-user-id.mjs
 COPY services/projects/runner.ts services/projects/runner.ts
 COPY packages/contracts/src/mission-events.ts packages/contracts/src/mission-events.ts
 COPY apps/web/src/deliverable-contract.ts apps/web/src/deliverable-contract.ts

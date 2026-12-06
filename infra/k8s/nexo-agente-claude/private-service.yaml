@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: nexo-agente-claude
+  name: nexo-agente-claude-private
+  annotations:
+    networking.gke.io/load-balancer-type: Internal
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerIP: 10.20.0.209
+  loadBalancerSourceRanges:
+    - 10.20.0.0/24
+    - 10.23.0.0/24
+  selector:
+    app: nexo-agente-claude-worker
+  ports:
+    - port: 8443
+      targetPort: https

@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { GoogleAuth } from 'google-auth-library'
+import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { emptyUsage } from './budget.ts'
 import { deliveryTools } from './delivery.ts'
 import { FileRunnerObjects, HttpRunnerObjects } from './objects.ts'
@@ -33,7 +34,8 @@ async function main() {
   if (scripted && (local ? process.env.NODE_ENV === 'production' :
     process.env.NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE !== '1' || !/^[a-zA-Z0-9_-]+$/.test(process.env.NEXO_COLLECTION_PREFIX ?? '') ||
     process.env.NEXO_COLLECTION_PREFIX === 'agente_')) throw new Error('Modo guionizado no permitido.')
-  const userId = identifier('USER_ID', local ? 'local' : undefined)
+  const userId = required('USER_ID', local ? 'local' : undefined)
+  if (!isRunnerUserId(userId)) throw new Error('Configuración no válida: USER_ID.')
   const missionId = identifier('MISSION_ID', local ? 'local' : undefined)
   const project = identifier('GOOGLE_CLOUD_PROJECT', 'mov-dev19')
   const budget = Number(process.env.NEXO_RUNNER_BUDGET_CENTS ?? 500)

@@ -8,6 +8,7 @@ import { Session, WorkerError } from './session.mjs'
 import { readModelResult } from './model-result.mjs'
 import { isWorkerCaller, workerCallers } from './callers.mjs'
 import { createMessagesRelay } from './messages.mjs'
+import { isRunnerUserId } from './runner-user-id.mjs'
 
 const cli = process.env.NEXO_CLAUDE_CLI ?? '/opt/nexo/node_modules/.bin/claude'
 const profile = process.env.NEXO_CLAUDE_HOME ?? '/profile'
@@ -19,7 +20,7 @@ const localPreview = process.env.NEXO_LOCAL_PREVIEW === 'true'
 const enableMessagesRelay = process.env.NEXO_ENABLE_MESSAGES_RELAY === '1'
 const ownerUid = process.env.NEXO_CLAUDE_OWNER_UID
 if (!isAbsolute(cli) || !isAbsolute(profile) || (!localPreview && (!audience || !callers.size || !tlsDir)) || (localPreview && allowCodes)) throw Error('Configuración de worker inválida.')
-if (enableMessagesRelay && (localPreview || !/^[\w-]{1,128}$/.test(ownerUid ?? ''))) throw Error('Configuración del relay inválida.')
+if (enableMessagesRelay && (localPreview || !isRunnerUserId(ownerUid))) throw Error('Configuración del relay inválida.')
 
 const verify = new OAuth2Client()
 const session = new Session({ command: cli, profile, allowCodes })

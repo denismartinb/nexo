@@ -3,6 +3,8 @@
 !services/api/
 !services/api/monitor.ts
 !services/api/outbound-policy.ts
+!services/claude-worker/
+!services/claude-worker/runner-user-id.mjs
 !services/runner/
 !services/runner/**
 !services/projects/

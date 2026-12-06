@@ -46,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: legacy
-          image: NEXO_AGENTE_BROWSER_IMAGE_TO_SET
+          image: europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:a08c927d2992dfe74ab99e778995f4f2ad043acb8d883e0609f3bca5a56f446b
           command: ["node", "server.mjs", "--isolated"]
           ports:
             - containerPort: 8443
@@ -92,9 +92,9 @@ metadata:
 spec:
   type: LoadBalancer
   externalTrafficPolicy: Local
-  loadBalancerIP: NEXO_AGENTE_BROWSER_LEGACY_IP_TO_SET
+  loadBalancerIP: 10.20.0.210
   loadBalancerSourceRanges:
-    - NEXO_AGENTE_EGRESS_CIDR_TO_SET
+    - 10.23.0.0/24
   selector:
     app.kubernetes.io/name: nexo-agente-browser-legacy
   ports:
@@ -128,7 +128,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: preview
-          image: NEXO_AGENTE_BROWSER_IMAGE_TO_SET
+          image: europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:a08c927d2992dfe74ab99e778995f4f2ad043acb8d883e0609f3bca5a56f446b
           command: ["node", "project-preview-server.mjs"]
           ports:
             - containerPort: 8080

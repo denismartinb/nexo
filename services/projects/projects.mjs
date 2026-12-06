@@ -11,6 +11,7 @@ export function requireValue(valid, status, message) {
 }
 
 const identifier = /^[A-Za-z0-9_-]{1,128}$/
+export const validUserId = value => typeof value === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value) && value !== '.' && value !== '..'
 const slugPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 const gsUri = /^gs:\/\/([a-z0-9][a-z0-9._-]+)\/([^?#]+)$/
 const maxSize = 50 * 1024 * 1024
@@ -24,7 +25,12 @@ function checkId(value) {
   return value
 }
 
-export function projectKey(uid, id) { return `users/${checkId(uid)}/projects/${checkId(id)}` }
+function userProjects(uid) {
+  requireValue(validUserId(uid), 400, 'Usuario no válido.')
+  return `users/${uid}/projects`
+}
+
+export function projectKey(uid, id) { return userProjects(uid) + '/' + checkId(id) }
 const versionKey = (key, version) => {
   requireValue(Number.isSafeInteger(version) && version > 0, 400, 'Versión no válida.')
   return key + '/versions/' + version
@@ -98,7 +104,7 @@ export class Projects {
   }
 
   async list(uid) {
-    return (await this.db.list('users/' + checkId(uid) + '/projects'))
+    return (await this.db.list(userProjects(uid)))
       .map(({ id, title, latest, updatedAt, public: publication }) => ({ id, title, latest, updatedAt, public: publication }))
       .sort((a, b) => b.updatedAt - a.updatedAt)
   }

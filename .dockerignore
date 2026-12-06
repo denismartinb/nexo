@@ -18,6 +18,8 @@
 !packages/contracts/src/
 !packages/contracts/src/*.ts
 !services/
+!services/claude-worker/
+!services/claude-worker/runner-user-id.mjs
 !services/api/
 !services/api/*.ts
 !services/api/package.json

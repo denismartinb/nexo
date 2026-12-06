@@ -8,6 +8,7 @@ import { runnerPublicMission, runnerSummary, type RunnerService } from '../runne
 import type { F1Mission } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
+import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
@@ -169,7 +170,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   })
 
   if (config.memoryMode || config.env.NEXO_ENTRYPOINT === 'callbacks') {
-    const launchInput = z.object({ userId: segment, missionId: id, seq: z.number().int().positive() }).strict()
+    const launchInput = z.object({ userId: z.string().refine(isRunnerUserId), missionId: id, seq: z.number().int().positive() }).strict()
     const envelope = z.object({ launch: launchInput, payload: z.unknown().optional() }).strict()
     const token = (header: string | undefined) => z.string().regex(/^[a-f0-9]{64}$/).parse(header)
     const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET

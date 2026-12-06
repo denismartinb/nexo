@@ -107,6 +107,24 @@ test('solo el lanzamiento vigente puede registrar versiones y eventos del proyec
   assert.equal((await f.db.get(root)).eventSeq, 2)
 })
 
+test('proyectos y eventos conservan el UID IAP como un único segmento de la clave', async () => {
+  const f = await fixture()
+  const uid = 'accounts.google.com:100000000000000000001'
+  const root = 'users/' + uid + '/missions/m1'
+  await f.db.transaction(tx => tx.set(root, { eventSeq: 0, launchSeq: 1, state: 'running' }))
+  await f.projects.create(uid, { id: 'estudio', title: 'Estudio', missionId: 'm1', launchSeq: 1 })
+  assert.equal((await f.projects.list(uid))[0].id, 'estudio')
+  assert.equal((await f.db.get('users/' + uid + '/projects/estudio')).uid, uid)
+  const events = firestoreProjectEvents(f.db)
+  const item = { id: 'approval', missionId: 'm1' }
+  await events.appendAttention(uid, item)
+  assert.deepEqual(await f.db.get(root + '/attention/approval'), item)
+  for (const invalid of ['', 'owner/path', '.', '..', 'x'.repeat(129)]) {
+    await assert.rejects(f.projects.list(invalid), { status: 400 })
+    await assert.rejects(events.appendAttention(invalid, item), { status: 400 })
+  }
+})
+
 test('RunnerWorkspace receipt imports immutable builds, restores source in another mission and emits real event shapes', async () => {
   const f = await fixture()
   const first = await f.upload('m1', 'build1', '<h1>Uno</h1>')

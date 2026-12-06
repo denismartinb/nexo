@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream'
 import type { RequestHandler } from 'express'
 import { projectApplication } from '../../projects/application.mjs'
+import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { isDeliverableRoute, sharedArtifactsRoute } from '../../runner/artifacts/service.ts'
 import type { Config } from '../config.ts'
 
@@ -11,7 +12,7 @@ export function projectsMiddleware(env: Config['env'], createApplication = proje
     env,
     authenticate: async request => verified.get(request),
     allowedUploadPrefix: ({ uid, missionId, artifactId }) =>
-      /^[\w-]{1,128}$/.test(uid) && /^[\w-]{1,128}$/.test(missionId) && /^[\w-]{1,128}$/.test(artifactId)
+      isRunnerUserId(uid) && /^[\w-]{1,128}$/.test(missionId) && /^[\w-]{1,128}$/.test(artifactId)
         ? `users/${uid}/missions/${missionId}/project-builds/` : undefined,
   })
   return async (req, res, next) => {

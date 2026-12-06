@@ -44,18 +44,19 @@ numérica, no texto de credenciales ni `latest` (salvo donde el código lo lee).
 | `NEXO_GOOGLE_OAUTH_REDIRECT_URI` | Ninguno | No fijar uno común: la API deriva uno por proveedor desde `NEXO_NOTIFICATION_ORIGIN`. |
 | `NEXO_SLACK_OAUTH_CLIENT_ID`, `NEXO_SLACK_OAUTH_CLIENT_SECRET`, `NEXO_SLACK_OAUTH_REDIRECT_URI` | Ambos cuando haya app | `nexo-agente-slack-oauth-client-id:<versión>`, `nexo-agente-slack-oauth-client-secret:<versión>`, `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/slack/callback` |
 | `NEXO_APPROVAL_HMAC_KEY` (F5) | Ambos | `nexo-agente-approvals-hmac:<misma-versión>` |
-| `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` | Ambos | `https://browser.nexo-agente.internal:8443`, PEM de la CA que firma el certificado del broker full para ese SAN |
+| `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` | Ambos | `https://browser.nexo-agente.internal:8443` y contenido PEM de [la CA pública de browser](../infra/k8s/nexo-agente-browser/ca.pem) |
 | `NEXO_BROWSER_HMAC_KEY` | Solo web y los dos frontales de GKE | `nexo-agente-browser-hmac:<misma-versión-numérica>`; nunca en callbacks, preview ni Jobs |
 | `NEXO_WORKSPACE_IMAGE`, `NEXO_WORKSPACE_ENDPOINT`, `NEXO_WORKSPACE_BUCKET`, `NEXO_OUTPUT_BUCKET` | Ambos | Digest de workspace, `gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog` (sin esquema), bucket de workspace existente `nexo-artifacts-mov-dev19` solo si hay acceso aislado aprobado, outputs `nexo-agente-artifacts-mov-dev19` |
-| `NEXO_CLAUDE_URL`, `NEXO_CLAUDE_CA_PEM`, `NEXO_CLAUDE_AUDIENCE`, `NEXO_ENABLE_CLAUDE_CODES`, `NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS` | Solo si se conserva el contrato previo | Conservar endpoint/CA ya aprobados sin cambiarlos, audiencia `nexo-claude-worker`, flags y límite existentes. Vertex es independiente. |
-| `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM`, `NEXO_BROWSER_AUDIENCE` | Ambos | `https://browser-legacy.nexo-agente.internal:8443`, PEM de la CA del endpoint legacy para ese SAN, `nexo-agente-browser-worker`. No usar `10.20.0.91` con las SA nuevas. |
+| `NEXO_CLAUDE_URL`, `NEXO_CLAUDE_CA_PEM`, `NEXO_CLAUDE_AUDIENCE`, `NEXO_ENABLE_CLAUDE_CODES`, `NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS` | Ambos, tras validar el worker dedicado | `https://claude.nexo-agente.internal:8443`, contenido de [la CA propia de Claude](../infra/k8s/nexo-agente-claude/ca.pem), audiencia `nexo-agente-claude-worker`; conservar flags y límite. Las SA nuevas no deben usar el worker compartido. Reautorizar Claude sin copiar su perfil. Vertex es independiente. |
+| `NEXO_WORKSPACE_NAMESPACE` | Ambos | `nexo-agente-workspace`; sin esta variable el código conserva el namespace legacy `nexo-workspace`. |
+| `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM`, `NEXO_BROWSER_AUDIENCE` | Ambos | `https://browser-legacy.nexo-agente.internal:8443`, contenido PEM de [la misma CA pública de browser](../infra/k8s/nexo-agente-browser/ca.pem), `nexo-agente-browser-worker`. No usar `10.20.0.91` con las SA nuevas. |
 | `NEXO_WEB_DIR`, `NEXO_PROJECT_DELIVERY`, `NEXO_ENABLE_SITE_RELEASE` | Ambos | `web`; conservar flags existentes, no activar publicación con F2. |
 | `NEXO_MODEL`, `NEXO_LOCAL_OWNER`, `NEXO_LEGACY_OWNER_EMAIL` | Ninguno | No inyectar (ni simular IAP, ni migrar titulares). |
 
 No hay backfill F2; conservar la base y el prefijo existentes, asegurarse de
 que los índices del agente están listos, no volver a importar datos de Nexo legacy.
-En el workspace, el código fija el namespace `nexo-workspace` y la política
-de admisión valida el digest y la identidad. Si la SA nueva no está autorizada
+En el workspace aislado, la política de admisión valida el digest y la
+identidad en `nexo-agente-workspace`. Si la SA nueva no está autorizada
 ya, no exponer ni modificar políticas compartidas como atajo: el titular
 debe aprobar un ajuste acotado del contrato de workspace (RBAC `jobs`
 create/get/delete, `pods` list, `pods/log` get, acceso al clúster y admisión
@@ -82,7 +83,7 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
   `nexo-agente-artifacts-mov-dev19` para ambas SA; publicar a Pub/Sub solo
   en el tema del agente si existe un adaptador aprobado.
 - `roles/secretmanager.secretAccessor` por secreto y consumidor, según la
-  tabla. Antes de habilitar OAuth, el titular crea un contenedor vacío
+  tabla. Antes de habilitar OAuth, aprovisionar un contenedor vacío
   **por UID IAP autenticado (`sub`, no correo) y proveedor enumerado por F5**.
   F5 intenta borrar los cuatro cuando OAuth está configurado, aunque no
   haya registro en Firestore, y solo tolera 404. Aprovisionar los cuatro
@@ -111,10 +112,10 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
 ## Navegador: KMS, bucket, STS y red
 
 Los manifiestos de [nexo-agente-browser](../infra/k8s/nexo-agente-browser/)
-están pendientes de revisión; no se han aplicado. Incluyen dos balanceadores
-internos en `nexo-autopilot` y un Service ClusterIP sin salida de red para
-ejecutar previews. No cambian Claude, workspace ni Runner ni requieren
-acceso a sus namespaces.
+están pendientes de revisión; los Services, Deployments y NetworkPolicy no
+se han aplicado. Definen dos balanceadores internos en `nexo-autopilot` y
+un Service ClusterIP sin salida de red para ejecutar previews. No cambian
+workspace ni Runner.
 
 | Workload | Contrato y acceso |
 |---|---|
@@ -129,38 +130,75 @@ sustituye el workspace ni los objetos requeridos por `NEXO_PROJECT_DELIVERY`.
 
 | Titular | Permisos y acciones pendientes |
 |---|---|
-| Operador de red | Reservar dos IP privadas nuevas en `europe-west1`, publicar los dos registros A de la tabla en DNS privado visible desde `nexo-vpc`, verificar alcance desde el CIDR dedicado de Direct VPC egress y el destino del control plane. No ampliar la subred compartida; comprobar el origen con `externalTrafficPolicy: Local`. |
+| Operador de red | La subred dedicada, las tres VIP y los registros DNS ya están preparados. Queda verificar alcance desde la nueva subred Direct VPC, el destino del control plane y que se conserva el origen con `externalTrafficPolicy: Local`. No ampliar la subred compartida. |
 | Infra/GKE y titular | El operador puede crear Namespace, ServiceAccount, NetworkPolicy, Secret, ConfigMap, Deployment y Service. El titular aplica `owner-rbac.yaml` junto con el bloque de RBAC del workspace de F5, tras crear los namespaces y antes de arrancar los brokers. Legacy y preview usan `nexo-agente-browser-runtime` sin RoleBinding, GSA ni token. Si faltan permisos del repositorio de imagen, conceder `roles/artifactregistry.reader` al lector de GKE y `roles/artifactregistry.writer` al publicador solo allí. |
 | Titular de Cloud Run y Secret Manager | OIDC de la propia SA de ejecución con audiencia `nexo-agente-browser-worker`, sin claves ni Token Creator adicional. Si falta, `roles/iam.serviceAccountUser` del desplegador sobre las dos SA nuevas. Solo web recibe `roles/secretmanager.secretAccessor` en `nexo-agente-browser-hmac`. Quien sincronice la versión necesita lectura solo de ese secreto y permiso de escribir el Secret del namespace; las KSA y callbacks no acceden a Secret Manager. |
 | Titular de WIF, KMS y GCS | Solo la identidad de sesión full requiere los permisos de perfiles descritos a continuación. |
 
-### Preflight de `claude-deployer` (solo lectura)
+### Preflight y preparación autorizada de `claude-deployer`
 
 Se consultó `projects.testIamPermissions`, los recursos dedicados y
 `SelfSubjectAccessReview` contra el endpoint DNS de `nexo-autopilot`.
-No se creó nada.
+En el corte de preparación se crearon solo el namespace
+`nexo-agente-browser`, el bucket privado de perfiles, su llavero KMS y
+la SA de sesión sin claves de usuario. El namespace está activo y no tiene
+Pods. No se aplicó WIF, RBAC, red ni DNS ni se desplegó ningún servicio.
 
 | Ámbito | Verificado | Pendiente mínimo |
 |---|---|---|
 | IP y DNS | Permisos de proyecto `compute.addresses.createInternal`, `compute.subnetworks.use`, `dns.managedZones.create`, `dns.networks.bindPrivateDNSZone`, `dns.changes.create`, `dns.resourceRecordSets.create/update`. La lista de zonas privadas no contiene `nexo-agente.internal.`. | No se detectó un bloqueo IAM para reservar las IP y crear la zona/registros. Aún hay que verificar el CIDR de salida y el camino privado; un permiso de uso de subred no confirma que exista el rango dedicado. |
-| Kubernetes | SSAR también autoriza crear ValidatingAdmissionPolicy y Binding, pero deniega crear o hacer patch de Role y RoleBinding en `nexo-agente-browser`. | El titular ejecuta el bloque revisado de RBAC. Incluye admisión específica para impedir que el permiso de crear Jobs se use para montar secretos o adoptar otras identidades. |
-| WIF | El pool dedicado y el proveedor devolvieron `404`; no se conceden `iam.workloadIdentityPools.create` ni `iam.workloadIdentityPoolProviders.create`. Sí aparecen `iam.serviceAccounts.create/setIamPolicy`; la SA de sesión aún no existe. | El titular crea pool/proveedor con el script OIDC; el operador vuelve a comprobar el binding WIF sobre la SA de sesión al crearla. No hace falta dar IAM de proyecto a esa SA. |
-| GCS | Se concede `storage.buckets.create`, pero no `storage.buckets.update` ni `storage.buckets.setIamPolicy` a nivel de proyecto. El bucket dedicado responde `404`; todavía no se pueden comprobar permisos efectivos sobre él. | Tras crearlo, comprobar ambos permisos en el bucket. Si siguen ausentes, el titular configura allí el ciclo de vida JPEG y el IAM de la SA de sesión, sin roles de proyecto. No ejecutar el bootstrap completo suponiendo que el operador pueda actualizar el bucket. |
-| KMS | Se conceden `cloudkms.keyRings.create` y `cloudkms.cryptoKeys.create`, no `cloudkms.keyRings.setIamPolicy` ni `cloudkms.cryptoKeys.setIamPolicy`. El llavero aún responde `404`; la prueba de permisos del llavero devolvió solo `cloudkms.cryptoKeys.create`. Tampoco se concede `iam.roles.create` y el rol de creación aún no existe. | El operador crea el llavero; el titular crea el rol personalizado de un permiso y aplica ambos bindings sobre ese llavero. No se necesita IAM por cada clave ni un binding de proyecto. |
+| Kubernetes | El SSAR del operador autoriza `create/get/patch` de ValidatingAdmissionPolicy y Binding, pero deniega crear Role y RoleBinding en `nexo-agente-browser`. | El operador instala la admisión de Jobs. Después, el titular aplica solo el Role y el RoleBinding acotados. |
+| WIF | El pool dedicado y el proveedor no existen y el operador no tiene permiso para crearlos. La SA de sesión ya existe sin claves de usuario. Sobre **esa SA**, el operador confirmó `iam.serviceAccounts.getIamPolicy` y `iam.serviceAccounts.setIamPolicy`; no aplicó el binding WIF. | El titular crea pool y proveedor. Tras autorización, el operador aplica el binding acotado sobre la SA de sesión, no sobre el proyecto. |
+| GCS | El bucket se creó con UBLA, PAP `enforced` y lifecycle de borrado de `.jpg` tras un día, todo en el INSERT. Sobre el bucket, el operador tiene `storage.buckets.update/getIamPolicy/setIamPolicy` y ya aplicó y releyó `roles/storage.objectUser` solo para la SA de sesión. | **Nada para el titular.** No volver a ejecutar las creaciones del bootstrap F2: el bucket y el llavero ya existen. |
+| KMS | El llavero existe y su lista de CryptoKeys está vacía. Sobre el llavero se confirmó `cloudkms.keyRings.getIamPolicy` y `cloudkms.cryptoKeys.create`, pero no `cloudkms.keyRings.setIamPolicy` ni `cloudkms.cryptoKeys.setIamPolicy`. Tampoco se concede `iam.roles.create` y el rol de creación aún no existe. | El titular crea el rol personalizado de un permiso y aplica ambos bindings en el llavero. No se necesita IAM por clave ni un binding de proyecto. |
 
-El bloque del titular usa `owner-rbac.yaml` renderizado con el mismo digest
-que el ConfigMap del broker. Mantener su orden: política de admisión, binding
-de admisión, Role y RoleBinding. Agregar ese archivo al mismo bloque de
-aplicación que el RBAC de `nexo-agente-workspace` de F5, sin combinar
-identidades ni namespaces. El Role solo permite `create jobs.batch` y
-`list pods`: el controlador de Jobs crea los Pods, no el broker.
+El operador aplica primero `admission.yaml` (política y binding), que fija
+el digest de los Jobs y limita su identidad. Una vez verificada la admisión,
+el titular aplica `owner-rbac.yaml` junto al RBAC de
+`nexo-agente-workspace` de F5, sin combinar identidades ni namespaces.
+El Role solo permite `create jobs.batch` y `list pods`: el controlador
+de Jobs crea los Pods, no el broker.
 
-Antes de arrancarlo, revisar que la política no tenga advertencias de
-tipado y comprobar como la KSA del broker, mediante dry-run autorizado,
-que la admisión acepte el Job generado y rechace variantes con otro digest,
-otra KSA, un Secret o privilegios. No se hizo esa prueba en este corte.
+La política y el binding ya se crearon en `nexo-autopilot` tras pasar
+`dryRun=All`. El binding usa `Deny`; la política no tiene advertencias
+de tipado. Autopilot añadió exclusiones de namespaces administrados y
+conservó la selección de `nexo-agente-browser`. Antes de arrancar el
+broker, queda por comprobar como su KSA, mediante dry-run autorizado,
+que la admisión acepte el Job generado y rechace variantes con otro
+digest, otra KSA, un Secret o privilegios.
 
-### Perfiles y preparación
+### Único bloque del titular: WIF y KMS del navegador
+
+Ejecutar solo tras autorizar WIF/KMS, desde la raíz del repo y con
+`gcloud`, `curl` y `jq`. Este bloque no hace despliegues, no modifica
+IAM de proyecto y no incluye GCS ni RBAC de Kubernetes. La definición del
+rol personalizado se registra en el proyecto; su concesión es solo sobre
+el llavero. Si el bloque termina a medias, comprobar primero qué quedó creado
+antes de repetirlo.
+
+```bash
+(
+  set -euo pipefail
+  project=mov-dev19
+  region=europe-west1
+  ring=nexo-agente-browser
+  session_sa="nexo-agente-browser-session@${project}.iam.gserviceaccount.com"
+  creator_role=nexoAgenteBrowserKeyCreate
+
+  bash infra/f2-nexo-agente-browser-wif.sh --apply-owner-wif
+
+  gcloud iam roles create "$creator_role" --project="$project" \
+    --title="Nexo agente browser: crear claves de perfil" \
+    --permissions=cloudkms.cryptoKeys.create --stage=GA
+
+  for role in "projects/$project/roles/$creator_role" roles/cloudkms.cryptoKeyEncrypterDecrypter; do
+    gcloud kms keyrings add-iam-policy-binding "$ring" --project="$project" \
+      --location="$region" --member="serviceAccount:$session_sa" --role="$role"
+  done
+)
+```
+
+### Perfiles y preparación posterior
 
 Bucket privado `gs://nexo-agente-browser-mov-dev19`
 (`europe-west1`, acceso uniforme, prevención pública, solo `.jpg` expira
@@ -179,10 +217,10 @@ pool; **no activar metadata como alternativa**. Para el contrato actual,
 el titular debe crear el pool y proveedor dedicados (operador no puede
 crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
 
-1. En entorno autorizado del titular con `gcloud`, `curl` y `jq`, usar
-   [el script WIF](../infra/f2-nexo-agente-browser-wif.sh) con
-   `--apply-owner-wif`. Crea el pool global `nexo-agente-browser` y su
-   proveedor `nexo-autopilot`. Discovery verificado por REST en
+1. El bloque del titular usa
+   [el script WIF](../infra/f2-nexo-agente-browser-wif.sh) para crear el
+   pool global `nexo-agente-browser` y su proveedor `nexo-autopilot`.
+   Discovery verificado por REST en
    `https://gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog/.well-known/openid-configuration`:
    issuer `https://container.googleapis.com/v1/projects/mov-dev19/locations/europe-west1/clusters/nexo-autopilot`,
    JWKS anunciado `https://10.20.0.2:443/openid/v1/jwks`. El script obtiene
@@ -191,15 +229,12 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    proveedor, sin depender del acceso de STS a esa IP privada. Ante rotación
    del clúster, usar el mismo script con `--rotate-owner-jwks` y volver a
    probar el intercambio antes de habilitar los Jobs.
-2. Crear la SA `nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com`
-   sin clave. En **esa SA** conceder `roles/iam.workloadIdentityUser` solo a
+2. Una vez creado el proveedor y autorizado WIF, el operador concede en
+   **la SA ya existente** `nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com`
+   el rol `roles/iam.workloadIdentityUser` solo a
    `principal://iam.googleapis.com/projects/70678129241/locations/global/workloadIdentityPools/nexo-agente-browser/subject/system:serviceaccount:nexo-agente-browser:nexo-agente-browser-session`.
-   Concederle `roles/storage.objectUser` solo en el bucket de perfiles, y
-   `roles/cloudkms.cryptoKeyEncrypterDecrypter` solo en el llavero. El
-   titular crea el rol personalizado de proyecto `nexoAgenteBrowserKeyCreate`
-   con solo `cloudkms.cryptoKeys.create` y lo concede **en el llavero**;
-   el permiso de crear futuras claves no se puede conceder sobre una clave
-   inexistente. No dar permisos de perfiles, KMS ni WIF al broker.
+   No dar permisos de perfiles, KMS ni WIF al broker. No crear claves de
+   servicio ni una CryptoKey de perfil de prueba en este paso.
 3. Generar `adc.json` sin clave con
    `gcloud iam workload-identity-pools create-cred-config projects/70678129241/locations/global/workloadIdentityPools/nexo-agente-browser/providers/nexo-autopilot
    --service-account=nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com
@@ -211,23 +246,21 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    HTTPS sin metadata.
 4. El ConfigMap `nexo-agente-browser-config` lleva `NEXO_BROWSER_BUCKET=nexo-agente-browser-mov-dev19`,
    `NEXO_BROWSER_KMS_RING` como arriba, `NEXO_BROWSER_WIF_AUDIENCE=nexo-agente-browser-sts`,
-   `NEXO_BROWSER_IMAGE` con digest, `NEXO_BROWSER_CALLER` con la SA web y
+   `NEXO_BROWSER_CALLER` con la SA web y
    `NEXO_BROWSER_CALLBACKS_CALLER` con la SA de callbacks. El cliente
    emite OIDC con audiencia fija `nexo-agente-browser-worker`.
-   Preparar Secrets TLS `nexo-agente-browser-tls` (SAN `browser.nexo-agente.internal`)
+   Usar los Secrets TLS ya creados `nexo-agente-browser-tls` (SAN `browser.nexo-agente.internal`)
    y `nexo-agente-browser-legacy-tls` (SAN `browser-legacy.nexo-agente.internal`),
    ambos con `tls.crt` y `tls.key`. Sincronizar la versión del HMAC de web
    como Secret `nexo-agente-browser-hmac`, clave `value`, sin registrarla.
-5. Renderizar `broker.yaml`, `legacy.yaml`, `network.yaml` y `owner-rbac.yaml` sustituyendo
-   `NEXO_AGENTE_BROWSER_IMAGE_TO_SET` por
-   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-agente-browser@sha256:<digest>`,
-   las dos marcas `NEXO_AGENTE_BROWSER_FULL_IP_TO_SET` y `NEXO_AGENTE_BROWSER_LEGACY_IP_TO_SET`
-   por sus IP privadas reservadas, `NEXO_AGENTE_EGRESS_CIDR_TO_SET` por el
-   CIDR dedicado y `CONTROL_PLANE_CIDR_TO_SET` por el destino del API server
-   que use realmente el broker a través de `kubernetes.default.svc:443`.
-   No adivinar los rangos ni reutilizar `10.20.0.91`. Tras revisión, instalar
-   primero namespace, ServiceAccounts y NetworkPolicy; después el bloque
-   del titular y los Secrets/ConfigMaps; por último Deployments/Services.
+5. Los manifiestos ya fijan la red y el digest oficial. `broker.yaml`
+   fija `NEXO_BROWSER_IMAGE` para las sesiones; no se toma del ConfigMap.
+   Tras autorización, preparar ServiceAccounts y NetworkPolicy, y verificar
+   la admisión del operador antes de aplicar por separado el RBAC del
+   titular. Completar Secrets/ConfigMaps antes de Deployments/Services.
+   Legacy, broker y sesiones permiten DNS por TCP/UDP 53 hacia NodeLocal
+   DNS (`169.254.20.10/32`) y conservan la regla para los Pods de
+   `kube-dns`. Preview no necesita DNS y sigue sin egress.
    El ConfigMap legacy conserva los hosts y el destino POST exacto leídos
    del Deployment vivo `nexo/nexo-browser-worker`; no requieren una nueva
    aprobación. Revisar solo los cambios futuros a esas listas. La preview
@@ -235,9 +268,65 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    fuera de la allowlist de navegación HTTPS de Chromium.
 6. Antes de cambiar tráfico, probar ambas SA con la audiencia correcta,
    comprobar el rechazo de `nexo-api@`, que callbacks no resuelve decisiones
-   y que Chromium y preview funcionan en gVisor. Verificar egress denegado
-   en preview, acceso STS de la sesión full y lectura/escritura de un perfil
-   de prueba. No usar la SA compartida como alternativa.
+   y que Chromium y preview funcionan en gVisor. Verificar la resolución por
+   NodeLocal DNS en legacy, broker y sesión, egress denegado en preview,
+   acceso STS de la sesión full y lectura/escritura de un perfil de prueba.
+   No usar la SA compartida como alternativa.
+
+### Red privada preparada: browser y Claude
+
+La subred `nexo-agente-run-subnet` (`10.23.0.0/24`, Private Google Access
+activo) está en `nexo-vpc`, región `europe-west1`. Al preparar el corte,
+`nexo-agente` y `nexo-agente-callbacks` seguían en `nexo-subnet` con
+`PRIVATE_RANGES_ONLY`. En un corte posterior autorizado, mover solo esas
+dos revisiones de agente a la subred dedicada, conservando
+`PRIVATE_RANGES_ONLY`; no se cambió Cloud Run ni el tráfico en este corte.
+
+| Host privado | VIP reservada | Secret TLS |
+|---|---|---|
+| `browser.nexo-agente.internal` | `10.20.0.211` | `nexo-agente-browser/nexo-agente-browser-tls` |
+| `browser-legacy.nexo-agente.internal` | `10.20.0.210` | `nexo-agente-browser/nexo-agente-browser-legacy-tls` |
+| `claude.nexo-agente.internal` | `10.20.0.209` | Pendiente: `nexo-agente-claude/nexo-agente-claude-tls` |
+
+Las VIP están en la subred de nodos GKE `nexo-subnet` (`10.20.0.0/24`),
+con propósito `SHARED_LOADBALANCER_VIP`. Los registros A (TTL 300) existen
+en la zona privada `nexo-agente-internal`, vinculada solo a `nexo-vpc`.
+No hay reglas de reenvío para esas VIP. El preflight comprobó los secundarios
+`nexo-pods=10.21.0.0/20`, `nexo-services=10.22.0.0/24`, las subredes del
+proyecto y las rutas de `nexo-vpc`: no hay solape con la nueva subred, ni
+peerings de esa VPC o rutas BGP aprendidas en su router. El listado de
+conectores Serverless VPC Access devolvió `403 PERMISSION_DENIED`; el
+listado de Cloud Run sí confirmó Direct VPC, sin conectores, para ambas
+revisiones de agente. El broker limita el acceso al API server a
+`10.22.0.1/32` (ClusterIP de `kubernetes.default`) y `10.20.0.2/32`
+(su EndpointSlice), por TCP 443; verificar el camino tras el despliegue.
+
+Los dos Secrets TLS de browser se crearon con SAN propios y la CA pública
+enlazada arriba. No se guardó la clave de la CA: para renovar, coordinar
+una CA nueva con la configuración de confianza de ambos clientes.
+En el namespace dedicado `nexo-agente-claude` se creó el Secret TLS
+`nexo-agente-claude-tls` con SAN `claude.nexo-agente.internal`, firmado
+por [la CA pública de Claude](../infra/k8s/nexo-agente-claude/ca.pem).
+Las claves se generaron en memoria y no se conservó la clave de firma
+de la CA. Cuando se autorice la conmutación, usar
+`NEXO_CLAUDE_URL=https://claude.nexo-agente.internal:8443` y el PEM de
+esa CA en `NEXO_CLAUDE_CA_PEM`.
+
+[El Service ILB de Claude](../infra/k8s/nexo-agente-claude/private-service.yaml)
+no se aplicó. Conserva `10.20.0.0/24` del contrato F5 y admite la nueva
+subred `10.23.0.0/24`; no modifica el Service ClusterIP de F5. F5
+confirmó que añadió el nuevo rango al ingress TCP 8443 de su NetworkPolicy;
+comprobar que se aplique esa variante al desplegar. Los ILB de browser
+admiten solo la subred dedicada.
+
+### Digests oficiales de browser y Claude
+
+Cloud Build `c2374c20-9e88-4e70-9abe-95a47a61fbde`, fuente `157e20f`:
+
+- Browser (broker, legacy, preview y Jobs):
+  `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:a08c927d2992dfe74ab99e778995f4f2ad043acb8d883e0609f3bca5a56f446b`.
+- Claude (StatefulSet de F5, no modificado en este delta):
+  `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-claude-worker@sha256:5677fb3e23e074511acf38a5aa49e1c29e218f46f6af16feb7fee8af8ee777e2`.
 
 ## Plan de imágenes y conmutación
 

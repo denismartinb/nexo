@@ -34,7 +34,8 @@ variable "nexo_runner_claude_relay" {
   default = null
   validation {
     condition = var.nexo_runner_claude_relay == null || try(
-      can(regex("^[a-zA-Z0-9_-]{1,128}$", var.nexo_runner_claude_relay.owner_uid)) &&
+      can(regex("^[A-Za-z0-9._:-]{1,128}$", var.nexo_runner_claude_relay.owner_uid)) &&
+      !contains([".", ".."], var.nexo_runner_claude_relay.owner_uid) &&
       can(regex("^https://[a-zA-Z0-9.-]+(:[0-9]+)?/?$", var.nexo_runner_claude_relay.url)) &&
       trimspace(var.nexo_runner_claude_relay.audience) != "" &&
       (var.nexo_runner_claude_relay.ca_secret == null || can(regex("^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$", var.nexo_runner_claude_relay.ca_secret))),

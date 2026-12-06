@@ -13,6 +13,7 @@ COPY --chown=node:node packages/contracts/ /app/packages/contracts/
 COPY --chown=node:node services/api/package.json services/api/package-lock.json ./
 RUN npm ci --omit=dev
 COPY --chown=node:node services/api/ ./
+COPY --chown=node:node services/claude-worker/runner-user-id.mjs /app/services/claude-worker/runner-user-id.mjs
 COPY --chown=node:node services/projects/ /app/services/projects/
 COPY --chown=node:node services/runner/ /app/services/runner/
 COPY --chown=node:node apps/web/src/deliverable-contract.ts /app/apps/web/src/deliverable-contract.ts

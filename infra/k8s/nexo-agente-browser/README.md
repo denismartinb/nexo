@@ -5,13 +5,16 @@ Esta instalación es nueva y opcional. No reutiliza ni reemplaza el Deployment
 
 Revisar primero [el runbook de despliegue](../../../docs/F2-despliegue.md#navegador-kms-bucket-sts-y-red)
 para las variables, permisos y pasos reservados al titular. Los manifiestos
-no están listos para aplicar directamente: requieren un digest publicado,
-dos IP privadas, CIDR dedicados y los Secrets y ConfigMaps indicados.
+no están listos para aplicar directamente: las IP privadas y el CIDR de
+Direct VPC y el digest oficial ya están fijados, pero falta completar
+los Secrets y ConfigMaps indicados. `ca.pem` es la CA pública de ambos
+endpoints browser; no contiene claves privadas.
 
 - `broker.yaml`: namespace, ServiceAccounts e ILB full para los Jobs F2 con perfiles.
-- `owner-rbac.yaml`: bloque del titular junto al RBAC de workspace de F5.
-  Requiere el mismo digest de sesión que el broker. Instalar la admisión antes
-  del Role y RoleBinding; no incluir este archivo en el lote del operador.
+- `admission.yaml`: política y binding que instala el operador, con el mismo
+  digest de sesión que el broker. Verificar ambos antes de conceder el RBAC.
+- `owner-rbac.yaml`: solo Role y RoleBinding, en el bloque del titular junto
+  al RBAC de workspace de F5. No incluirlo en el lote del operador.
 - `legacy.yaml`: ILB para sesiones legacy, `/inspect` y `/project-preview`;
   el renderer de proyectos tiene un ClusterIP propio y no recibe credenciales.
 - `network.yaml`: default-deny para todo el namespace; las únicas rutas

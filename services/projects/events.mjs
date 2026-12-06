@@ -1,9 +1,9 @@
 import { appendMissionEvent } from '../../packages/contracts/src/mission-events.ts'
-import { ProjectError, requireValue, sha256 } from './projects.mjs'
+import { ProjectError, requireValue, sha256, validUserId } from './projects.mjs'
 
 export function firestoreProjectEvents(db, now = Date.now, usersCollection = 'users') {
   async function append(uid, event, dedupeKey, sideEffect, launchSeq, transaction) {
-    requireValue(/^[\w-]{1,128}$/.test(uid) && /^[\w-]{1,128}$/.test(event.missionId), 400, 'Misión no válida.')
+    requireValue(validUserId(uid) && /^[\w-]{1,128}$/.test(event.missionId), 400, 'Misión no válida.')
     const mission = usersCollection + '/' + uid + '/missions/' + event.missionId
     const write = async tx => {
       const dedupe = mission + '/projectEventIds/' + sha256(dedupeKey)
