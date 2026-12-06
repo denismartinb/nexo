@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Foco Brisa · Noche móvil</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><meta name="color-scheme" content="dark">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#1C2129}
+a{color:#E6EAF0;text-decoration:none}a:hover{color:#B3BDCA}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes breathe{0%,100%{transform:scale(.95)}50%{transform:scale(1.04)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes draw{from{stroke-dashoffset:26}to{stroke-dashoffset:0}}
+@keyframes sweep{from{transform:translateX(-120%)}to{transform:translateX(320%)}}
+@keyframes slidein{from{transform:translateX(100%);opacity:.6}to{transform:none;opacity:1}}
+@keyframes sheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:none}40%{opacity:1;transform:translateY(-3px)}}
+.spin{animation:spin linear infinite}.breathe{animation:breathe 5s ease-in-out infinite}
+.rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both}.fade{animation:fade .3s both}
+.slidein{animation:slidein .5s cubic-bezier(.2,.9,.2,1) both}.sheet{animation:sheet .6s cubic-bezier(.2,1.15,.35,1) both}
+.shim{background:linear-gradient(90deg,#A3AEBD 40%,#0E131B 50%,#A3AEBD 60%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 2.6s linear infinite}
+.sweep{position:absolute;inset:0;width:35%;background:linear-gradient(90deg,transparent,rgba(35,41,52,.85),transparent);animation:sweep 1.5s ease-in-out infinite}
+.check path{stroke-dasharray:26;animation:draw .6s .1s ease-out both}
+.typing i{display:inline-block;width:5px;height:5px;margin:0 2px;border-radius:50%;background:#A3AEBD;animation:dot 1.2s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+.lift{transition:transform .4s cubic-bezier(.2,.8,.2,1),box-shadow .4s}.lift:hover{transform:translateY(-2px);box-shadow:0 18px 40px -22px rgba(230,234,240,.3)}
+.composer{transition:box-shadow .4s}.composer:focus-within{box-shadow:0 0 0 6px rgba(230,234,240,.05),0 24px 60px -30px rgba(230,234,240,.45)}
+.btn{transition:transform .2s,background .2s,color .2s}.btn:active{transform:scale(.96)}
+.nav{transition:background .25s,color .25s}.nav:hover{background:rgba(35,41,52,.7)}
+.scroll{overflow-y:auto;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@keyframes drift{0%{transform:translateX(-3%)}50%{transform:translateX(3%)}100%{transform:translateX(-3%)}}
+@keyframes grow{from{transform:scaleY(.05)}60%{transform:scaleY(1.08)}to{transform:scaleY(1)}}
+@keyframes draw{from{stroke-dashoffset:1400}to{stroke-dashoffset:0}}
+@keyframes ping{0%{transform:scale(1);opacity:.6}100%{transform:scale(2.6);opacity:0}}
+@keyframes up{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+@keyframes glow{0%,100%{opacity:.55}50%{opacity:1}}
+.grow{transform-origin:bottom;animation:grow .9s cubic-bezier(.3,1.4,.5,1) both}
+.draw{stroke-dasharray:1400;animation:draw 1.6s cubic-bezier(.4,0,.2,1) both}
+.ping{animation:ping 1.6s ease-out infinite}
+.up{animation:up .9s cubic-bezier(.2,.8,.2,1) both}
+.glow{animation:glow 3s ease-in-out infinite}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.scroll>*{flex-shrink:0}
+</style>
+<style>
+.frost{background:#232934;border:1px solid rgba(230,234,240,.06);box-shadow:0 14px 30px -24px rgba(230,234,240,.3)}
+.halftone{background-color:#1C2129;background-image:radial-gradient(circle at 50% 42%,rgba(255,255,255,.045) 0,rgba(0,0,0,.38) 82%),radial-gradient(rgba(230,234,240,.10) 1.3px,transparent 1.7px);background-size:100% 100%,7px 7px}
+.mist{position:absolute;left:-20%;right:-20%;height:70px;border-radius:50%;background:#161A20;filter:blur(22px);animation:drift 24s ease-in-out infinite}
+.wordL{display:inline-block;color:#E6EAF0;animation:wave 2.6s ease-in-out infinite}@keyframes wave{0%,100%{transform:translateY(0)}50%{transform:translateY(-18px) rotate(-2deg)}}
+</style>
+</helmet>
+<div style="position:relative;width:390px;height:844px;overflow:hidden;background:#161A20;color:#E6EAF0;font-family:Inter,system-ui,sans-serif;font-size:14px">
+
+<div aria-hidden="true" class="halftone" style="position:absolute;left:10px;right:10px;top:10px;border-radius:30px;overflow:hidden;pointer-events:none;transition:height .8s cubic-bezier(.2,.8,.2,1),opacity .6s;{{landM}}"><canvas ref="{{zRef}}" style="position:absolute;inset:0;width:100%;height:100%;z-index:2"></canvas><div style="position:absolute;left:0;right:0;top:150px;text-align:center;font-family:'Inter Tight';font-weight:600;font-size:118px;line-height:.8;letter-spacing:-.065em;color:rgba(35,41,52,.88);#232934-space:nowrap"><sc-for list="{{letters}}" as="lt" hint-placeholder-count="5"><span class="{{lt.cls}}" ref="{{lt.ref}}" style="{{lt.style}}">{{lt.ch}}</span></sc-for></div></div>
+
+<sc-if value="{{vHome}}" hint-placeholder-val="{{true}}">
+<div class="scroll fade" style="position:absolute;inset:0;padding:30px 18px 110px;box-sizing:border-box;display:flex;flex-direction:column;gap:14px">
+<div style="position:relative;height:330px;display:flex;flex-direction:column;justify-content:flex-start;color:#E6EAF0;padding:2px 6px 0"><div style="position:relative;font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:#E6EAF0"></span>{{statusLine}}</div><h1 style="position:relative;margin:6px 0 0;font-family:'Inter Tight';font-weight:600;font-size:24px;letter-spacing:-.03em;line-height:1.1;white-space:nowrap">Hola, Denis ¿Qué necesitas?</h1></div>
+<form class="frost composer" onSubmit="{{send}}" style="position:relative;z-index:2;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 18px;border-radius:999px;margin-top:-44px;box-shadow:0 20px 40px -20px rgba(0,0,0,0.5)"><label for="q" class="sr">Pide lo que quieras</label><input id="q" value="{{draft}}" onChange="{{onDraft}}" placeholder="Pide lo que quieras…" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:16px;color:#E6EAF0"><button type="submit" class="btn" aria-label="Enviar" style="width:44px;height:44px;border:0;border-radius:50%;background:#E6EAF0;color:#232934;display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button></form>
+<div class="scroll" style="display:flex;gap:8px;overflow-x:auto;margin:0 -18px;padding:0 18px"><sc-for list="{{presets}}" as="p" hint-placeholder-count="4"><button type="button" class="frost btn" onClick="{{p.go}}" style="flex:0 0 auto;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:999px;cursor:pointer;font:inherit;font-size:13px;color:#E6EAF0;#232934-space:nowrap"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.icon}}"></path></svg>{{p.label}}</button></sc-for></div>
+<section class="frost up" style="margin-top:6px;border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;justify-content:space-between"><h2 style="margin:0;font-size:15px;font-weight:600">En curso</h2><span style="font-size:12px;color:#98A2B0">{{liveCount}}</span></div>
+<sc-if value="{{noLive}}" hint-placeholder-val="{{true}}"><p style="margin:4px 0;color:#98A2B0;line-height:1.45">Nada en marcha. Pide algo arriba.</p></sc-if>
+<sc-for list="{{live}}" as="m" hint-placeholder-count="2"><button type="button" class="btn" onClick="{{goChat}}" style="text-align:left;border:0;cursor:pointer;font:inherit;color:inherit;padding:12px;border-radius:16px;background:#161A20;display:flex;flex-direction:column;gap:8px"><span style="display:flex;justify-content:space-between;gap:8px"><span style="font-weight:500;#232934-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{m.goal}}</span><span style="font-size:11px;font-weight:600;#232934-space:nowrap;{{m.statusStyle}}">{{m.status}}</span></span><span style="display:flex;gap:4px"><sc-for list="{{m.agents}}" as="a" hint-placeholder-count="3"><span style="flex:1;height:4px;border-radius:2px;background:rgba(230,234,240,.1);overflow:hidden"><span style="display:block;height:100%;background:#E6EAF0;transition:width .3s linear;width:{{a.pct}}"></span></span></sc-for></span></button></sc-for></section>
+<h2 style="margin:6px 0 0;font-size:15px;font-weight:600">Tus temas</h2>
+<div class="scroll" style="display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -18px;padding:0 18px"><sc-for list="{{topics}}" as="tp" hint-placeholder-count="3"><article class="frost" style="flex:0 0 200px;scroll-snap-align:start;border-radius:22px;padding:14px;display:flex;flex-direction:column;gap:10px"><div><div style="font-weight:600">{{tp.t}}</div><div style="font-size:12px;color:#98A2B0;margin-top:2px">{{tp.v}}</div></div><div aria-hidden="true" style="display:flex;align-items:flex-end;gap:3px;height:44px"><sc-for list="{{tp.bars}}" as="b" hint-placeholder-count="10"><span class="grow" style="flex:1;border-radius:2px;background:#E6EAF0;opacity:.75;{{b.h}}"></span></sc-for></div></article></sc-for></div>
+<section class="frost" style="border-radius:24px;padding:6px 16px"><sc-for list="{{routines}}" as="r" hint-placeholder-count="3"><div style="display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid rgba(230,234,240,.06)"><div style="flex:1;min-width:0"><div style="font-weight:500">{{r.t}}</div><div style="font-size:12px;color:#98A2B0;margin-top:2px">{{r.w}}</div></div><button type="button" role="switch" aria-checked="{{r.on}}" aria-label="{{r.t}}" onClick="{{r.toggle}}" style="position:relative;flex:0 0 46px;height:28px;border:0;border-radius:14px;cursor:pointer;transition:background .3s;{{r.track}}"><span style="position:absolute;top:3px;width:22px;height:22px;border-radius:50%;background:#232934;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:left .35s cubic-bezier(.3,1.4,.5,1);{{r.knob}}"></span></button></div></sc-for></section>
+</div>
+</sc-if>
+
+<sc-if value="{{vChat}}" hint-placeholder-val="{{false}}">
+<div class="fade" style="position:absolute;inset:0;display:flex;flex-direction:column">
+<header style="display:flex;align-items:center;gap:10px;padding:24px 16px 10px"><canvas ref="{{avMini}}" width="22" height="22" aria-hidden="true" style="width:22px;height:22px"></canvas><div style="flex:1"><div style="font-family:'Inter Tight';font-weight:600;font-size:17px">Nexo</div><div class="shim" style="font-size:11px;font-weight:600">{{statusLine}}</div></div></header>
+<div class="scroll" ref="{{setThread}}" style="flex:1;padding:6px 14px 12px;display:flex;flex-direction:column;gap:18px">
+<sc-if value="{{noMissions}}" hint-placeholder-val="{{false}}"><div style="text-align:center;color:#98A2B0;padding:80px 20px">Pide algo y lo resolvemos aquí.</div></sc-if>
+<sc-for list="{{missions}}" as="m" hint-placeholder-count="2"><div style="display:flex;flex-direction:column;gap:10px">
+<div class="rise" style="align-self:flex-end;max-width:84%;padding:11px 15px;border-radius:20px 20px 6px 20px;background:#E6EAF0;color:#232934;line-height:1.45">{{m.goal}}</div>
+<sc-if value="{{m.thinking}}" hint-placeholder-val="{{false}}"><div style="display:flex;align-items:center;gap:8px"><span class="typing"><i></i><i></i><i></i></span><span class="shim" style="font-size:13px;font-weight:500">Entendiendo lo que necesitas</span></div></sc-if>
+<sc-if value="{{m.notThinking}}" hint-placeholder-val="{{true}}"><div class="rise" style="display:flex;flex-direction:column;gap:10px"><p style="margin:0;line-height:1.55">{{m.ack}}</p><div class="frost" style="border-radius:18px;padding:10px 12px;display:flex;flex-direction:column;gap:7px"><div style="font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#98A2B0">Subagentes en paralelo · {{m.progress}}</div><sc-for list="{{m.agents}}" as="a" hint-placeholder-count="3"><div style="display:grid;grid-template-columns:96px minmax(0,1fr) 48px;gap:8px;align-items:center;font-size:12px"><span style="font-weight:500">{{a.n}}</span><span style="position:relative;height:4px;border-radius:2px;background:rgba(230,234,240,.1);overflow:hidden"><span style="position:relative;display:block;height:100%;background:#E6EAF0;transition:width .3s linear;overflow:hidden;width:{{a.pct}}"><sc-if value="{{a.run}}" hint-placeholder-val="{{false}}"><span class="sweep"></span></sc-if></span></span><span style="text-align:right;color:#98A2B0">{{a.label}}</span></div></sc-for></div></div></sc-if>
+<sc-if value="{{m.webPreview}}" hint-placeholder-val="{{false}}"><div class="frost fade" style="border-radius:20px;padding:10px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:10px;background:#161A20;font-family:'JetBrains Mono';font-size:10px;color:#98A2B0"><span style="width:7px;height:7px;border-radius:50%;{{m.dotStyle}}"></span>{{m.webUrl}}</div><div style="height:130px;border-radius:12px;background:#1C2129;color:#1D2C27;padding:14px;display:flex;flex-direction:column;gap:6px"><div style="font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase">Estudio Norte</div><div style="font-family:Georgia,serif;font-size:22px;line-height:1;letter-spacing:-.04em">Diseño para espacios que se viven.</div><span style="align-self:flex-start;margin-top:4px;padding:6px 9px;border-radius:3px;background:#274B3A;color:#232934;font-size:9px;font-weight:700">Explorar servicios</span></div></div></sc-if>
+<sc-if value="{{m.bShow}}" hint-placeholder-val="{{false}}"><div class="frost" style="border-radius:20px;padding:10px;display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:10px;background:#161A20;font-family:'JetBrains Mono';font-size:10px;color:#98A2B0"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>{{m.bUrl}}</div><div class="fade" style="border-radius:12px;background:#232934;padding:12px;display:flex;flex-direction:column;gap:6px"><div style="font-family:'Inter Tight';font-weight:600;font-size:16px">{{m.bTitle}}</div><sc-for list="{{m.bRows}}" as="br" hint-placeholder-count="2"><div style="padding:8px 10px;border-radius:9px;border:1px solid rgba(230,234,240,.1);font-size:12px">{{br.r}}</div></sc-for></div><div style="font-size:12px;color:#98A2B0;padding:0 4px">Ahora: {{m.bStep}}</div></div></sc-if>
+<sc-if value="{{m.dReady}}" hint-placeholder-val="{{false}}"><button type="button" class="frost btn rise" onClick="{{openCanvas}}" style="text-align:left;cursor:pointer;font:inherit;color:inherit;border-radius:20px;padding:10px;display:flex;align-items:center;gap:12px"><span style="width:52px;height:66px;border-radius:8px;display:flex;align-items:flex-end;padding:6px;box-sizing:border-box;{{posterBg}}"><span style="font-family:'Inter Tight';font-weight:600;font-size:8px;{{posterInk}}">Inauguración</span></span><span style="flex:1"><span style="display:block;font-weight:600">Cartel · Inauguración</span><span style="display:block;font-size:12px;color:#98A2B0;margin-top:2px">Toca para abrir el lienzo</span></span></button></sc-if>
+<sc-if value="{{m.iReady}}" hint-placeholder-val="{{false}}"><div class="frost rise" style="border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:flex-end"><div><div style="font-size:11px;color:#98A2B0">Ventas online · 30 días</div><div style="font-family:'Inter Tight';font-weight:600;font-size:32px;letter-spacing:-.04em">{{m.kpiVal}}</div></div><span style="padding:5px 9px;border-radius:999px;background:#3A2420;color:#FFB49A;font-weight:600;font-size:12px">{{m.kpi2}}</span></div><svg viewBox="0 0 560 170" role="img" aria-label="Gráfico de ventas con tendencia al alza" style="width:100%;height:110px;overflow:visible"><defs><linearGradient id="fcM" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF6A3D" stop-opacity=".45"></stop><stop offset="1" stop-color="#E6EAF0" stop-opacity="0"></stop></linearGradient></defs><path class="fade" d="{{m.area}}" fill="url(#fcM)"></path><path class="draw" d="{{m.line}}" fill="none" stroke="#FF6A3D" stroke-width="3" stroke-linecap="round"></path><circle cx="{{m.dotX}}" cy="{{m.dotY}}" r="7" fill="#E6EAF0"></circle></svg><span style="font-size:10px;color:#98A2B0">Datos de muestra</span></div></sc-if>
+<sc-if value="{{m.atGate}}" hint-placeholder-val="{{false}}"><div class="rise" style="padding:14px;border-radius:18px;background:#3A2420;border:1px solid #FFB49A;display:flex;flex-direction:column;gap:10px"><div style="font-weight:500;line-height:1.45">{{m.gateQ}}</div><div style="display:flex;gap:8px"><button type="button" class="btn" onClick="{{m.pickA}}" style="flex:1;min-height:44px;border:1px solid rgba(230,234,240,.15);border-radius:14px;background:#232934;font:inherit;font-weight:500;cursor:pointer">{{m.altA}}</button><button type="button" class="btn" onClick="{{m.pickB}}" style="flex:1;min-height:44px;border:0;border-radius:14px;background:#E6EAF0;color:#232934;font:inherit;font-weight:500;cursor:pointer">{{m.altB}}</button></div></div></sc-if>
+<sc-if value="{{m.resultMsg}}" hint-placeholder-val="{{false}}"><div class="rise" style="display:flex;gap:8px;font-weight:500;line-height:1.45;{{m.resultStyle}}"><span>✓</span>{{m.resultMsg}}</div></sc-if>
+</div></sc-for>
+</div>
+<form class="frost composer" onSubmit="{{send}}" style="margin:0 12px 96px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:999px"><label for="q2" class="sr">Pide lo que quieras</label><input id="q2" value="{{draft}}" onChange="{{onDraft}}" placeholder="Pide otra cosa…" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:16px;color:#E6EAF0"><button type="submit" class="btn" aria-label="Enviar" style="width:44px;height:44px;border:0;border-radius:50%;background:#E6EAF0;color:#232934;display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button></form>
+</div>
+</sc-if>
+
+<nav aria-label="Principal" class="frost" style="position:absolute;z-index:4;left:50%;bottom:22px;transform:translateX(-50%);display:flex;padding:5px;border-radius:999px;box-shadow:0 18px 40px -20px rgba(230,234,240,.45)">
+<span aria-hidden="true" style="position:absolute;top:5px;bottom:5px;width:calc(50% - 5px);border-radius:999px;background:#E6EAF0;transition:left .5s cubic-bezier(.3,1.25,.5,1);{{navPill}}"></span>
+<button type="button" onClick="{{goHome}}" aria-current="{{curHome}}" style="position:relative;width:110px;min-height:44px;border:0;background:transparent;cursor:pointer;font:inherit;font-weight:500;transition:color .3s;{{homeColor}}">Inicio</button>
+<button type="button" onClick="{{goChat}}" aria-current="{{curChat}}" style="position:relative;width:110px;min-height:44px;border:0;background:transparent;cursor:pointer;font:inherit;font-weight:500;transition:color .3s;{{chatColor}}">Chat<sc-if value="{{hasWait}}" hint-placeholder-val="{{false}}"><span style="margin-left:6px;display:inline-flex;min-width:18px;height:18px;border-radius:9px;background:#F2A54A;color:#232934;font-size:11px;align-items:center;justify-content:center">{{waitCount}}</span></sc-if></button>
+</nav>
+
+<sc-if value="{{panelOpen}}" hint-placeholder-val="{{false}}">
+<section class="sheet" aria-label="Lienzo" style="position:absolute;z-index:9;inset:34px 0 0 0;border-radius:30px 30px 0 0;background:#161A20;box-shadow:0 -20px 50px -20px rgba(230,234,240,.45);display:flex;flex-direction:column">
+<div style="width:40px;height:5px;border-radius:3px;background:#2E3541;margin:10px auto 4px"></div>
+<div style="display:flex;align-items:center;gap:8px;padding:6px 14px 10px"><button type="button" onClick="{{closeCanvas}}" class="btn" style="min-height:40px;padding:0 14px;border:0;border-radius:999px;background:#1C2129;font:inherit;font-weight:500;cursor:pointer;color:#E6EAF0">Cerrar</button><strong style="flex:1;text-align:center;font-size:14px">Cartel · Inauguración</strong><span style="font-family:'JetBrains Mono';font-size:11px;width:64px;text-align:right">{{zoom}}</span></div>
+<div style="flex:1;min-height:0;position:relative;overflow:hidden;background-color:#161A20;background-image:radial-gradient(#2E3541 1px,transparent 1px);background-size:14px 14px;display:flex;align-items:center;justify-content:center">
+<div aria-label="Cartel de la inauguración" style="position:relative;width:230px;height:312px;border-radius:6px;padding:20px;box-sizing:border-box;display:flex;flex-direction:column;gap:9px;box-shadow:0 30px 60px -30px rgba(230,234,240,.5);transition:background .4s;{{posterBg}};{{sel.bg}}">
+<button type="button" aria-label="Seleccionar forma" onClick="{{selPick.shape}}" style="position:absolute;right:20px;top:20px;width:72px;height:72px;border-radius:50%;border:1.5px solid currentColor;background:transparent;opacity:.6;cursor:pointer;padding:0;{{posterInk}};{{sel.shape}}"></button>
+<button type="button" onClick="{{selPick.title}}" style="margin-top:auto;border:0;background:transparent;padding:0;text-align:left;font:inherit;font-family:'Inter Tight';font-weight:600;letter-spacing:-.04em;line-height:.95;cursor:pointer;transition:font-size .3s;{{posterInk}};{{titleSize}};{{sel.title}}">Inauguración</button>
+<button type="button" onClick="{{selPick.date}}" style="border:0;background:transparent;padding:0;text-align:left;font:inherit;font-size:11px;line-height:1.4;opacity:.85;cursor:pointer;{{posterInk}};{{sel.date}}">Estudio Norte · Sábado 19:00</button>
+<button type="button" onClick="{{selPick.cta}}" style="align-self:flex-start;border:0;padding:7px 12px;border-radius:999px;font:inherit;font-size:10px;font-weight:600;cursor:pointer;background:rgba(35,41,52,.92);color:#E6EAF0;{{sel.cta}}">Reserva tu plaza</button>
+</div></div>
+<div style="padding:12px 14px 24px;display:flex;flex-direction:column;gap:12px;border-top:1px solid rgba(230,234,240,.07)">
+<div class="scroll" role="group" aria-label="Capas" style="display:flex;gap:6px;overflow-x:auto"><sc-for list="{{layers}}" as="ly" hint-placeholder-count="5"><button type="button" onClick="{{ly.pick}}" aria-pressed="{{ly.on}}" style="flex:0 0 auto;min-height:38px;padding:0 13px;border:1px solid rgba(230,234,240,.1);border-radius:999px;cursor:pointer;font:inherit;font-size:13px;{{ly.style}}">{{ly.n}}</button></sc-for></div>
+<div style="display:flex;align-items:center;gap:12px"><div style="display:flex;gap:10px;flex:1"><sc-for list="{{swatches}}" as="sw" hint-placeholder-count="4"><button type="button" onClick="{{sw.pick}}" aria-pressed="{{sw.on}}" aria-label="Color {{sw.col}}" style="width:32px;height:32px;border:0;border-radius:50%;cursor:pointer;{{sw.style}}"></button></sc-for></div><button type="button" onClick="{{sizeDown}}" aria-label="Reducir título" class="btn" style="width:40px;height:40px;border:1px solid rgba(230,234,240,.14);border-radius:12px;background:#232934;cursor:pointer;font:inherit">−</button><button type="button" onClick="{{sizeUp}}" aria-label="Aumentar título" class="btn" style="width:40px;height:40px;border:1px solid rgba(230,234,240,.14);border-radius:12px;background:#232934;cursor:pointer;font:inherit">+</button></div>
+</div>
+</section>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+function fib(n){const pts=[],ga=Math.PI*(3-Math.sqrt(5));for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),th=ga*i;pts.push({s:[Math.cos(th)*r,y,Math.sin(th)*r],k:i%3,a:(i/n)*Math.PI*6+(i%3),ph:(i*2.399)%6.283})}return pts}
+function avState(c){return c.__av||(c.__av={energy:0,lastKey:-1e9,burst:-1e9,canvases:{},modes:{},refs:{},raf:0})}
+function avRef(c,key,size,n,col,halo){const A=avState(c);return A.refs[key]||(A.refs[key]=el=>{if(el)A.canvases[key]={el,size,n,pts:fib(n),m:0,l:0,col:col||'#E6EAF0',halo:halo||'255,106,61'};else delete A.canvases[key]})}
+function avBurst(c){avState(c).burst=performance.now()}
+function avKey(c){const A=avState(c);A.energy=1;A.lastKey=performance.now()}
+function avStart(c){const A=avState(c),reduce=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);const loop=ts=>{A.energy*=.95;for(const k in A.canvases){const cv=A.canvases[k];if(cv.el&&cv.el.isConnected){let mode=A.modes[k]||'idle';if(k.indexOf('hero')===0&&ts-A.lastKey<1400)mode='listen';drawAvatar(cv,A,mode,reduce?1000:ts,reduce)}}A.raf=requestAnimationFrame(loop)};A.raf=requestAnimationFrame(loop)}
+function avStop(c){if(c.__av)cancelAnimationFrame(c.__av.raf)}
+function drawAvatar(cv,A,mode,ts,still){const el=cv.el,dpr=window.devicePixelRatio||1,S=cv.size;if(el.width!==Math.round(S*dpr)){el.width=Math.round(S*dpr);el.height=Math.round(S*dpr)}
+const ctx=el.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,S,S);const t=ts/1000;
+const k1=still?1:.06;cv.m+=((mode==='work'?1:0)-cv.m)*k1;cv.l+=((mode==='listen'?1:0)-cv.l)*(still?1:.12);const m=cv.m,l=cv.l;
+const since=(ts-A.burst)/1000,burst=!still&&since>=0&&since<1.4?Math.sin(since/1.4*Math.PI)*(1-since/1.4):0;
+const R=S*.34*(1+.035*Math.sin(t*1.3)+burst*.4),rotY=t*(.22+m*.8+l*.5),rotX=.38+.1*Math.sin(t*.4),cy=Math.cos(rotY),sy=Math.sin(rotY),cx=Math.cos(rotX),sx=Math.sin(rotX);
+if(mode==='wait'){const p=(Math.sin(t*2.2)+1)/2;ctx.beginPath();ctx.arc(S/2,S/2,S*.44+p*S*.025,0,6.2832);ctx.strokeStyle='rgba('+cv.halo+','+(.22+p*.3).toFixed(3)+')';ctx.lineWidth=Math.max(1,S/80);ctx.stroke()}
+const tilts=[-1.05,0,1.05],pr=[];
+for(const p of cv.pts){let x=p.s[0],y=p.s[1],z=p.s[2];const rip=1+l*(.07+A.energy*.13)*Math.sin(y*7-t*9+p.ph*.3);x*=rip;y*=rip;z*=rip;
+const a=p.a+t*(1.5+p.k*.45)*(p.k===1?-1:1),rx=Math.cos(a)*1.08,rz0=Math.sin(a)*1.08,tt=tilts[p.k],ry=-rz0*Math.sin(tt),rz=rz0*Math.cos(tt);
+x+=(rx-x)*m;y+=(ry-y)*m;z+=(rz-z)*m;let X=x*cy+z*sy,Z=-x*sy+z*cy;const Y=y*cx-Z*sx;Z=y*sx+Z*cx;const ps=1.45/(1.9-Z*.6);pr.push([S/2+X*R*ps,S/2+Y*R*ps,Z])}
+pr.sort((a,b)=>a[2]-b[2]);const base=Math.max(.7,S/100);ctx.fillStyle=cv.col;
+for(const q of pr){const d=(q[2]+1)/2;ctx.globalAlpha=.1+.9*d;ctx.beginPath();ctx.arc(q[0],q[1],base*(.5+d*.95),0,6.2832);ctx.fill()}
+ctx.globalAlpha=1;ctx.beginPath();ctx.arc(S/2,S/2,base*1.7*(1+burst*.8),0,6.2832);ctx.fill()}
+/* ===== Nexo v3 · lógica común (Neblina, Señal, Foco) =====
+   Un único chat principal. Cada petición es una misión de tipo web | browser | design | info,
+   con subagentes en paralelo, puertas de aprobación y un resultado dentro del propio chat.
+   El progreso se deriva del reloj: t = (now - start) / 70 ms. Todo es simulado. */
+const KINDS={
+ web:{label:'Web',icon:'M3 5h18v14H3zM3 9h18',agents:[['Diseño',0,22],['Código',8,48],['Pruebas',40,64]],gate:66,ack:'Me encargo. Diseño, código y pruebas van en paralelo; te aviso antes de publicar.',gateQ:'Tu web está lista y ha pasado las pruebas. ¿La publico en estudio-norte.nexo.app?',alts:['Todavía no','Publicar']},
+ browser:{label:'Tarea en una web',icon:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',agents:[['Navegador',0,46],['Verificación',18,46]],gate:48,ack:'Entro en tallerruiz.es como lo harías tú. No confirmo nada sin preguntarte.',gateQ:'Todo listo para la cita del jueves 11 a las 10:00. ¿La confirmo?',alts:['Cambiar hora','Confirmar']},
+ design:{label:'Diseño',icon:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5',agents:[['Composición',0,30],['Texto',4,22],['Imágenes',8,38]],ack:'Preparo el cartel en el lienzo. Podrás tocar cada capa como en Figma.'},
+ info:{label:'Información',icon:'M4 19V9M10 19V5M16 19v-7M22 19H2',agents:[['Datos',0,18],['Análisis',6,30]],ack:'Reúno los datos y te los dejo en un gráfico.'}
+};
+const PRESETS=[['web','Crea la web de mi estudio y publícala'],['browser','Entra en la web del taller y pídeme cita para el jueves'],['design','Diseña un cartel para la inauguración'],['info','¿Cómo van las ventas online este mes?']];
+const BROWSER=[[0,'Abro tallerruiz.es','tallerruiz.es','Taller Ruiz',['Revisiones y mantenimiento','Pedir cita']],[12,'Busco «Pedir cita»','tallerruiz.es/cita','Pedir cita',['Servicio: Revisión anual','Matrícula: 1234 KLM']],[24,'Elijo jueves 11 · 10:00','tallerruiz.es/cita/fecha','Elige día y hora',['Jueves 11 · 10:00 ✓','Jueves 11 · 12:30']],[36,'Relleno tus datos','tallerruiz.es/cita/datos','Tus datos',['Nombre: Denis','Teléfono: ••• ••• 214']]];
+const LAYERS=[['bg','Fondo'],['title','Título'],['date','Fecha y lugar'],['shape','Forma'],['cta','Botón']];
+const SWATCH=['#E6EAF0','#7C97FF','#E8A33D','#2E6B55'];
+const SERIES=Array.from({length:30},(_,i)=>Math.round(1150+i*28+Math.sin(i*.7)*160+Math.sin(i*2.1)*60));
+const TOPICS=[['Ventas online','+12% este mes',[4,6,5,8,7,9,11,10,13,12]],['Tu web','1.240 visitas · 7 días',[6,5,7,6,8,9,8,10,9,11]],['Competencia','3 novedades hoy',[3,4,3,5,4,6,5,5,7,6]]];
+const ROUTINES0=[{id:'r1',t:'Resumen del día',w:'Cada día · 08:00',on:true},{id:'r2',t:'Revisar reseñas nuevas',w:'Lunes · 09:00',on:true},{id:'r3',t:'Vigilar el precio de la impresora',w:'Cada hora',on:false}];
+const uid4=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const cl4=x=>Math.max(0,Math.min(1,x));
+function classify4(q){q=q.toLowerCase();if(/dise[ñn]|cartel|logo|lienzo|maqueta|post|flyer/.test(q))return 'design';if(/entra|reserva|cita|compra|rellena|formulario|pide.*en|navega/.test(q))return 'browser';if(/\bweb\b|p[aá]gina|tienda|landing|publica|despliega/.test(q))return 'web';return 'info'}
+function chartPaths(w,h,p){const mn=Math.min(...SERIES)-80,mx=Math.max(...SERIES)+80,n=SERIES.length,pts=SERIES.map((v,i)=>[i/(n-1)*w,h-(v-mn)/(mx-mn)*h]);let d='M'+pts[0][0].toFixed(1)+' '+pts[0][1].toFixed(1);for(let i=1;i<n;i++){const [x0,y0]=pts[i-1],[x1,y1]=pts[i],cx=(x0+x1)/2;d+=' C'+cx.toFixed(1)+' '+y0.toFixed(1)+' '+cx.toFixed(1)+' '+y1.toFixed(1)+' '+x1.toFixed(1)+' '+y1.toFixed(1)}return {line:d,area:d+' L'+w+' '+h+' L0 '+h+' Z',last:pts[n-1]}}
+function initV3(extra){return Object.assign({now:Date.now(),view:'home',draft:'',missions:[],routines:ROUTINES0.map(r=>({...r})),panel:null,layer:'title',swatch:0,size:64,zoom:62,slid:false},extra||{})}
+function startV3(c){c.iv=setInterval(()=>c.setState({now:Date.now()}),100);avStart(c)}
+function stopV3(c){clearInterval(c.iv);avStop(c)}
+function missionV3(m,s,c){const K=KINDS[m.kind],t=Math.floor((s.now-m.start)/70);
+const agents=K.agents.map(([n,a,b])=>{const p=cl4((t-a)/(b-a)),st=t<a?'queue':p<1?'run':'done';return {n,st,pct:Math.round(p*100)+'%',run:st==='run',done:st==='done',label:st==='done'?'Hecho':st==='run'?Math.round(p*100)+'%':'En cola'}});
+const workEnd=Math.max(...K.agents.map(x=>x[2]));const atGate=!!K.gate&&t>=K.gate&&!m.dec;const done=K.gate?!!m.dec:t>=workEnd+2;const thinking=t<6;
+const status=atGate?'Necesita tu OK':done?'Hecho':'En curso';const mode=atGate?'wait':done?'idle':'work';
+const bi=BROWSER.filter(x=>t>=x[0]).length-1,bf=BROWSER[Math.max(0,bi)];
+const decide=a=>()=>{avBurst(c);c.setState(st=>({missions:st.missions.map(x=>x.id===m.id?{...x,dec:a}:x)}))};
+const ok=m.dec===(K.alts||[])[1];
+const cp=chartPaths(560,170);const growth=cl4((t-workEnd)/14);
+return {id:m.id,goal:m.goal,kind:m.kind,kindLabel:K.label,icon:K.icon,ack:K.ack,thinking,working:!thinking&&!done&&!atGate,agents,activeAgents:agents.filter(a=>a.run).length,
+status,mode,atGate,done,gateQ:K.gateQ||'',altA:(K.alts||['',''])[0],altB:(K.alts||['',''])[1],pickA:decide((K.alts||[''])[0]),pickB:decide((K.alts||['',''])[1]),
+answered:!!m.dec,answer:m.dec||'',
+isWeb:m.kind==='web',isBrowser:m.kind==='browser',isDesign:m.kind==='design',isInfo:m.kind==='info',
+webLive:m.kind==='web'&&ok,webPrivate:m.kind==='web'&&m.dec&&!ok,webPreview:m.kind==='web'&&t>=22,webBuilding:m.kind==='web'&&t<22,
+bStep:bf[1],bUrl:bf[2],bTitle:bf[3],bRows:bf[4].map(r=>({r})),bSteps:BROWSER.map((x,i)=>({n:x[1],mark:i<bi||done?'✓':i===bi?'●':'·',style:i<=bi?'color:inherit':'opacity:.45'})),bShow:m.kind==='browser'&&t>=6,
+bDone:m.kind==='browser'&&ok,bChange:m.kind==='browser'&&m.dec&&!ok,
+dReady:m.kind==='design'&&done,
+iReady:m.kind==='info'&&done,line:cp.line,area:cp.area,dotX:cp.last[0].toFixed(1),dotY:cp.last[1].toFixed(1),kpiVal:(48.2*growth).toFixed(1).replace('.',',')+' k€',kpi2:'+'+Math.round(12*growth)+'%',
+bars:[['Web',62],['Marketplace',24],['Redes',14]].map(([n,v])=>({n,v:v+'%',w:'width:'+(v*growth)+'%'})),
+progress:Math.round(agents.reduce((a,x)=>a+parseInt(x.pct),0)/agents.length)+'%'}}
+function appV3(c,o){const s=c.state,now=new Date(s.now);o=o||{};
+const mv=s.missions.map(m=>missionV3(m,s,c));
+const start=(goal,kind)=>{avBurst(c);const m={id:uid4(),goal,kind,start:Date.now(),dec:null};c.setState(st=>({missions:[...st.missions,m],view:'chat',draft:'',panel:kind==='design'?st.panel:st.panel}))};
+const A=avState(c),work=mv.filter(m=>m.mode==='work').length,wait=mv.filter(m=>m.atGate).length;
+Object.keys(A.canvases).forEach(k=>{A.modes[k]=work?'work':wait?'wait':'idle'});
+const h=now.getHours();
+const L=layer=>({k:layer[0],n:layer[1],on:s.layer===layer[0],style:s.layer===layer[0]?(o.layerOn||'background:#E6EAF0;color:#232934'):'background:transparent;color:inherit',pick:()=>c.setState({layer:layer[0]})});
+return {
+now:new Intl.DateTimeFormat('es-ES',{hour:'2-digit',minute:'2-digit'}).format(now),
+today:(x=>x.charAt(0).toUpperCase()+x.slice(1))(new Intl.DateTimeFormat('es-ES',{weekday:'long',day:'numeric',month:'long'}).format(now)),
+greeting:h<6||h>=21?'Buenas noches':h<13?'Buenos días':'Buenas tardes',
+vHome:s.view==='home',vChat:s.view==='chat',goHome:()=>c.setState({view:'home',panel:null}),goChat:()=>c.setState({view:'chat'}),
+draft:s.draft,onDraft:e=>{avKey(c);c.setState({draft:e.target.value})},
+send:e=>{if(e&&e.preventDefault)e.preventDefault();const q=c.state.draft.trim();if(!q)return;start(q,classify4(q))},
+presets:PRESETS.map(([k,q])=>({k,q,label:KINDS[k].label,icon:KINDS[k].icon,go:()=>start(q,k)})),
+missions:mv,hasMissions:mv.length>0,noMissions:mv.length===0,live:mv.filter(m=>!m.done).slice(-3).reverse(),hasLive:mv.some(m=>!m.done),liveCount:String(mv.filter(m=>!m.done).length),waitCount:String(wait),hasWait:wait>0,
+statusLine:performance.now()-A.lastKey<1400?'Te escucho…':work?'Trabajando en '+work+(work>1?' tareas':' tarea'):wait?'Necesito tu OK en '+wait+(wait>1?' cosas':' cosa'):'Todo al día',
+topics:TOPICS.map(([t,v,sp])=>{const mx=Math.max(...sp);return {t,v,bars:sp.map((x,i)=>({h:'height:'+Math.round(x/mx*100)+'%;animation-delay:'+(i*60)+'ms'}))}}),
+routines:s.routines.map(r=>({...r,track:r.on?(o.trackOn||'background:#E6EAF0'):'background:rgba(127,127,127,.35)',knob:r.on?'left:21px':'left:3px',state:r.on?'Activa':'En pausa',toggle:()=>c.setState(st=>({routines:st.routines.map(x=>x.id===r.id?{...x,on:!x.on}:x)}))})),
+activeRoutines:String(s.routines.filter(r=>r.on).length),
+panelOpen:s.panel==='canvas',openCanvas:()=>c.setState({panel:'canvas'}),closeCanvas:()=>c.setState({panel:null}),
+layers:LAYERS.map(L),layerName:(LAYERS.find(x=>x[0]===s.layer)||LAYERS[1])[1],
+swatches:SWATCH.map((col,i)=>({col,on:s.swatch===i,style:'background:'+col+(s.swatch===i?';box-shadow:0 0 0 2px #232934,0 0 0 4px '+col:''),pick:()=>c.setState({swatch:i})})),
+posterBg:'background:'+SWATCH[s.swatch],posterInk:s.swatch===2?'color:#E6EAF0':'color:#232934',titleSize:'font-size:'+(s.size/64*30).toFixed(1)+'px',size:String(s.size),
+sizeUp:()=>c.setState(st=>({size:Math.min(96,st.size+8)})),sizeDown:()=>c.setState(st=>({size:Math.max(40,st.size-8)})),
+sel:Object.fromEntries(LAYERS.map(([k])=>[k,s.layer===k?'outline:2px solid '+(o.selCol||'#7C97FF')+';outline-offset:3px':'outline:0'])),
+selPick:Object.fromEntries(LAYERS.map(([k])=>[k,e=>{if(e&&e.stopPropagation)e.stopPropagation();c.setState({layer:k})}])),
+zoom:String(s.zoom)+' %',zoomIn:()=>c.setState(st=>({zoom:Math.min(200,st.zoom+10)})),zoomOut:()=>c.setState(st=>({zoom:Math.max(25,st.zoom-10)})),scale:'transform:scale('+(s.zoom/62).toFixed(3)+')',
+slid:s.slid,unslid:!s.slid,slide:()=>c.setState({slid:true}),
+avHero:avRef(c,'hero',o.hero||120,o.heroN||240,o.col,o.halo),avChat:avRef(c,'chat',30,56,o.col,o.halo),avMini:avRef(c,'mini',22,40,o.col,o.halo)
+};}
+
+/* ===== Z viva: la letra central de la palabra es el avatar de Nexo =====
+   Variantes: 'particulas' | 'halo' | 'trazo'. Modos: idle, listen (escribiendo), work (alguna tarea
+   en curso), wait (necesita tu OK) y pulso al lanzar o aprobar. Respeta prefers-reduced-motion. */
+const ZACC='#FF6A3D';
+function zInit(c,variant,sub){c.__z={variant,sub,el:null,letter:null,pts:null,key:'',m:0,l:0,raf:0}}
+function zCanvasRef(c){return c.__zc||(c.__zc=el=>{c.__z.el=el})}
+function zLetterRef(c){return c.__zl||(c.__zl=el=>{c.__z.letter=el})}
+function zStart(c){const Z=c.__z,reduce=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);const loop=ts=>{try{zDraw(c,reduce?1200:ts,reduce)}catch(e){}Z.raf=requestAnimationFrame(loop)};Z.raf=requestAnimationFrame(loop)}
+function zStop(c){if(c.__z)cancelAnimationFrame(c.__z.raf)}
+function zGlyph(ch,fs,fam){const S=Math.ceil(fs*1.3),o=document.createElement('canvas');o.width=S;o.height=S;const x=o.getContext('2d');x.fillStyle='#000';x.font='600 '+fs+'px '+fam;x.textAlign='center';x.textBaseline='middle';x.fillText(ch,S/2,S/2);const d=x.getImageData(0,0,S,S).data,step=Math.max(3,Math.round(fs/34)),P=[];let mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9;
+for(let y=0;y<S;y+=step)for(let xx=0;xx<S;xx+=step){if(d[(y*S+xx)*4+3]>140){P.push([xx,y]);if(xx<mnx)mnx=xx;if(xx>mxx)mxx=xx;if(y<mny)mny=y;if(y>mxy)mxy=y}}
+const cx=(mnx+mxx)/2,cy=(mny+mxy)/2;return P.map((p,i)=>({x:p[0]-cx,y:p[1]-cy,z:(((i*9301+49297)%233280)/233280-.5)*fs*.18,k:i%3,a:i*2.399,ph:(i*1.7)%6.28}))}
+function zDraw(c,ts,still){const Z=c.__z,el=Z.el,L=Z.letter;if(!el||!L||!el.isConnected||!L.isConnected)return;
+const par=el.parentElement,pr=par.getBoundingClientRect(),dpr=window.devicePixelRatio||1,W=Math.round(pr.width),H=Math.round(pr.height);
+if(el.width!==Math.round(W*dpr)||el.height!==Math.round(H*dpr)){el.width=Math.round(W*dpr);el.height=Math.round(H*dpr)}
+const ctx=el.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+const lr=L.getBoundingClientRect(),cs=getComputedStyle(L),fs=parseFloat(cs.fontSize),ch=(L.textContent||'').trim();
+const cx=lr.left-pr.left+lr.width/2,cy=lr.top-pr.top+lr.height/2,t=ts/1000;
+const A=avState(c),mode=c.__zmode||'idle',listen=ts-A.lastKey<1400&&!still;
+Z.m+=((mode==='work'?1:0)-Z.m)*(still?1:.05);Z.l+=((listen?1:0)-Z.l)*(still?1:.12);
+const since=(ts-A.burst)/1000,burst=!still&&since>=0&&since<1.3?Math.sin(since/1.3*Math.PI)*(1-since/1.3):0;
+if(mode==='wait'&&Z.variant!=='hilo'){const p=(Math.sin(t*2.4)+1)/2;ctx.beginPath();ctx.arc(cx,cy,fs*(.6+p*.04),0,6.2832);ctx.strokeStyle='rgba(255,74,28,'+(.25+p*.4).toFixed(3)+')';ctx.lineWidth=Math.max(1.5,fs/90);ctx.stroke();ctx.beginPath();ctx.arc(cx,cy,fs*(.68+p*.08),0,6.2832);ctx.strokeStyle='rgba(255,74,28,'+(.12*(1-p)).toFixed(3)+')';ctx.stroke()}
+const v=Z.variant;
+if(v==='particulas'){const key=ch+'|'+Math.round(fs);if(Z.key!==key){Z.pts=zGlyph(ch,fs,"'Inter Tight', Inter, sans-serif");Z.key=key}
+const rotY=Math.sin(t*.5)*.28+Z.m*t*1.1,cyR=Math.cos(rotY),syR=Math.sin(rotY),tilts=[-1.05,0,1.05],out=[];
+for(const p of Z.pts){let x=p.x,y=p.y,z=p.z;const rip=1+Z.l*(.05+A.energy*.08)*Math.sin(y/fs*12-t*9+p.ph);x*=rip;y*=rip;let sm=1,am=0;const sub=Z.sub;
+if(sub==='respira'){const br=Math.sin(t*1.5-(p.y/fs)*2.6);x*=1+.045*br;y*=1+.045*br;z+=br*fs*.05;sm=1+.22*br;am=.12*br}
+else if(sub==='destello'){const u=((t*.3)%1.7)-.35,nrm=(p.x+p.y*.8)/(fs*1.3)+.5,d=Math.exp(-Math.pow(nrm-u,2)/.012);sm=1+.9*d;am=.55*d;z+=d*fs*.12;x*=1+d*.03;y*=1+d*.03}
+else if(sub==='brisa'){const br=(Math.sin(t*1.3-(p.y/fs)*2.6)+1)/2,amp=fs*(.004+.009*br)*(1-Z.m);x+=Math.sin(t*1.1+p.ph)*amp;y+=Math.cos(t*.85+p.ph*1.3)*amp;z+=(Math.sin(t*.6+p.ph*.7)*.03+br*.03)*fs;sm=1+.1*Math.sin(t*2+p.ph)+.12*br;am=.06*Math.sin(t*1.3+p.ph*2)+.08*br}
+else if(sub==='deriva'){const amp=fs*.011*(1-Z.m);x+=Math.sin(t*1.1+p.ph)*amp;y+=Math.cos(t*.85+p.ph*1.3)*amp;z+=Math.sin(t*.6+p.ph*.7)*fs*.06;sm=1+.15*Math.sin(t*2+p.ph);am=.08*Math.sin(t*1.3+p.ph*2)}
+
+const a=p.a+t*(1.4+p.k*.4)*(p.k===1?-1:1),R=fs*(.5+p.k*.08),rx=Math.cos(a)*R,rz0=Math.sin(a)*R,tt=tilts[p.k],ry=-rz0*Math.sin(tt),rz=rz0*Math.cos(tt);
+x+=(rx-x)*Z.m;y+=(ry-y)*Z.m;z+=(rz-z)*Z.m;const X=x*cyR+z*syR,ZZ=-x*syR+z*cyR,s=(1+burst*.35)*(1/(1-ZZ/(fs*3)));out.push([cx+X*s,cy+y*s,ZZ,sm,am])}
+out.sort((a,b)=>a[2]-b[2]);const base=Math.max(1,fs/72);ctx.fillStyle=ZACC;for(const q of out){const d=Math.max(0,Math.min(1,q[2]/(fs*.6)+.5));ctx.globalAlpha=Math.max(.15,Math.min(1,.35+.65*d+q[4]));ctx.beginPath();ctx.arc(q[0],q[1],base*(.7+d*.7)*q[3],0,6.2832);ctx.fill()}ctx.globalAlpha=1}
+if(v==='halo'){const sp=mode==='work'?2.4:Z.l>.5?1.3:.55,rings=[[-1.05,1],[1.05,-1]],N=54,R=fs*(.6+burst*.2);
+for(let pass=0;pass<2;pass++)for(const [tilt,dir] of rings){for(let i=0;i<N;i++){const a=i/N*6.2832+t*sp*dir,x=Math.cos(a)*R,y0=0,z0=Math.sin(a)*R,y=-z0*Math.sin(tilt)*.55,z=z0*Math.cos(tilt);const front=z>0;if((pass===0)===front)continue;
+const wob=Z.l*Math.sin(a*6+t*8)*fs*.02,d=(z/R+1)/2;ctx.globalAlpha=front?.45+.55*d:.12+.1*d;ctx.fillStyle=front?ZACC:'#E6EAF0';ctx.beginPath();ctx.arc(cx+x+wob,cy+y*1+wob,Math.max(1.2,fs/70)*(.6+d*.9),0,6.2832);ctx.fill()}}ctx.globalAlpha=1}
+if(v==='trazo'&&ch==='Z'){const w=lr.width*.86,h=fs*.72,l=cx-w/2,r=cx+w/2,tp=cy-h/2,b=cy+h/2,sw=fs*.15,P=[[l+sw*.1,tp+sw/2],[r-sw*.1,tp+sw/2],[l+sw*.1,b-sw/2],[r-sw*.1,b-sw/2]];
+const seg=[0,1,2].map(i=>Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1])),tot=seg[0]+seg[1]+seg[2];
+const at=u=>{let d=((u%1)+1)%1*tot;for(let i=0;i<3;i++){if(d<=seg[i]){const f=d/seg[i];const wob=Z.l*Math.sin(f*12+t*10)*fs*.015;return [P[i][0]+(P[i+1][0]-P[i][0])*f+wob,P[i][1]+(P[i+1][1]-P[i][1])*f-wob]}d-=seg[i]}return P[3]};
+const cyc=still?1:Math.min(1,(t%9)/1.3),sc=1+burst*.12;ctx.save();ctx.translate(cx,cy);ctx.scale(sc,sc);ctx.translate(-cx,-cy);
+ctx.lineWidth=sw;ctx.lineJoin='miter';ctx.lineCap='butt';const pulse=mode==='wait'?(Math.sin(t*2.4)+1)/2:0;ctx.strokeStyle=pulse?'rgb('+Math.round(20+235*pulse*.6)+','+Math.round(20+54*pulse*.6)+','+Math.round(20+8*pulse*.6)+')':'#E6EAF0';
+ctx.beginPath();const n=60;for(let i=0;i<=n*cyc;i++){const q=at(i/n*.9999);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])}ctx.stroke();
+if(cyc>=1){const comets=mode==='work'?3:1,spd=mode==='work'?.55:.22;for(let k=0;k<comets;k++){for(let j=0;j<22;j++){const q=at(t*spd+k/comets-j*.006);ctx.globalAlpha=(1-j/22)*.95;ctx.fillStyle=ZACC;ctx.beginPath();ctx.arc(q[0],q[1],sw*.22*(1-j/26),0,6.2832);ctx.fill()}}ctx.globalAlpha=1}
+ctx.restore()}
+if(v==='hilo'){const key='g|'+ch+'|'+Math.round(fs);if(Z.key!==key){const g=zGlyph(ch,fs,cs.fontFamily);let a=1e9,b=-1e9,c2=1e9,d=-1e9;for(const p of g){if(p.x<a)a=p.x;if(p.x>b)b=p.x;if(p.y<c2)c2=p.y;if(p.y>d)d=p.y}Z.bb=[a,b,c2,d];Z.key=key}
+const [x0,x1,y0,y1]=Z.bb,h=y1-y0,sw=h*.2,l=cx+x0,r=cx+x1,tp=cy+y0,bt=cy+y1;
+let P;if(ch==='Z')P=[[l+sw*.15,tp+sw/2],[r-sw*.15,tp+sw/2],[l+sw*.55,bt-sw/2],[r-sw*.15,bt-sw/2]];else P=[[l,bt+sw*.6],[r,bt+sw*.6]];
+const seg=[],n=P.length-1;let tot=0;for(let i=0;i<n;i++){seg.push(Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]));tot+=seg[i]}
+const at=u=>{let dd=Math.max(0,Math.min(1,u))*tot;for(let i=0;i<n;i++){if(dd<=seg[i]||i===n-1){const f=Math.min(1,dd/seg[i]);return [P[i][0]+(P[i+1][0]-P[i][0])*f,P[i][1]+(P[i+1][1]-P[i][1])*f]}dd-=seg[i]}};
+const pulse=mode==='wait'?(Math.sin(t*2.2)+1)/2:0,count=mode==='work'?2:1,spd=mode==='work'?.34:.12,len=.32+Z.l*.1+burst*.3;ctx.save();ctx.shadowColor='rgba(255,106,61,.9)';ctx.shadowBlur=fs/22;
+ctx.lineCap='round';ctx.lineJoin='round';
+if(pulse){ctx.globalAlpha=.25+.55*pulse;ctx.strokeStyle=ZACC;ctx.lineWidth=Math.max(1,fs/220);ctx.beginPath();for(let i=0;i<=60;i++){const q=at(i/60);i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])}ctx.stroke()}
+for(let k=0;k<count;k++){const head=still?.6:((t*spd+k/count)%1)*(1+len);const S=18;for(let j=0;j<S;j++){const u0=head-len*j/S,u1=head-len*(j+1)/S;if(u0<0||u1>1)continue;const q0=at(u0),q1=at(u1);ctx.globalAlpha=Math.pow(1-j/S,1.6)*(.95-pulse*.3);ctx.strokeStyle=ZACC;ctx.lineWidth=Math.max(2,fs/62)*(1+Z.l*.4);ctx.beginPath();ctx.moveTo(q0[0],q0[1]);ctx.lineTo(q1[0],q1[1]);ctx.stroke()}
+if(head>=0&&head<=1){const q=at(head);ctx.globalAlpha=1;ctx.fillStyle='#FFE9DF';ctx.beginPath();ctx.arc(q[0],q[1],Math.max(2,fs/55)*(1+burst),0,6.2832);ctx.fill()}}
+ctx.restore();ctx.globalAlpha=1}}
+
+function wordLetters(w,now,c){const L=Array.from(w),mid=Math.floor(L.length/2);return L.map((ch,i)=>({ch,cls:'wordL',ref:i===mid?zLetterRef(c):undefined,style:'animation:none'+(i===mid&&(true)?';color:transparent':'')}))}
+class Component extends DCLogic {
+constructor(p){super(p);zInit(this,'particulas','brisa');this.state=initV3();}
+componentDidMount(){startV3(this);zStart(this)}
+componentWillUnmount(){stopV3(this);zStop(this)}
+componentDidUpdate(){const el=this.__thread;if(el&&el.dataset.k!==this.__tk){el.dataset.k=this.__tk;requestAnimationFrame(()=>el.scrollTo({top:el.scrollHeight,behavior:'smooth'}))}}
+renderVals(){
+const s=this.state,v=appV3(this,{col:'#FF6A3D',halo:'255,74,28',hero:170,heroN:320,selCol:'#7C97FF',trackOn:'background:#E6EAF0',layerOn:'background:#E6EAF0;color:#232934'}),home=s.view==='home';
+this.__zmode=v.missions.some(m=>m.mode==='work')?'work':v.missions.some(m=>m.atGate)?'wait':'idle';
+this.__tk=v.missions.map(m=>m.status+m.thinking+m.dReady+m.iReady+m.atGate+m.answered).join('|');
+return {...v,letters:wordLetters('HAZLO',s.now,this),zRef:zCanvasRef(this),landM:home?'height:350px':'height:66px;opacity:.95',
+navPill:home?'left:5px':'left:50%',homeColor:home?'color:#232934':'color:#E6EAF0',chatColor:home?'color:#E6EAF0':'color:#232934',curHome:home?'page':'false',curChat:home?'false':'page',
+noLive:!v.hasLive,live:v.live.map(m=>({...m,statusStyle:m.atGate?'color:#F2A54A':'color:#E6EAF0'})),
+missions:v.missions.map(m=>({...m,notThinking:!m.thinking,dotStyle:m.webLive?'background:#16A34A':'background:#B7C4BE',webUrl:m.webLive?'estudio-norte.nexo.app':'vista previa privada',
+resultMsg:m.webLive?'Publicada en estudio-norte.nexo.app':m.webPrivate?'Queda como vista previa privada':m.bDone?'Cita confirmada · jueves 11, 10:00':m.bChange?'De acuerdo, dime qué hora prefieres':'',resultStyle:m.webLive||m.bDone?'color:#4ADE80':'color:#98A2B0'})),
+setThread:this.__st||(this.__st=el=>{this.__thread=el})
+};}
+}
+</script>
+</body>
+</html>

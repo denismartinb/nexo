@@ -1,5 +1,5 @@
-:root {
-  --nx-line-20:rgba(20,20,20,.2);
+:root,.nx-generated {
+
   --br-1:1px; --br-2:2px; --br-3:3px; --br-4:4px; --br-5:5px; --br-6:6px; --br-7:7px; --br-8:8px;
   --br-10:10px; --br-11:11px; --br-12:12px; --br-13:13px; --br-14:14px; --br-15:15px; --br-16:16px;
   --br-17:17px; --br-18:18px; --br-20:20px; --br-22:22px; --br-24:24px; --br-26:26px; --br-28:28px;
@@ -26,12 +26,12 @@
   --br-submit-home-pad:0 22px; --br-submit-chat-pad:0 18px;
   --br-draft-max:144px; --br-home-composer-overlap:-32px; --br-home-composer-mobile-overlap:-30px;
   --br-home-composer-width:min(760px,calc(100% - 48px));
-  --br-halftone:radial-gradient(circle at 50% 45%,rgba(255,255,255,0) 0,rgba(110,90,70,.30) 78%),radial-gradient(rgba(20,20,20,.22) 1.3px,transparent 1.7px);
-  --br-halftone-mobile:radial-gradient(circle at 50% 40%,rgba(255,255,255,0) 0,rgba(110,90,70,.30) 78%),radial-gradient(rgba(20,20,20,.22) 1.3px,transparent 1.7px);
+  --br-halftone:var(--nx-halftone-image-desktop);
+  --br-halftone-mobile:var(--nx-halftone-image-mobile);
   --br-halftone-size:100% 100%,7px 7px;
-  --br-torch-gradient:radial-gradient(circle,rgba(255,250,225,.75),rgba(255,240,180,0) 62%);
+  --br-torch-gradient:var(--nx-torch);
   --br-torch-offset:-260px;
-  --br-dark-glass:rgba(20,20,20,.78);
+  --br-dark-glass:var(--nx-chip-dark);
   --br-mobile-home-day-pad:20px 18px 110px; --br-home-day-pad:26px 24px 30px;
   --br-day-title:26px; --br-card-pad:20px; --br-card-title:22px;
   --br-chip-pad:0 14px; --br-tag-pad:5px 10px;

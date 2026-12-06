@@ -46,7 +46,9 @@ export class ScriptedModel extends PromptModel {
     }
     if (!json && node?.tool === 'draft' && /(página web|sitio web|una web|html|vista web)/i.test(goal)) {
       const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Estudio Nexo</title><style>body{margin:0;background:#f4f1e9;color:#1c262e;font:16px/1.5 system-ui}main{max-width:760px;margin:12vh auto;padding:48px}small{letter-spacing:.16em;text-transform:uppercase;color:#62716d}h1{max-width:560px;font-size:clamp(42px,8vw,76px);line-height:.98}a{display:inline-block;padding:12px 18px;border-radius:99px;background:#1c262e;color:white;text-decoration:none}</style></head><body><main><small>Estudio Nexo · Propuesta web</small><h1>Ideas que se convierten en acción.</h1><p>Una propuesta clara para dar forma al próximo gran proyecto.</p><a href="#propuesta">Ver propuesta</a></main></body></html>'
-      const response = `\`\`\`html\n${html}\n\`\`\``
+      const interaction = goal.includes('interacción html e2e')
+        ? '<button type="button" id="add">Añadir tarea</button><p role="status" id="count">0 tareas</p><script>let count=0;document.getElementById("add").addEventListener("click",()=>{document.getElementById("count").textContent=String(++count)+" tareas"})</script>' : ''
+      const response = `\`\`\`html\n${html.replace('</main>', interaction + '</main>')}\n\`\`\``
       progress?.(response)
       return response
     }

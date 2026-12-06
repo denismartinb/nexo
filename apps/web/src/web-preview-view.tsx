@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { sandboxedDocument } from './web-preview'
 
-export function HtmlPreview({ html, title = 'Vista previa web' }: { html: string; title?: string }) {
+export function HtmlPreview({ html, src, title = 'Vista previa web' }: { html: string; src?: string; title?: string }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview')
   const [fullscreen, setFullscreen] = useState(false)
   const id = useId()
@@ -30,12 +30,12 @@ export function HtmlPreview({ html, title = 'Vista previa web' }: { html: string
     </div>
     {tab === 'preview'
       ? <div id={`${id}-panel-preview`} role="tabpanel" aria-labelledby={`${id}-tab-preview`} tabIndex={0}>
-        <iframe className="nx-web-frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc} />
+        <iframe className="nx-web-frame" style={{ colorScheme: 'light' }} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />
       </div>
       : <pre id={`${id}-panel-code`} className="nx-web-code" role="tabpanel" aria-labelledby={`${id}-tab-code`} tabIndex={0}><code>{html}</code></pre>}
     <dialog ref={dialog} className="nx-preview-overlay" aria-label={title} onClose={() => setFullscreen(false)}>
       <header><strong>{title}</strong><button type="button" autoFocus className="button secondary" onClick={() => setFullscreen(false)}>Cerrar vista previa</button></header>
-      <iframe className="nx-web-frame" title={title + ' a pantalla completa'} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc} />
+      {fullscreen && <iframe className="nx-web-frame" style={{ colorScheme: 'light' }} title={title + ' a pantalla completa'} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />}
     </dialog>
   </section>
 }

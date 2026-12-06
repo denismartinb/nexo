@@ -68,7 +68,7 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
       </select></label>
       <small>{chosen.author} · SHA-256 {chosen.digest.slice(0, 12)}</small>
       {chosen.checkedAt && <p role="status">Página verificada en el navegador aislado.</p>}
-      {sourceError ? <p role="alert">{sourceError}</p> : source ? <HtmlPreview html={source} title={(project ? 'Vista previa del proyecto' : 'Vista previa del Lienzo') + ' v' + chosen.version} />
+      {sourceError ? <p role="alert">{sourceError}</p> : source ? <HtmlPreview html={source} src={previewUrl} title={(project ? 'Vista previa del proyecto' : 'Vista previa del Lienzo') + ' v' + chosen.version} />
         : <p role="status">Preparando la vista previa…</p>}
       <a className="button secondary" href={'/v1/' + path + '/download/' + chosen.version}>Descargar HTML</a>
       {canvas?.active !== chosen.version && <button className="button secondary" disabled={busy}

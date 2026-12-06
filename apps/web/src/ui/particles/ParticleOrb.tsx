@@ -1,13 +1,13 @@
 import { useEffect, useImperativeHandle, useRef, type CSSProperties, type Ref, type RefObject } from 'react'
 import { ParticleZState, ParticleZHandle, ParticleZProps, ZACC, Z_FONT, TILTS, TAU, LISTEN_MS, Z_BURST_S, ORB_BURST_S, Z_STILL_TS, ORB_STILL_TS, GlyphPoint, zGlyph, DrawFn, onFontsReady, ZSim, ParticleOrbState, ParticleOrbHandle, ParticleOrbProps, OrbPoint, fib, OrbSim, readToken } from './common'
 import { useFrameLoop } from './useFrameLoop'
+import { useThemePalette } from './useThemePalette'
 
 export function ParticleOrb({
   size = 30,
   count = 56,
   state = 'idle',
-  color = ZACC(),
-  haloRgb = readToken('--nx-accent-rgb'),
+  color,
   burstSignal,
   typingSignal,
   ref,
@@ -18,6 +18,7 @@ export function ParticleOrb({
   const sim = useRef<OrbSim>({ pts: [], n: -1, m: 0, l: 0, energy: 0, burst: -1e9 });
   const drawRef = useRef<DrawFn>(() => {});
   const redrawRef = useFrameLoop(drawRef, ORB_STILL_TS, canvasRef);
+  const palette = useThemePalette(redrawRef)
 
   useImperativeHandle(
     ref,
@@ -89,9 +90,11 @@ export function ParticleOrb({
         const p = (Math.sin(t * 2.2) + 1) / 2;
         ctx.beginPath();
         ctx.arc(S / 2, S / 2, S * 0.44 + p * S * 0.025, 0, TAU);
-        ctx.strokeStyle = 'rgba(' + haloRgb + ',' + (0.22 + p * 0.3).toFixed(3) + ')';
+        ctx.strokeStyle = palette.current.halo;
+        ctx.globalAlpha = 0.22 + p * 0.3;
         ctx.lineWidth = Math.max(1, S / 80);
         ctx.stroke();
+        ctx.globalAlpha = 1;
       }
 
       const pr: Array<[number, number, number]> = [];
@@ -121,7 +124,7 @@ export function ParticleOrb({
       }
       pr.sort((p, q) => p[2] - q[2]);
       const base = Math.max(0.7, S / 100);
-      ctx.fillStyle = color;
+      ctx.fillStyle = color ?? palette.current.accent;
       for (const q of pr) {
         const d = (q[2] + 1) / 2;
         ctx.globalAlpha = 0.1 + 0.9 * d;

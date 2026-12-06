@@ -1,8 +1,11 @@
 @import "./motion.css";
 
-:root {
+:root,.nx-generated {
 
+  color-scheme: light;
   --nx-ground: #FAF7F2;
+  --nx-line-20: rgba(20,20,20,.2);
+  --nx-orb-halo-default: rgb(var(--nx-orb-halo-default-rgb));
   --nx-surface: #FFFFFF;
   --nx-halftone-base: #EAE5DD;
   --nx-inset: #F6F2EA;
@@ -32,7 +35,7 @@
   --nx-badge: #8A2A0E;
   --nx-status-wait: #9A5300;
   --nx-select: #2F5BFF;
-  --nx-orb-halo-default-rgb: 255, 74, 28;
+  --nx-orb-halo-default-rgb: 194, 106, 0;
 
   --nx-line-06: rgba(20, 20, 20, .06);
   --nx-line-07: rgba(20, 20, 20, .07);

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { Problem,summary } from '../mission.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
+import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit } = context
@@ -71,6 +72,20 @@ export function registerMissions(app: Express, context: ApiContext) {
     const mission = await store.read(id.parse(req.params.id))
     if (!mission) throw new Problem(404, 'Misión inexistente.')
     res.set('Cache-Control', 'private, no-store').json(summary(mission))
+  })
+
+  app.get('/v1/missions/:id/preview', async (req, res) => {
+    const key = id.parse(req.params.id), mission = await store.read(key)
+    if (!mission) throw new Problem(404, 'Misión inexistente.')
+    const candidates = [mission.result, ...Object.values(mission.steps).reverse().map(step => step.output)]
+    const extract = (value?: string) => value?.match(/```html[ \t]*\r?\n([\s\S]*?)```/i)?.[1].trim()
+    let html = candidates.map(extract).find(Boolean)
+    if (!html) for (const message of [...mission.chat].reverse()) {
+      if (message.outputRef) html = extract(await engine.readOutput(key, message.outputRef.sha256))
+      if (html) break
+    }
+    if (!html) throw new Problem(404, 'No hay una vista previa web en esta misión.')
+    res.set(generatedPreviewHeaders).send(html)
   })
 
   app.get('/v1/missions/:id/media', async (req, res) => {

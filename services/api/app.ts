@@ -2,6 +2,7 @@ import { Firestore } from '@google-cloud/firestore'
 import type { ErrorRequestHandler } from 'express'
 import express from 'express'
 import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import { loadConfig,type Config } from './config.ts'
 import { allowedEntrypoint,requiresWebOwner } from './entrypoint.ts'
@@ -16,9 +17,11 @@ import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
+import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
 import { createServices } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
+import { webDocumentPolicy } from './web-policy.ts'
 
 export function createApp(config: Config = loadConfig()) {
   const context = createServices(config)
@@ -45,13 +48,14 @@ export function createApp(config: Config = loadConfig()) {
 
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    if (req.method === 'POST' && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
+    if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
-    if (req.method === 'POST' && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
+    if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
   }, express.json({ limit: '16kb' }))
 
   registerModels(app, context)
+  registerSettings(app, config)
   registerMissions(app, context)
   registerThreads(app, context)
   registerAutomations(app, context)
@@ -60,6 +64,12 @@ export function createApp(config: Config = loadConfig()) {
   registerAuth(app, context)
   registerInternal(app, context)
 
+  let policy: string | undefined
+  app.use((_req, res, next) => {
+    if (!policy) { try { policy = webDocumentPolicy(readFileSync(resolve(config.env.NEXO_WEB_DIR, 'index.html'), 'utf8')) } catch {} }
+    if (policy) res.set('Content-Security-Policy', policy)
+    next()
+  })
   app.use(express.static(resolve(config.env.NEXO_WEB_DIR), { index: 'index.html' }))
   app.get('/{*path}', (req, res, next) => {
     if (/^\/(v1|internal|hooks)(?:\/|$)/i.test(req.path) || !req.accepts('html')) { next(); return }

@@ -50,7 +50,7 @@ export function LiveProject({ id, digest, updated, request }: { id: string; dige
     <h2>Workspace del proyecto</h2>
     {error && <p role="alert">{error}</p>}
     {!build && !error && <p role="status">Leyendo archivos y pruebas…</p>}
-    {previewHtml && <HtmlPreview html={previewHtml} title="Vista previa del proyecto web" />}
+    {previewHtml && <HtmlPreview html={previewHtml} src={'/v1/' + path + '/preview?digest=' + digest} title="Vista previa del proyecto web" />}
     {build && !previewHtml && <div className="nx-project-preview">
       <div className="nx-preview-toolbar"><div className="nx-preview-tabs" role="group" aria-label="Vista del proyecto web">
         <button type="button" aria-pressed="true">Vista previa</button>
