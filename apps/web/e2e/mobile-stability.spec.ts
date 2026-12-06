@@ -182,3 +182,20 @@ test('una aprobación pendiente no queda debajo de una pregunta posterior ni ocu
   expect(later.y).toBeGreaterThanOrEqual(viewport.y)
   expect(later.y + later.height).toBeLessThanOrEqual(viewport.y + viewport.height)
 })
+
+test('la entrega terminada permanece antes de la réplica de cuatro líneas y no la oculta', async ({ page, request }) => {
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 700 })
+  const mission = await createMission(request, 'Informe sencillo ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  const question = 'Añade tres prioridades.\nSepara los responsables.\nIndica las dependencias.\nCierra con una conclusión.'
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(question)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  const message = article.getByText(question, { exact: true })
+  await expect(message).toBeVisible()
+  const earlier = (await article.getByRole('button', { name: 'Abrir lienzo' }).boundingBox())!, later = (await message.boundingBox())!
+  const viewport = (await page.getByLabel('Chat de esta misión', { exact: true }).boundingBox())!
+  expect(earlier.y + earlier.height).toBeLessThanOrEqual(later.y)
+  expect(later.y).toBeGreaterThanOrEqual(viewport.y)
+  expect(later.y + later.height).toBeLessThanOrEqual(viewport.y + viewport.height)
+})
