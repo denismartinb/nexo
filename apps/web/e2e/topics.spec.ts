@@ -17,7 +17,7 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
     await expect(chart.locator('rect').last()).toHaveAttribute('height', '44')
     const card = page.getByRole('article').filter({ has: chart })
     await expect(card).toHaveCSS('width', '200px')
-    await expect.poll(async () => (await card.boundingBox())?.x).toBe(18)
+    await expect.poll(async () => (await card.boundingBox())?.x).toBe(0)
   } else {
     await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toHaveCSS('height', '70px')
   }

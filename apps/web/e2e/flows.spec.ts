@@ -134,6 +134,8 @@ test('Inicio móvil muestra un encargo terminado y deja acceder a la última rut
   const create = page.getByRole('button', { name: 'Crear rutina', exact: true })
   await create.scrollIntoViewIfNeeded()
   await expect(create).toBeInViewport({ ratio: 1 })
+  const routines = page.getByRole('region', { name: 'Rutinas', exact: true })
+  await expect(routines.locator(':scope > :first-child').getByRole('switch')).toBeVisible()
   const lastRoutine = page.getByRole('switch').last()
   await page.locator('main').evaluate(node => { node.scrollTop = node.scrollHeight })
   await expect(lastRoutine).toBeInViewport({ ratio: 1 })
