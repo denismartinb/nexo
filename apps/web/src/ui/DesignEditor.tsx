@@ -52,9 +52,10 @@ export function DesignEditor({ mission }: { mission: Mission }) {
         <button type="button" key={layer} aria-pressed={selected === layer} onClick={() => select(layer as Layer)}>{title}</button>)}</nav>
       <div className={s.stage}>
         <div className={s.zoomed} style={{ '--poster-zoom': zoom / 62 } as CSSProperties}><Poster design={shown} selected={selected} choose={select} /></div>
-        <p>Nexo · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
+        <p><strong>Nexo</strong> · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
       </div>
       <aside className={s.properties} aria-label="Propiedades">
+        <div className={s.selection}><span>Seleccionado</span><strong>{layers[selected]}</strong></div>
         <div className={s.swatches} role="group" aria-label="Colores de fondo">
           {swatches.map((name, index) => {
             const background = colors.getPropertyValue(`--nx-swatch-${index + 1}`).trim().toLowerCase()
@@ -74,7 +75,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
           </div>
         </fieldset>
         <details className={s.more}>
-          <summary aria-label="Más opciones del cartel"><span>{zoom} %</span></summary>
+          <summary aria-label="Más opciones del cartel"><span className={s.export}>Exportar y opciones</span><span className={s.zoom}>{zoom} %</span></summary>
           <div className={s.options}>
             <div className={s.toolbar}>
               <button type="button" aria-label="Alejar" onClick={() => setZoom(Math.max(32, zoom - 10))} disabled={zoom <= 32}>−</button>

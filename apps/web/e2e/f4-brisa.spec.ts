@@ -25,6 +25,11 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     const poster = editor.getByRole('img')
     await expect(poster).toHaveCSS('width', '230px')
     await geometry(poster, [80, 257, 230, 312], '6px')
+  } else {
+    const panel = page.getByRole('region', { name: /Cartel ·/ })
+    await geometry(panel, [540, 92, 876, 788], '28px')
+    const grid = editor.locator('[class*="_layout_"]')
+    await expect(grid).toHaveCSS('grid-template-columns', '170px 504px 200px')
   }
   await editor.getByRole('button', { name: 'Aumentar tamaño del título' }).click()
   await expect(versions).toHaveValue('2')
