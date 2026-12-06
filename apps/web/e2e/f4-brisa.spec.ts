@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { createMission } from './helpers'
+import { createMission, openMission, waitForState } from './helpers'
 
 async function geometry(element: Locator, expected: [number, number, number, number], radius?: string) {
   await expect(element).toBeVisible()
@@ -17,6 +17,19 @@ test('geometría Brisa del héroe y compositor, con movimiento reducido', async 
   const mobile = info.project.name === 'mobile'
   await geometry(page.getByRole('region', { name: 'Tu equipo, en marcha' }), mobile ? [10, 10, 370, 350] : [12, 12, 1416, 520], mobile ? '30px' : '28px')
   await geometry(page.getByRole('form', { name: 'Nuevo encargo' }), mobile ? [18, 330, 354, 58] : [340, 500, 760, 68])
+})
+
+test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', async ({ page, request }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  const mission = await createMission(request, 'Entrega corta para medir el lienzo F4')
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  const mobile = info.project.name === 'mobile'
+  if (!mobile) await geometry(page.locator('header').filter({ has: page.getByRole('heading', { name: mission.goal, exact: true }) }), [12, 12, 1416, 64], '20px')
+  await article.getByRole('button', { name: 'Abrir documento' }).click()
+  const panel = page.getByRole(mobile ? 'dialog' : 'region', { name: mission.goal, exact: true })
+  await geometry(panel, mobile ? [0, 34, 390, 810] : [540, 92, 876, 788], mobile ? undefined : '28px')
+  if (!mobile) await expect(page.getByRole('main').locator(':scope > div').first()).toHaveCSS('width', '500px')
 })
 
 test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', async ({ page, request }) => {
@@ -45,18 +58,18 @@ test('la tarjeta del navegador usa la captura del stream y el lienzo la reutiliz
   const url = 'https://example.org/resultado'
   await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...mission, state: 'waiting', browserUrl: url } }))
   const jpeg = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII='
-  const frame = { revision: 2, phase: 'agent', title: 'Página de prueba', url, jpeg, effect: 'Resultado observado', fields: [], forms: [] }
+  const frame = { revision: 2, phase: 'finished', title: 'Página de prueba', url, jpeg, effect: 'Resultado observado', fields: [], forms: [] }
   let streams = 0
   await page.route('**/v1/browser/' + mission.id + '/frames', route => {
     streams++
-    return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\nevent: frame\ndata: ' + JSON.stringify(frame) + '\n\n' })
+    return route.fulfill({ contentType: 'text/event-stream', body: 'event: frame\ndata: ' + JSON.stringify(frame) + '\n\n' })
   })
   await page.goto('/chat?m=' + mission.id)
   const browser = page.getByRole('region', { name: 'Navegador', exact: true })
   await expect(browser.getByText(url, { exact: true })).toBeVisible()
   await expect(browser.getByRole('img', { name: 'Captura del navegador: Página de prueba' })).toBeVisible()
   await expect(browser.getByText('Resultado observado', { exact: false })).toBeVisible()
-  await browser.getByRole('button', { name: 'Tomar el control' }).click()
+  await browser.getByRole('button', { name: 'Abrir navegador' }).click()
   await expect(page.getByRole('region', { name: 'Navegador de la misión' }).getByRole('img')).toBeVisible()
   expect(streams).toBe(1)
 })
