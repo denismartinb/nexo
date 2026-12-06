@@ -17,8 +17,8 @@ const problems = z.array(z.string().max(1200)).max(20)
 const changes = z.array(z.strictObject({ path: z.string().regex(/^[\w@.-]+(?:\/[\w@.-]+)*$/),
   text: z.string().max(100_000) })).min(1).max(20)
 
-export async function deliveryTools(options: { root: string; objects: HttpRunnerObjects; remote: RunnerHttp; store: HttpRunnerStore }) {
-  const { root, objects, remote, store } = options
+export async function deliveryTools(options: { root: string; caFile?: string; objects: HttpRunnerObjects; remote: RunnerHttp; store: HttpRunnerStore }) {
+  const { root, caFile, objects, remote, store } = options
   async function ask(route: '/internal/model' | '/internal/runner/review' | '/internal/runner/revise',
     system: string, content: Block[], signal?: AbortSignal) {
     if (!await store.allowed()) throw new Error('No queda presupuesto para revisar la entrega.')
@@ -34,7 +34,7 @@ export async function deliveryTools(options: { root: string; objects: HttpRunner
   const instructions = await designPrompt()
   const project: ProjectTooling = { instructions, async verify(input, signal) {
     let committed
-    const workspace = new LocalRunnerWorkspace({ root, uploader: async (path, meta) => {
+    const workspace = new LocalRunnerWorkspace({ root, caFile, uploader: async (path, meta) => {
       signal?.throwIfAborted()
       const delivery = await objects.delivery(path, meta, signal)
       committed = delivery.artifact
@@ -81,7 +81,7 @@ export async function deliveryTools(options: { root: string; objects: HttpRunner
     const draft = await generateDeliverable(({ system, prompt }) => ask('/internal/model', system, [{ type: 'text', text: prompt }], signal),
       input.kind, input.prompt, previous?.draft)
     let committed
-    const workspace = new LocalRunnerWorkspace({ root, uploader: async path => {
+    const workspace = new LocalRunnerWorkspace({ root, caFile, uploader: async path => {
       const result = await objects.delivery(path, { kind: input.kind, ...(input.id && previous ? { id: input.id, version: previous.version } : {}) }, signal)
       committed = result.artifact
       return result

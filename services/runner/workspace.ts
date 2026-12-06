@@ -35,10 +35,12 @@ async function assertArtifactTree(dir: string) {
 
 export class LocalRunnerWorkspace implements RunnerWorkspace {
   private root: string
+  private caFile?: string
   private uploader?: RunnerWorkspace['uploadArtifact']
 
-  constructor({ root = '/work', uploader }: { root?: string; uploader?: RunnerWorkspace['uploadArtifact'] } = {}) {
+  constructor({ root = '/work', caFile, uploader }: { root?: string; caFile?: string; uploader?: RunnerWorkspace['uploadArtifact'] } = {}) {
     this.root = root
+    this.caFile = caFile
     this.uploader = uploader
   }
 
@@ -73,7 +75,8 @@ export class LocalRunnerWorkspace implements RunnerWorkspace {
         cwd: dir,
         env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: this.root,
           ...(registry ? { npm_config_registry: registry, npm_config_ignore_scripts: 'true', npm_config_replace_registry_host: 'always' } : {}),
-          ...env },
+          ...env,
+          ...(this.caFile ? { NODE_EXTRA_CA_CERTS: this.caFile, NPM_CONFIG_CAFILE: this.caFile } : {}) },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })
