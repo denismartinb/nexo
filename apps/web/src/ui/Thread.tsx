@@ -9,6 +9,7 @@ export function Thread({ mission, state, actions, loading }: {
 }) {
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
+  const layout = useRef({ height: 0, content: 0 })
   // Heartbeats and progress events are not messages. They must not pull the
   // reader down or cause a painted frame at the previous scroll position.
   const tail = mission?.chat.at(-1)
@@ -17,6 +18,7 @@ export function Thread({ mission, state, actions, loading }: {
     const element = scroll.current
     if (!element) return
     const observer = new ResizeObserver(() => {
+      layout.current = { height: element.clientHeight, content: element.scrollHeight }
       if (follow.current) element.scrollTop = element.scrollHeight
     })
     observer.observe(element)
@@ -29,7 +31,11 @@ export function Thread({ mission, state, actions, loading }: {
     if (follow.current) element.scrollTop = element.scrollHeight
   }, [signature])
   return <div className={s.thread} ref={scroll} aria-label="Chat de esta misión" onScroll={event => {
-    const element = event.currentTarget; follow.current = element.scrollHeight - element.clientHeight - element.scrollTop < 32
+    const element = event.currentTarget
+    const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop < 32
+    // A queued scroll may arrive after the composer resized but before its
+    // ResizeObserver. That is layout movement, not the reader leaving the end.
+    if (atEnd || layout.current.height === element.clientHeight && layout.current.content === element.scrollHeight) follow.current = atEnd
   }}><div className={s.threadInner}>
     <h2 className="sr-only">Conversación</h2>
     {loading ? <p role="status">Abriendo tu conversación…</p> : mission && <MissionBlock mission={mission} last state={state} actions={actions} />}
