@@ -121,11 +121,11 @@ export class Engine {
     return m.goal + missionUserGuidance(m.chat) + suffix
   }
 
-  async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
+  async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project']; design?: true }) {
     const userId = requireUserId()
     const id = hash(JSON.stringify([userId, key]))
     const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
-      ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : []), ...(input.project ? [{ project: input.project }] : [])]))
+      ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : []), ...(input.project ? [{ project: input.project }] : []), ...(input.design ? [{ design: true }] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
       try { recipe = instantiate(input.recipe, input.params ?? {}) }
@@ -144,6 +144,7 @@ export class Engine {
         ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),
         ...(input.threadId ? { threadId: input.threadId } : {}),
         ...(input.project ? { project: input.project } : {}),
+        ...(input.design ? { design: true as const } : {}),
         state: 'queued', createdAt: now, nextRunAt: now, attempts: 0, plan: [], steps: {},
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }

@@ -1,6 +1,46 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { createMission, openMission, waitForState } from './helpers'
 
+test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', async ({ page, request }) => {
+  const started = await request.post('/v1/missions', {
+    data: { goal: 'Diseña un cartel para la inauguración', model: 'scripted', design: true },
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+  })
+  expect(started.status()).toBe(202)
+  const mission = await started.json()
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  const editor = page.getByRole('region', { name: 'Editor de diseño' })
+  await editor.getByRole('button', { name: 'Preparar el cartel' }).click()
+  const versions = editor.getByLabel('Versión')
+  await expect(versions).toHaveValue('1')
+  const title = editor.getByRole('navigation', { name: 'Capas' }).getByRole('button', { name: 'Título', exact: true })
+  await title.click()
+  await expect(title).toHaveAttribute('aria-pressed', 'true')
+  await editor.getByRole('button', { name: 'Aumentar tamaño del título' }).click()
+  await expect(versions).toHaveValue('2')
+  await editor.getByLabel('Color de fondo').fill('#223344')
+  await expect(versions).toHaveValue('3')
+  await page.getByRole('button', { name: 'Cerrar lienzo' }).click()
+  const composer = page.getByRole('form', { name: 'Responder a Nexo' })
+  await composer.getByRole('textbox').fill('Cambia el fondo a rojo')
+  await composer.getByRole('button', { name: 'Pedir' }).click()
+  await expect(article.getByText('He guardado la versión 4 del cartel.')).toBeVisible()
+  await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  await expect(versions).toHaveValue('4')
+  await expect(editor.getByLabel('Color de fondo')).toHaveValue('#bb0000')
+  await versions.selectOption('3')
+  await expect(editor.getByLabel('Color de fondo')).toHaveValue('#223344')
+  for (const format of ['PNG', 'PDF']) {
+    const [download] = await Promise.all([page.waitForEvent('download'), editor.getByRole('button', { name: 'Exportar ' + format }).click()])
+    expect(download.suggestedFilename()).toBe('cartel-v3.' + format.toLowerCase())
+    expect(await download.failure()).toBeNull()
+  }
+  const conflict = await request.post('/v1/missions/' + mission.id + '/design', { data: { version: 3, titleSize: 25 } })
+  expect(conflict.status()).toBe(409)
+})
+
 async function geometry(element: Locator, expected: [number, number, number, number], radius?: string) {
   await expect(element).toBeVisible()
   await expect.poll(() => element.evaluate((node, target) => {

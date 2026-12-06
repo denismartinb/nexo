@@ -35,7 +35,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const requestedCanvas = validId(canvasParts?.[1] ?? canvasParts?.[0])
   const selected = validId(params.get('m')) ?? requestedCanvas
   const canvasId = requestedCanvas === selected ? requestedCanvas : undefined
-  const canvasKind: ResultKind = canvasParts?.[0] === 'web' ? 'web' : canvasParts?.[0] === 'browser' ? 'browser' : 'document'
+  const canvasKind: ResultKind = canvasParts?.[0] === 'web' || canvasParts?.[0] === 'browser' || canvasParts?.[0] === 'design' ? canvasParts[0] : 'document'
   const settings = params.has('ajustes')
   const hasPanel = settings || !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
@@ -43,7 +43,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const draftKey = chat && selected ? selected : 'new'
   const draft = drafts[draftKey] ?? ''
   const setDraft = (change: string | ((current: string) => string)) => setDrafts(current => ({ ...current, [draftKey]: typeof change === 'function' ? change(current[draftKey] ?? '') : change }))
-  const [browser, setBrowser] = useState(false)
+  const [browser, setBrowser] = useState(false), [design, setDesign] = useState(false)
   const [word, setWord] = useState<HeroWord>(() => preference('word', ['HAZLO', 'HECHO', 'LISTO'], 'HAZLO'))
   const [quality, setQuality] = useState(() => preference('quality', ['fast', 'balanced', 'maximum'], 'balanced'))
   const [provider, setProvider] = useState(() => preference('provider', ['automatic', 'claude', 'project'], 'automatic'))
@@ -62,8 +62,9 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   for (const mission of [...(data.day?.missions ?? []), ...data.missions, ...(targeted.data ? [targeted.data] : [])]) snapshots.set(mission.id, mergeSnapshot(snapshots.get(mission.id), mission))
   const missions = [...snapshots.values()]
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
-  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser,
-    refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { setProject(false); setBrowser(false); setBurstSignal(value => value + 1) }, openChat })
+  const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
+  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser, design,
+    refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { resetPreset(); setBurstSignal(value => value + 1) }, openChat })
   const working = data.day?.working ?? 0
   const pending = (data.day?.pending ?? 0) + (data.agenda?.pendingEmail.length ?? 0)
   const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
@@ -97,7 +98,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   function openResult(mission: Mission, kind: ResultKind) { navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id)) }
   function closePanel() { const next = new URLSearchParams(params); next.delete('lienzo'); next.delete('ajustes'); navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true }) }
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
-  function startNew() { setDrafts(current => ({ ...current, new: '' })); setProject(false); setBrowser(false); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
+  function startNew() { setDrafts(current => ({ ...current, new: '' })); resetPreset(); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
   const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing} ready={online && (!chat || !selected || !!activeMission) && !!data.models?.models.some(model => model.available)} />
@@ -108,7 +109,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
       <Hero firstName={theme.firstName} loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
-      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); typing(); focusComposer() }}>
+      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {!online && <p className={s.notice} role="status">{copy.offline}</p>}
@@ -133,6 +134,6 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
     <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
   </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} title={settings ? copy.settings : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
     <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
-      : canvasMission ? <ResultCanvas mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
+      : canvasMission ? <ResultCanvas key={canvasMission.id} mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>
 }

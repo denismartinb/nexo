@@ -9,6 +9,10 @@ export class ScriptedModel extends PromptModel {
   protected async ask(instruction: string, input: any, json = false, progress?: (delta: string) => void, signal?: AbortSignal) {
     await delay(320, undefined, { signal })
     if (signal?.aborted) throw signal.reason
+    if (json && instruction.startsWith('Devuelve solo el JSON de un cartel')) {
+      return JSON.stringify({ title: 'Inauguración', subtitle: 'Celebra con nosotros', action: 'Te esperamos',
+        background: '#fff0dc', titleSize: 32, ...input.previous, ...(input.request.includes('rojo') ? { background: '#bb0000' } : {}) })
+    }
     if (json && instruction.startsWith('Diseña entre')) {
       const goal = String(input?.goal ?? '').toLocaleLowerCase('es')
       const blocker = goal.includes('bloqueo')

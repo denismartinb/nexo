@@ -157,7 +157,9 @@ export function createServices(config: Config) {
     execution: execution.optional(),
     browserUrl: browserUrl.optional(),
     project: z.enum(['web']).optional(),
-  }).strict().refine(value => (value.recipe || !value.params) && (!value.browserUrl || (!value.recipe && value.execution?.provider !== 'claude')))
+    design: z.literal(true).optional(),
+  }).strict().refine(value => (value.recipe || !value.params) && (!value.browserUrl || (!value.recipe && value.execution?.provider !== 'claude')) &&
+    (!value.design || (!value.project && !value.browserUrl && !value.recipe)))
 
   const job = z.object({ ruleId, revision: z.number().int().positive(), key: z.union([eventId, z.number().int().nonnegative()]) }).strict()
 

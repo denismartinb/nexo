@@ -10,10 +10,11 @@ import { ApprovalCard } from './ApprovalCard'
 import { BrowserCard } from './BrowserCard'
 import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
+import { Poster } from './Poster'
 import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
-export type ResultKind = 'document' | 'web' | 'browser'
+export type ResultKind = 'document' | 'web' | 'browser' | 'design'
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
@@ -79,7 +80,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   messages.splice(boundary, 0, <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
-      <ResultCard mission={mission} open={actions.openResult} />
+      {mission.design && mission.state === 'completed' ? <article className={s.result}>
+        {mission.designVersion && <Poster design={mission.designVersion} />}
+        <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ?? mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
+        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
+      </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
