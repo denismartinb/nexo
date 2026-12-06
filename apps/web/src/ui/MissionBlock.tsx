@@ -72,12 +72,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
-  messages.splice(boundary, 0, <Fragment key="mission-context">
+  const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{mission.f1?.statusPhrase ?? mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
-      {mission.f1?.attention.map(item => <ApprovalCard key={item.id} item={item} actions={actions} />)}
       {pending.map(decision => {
         const { node } = approvalDetails(mission, decision)
         return <section className={s.approval} aria-label="Decisión anterior" key={decision.id}>
@@ -88,9 +87,14 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       })}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p></section>}
-      {mission.state === 'failed' && !declined && <p className={s.failure}>{mission.f1?.error ?? 'No he podido terminar este encargo.'}{mission.f1 && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'retry')}>Reintentar</button>}</p>}
+      {mission.state === 'failed' && !declined && <p className={s.failure}>{mission.f1?.error ?? 'No he podido terminar este encargo.'}{mission.f1?.retryable && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'retry')}>Reintentar</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
-  </Fragment>)
+  </Fragment> }]
+  for (const item of mission.f1?.attention ?? []) inserts.push({
+    index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
+    element: <ApprovalCard key={item.id} item={item} actions={actions} />,
+  })
+  for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>

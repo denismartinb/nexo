@@ -26,3 +26,19 @@ test('una aprobación resuelta no reaparece si el GET de atención llegó tarde'
   assert.equal(view.state, 'paused')
   assert.deepEqual(view.f1?.attention, [])
 })
+
+test('ancla la aprobación entre el borrador y la pregunta posterior', () => {
+  const question: MissionEvent = { type: 'message.completed', missionId: 'm', at: 9, seq: 4, messageId: 'question', role: 'user', text: 'Espera a que lo revise.' }
+  const view = missionFromEvents({ ...mission, events: [delta, attention, question] })
+  assert.equal(view.f1?.attentionAt[item.id], 1)
+  assert.deepEqual(view.chat.map(message => message.text), ['Hola', 'Espera a que lo revise.'])
+})
+
+test('conserva el acuse de aprobación y respeta un fallo no reintentable', () => {
+  const resolved: MissionEvent = { type: 'attention.resolved', missionId: 'm', at: 8, seq: 3, itemId: 'a', resolution: { choice: 'reject', by: 'user' } }
+  const failure: MissionEvent = { type: 'mission.failed', missionId: 'm', at: 9, seq: 4, message: 'No se autorizó.', retryable: false }
+  const view = missionFromEvents({ ...mission, state: 'failed', updatedAt: 10, events: [attention, resolved, failure] })
+  assert.equal(view.chat.at(-1)?.text, 'De acuerdo. Ese paso no se hará.')
+  assert.equal(view.f1?.retryable, false)
+  assert.equal(view.f1?.error, failure.message)
+})
