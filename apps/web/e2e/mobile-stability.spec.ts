@@ -164,3 +164,21 @@ test('enviar desde una posición anterior muestra el turno nuevo al final', asyn
   await expect(article).toContainText(correction)
   await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1)
 })
+
+test('una aprobación pendiente no queda debajo de una pregunta posterior ni oculta el turno nuevo', async ({ page, request }) => {
+  const mission = await createMission(request, 'Prepara un borrador y decide si compartirlo ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, mission.id, 'waiting')
+  const article = await openMission(page, mission)
+  const approval = article.getByLabel('Decisión pendiente', { exact: true })
+  await expect(approval).toBeVisible()
+  const question = 'Explica el borrador.\nNo lo envíes todavía.'
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(question)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  const message = article.getByText(question, { exact: true })
+  await expect(message).toBeVisible()
+  const earlier = (await approval.boundingBox())!, later = (await message.boundingBox())!
+  const viewport = (await page.getByLabel('Chat de esta misión', { exact: true }).boundingBox())!
+  expect(earlier.y + earlier.height).toBeLessThanOrEqual(later.y)
+  expect(later.y).toBeGreaterThanOrEqual(viewport.y)
+  expect(later.y + later.height).toBeLessThanOrEqual(viewport.y + viewport.height)
+})
