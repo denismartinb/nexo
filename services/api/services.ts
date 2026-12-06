@@ -43,7 +43,7 @@ import { StorageQuota } from './storage-quota.ts'
 import { asUser,currentUser,identityUidPrefix,requireUserId } from './user-context.ts'
 import { RunnerService } from './runner-service.ts'
 import type { F1Mission } from './runner-store.ts'
-import type { RunnerAction } from './runner-approvals.ts'
+import { bindBrowserApproval, bindConnectorApproval, type RunnerAction } from './runner-approvals.ts'
 import { UsageStore } from './usage.ts'
 import { SettingsStore } from './user-settings.ts'
 import { Workspace } from './workspace.ts'
@@ -165,7 +165,9 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       if (action.kind === 'browser') {
         if (!(await runner?.read(uid, missionId))?.browserUrl) throw new Problem(409, 'Misión sin navegador.')
         const frame = await browser.operation(missionId, 'status')
-        if (JSON.stringify(pendingBrowserAction(frame)) !== JSON.stringify(action))
+        const pending = pendingBrowserAction(frame)
+        if (!pending || pending.id !== action.id || pending.revision !== action.revision ||
+            bindBrowserApproval(pending).binding.policyId !== bindBrowserApproval(action).binding.policyId)
           throw new Problem(409, 'La aprobación del navegador cambió.')
         await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
         await audit.write('browser.decision', missionId + '.' + action.id, choice)
@@ -311,11 +313,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token)
       return connectors.invokeTool(launch.userId, request.tool, input, { policyContext: { untrustedContent: true } })
     }
-    return runner.requestApproval(launch, token, { kind: 'connector', tool: request.tool, input }, {
+    const { args } = bindConnectorApproval(request.tool, input)
+    return runner.requestApproval(launch, token, { kind: 'connector', tool: request.tool, input: args }, {
       title: evaluation.summary.slice(0, 240),
-      action: { verb: request.tool, target: evaluation.provider, summary: evaluation.summary.slice(0, 240),
-        risks: [evaluation.risk === 'delete' ? 'delete' : evaluation.risk === 'send' ? 'send' : 'personal_data'] },
-      preview: { type: 'text', content: JSON.stringify(input, null, 2), editable: false },
+      preview: { type: 'text', content: JSON.stringify(args, null, 2), editable: false },
     })
   }
 
@@ -331,7 +332,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (!runner || !action) throw new Problem(409, 'No hay una aprobación pendiente.')
     return runner.requestApproval(launch, token, action, {
       title: '¿Confirmas esta acción en el navegador?',
-      action: { verb: 'submit', target: action.target, summary: action.label, risks: ['send', 'personal_data'] },
       preview: { type: 'text', content: JSON.stringify({ destino: action.target, acción: action.label, campos: action.fields }, null, 2), editable: false },
     }, Math.min(frame.expiresAt, frame.approval?.expiresAt ?? Date.now() + 180_000))
   }

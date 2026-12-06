@@ -4,7 +4,8 @@ import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
 import { signRunnerApproval, verifyRunnerApproval } from './approval-signature.ts'
-import type { RunnerAction, RunnerApproval, RunnerApprovalPreview } from './runner-approvals.ts'
+import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPolicy } from './runner-action.ts'
+import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
@@ -274,22 +275,36 @@ export class RunnerService {
 
   async requestApproval(launch: RunnerLaunch, token: string, action: RunnerAction, preview: RunnerApprovalPreview, expiresAt?: number) {
     if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
+    const { binding } = bindExternalApproval(action)
     const encoded = JSON.stringify(action)
-    const id = 'effect-' + createHash('sha256').update(JSON.stringify([launch.missionId, encoded])).digest('hex')
+    const effectId = (...args: (string | number)[]) =>
+      'effect-' + createHash('sha256').update(JSON.stringify([launch.missionId, ...args])).digest('hex')
+    const id = action.kind === 'browser' ? effectId(binding.policyId, action.id, action.revision) : effectId(binding.policyId)
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       this.authorize(m, launch.seq, token, 'checkpoint')
       const approvalPath = path + '/externalApprovals/' + id
       const previous = await tx.get<RunnerApproval>(approvalPath)
       if (previous) return { id, state: previous.state, ...(previous.result ? { result: previous.result } : {}) }
+      const legacyId = effectId(encoded)
+      const legacy = await tx.get<RunnerApproval>(path + '/externalApprovals/' + legacyId)
+      if (legacy) return { id: legacyId, state: legacy.state, ...(legacy.result ? { result: legacy.result } : {}) }
       if (!active(m)) throw new Problem(409, 'La misión ya tiene una atención pendiente.')
       const deadline = Math.min(at + 600_000, expiresAt ?? Infinity)
       if (deadline <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
       m.externalApprovalSweepAt = deadline
       tx.set(approvalPath, { action: encoded, expiresAt: deadline, state: 'pending' } satisfies RunnerApproval)
-      this.openAttention(tx, path, m, at, { ...preview, kind: 'approval', id, missionId: m.id, createdAt: at, state: 'open',
+      this.openAttention(tx, path, m, at, { ...preview, action: binding.action, kind: 'approval', id, missionId: m.id, createdAt: at, state: 'open',
         options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }] })
       return { id, state: 'pending' as const }
     })
+  }
+
+  private async rememberAction(tx: RunnerTransaction, uid: string, at: number, binding: ActionBinding) {
+    const { policyId, tool, argsDigest, action: { verb, target, risks } } = binding
+    const path = this.store.user(uid) + '/policies/' + policyId
+    if (!matchesRunnerPolicy(binding, await tx.get<BoundPolicy>(path))) {
+      tx.set<BoundPolicy>(path, { id: policyId, tool, argsDigest, verb, target, risks, createdAt: at })
+    }
   }
 
   async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }) {
@@ -307,16 +322,19 @@ export class RunnerService {
       const external = await tx.get<RunnerApproval>(approvalPath)
       let execution: RunnerApproval | undefined
       if (external) {
-        if (input.edit !== undefined || input.remember || !['approve', 'reject'].includes(input.choice))
+        const action = JSON.parse(external.action) as RunnerAction
+        if (input.edit !== undefined || input.remember && (action.kind !== 'connector' || input.choice !== 'approve') ||
+            !['approve', 'reject'].includes(input.choice))
           throw new Problem(400, 'La acción debe decidirse tal como se mostró.')
         const actor = requireUserId()
         if (actor !== uid) throw new Problem(403, 'Identidad de aprobación no autorizada.')
         if (external.state !== 'pending' || m.state !== 'waiting_user' || m.pendingAttentionId !== id)
           throw new Problem(409, 'La solicitud ya no está pendiente.')
-        const browser = (JSON.parse(external.action) as RunnerAction).kind === 'browser'
+        const browser = action.kind === 'browser'
         if (input.choice === 'approve' || browser && external.expiresAt > at) {
           if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
           if (external.expiresAt <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
+          if (input.remember) await this.rememberAction(tx, uid, at, bindExternalApproval(action).binding)
           const choice = input.choice === 'approve' ? 'approve' : 'reject'
           execution = { ...external, state: 'executing', choice,
             proof: signRunnerApproval(this.approvalKey, uid, m.id, id, external.action, external.expiresAt, actor, choice) }
@@ -329,13 +347,10 @@ export class RunnerService {
       }
       if (input.edit !== undefined && !(item.preview?.type === 'text' && item.preview.editable))
         throw new Problem(400, 'Este contenido no se puede editar.')
-      if (input.remember && (item.kind !== 'approval' || !item.action || !['approve', 'edit'].includes(input.choice)))
-        throw new Problem(400, 'Solo puedes recordar una acción aprobada.')
-      if (input.remember && item.action) {
-        const action = item.action
-        const risks = [...action.risks].sort()
-        const policyId = createHash('sha256').update(JSON.stringify([action.verb, action.target, risks])).digest('hex')
-        tx.set(this.store.user(uid) + '/policies/' + policyId, { id: policyId, verb: action.verb, target: action.target, risks, createdAt: at })
+      if (input.remember && !external) {
+        if (!this.runLocally || item.id !== 'send-' + m.id || input.choice !== 'approve' || item.preview?.type !== 'text')
+          throw new Problem(400, 'Solo puedes recordar una acción verificada y aprobada.')
+        await this.rememberAction(tx, uid, at, bindScriptedSend({ body: input.edit ?? item.preview.content }).binding)
       }
       if (item.budgetScope === 'mission') m.usage.budgetCents += this.missionBudget
       if (item.budgetScope === 'daily') {

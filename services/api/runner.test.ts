@@ -11,6 +11,8 @@ import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
 import { asUser } from './user-context.ts'
 import { MemoryNotifications, Notifications } from './notifications.ts'
+import { matchesRunnerPolicy, type BoundPolicy } from './runner-action.ts'
+import { bindConnectorApproval } from './runner-approvals.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
@@ -169,6 +171,36 @@ test('el conector de Runner no ejecuta una escritura antes de la decisión auten
   assert.equal(calls.mock.callCount(), 1)
   assert.deepEqual(calls.mock.calls[0].arguments.slice(0, 3), [uid, tool.tool, tool.input])
   assert.deepEqual(await runner.attention(uid), [])
+})
+
+test('recordar el conector vincula la regla al titular y a los argumentos, no solo a la herramienta', async t => {
+  const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local',
+    NEXO_APPROVAL_HMAC_KEY: 'test-approval-key-'.repeat(3) }))
+  const runner = context.runner!
+  const uid = 'local-owner'
+  t.mock.method(context.connectors, 'isConnected', async () => true)
+  const calls = t.mock.method(context.connectors, 'invokeTool', async () => ({ data: { sent: true } }))
+  const tool = 'gmail.send'
+  const args = { to: 'ana@example.com', subject: 'Hola', body: 'Confirmo' }
+  const reordered = { body: args.body, to: args.to, subject: args.subject }
+  const changed = { ...args, body: 'No confirmo' }
+  const send = async (key: string, inputArgs: typeof args) => {
+    const mission = await runner.create(uid, key, input)
+    return context.runnerConnector({ userId: uid, missionId: mission.id, seq: 1 }, mission.jobToken!, { tool, input: inputArgs })
+  }
+  assert.throws(() => bindConnectorApproval(tool, { ...args, extra: 'no permitido' }))
+  await send('remember-original', args)
+  const [approved] = await runner.attention(uid)
+  await asUser({ uid, email: '' }, () => runner.resolve(uid, approved.id, { choice: 'approve', remember: true }))
+  const [policy] = await runner.store.list<BoundPolicy>(runner.store.user(uid) + '/policies')
+  assert.equal(matchesRunnerPolicy(bindConnectorApproval(tool, reordered).binding, policy), true)
+  assert.equal(matchesRunnerPolicy(bindConnectorApproval(tool, changed).binding, policy), false)
+  assert.deepEqual(await runner.store.policies('other-owner'), [])
+  await send('remember-changed', changed)
+  const [pending] = await runner.attention(uid)
+  assert.ok(pending && pending.id !== approved.id)
+  assert.match(pending.preview?.type === 'text' ? pending.preview.content : '', /No confirmo/)
+  assert.equal(calls.mock.callCount(), 1)
 })
 
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
