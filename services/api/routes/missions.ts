@@ -6,7 +6,6 @@ import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
-import { requireUserId } from '../user-context.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
@@ -140,11 +139,10 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {
     const [missionId, step] = decisionId.parse(req.params.id).split('.')
-    const { choice, version, notification } = z.object({
-      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), notification: z.string().min(1).max(256).optional(),
+    const { choice, version, fromNotification } = z.object({
+      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
     }).strict().parse(req.body)
-    if (notification && notification !== requireUserId()) throw new Problem(403, 'La sesión ha cambiado.')
-    const mission = await engine.resolve(missionId, step, version, choice, !!notification)
+    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
     res.json(summary(mission))
   })

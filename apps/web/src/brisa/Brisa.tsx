@@ -21,7 +21,7 @@ import { MissionChats, missionStatus } from './MissionChats'
 import { useThemeSettings } from './use-theme-settings'
 import { FirstUse } from './FirstUse'
 import { brisaMission } from './runner-mission'
-import { useDecisionNotifications } from './notifications'
+import { MissionNotificationPrompt } from './MissionNotifications'
 import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
@@ -79,7 +79,6 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const budgetReached = missions.some(mission => mission.block?.kind === 'quota')
   const systemNotice = !online ? copy.offline : sessionExpired ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.' :
     budgetReached ? 'Se ha alcanzado un límite de uso. Puedes revisar el encargo afectado.' : ''
-  useDecisionNotifications(missions, !!sessionExpired)
   const pending = (data.day?.pending ?? 0) + (data.agenda?.pendingEmail.length ?? 0)
   const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
   const loading = data.loading || !data.day || !!data.error && !missions.length
@@ -155,6 +154,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={s.chatColumn}>
         {notice}{error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
         {!selected && !routine && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} settings={() => navigate('/chat?ajustes=1')} dismiss={dismissFirstUse} />}
+        <MissionNotificationPrompt waiting={!sessionExpired && (selected ? activeMission?.state === 'waiting' : missions.some(mission => mission.state === 'waiting'))} />
         {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, reply: () => focusComposer(), cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined }} loading={!activeMission && targeted.isPending} />
           : routine ? <RoutineHistory runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />

@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { optionalRequest, request, sessionUserKey } from '../client'
-import { NotificationSettings } from './notifications'
-import { DeleteAccount } from './DeleteAccount'
+import { NotificationSettings } from './MissionNotifications'
+import { AccountData } from './AccountData'
+import { MemoryReviewSettings } from './MemoryReview'
+import { Usage } from './Usage'
 
 export function AccountSections() {
   const prefix = ['brisa', sessionUserKey()]
@@ -15,6 +17,9 @@ export function AccountSections() {
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [exportError, setExportError] = useState('')
+  const [deleted, setDeleted] = useState(false)
+  const memoryCapability = useQuery({ queryKey: [...prefix, 'memory'],
+    queryFn: async ({ signal }) => await optionalRequest<unknown[]>('me/memory', { signal }) ?? null })
   async function save(value: string) {
     setSaving(true); setMessage('')
     try {
@@ -49,24 +54,27 @@ export function AccountSections() {
         : budget.isError ? 'No he podido consultar el presupuesto.' : 'Consultando el presupuesto…'}</p>
       <p>No se mide el consumo de tu suscripción desde Nexo.</p>
     </section>
-    <section className="surface stack"><h3>Memoria</h3>
+    <Usage />
+    <MemoryReviewSettings />
+    {memoryCapability.data === null && <section className="surface stack"><h3>Memoria</h3>
       {account.data ? <><label className="field">Preferencias para encargos nuevos
         <textarea rows={3} maxLength={1500} disabled={saving} value={memory ?? account.data.memory} onChange={event => setMemory(event.target.value)} /></label>
         <div className="inline"><button className="button primary" disabled={saving || memory === undefined} onClick={() => void save(memory ?? '')}>Guardar memoria</button>
           <button className="button secondary" disabled={saving} onClick={() => void save('')}>Borrar memoria</button></div></>
         : <p>{account.isError ? 'No he podido leer tu memoria.' : 'Abriendo tu memoria…'}</p>}
       {message && <p role="status">{message}</p>}
-    </section>
+    </section>}
     <NotificationSettings />
     <section className="surface stack"><h3>Reglas de aprobación</h3>
       <p>Las acciones con coste, publicación, datos personales o pasos irreversibles necesitan tu aprobación. La calidad del modelo no cambia esta regla.</p>
     </section>
-    <section className="surface stack"><h3>Datos</h3>
+    {accountStatus.data === null && <section className="surface stack"><h3>Datos</h3>
       <p>Descarga el historial de encargos y conversaciones. El archivo no contiene credenciales ni adjuntos completos.</p>
       <button className="button secondary" disabled={exporting} onClick={() => void download()}>Exportar encargos</button>
       {exportError && <p role="alert">{exportError}</p>}
-      {accountStatus.data && <DeleteAccount deleting={accountStatus.data.deleting} />}
-    </section>
+    </section>}
+    {deleted ? <p role="status">Tu cuenta se ha borrado.</p> : accountStatus.data &&
+      <AccountData retryOnly={accountStatus.data.deleting} deleted={() => setDeleted(true)} />}
     <section className="surface stack"><h3>Cerrar sesión</h3>
       <p>Google gestiona el acceso a Nexo. Al cerrar sesión, tendrás que volver a identificarte.</p>
       <a className="button secondary" href="/?_gcp_iap_clear_login_cookie">Cerrar sesión</a>

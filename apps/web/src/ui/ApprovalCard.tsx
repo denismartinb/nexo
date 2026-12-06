@@ -2,7 +2,6 @@ import type { Mission } from '../mission-types'
 import { risks } from '../mission-utils'
 import { approvalDetails } from '../brisa/approval'
 import { copy } from '../copy/es'
-import { NotificationSettings } from '../brisa/notifications'
 import type { MissionActions } from './MissionBlock'
 import s from './Thread.module.css'
 
@@ -21,6 +20,5 @@ export function ApprovalCard({ mission, decision, actions }: {
     {!canApprove && <p role="status">No puedo verificar la acción concreta. No se ejecutará hasta que esté preparada para tu revisión.</p>}
     <div><button onClick={() => actions.resolve(decision, 'reject')} disabled={actions.busy}>{copy.reject}</button>
       <button className={s.primary} onClick={() => actions.resolve(decision, 'approve')} disabled={actions.busy || !canApprove}>{copy.approve}</button></div>
-    {canApprove && <NotificationSettings contextual />}
   </section>
 }

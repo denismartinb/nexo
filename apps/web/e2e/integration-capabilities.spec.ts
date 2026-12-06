@@ -51,8 +51,8 @@ test('F2 y F5: Ajustes usa Google y pide confirmación para borrar', async ({ pa
   await page.getByRole('button', { name: 'Conectar Gmail' }).click()
   await callback
   await page.getByRole('button', { name: 'Borrar mi cuenta' }).click()
-  await expect(page.getByRole('button', { name: 'Confirmar borrado' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Eliminar definitivamente' })).toBeDisabled()
   await page.getByRole('textbox', { name: /Escribe BORRAR/ }).fill('BORRAR')
-  await page.getByRole('button', { name: 'Confirmar borrado' }).click()
+  await page.getByRole('button', { name: 'Eliminar definitivamente' }).click()
   await expect(page.getByText('Tu cuenta se ha borrado.')).toBeVisible()
 })

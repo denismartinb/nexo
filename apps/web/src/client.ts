@@ -6,7 +6,12 @@ let sessionUser: string | undefined
 export const sessionUserKey = () => sessionUser ?? 'local'
 
 export class RequestError extends Error {
-  constructor(readonly status: number, message: string) { super(message) }
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
 }
 
 export async function optionalRequest<T>(path: string, init?: RequestInit) {

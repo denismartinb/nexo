@@ -24,15 +24,12 @@ import { ScriptedModel } from './scripted-model.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { FirestoreStore,MemoryStore } from './store.ts'
 import { SettingsStore } from './user-settings.ts'
-import { asUser } from './user-context.ts'
-import { createWebPush } from './web-push.ts'
 import { Workspace } from './workspace.ts'
 
 export function createServices(config: Config) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
   const settings = new SettingsStore(config)
-  const webPush = createWebPush(config.env.NEXO_WEB_PUSH_JWK, config.env.NEXO_WEB_PUSH_CONTACT)
 
   const threads = new Threads(project, memoryMode)
 
@@ -185,21 +182,10 @@ export function createServices(config: Config) {
   }
 
   async function workAndSchedule(missionId: string) {
-    const before = webPush ? await store.read(missionId) : undefined
     await engine.work(missionId)
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
-    if (webPush && mission?.decisions.some(decision => !decision.choice &&
-      !before?.decisions.some(old => old.id === decision.id && old.version === decision.version))) {
-      try {
-        await asUser({ uid: mission.userId, email: '' }, async () => {
-          await Promise.allSettled((await settings.pushSubscriptions()).map(async endpoint => {
-            if (await webPush.send(endpoint) === 'expired') await settings.changePush(endpoint, false)
-          }))
-        })
-      } catch { console.warn(JSON.stringify({ event: 'push.delivery_failed' })) }
-    }
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, settings, webPush, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, settings, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

@@ -50,16 +50,23 @@ test('la app tiene manifiesto e instala el worker al activar avisos desde una de
   const response = await request.get('/manifest.webmanifest')
   expect(await response.json()).toMatchObject({ display: 'standalone', icons: [{ src: '/nexo-z.svg' }] })
   await context.grantPermissions(['notifications'], { origin: 'http://127.0.0.1:8080' })
+  await page.route('**/v1/notifications', route => route.fulfill({ json: {
+    preferences: { attention: true, completed: false, failed: false, budget: false }, publicKey: 'AQID',
+  } }))
+  await page.route('**/v1/notifications/subscriptions', route => route.fulfill({ json: {} }))
   await page.addInitScript(() => {
-    Object.defineProperty(Notification, 'permission', { get: () => 'granted' })
+    Object.defineProperty(Notification, 'permission', { get: () => 'default' })
     Notification.requestPermission = async () => 'granted'
+    PushManager.prototype.subscribe = async () => ({
+      toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/test', keys: { p256dh: 'test', auth: 'test' } }),
+    }) as PushSubscription
   })
   const mission = await createMission(request, 'Decide antes de preparar el aviso')
   await waitForState(request, mission.id, 'waiting')
-  const article = await openMission(page, mission)
-  await article.getByRole('button', { name: 'Activar notificaciones' }).click()
+  await openMission(page, mission)
+  await page.getByRole('button', { name: 'Activar avisos del navegador' }).click()
   await expect.poll(() => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration()
     return registration?.active?.scriptURL
-  })).toMatch(/\/nexo-worker.js$/)
+  })).toMatch(/\/nexo-sw.js$/)
 })
