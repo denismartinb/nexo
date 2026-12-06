@@ -17,7 +17,7 @@ import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerRunner } from './routes/runner.ts'
-import { anonymousProjectRequest, projectsMiddleware } from './routes/projects.ts'
+import { projectsMiddleware } from './routes/projects.ts'
 import { registerModels } from './routes/models.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
@@ -35,12 +35,10 @@ export function createApp(config: Config = loadConfig(), createProjects?: Parame
   const entrypoint = config.env.NEXO_ENTRYPOINT
   const projectHost = entrypoint === 'web' && config.engineMode === 'runner' && !!config.env.NEXO_PROJECT_BUILDS_BUCKET
 
-  const verifyOwner = ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
+  app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
     ...(!memoryMode && config.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
       new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), config.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
-  })
-  app.use((req, res, next) => projectHost && anonymousProjectRequest(req.method, req.path)
-    ? next() : verifyOwner(req, res, next))
+  }))
 
   app.use(async (req, res, next) => {
     if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }

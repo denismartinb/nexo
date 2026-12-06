@@ -28,6 +28,7 @@ services/api/**/*.test.ts
 !services/runner/
 !services/runner/workspace.ts
 !services/runner/verify-project.ts
+!services/runner/transfer.ts
 !services/runner/artifacts/
 !services/runner/artifacts/*.ts
 **/node_modules/

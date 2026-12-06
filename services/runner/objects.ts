@@ -1,14 +1,16 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { gzipSync } from 'node:zlib'
 import type { RunnerHttp } from './remote.ts'
 import type { RunnerWorkspace } from './workspace.ts'
+import { artifactChunkSize, artifactDigest, maxArtifactArchive, maxArtifactContent, maxRunnerObject } from './transfer.ts'
 
 const exec = promisify(execFile)
-const maxBytes = 24 * 1024 * 1024
+const maxBytes = maxRunnerObject
 export interface RunnerObjects {
   load(object: string, profile: string): Promise<void>
   save(profile: string): Promise<string>
@@ -75,5 +77,40 @@ export class HttpRunnerObjects implements RunnerObjects {
     const response = await this.http.request(this.object('artifacts', artifactId), new Uint8Array(await archive(dir, '.')), 'application/gzip')
     const { uri } = await response.json() as { uri: string }
     return { uri, artifactId }
+  }
+
+  async delivery(dir: string, metadata: Record<string, unknown>, signal?: AbortSignal) {
+    const files = new Map<string, Buffer>()
+    let bytes = 0
+    for (const file of await readdir(dir, { recursive: true, withFileTypes: true })) {
+      if (file.isDirectory()) continue
+      if (!file.isFile()) throw new Error('La entrega solo admite archivos regulares.')
+      const path = join(file.parentPath, file.name)
+      const content = await readFile(path)
+      if ((bytes += content.length) > maxArtifactContent || files.size >= 1900) throw new Error('La entrega supera el tamaño permitido.')
+      files.set(path.slice(dir.length + 1), content)
+    }
+    const manifest = join(dir, 'nexo-attestation.json')
+    await writeFile(manifest, JSON.stringify({ ...metadata, sha256: artifactDigest(files) }), { flag: 'wx', mode: 0o600 })
+    try {
+      const { stdout } = await exec('tar', ['--format=ustar', '-czf', '-', '-C', dir, '.'],
+        { encoding: 'buffer', maxBuffer: maxArtifactArchive, timeout: 30_000, signal })
+      const artifactId = randomUUID()
+      const path = this.object('artifacts', artifactId) + '&delivery=1'
+      const upload = (query: string, bytes: Buffer) => this.http.request(path + query, new Uint8Array(bytes),
+        'application/gzip', signal ? AbortSignal.any([signal, AbortSignal.timeout(120_000)]) : AbortSignal.timeout(120_000))
+      if (stdout.length > artifactChunkSize) {
+        let count = 0
+        for (let offset = 0; offset < stdout.length; offset += artifactChunkSize) {
+          const part = await upload('&part=' + count++, gzipSync(stdout.subarray(offset, offset + artifactChunkSize), { level: 0 }))
+          await part.body?.cancel()
+        }
+        return { artifactId, ...await (await upload('&parts=' + count, gzipSync(Buffer.alloc(0)))).json() as {
+          uri: string; artifact: import('../../packages/contracts/src/events.ts').Artifact
+        } }
+      }
+      const response = await upload('', stdout)
+      return { artifactId, ...await response.json() as { uri: string; artifact: import('../../packages/contracts/src/events.ts').Artifact } }
+    } finally { await rm(manifest, { force: true }) }
   }
 }

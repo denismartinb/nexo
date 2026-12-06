@@ -2,12 +2,7 @@ import { Readable } from 'node:stream'
 import type { RequestHandler } from 'express'
 import { projectApplication } from '../../projects/application.mjs'
 import { isDeliverableRoute, sharedArtifactsRoute } from '../../runner/artifacts/service.ts'
-import { sharedDeliverablePath } from '../../../apps/web/src/deliverable-contract.ts'
 import type { Config } from '../config.ts'
-
-export const anonymousProjectRequest = (method: string, path: string) =>
-  (method === 'GET' || method === 'HEAD') &&
-  (path === sharedArtifactsRoute || path === sharedDeliverablePath || /^\/assets\/[\w.-]+\.(?:js|css|woff2?|png|svg|webp)$/.test(path))
 
 export function projectsMiddleware(env: Config['env'], createApplication = projectApplication): RequestHandler {
   const origin = new URL(env.NEXO_APP_ORIGIN!)
@@ -17,7 +12,7 @@ export function projectsMiddleware(env: Config['env'], createApplication = proje
     authenticate: async request => verified.get(request),
     allowedUploadPrefix: ({ uid, missionId, artifactId }) =>
       /^[\w-]{1,128}$/.test(uid) && /^[\w-]{1,128}$/.test(missionId) && /^[\w-]{1,128}$/.test(artifactId)
-        ? `users/${uid}/missions/${missionId}/project-builds/${artifactId}/` : undefined,
+        ? `users/${uid}/missions/${missionId}/project-builds/` : undefined,
   })
   return async (req, res, next) => {
     if (!/^\/v1\/projects(?:\/|$)/.test(req.path) && !isDeliverableRoute(req.path)) { next(); return }

@@ -135,6 +135,7 @@ resource "google_cloud_run_v2_service" "project_gateway" {
         for_each = each.key == "preview" ? {
           NEXO_PROJECT_GATEWAY       = each.key
           NEXO_APP_ORIGIN            = var.project_app_origin
+          NEXO_COLLECTION_PREFIX     = "agente_"
           NEXO_PROJECT_BUILDS_BUCKET = google_storage_bucket.project_builds.name
           } : {
           NEXO_PROJECT_GATEWAY           = each.key

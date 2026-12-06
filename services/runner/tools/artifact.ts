@@ -5,12 +5,13 @@ export const artifact = define({
   kind: z.enum(['document', 'table', 'chart', 'web', 'file']), title: z.string().trim().min(1).max(120), path: filePath,
   template: z.enum(['web', 'static']).optional(),
 }, 'Guarda un entregable: ruta al archivo o, para web, directorio del proyecto y plantilla web o static.',
-({ title }) => 'Guardando: ' + title, async ({ workspace, store, missionId, project }, { kind, title, path, template }, toolUseId) => {
+({ title }) => 'Guardando: ' + title, async ({ workspace, store, missionId, project, signal }, { kind, title, path, template }, toolUseId) => {
   let upload
   if (kind === 'web') {
     if (!project || !template) return { error: true, text: 'La entrega web requiere una plantilla y una verificación habilitada.' }
-    const result = await project.verify({ cwd: path, title, template })
+    const result = await project.verify({ cwd: path, title, template }, signal)
     if (!result.ok) return { error: true, text: 'El proyecto no ha superado la verificación.' }
+    if (result.committed) return json({ artifact: result.committed })
     upload = result.artifact
   } else {
     const staging = '.nexo-deliverables/' + toolUseId

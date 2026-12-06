@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
 import { GoogleAuth } from 'google-auth-library'
 import { emptyUsage } from './budget.ts'
+import { deliveryTools } from './delivery.ts'
 import { FileRunnerObjects, HttpRunnerObjects } from './objects.ts'
 import { startModelRelay } from './model-relay.ts'
 import { HttpRunnerStore, RunnerHttp } from './remote.ts'
@@ -63,11 +64,13 @@ async function main() {
     })
     const search = auth ? new VertexSearch(project, auth) : undefined
     const workspace = new LocalRunnerWorkspace({ root: work, uploader: objects.upload })
+    const delivery = remote && objects instanceof HttpRunnerObjects && store instanceof HttpRunnerStore
+      ? await deliveryTools({ root: work, objects, remote, store }) : {}
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL,
       proxy: proxy = remote ? await startModelRelay(remote) : await startVertex(auth!, project),
     })
-    await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal,
+    await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, ...delivery,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)

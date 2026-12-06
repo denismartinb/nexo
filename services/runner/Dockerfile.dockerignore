@@ -4,6 +4,8 @@
 !services/api/monitor.ts
 !services/runner/
 !services/runner/**
+!services/projects/
+!services/projects/runner.ts
 !packages/
 !packages/contracts/
 !packages/contracts/src/

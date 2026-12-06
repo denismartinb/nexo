@@ -1,5 +1,6 @@
 import { access } from 'node:fs/promises'
 import type { RunnerWorkspace } from './workspace.ts'
+import type { Artifact } from '../../packages/contracts/src/events.ts'
 
 type Screenshots = { desktop: string; mobile: string }
 export type ProjectVerification = {
@@ -7,11 +8,11 @@ export type ProjectVerification = {
   review(input: { round: number; screenshots: Screenshots; checklist: readonly string[] }): Promise<string[]>
   revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void>
 }
-type Verified = { ok: true; artifact: Awaited<ReturnType<RunnerWorkspace['uploadArtifact']>> } | { ok: false; problems: string[] }
+type Verified = { ok: true; artifact: Awaited<ReturnType<RunnerWorkspace['uploadArtifact']>>; committed?: Artifact } | { ok: false; problems: string[] }
 
 export type ProjectTooling = {
   instructions: string
-  verify(options: Pick<ProjectVerification, 'cwd' | 'template' | 'title'>): Promise<Verified>
+  verify(options: Pick<ProjectVerification, 'cwd' | 'template' | 'title'>, signal?: AbortSignal): Promise<Verified>
 }
 
 export async function prepareProjectTools(workspace: RunnerWorkspace, callbacks: Pick<ProjectVerification, 'review' | 'revise'>,

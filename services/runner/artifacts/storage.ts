@@ -48,7 +48,7 @@ export class FirestoreDeliverables {
     const mission = this.mission(scope), artifact = this.artifact(scope, input.id)
     return this.db.runTransaction(async tx => {
       const root = (await tx.get(mission)).data(), old = (await tx.get(artifact)).data() as Version | undefined
-      if (!root || scope.launchSeq !== undefined && root.launchSeq !== scope.launchSeq) throw missing()
+      if (!root || scope.launchSeq !== undefined && (root.launchSeq !== scope.launchSeq || (root.state !== undefined && root.state !== 'running'))) throw missing()
       if (old?.version !== previousVersion || old && old.kind !== input.kind)
         throw new ArtifactError(409, 'El entregable cambió. Abre su última versión e inténtalo de nuevo.')
       const version = (old?.version ?? 0) + 1

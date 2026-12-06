@@ -8,6 +8,7 @@ import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
+import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -161,6 +162,14 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const token = (header: string | undefined) => z.string().regex(/^[a-f0-9]{64}$/).parse(header)
     const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
       ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
+    const delivery = runnerDelivery(config)
+    app.post('/internal/runner/delivery', express.json({ limit: '4kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const artifact = z.string().regex(/^[\w-]{1,128}$/).parse(payload)
+      runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      if (!delivery) throw new Problem(503, 'La entrega no está configurada.')
+      res.json(await deliveryResult(delivery.previous(launch, artifact)))
+    })
     app.post('/internal/runner/start', express.json({ limit: '4kb' }), async (req, res) => {
       const launch = launchInput.parse(req.body)
       await runner.start(launch)
@@ -222,6 +231,20 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const path = `users/${launch.userId}/missions/${launch.missionId}/${kind}/${object}.tar.gz`
       if (upload) {
         if (req.body.length < 2 || req.body[0] !== 31 || req.body[1] !== 139) throw new Problem(400, 'El objeto debe estar comprimido.')
+        if (kind === 'artifacts' && req.query.delivery === '1') {
+          if (!delivery) throw new Problem(503, 'La entrega no está configurada.')
+          if (mission?.state !== 'running') throw new Problem(409, 'Esta ejecución ya no está activa.')
+          if (req.query.part !== undefined) {
+            await delivery.part(launch, object, z.coerce.number().int().parse(req.query.part), req.body)
+            res.status(204).end()
+            return
+          }
+          const bytes = req.query.parts === undefined ? req.body :
+            await delivery.assemble(launch, object, z.coerce.number().int().parse(req.query.parts))
+          res.json(await deliveryResult(delivery.receive(launch, object, bytes, mission.projectId)))
+          return
+        }
+        if (req.body.length > maxRunnerObject) throw new Problem(413, 'El objeto es demasiado grande.')
         res.json({ uri: await objects.write(path, req.body) })
       } else {
         if (kind !== 'sessions' || !mission?.sessionRef?.endsWith(':' + object)) throw new Problem(404, 'Objeto inexistente.')

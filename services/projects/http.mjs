@@ -24,8 +24,8 @@ function signed(secret, payload) { return createHmac('sha256', secret).update(pa
 export function previewTokens({ secret, now = Date.now }) {
   if (!secret || Buffer.byteLength(secret) < 32) throw new Error('Se requiere una clave de vista previa de al menos 32 bytes.')
   return {
-    issue(uid, id, version) {
-      const payload = Buffer.from(JSON.stringify({ uid, id, version, exp: now() + 600 * seconds })).toString('base64url')
+    issue(uid, id, version, digest) {
+      const payload = Buffer.from(JSON.stringify({ uid, id, version, digest, exp: now() + 600 * seconds })).toString('base64url')
       return payload + '.' + signed(secret, payload).toString('base64url')
     },
     read(token) {
@@ -93,7 +93,10 @@ export function projectsApi({ projects, publications, tokens, authenticate, appO
     const post = request.method === 'POST'
     if (!get) requireValue(post && request.headers.get('Origin') === appOrigin, 403, 'La solicitud no viene de Nexo.')
     if (!id && get) return json(await projects.list(uid))
-    if (!id && post) return json(await projects.create(uid, { ...await parseJson(request), id: request.headers.get('Idempotency-Key') ?? newId() }), 201)
+    if (!id && post) {
+      const { title } = await parseJson(request)
+      return json(await projects.create(uid, { title, id: request.headers.get('Idempotency-Key') ?? newId() }), 201)
+    }
     if (resource === 'projects' && id && get && !action) {
       return json({ ...await projects.detail(uid, id), canPublish: !!publications.sitesDomain })
     }
@@ -101,7 +104,7 @@ export function projectsApi({ projects, publications, tokens, authenticate, appO
       const version = Number(versionId)
       const build = await projects.version(uid, id, version)
       if (!file) return json({ version, digest: build.digest, at: build.at })
-      if (file === 'preview') return json({ url: previewOrigin + '/p/' + tokens.issue(uid, id, version) + '/index.html' })
+      if (file === 'preview') return json({ url: previewOrigin + '/p/' + tokens.issue(uid, id, version, build.digest) + '/index.html' })
       if (file === 'source.zip') return response(await projects.file(uid, id, version, file), 200,
         { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="proyecto-${id}-v${version}.zip"` })
       if (file === 'screenshot') return response(await projects.file(uid, id, version, 'screenshot.png'), 200, { 'Content-Type': 'image/png' })
@@ -136,7 +139,9 @@ export function privatePreview({ projects, tokens, appOrigin, onError }) {
     const url = new URL(request.url)
     const match = /^\/p\/([^/]+)\/([\w@./-]+)$/.exec(url.pathname)
     requireValue(request.method === 'GET' && match && url.origin !== appOrigin, 404, 'Vista previa no encontrada.')
-    const { uid, id, version } = tokens.read(match[1])
+    const { uid, id, version, digest } = tokens.read(match[1])
+    requireValue(typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest) &&
+      (await projects.version(uid, id, version)).digest === digest, 404, 'Vista previa no encontrada.')
     return response(await projects.file(uid, id, version, 'dist', match[2]), 200, {
       'Content-Type': typeFor(match[2]),
       'Access-Control-Allow-Origin': '*',

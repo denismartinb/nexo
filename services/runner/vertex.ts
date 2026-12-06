@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import type { GoogleAuth } from 'google-auth-library'
+import { maxModelRequest } from './transfer.ts'
 
 export const opus = 'claude-opus-5-5'
 
@@ -33,7 +34,7 @@ export async function startVertex(auth: GoogleAuth, project: string, model = opu
       let bytes = 0
       for await (const chunk of req) {
         bytes += chunk.length
-        if (bytes > 2_000_000) { fail(413, 'Solicitud demasiado grande.'); return }
+        if (bytes > maxModelRequest) { fail(413, 'Solicitud demasiado grande.'); return }
         chunks.push(chunk)
       }
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))

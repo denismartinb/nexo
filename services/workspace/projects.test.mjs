@@ -74,7 +74,7 @@ async function fixture(sitesDomain = 'sites.example.org') {
   const scope = { uid: 'ana', projectId: 'estudio', missionId: 'm1' }
   for (const mission of ['m1', 'm2']) await db.transaction(tx => tx.set('users/ana/missions/' + mission, { eventSeq: 0 }))
   await projects.create('ana', { id: 'estudio', title: 'Estudio' })
-  const upload = async (missionId, artifactId, html) => {
+  const upload = async (missionId, artifactId, html, launchSeq) => {
     const prefix = `uploads/ana/${missionId}/${artifactId}`
     await raw.put(prefix + '/dist/index.html', Buffer.from(html))
     await raw.put(prefix + '/dist/assets/main.js', Buffer.from('document.body.textContent += "!"'))
@@ -85,11 +85,24 @@ async function fixture(sitesDomain = 'sites.example.org') {
       assert.deepEqual(meta, { kind: 'web', title: 'Estudio' })
       return { uri: 'gs://runner-uploads/' + prefix, artifactId }
     } }
-    return uploadProject(workspace, projects, { ...scope, missionId }, 'delivery', 'Estudio')
+    return uploadProject(workspace, projects, { ...scope, missionId, launchSeq }, 'delivery', 'Estudio')
   }
   return { db, projects, publications, objects, publicObjects, purges, request, preview, siteRequest, upload, scope,
     notifications, advance: ms => { at += ms } }
 }
+
+test('solo el lanzamiento vigente puede registrar versiones y eventos del proyecto', async () => {
+  const f = await fixture()
+  const root = 'users/ana/missions/m1'
+  await f.db.transaction(tx => tx.set(root, { eventSeq: 0, launchSeq: 2, state: 'running' }))
+  await assert.rejects(f.upload('m1', 'old', '<h1>Obsoleto</h1>', 1), { status: 409 })
+  const first = await f.upload('m1', 'current', '<h1>Uno</h1>', 2)
+  assert.deepEqual(await f.upload('m1', 'current', '<h1>Uno</h1>', 2), first)
+  await f.upload('m1', 'next', '<h1>Dos</h1>', 2)
+  assert.equal((await f.db.get(root + '/events/0000000000000001')).type, 'artifact.created')
+  assert.equal((await f.db.get(root + '/events/0000000000000002')).type, 'artifact.updated')
+  assert.equal((await f.db.get(root)).eventSeq, 2)
+})
 
 test('RunnerWorkspace receipt imports immutable builds, restores source in another mission and emits real event shapes', async () => {
   const f = await fixture()
@@ -174,6 +187,11 @@ test('private preview is version-bound, separate-origin, short-lived and sandbox
   assert.equal(asset.headers.get('Access-Control-Allow-Origin'), '*')
   assert.equal(await asset.text(), 'document.body.textContent += "!"')
   assert.equal((await f.preview(new Request(url.replace('/p/', '/p/X')))).status, 404)
+  assert.equal((await f.preview(new Request(url, { method: 'POST' }))).status, 404)
+  assert.equal((await f.preview(new Request(previewOrigin + '/v1/shared/artifacts'))).status, 404)
+  const [token] = new URL(url).pathname.split('/').slice(2)
+  const payload = JSON.parse(Buffer.from(token.split('.')[0], 'base64url').toString('utf8'))
+  assert.equal(payload.digest, (await f.projects.version('ana', 'estudio', 1)).digest)
   f.advance(600_000)
   assert.equal((await f.preview(new Request(url))).status, 404)
   const { canPublish } = await (await f.request('/v1/projects/estudio')).json()

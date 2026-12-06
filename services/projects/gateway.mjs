@@ -14,6 +14,7 @@ const db = new FirestoreProjects(new Firestore({ projectId: env.GOOGLE_CLOUD_PRO
 const onError = () => console.error('Falló una operación de la pasarela de proyectos.')
 let handler
 if (env.NEXO_PROJECT_GATEWAY === 'preview') {
+  if (!env.NEXO_COLLECTION_PREFIX?.startsWith('agente_')) throw new Error('La vista previa requiere el prefijo aislado de nexo-agente.')
   const projects = new Projects({ db, objects: new GcsObjects(env.NEXO_PROJECT_BUILDS_BUCKET) })
   handler = privatePreview({ projects, tokens: previewTokens({ secret: env.NEXO_PREVIEW_SIGNING_KEY }), appOrigin: env.NEXO_APP_ORIGIN, onError })
 } else if (env.NEXO_PROJECT_GATEWAY === 'public' && env.NEXO_SITES_DOMAIN) {

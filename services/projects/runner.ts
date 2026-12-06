@@ -39,15 +39,10 @@ const stageScript = [
   '} catch (error) { fs.rmSync(stage, { recursive: true, force: true }); throw error; }',
 ].join(' ')
 
-export async function verifyAndUploadProject(
-  workspace: RunnerWorkspace, projects: ProjectRunnerStorage, scope: Scope,
-  options: Parameters<typeof verifyProject>[1],
-  attest: (receipt: Scope & Upload) => Promise<void>,
-) {
-  const verified = await verifyProject({
+export function projectBuildWorkspace(workspace: RunnerWorkspace, cwd: string): RunnerWorkspace {
+  return {
     exec: workspace.exec.bind(workspace), readFile: workspace.readFile.bind(workspace), writeFile: workspace.writeFile.bind(workspace),
     async uploadArtifact(_dir, meta) {
-      const cwd = options.cwd
       if (cwd !== '.' && !/^[\w-]+(?:\/[\w-]+)*$/.test(cwd)) throw new Error('Ruta de proyecto no válida.')
       const staged = await workspace.exec("node -e '" + stageScript + "' -- " + cwd)
       const name = staged.stdout.trim()
@@ -57,7 +52,15 @@ export async function verifyAndUploadProject(
       try { return await workspace.uploadArtifact(name, meta) }
       finally { await workspace.exec('rm -rf -- ' + name) }
     },
-  }, options)
+  }
+}
+
+export async function verifyAndUploadProject(
+  workspace: RunnerWorkspace, projects: ProjectRunnerStorage, scope: Scope,
+  options: Parameters<typeof verifyProject>[1],
+  attest: (receipt: Scope & Upload) => Promise<void>,
+) {
+  const verified = await verifyProject(projectBuildWorkspace(workspace, options.cwd), options)
   if (!verified.ok) return verified
   const receipt = { ...scope, ...verified.artifact }
   await attest(receipt)

@@ -8,9 +8,12 @@ import { z } from 'zod'
 import { searchInput, VertexSearch } from './search.ts'
 import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
+import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
-const endpoints = new Set(['state', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object'])
+const endpoints = new Set(['state', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery'])
+const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
+class BodyTooLarge extends Error {}
 const launchInput = z.object({ userId: z.string().regex(/^[\w-]{1,128}$/),
   missionId: z.string().regex(/^[\w-]{1,128}$/), seq: z.number().int().positive() }).strict()
 const fail = (res: ServerResponse, code: number) => {
@@ -22,7 +25,7 @@ export const body = async (req: IncomingMessage, max: number) => {
   let count = 0
   for await (const chunk of req) {
     count += chunk.length
-    if (count > max) throw new Error('Exceso de tamaño.')
+    if (count > max) throw new BodyTooLarge('Exceso de tamaño.')
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -54,18 +57,19 @@ export async function startBroker(options: {
     try {
       const match = /^\/internal\/runner\/([a-z]+)$/.exec(route.pathname)
       if (match && endpoints.has(match[1])) {
-        const data = await body(req, match[1] === 'object' ? 24 * 1024 * 1024 : 256 * 1024)
+        const data = await body(req, match[1] === 'object' ? maxRunnerObject : 256 * 1024)
         await pipe(await callback(route.pathname + route.search, data.length ? data : undefined,
           match[1] === 'object' ? (data.length ? 'application/gzip' : 'application/octet-stream') : 'application/json'), res)
         return
       }
-      if (!['/internal/model', '/internal/search', '/internal/fetch'].includes(route.pathname)) { fail(res, 404); return }
+      const isModel = modelEndpoints.has(route.pathname)
+      if (!isModel && !['/internal/search', '/internal/fetch'].includes(route.pathname)) { fail(res, 404); return }
       const { launch, payload } = z.object({ launch: launchInput, payload: z.unknown() }).strict()
-        .parse(JSON.parse((await body(req, 2_000_000)).toString()))
+        .parse(JSON.parse((await body(req, isModel ? maxModelRequest : 2_000_000)).toString()))
       const state = await callback('/internal/runner/state', Buffer.from(JSON.stringify(launch)), 'application/json')
       if (!state.ok) { await state.body?.cancel(); fail(res, state.status); return }
       const model = models.parse((await state.json() as { mission: { model: string } }).mission.model)
-      if (route.pathname === '/internal/model') {
+      if (isModel) {
         let pending = vertex.get(model)
         if (!pending) {
           pending = startVertex(auth, project, model)
@@ -81,7 +85,7 @@ export async function startBroker(options: {
           : await fetchPublic(z.object({ url: z.url().max(4096) }).strict().parse(payload).url, signal.signal)
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(result))
       }
-    } catch { fail(res, 502) }
+    } catch (error) { fail(res, error instanceof BodyTooLarge ? 413 : 502) }
   }
   const server = options.tls ? httpsServer(options.tls, handler) : httpServer(handler)
   await new Promise<void>((resolve, reject) => {

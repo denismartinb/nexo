@@ -7,7 +7,7 @@ import { loadConfig } from './config.ts'
 import { Problem } from './mission.ts'
 import { Owner } from './owner.ts'
 
-test('el host F3 autentica proyectos, incluida la publicación, y solo permite leer el enlace sin sesión', async t => {
+test('el host F3 autentica proyectos, publicación y lectura de enlaces detrás de IAP', async t => {
   const origin = 'https://agente.example'
   const config = loadConfig({ NEXO_ENTRYPOINT: 'web', NEXO_ENGINE: 'runner', NEXO_STORE: 'memory',
     NEXO_MODEL: 'scripted', NEXO_AUTH_MODE: 'iap', NEXO_OWNER_IAP_AUDIENCE: 'audience',
@@ -63,8 +63,9 @@ test('el host F3 autentica proyectos, incluida la publicación, y solo permite l
       'POST', JSON.stringify({ approvalId: 'approval', version: 1, digest: 'digest' }))
     assert.equal(response.status, 204)
   }
-  assert.equal((await send('/v1/shared/artifacts')).status, 404)
-  assert.deepEqual(await (await send('/v1/shared/artifacts', { authorization: 'Bearer share-test' })).json(),
+  assert.equal((await send('/v1/shared/artifacts', { authorization: 'Bearer share-test' })).status, 403)
+  assert.equal((await send('/entregables/compartidos')).status, 403)
+  assert.deepEqual(await (await send('/v1/shared/artifacts', { ...owner, authorization: 'Bearer share-test' })).json(),
     { title: 'Entregable compartido', exports: [] })
   assert.equal((await send('/v1/shared/artifacts', {}, 'POST')).status, 403)
   assert.equal((await send('/v1/missions')).status, 403)

@@ -83,11 +83,13 @@ export class Projects {
     Object.assign(this, { db, objects, uploads, appendArtifact, verifiedBuild, now })
   }
 
-  async create(uid, { id, title }) {
+  async create(uid, { id, title, missionId, launchSeq }) {
     const key = projectKey(uid, id)
     requireValue(typeof title === 'string' && title.trim() && title.length <= 200, 400, 'Título de proyecto no válido.')
     return this.db.transaction(async tx => {
-      const existing = await tx.get(key)
+      const [existing, mission] = await Promise.all([tx.get(key),
+        launchSeq === undefined ? undefined : tx.get('users/' + uid + '/missions/' + missionId)])
+      requireValue(launchSeq === undefined || mission?.launchSeq === launchSeq && mission.state === 'running', 409, 'Ejecución no vigente.')
       if (existing) return existing
       const project = { id, uid, title: title.trim(), latest: 0, next: 1, updatedAt: this.now(), public: null }
       tx.set(key, project)
@@ -110,7 +112,7 @@ export class Projects {
     return { id, title: project.title, versions, public: project.public }
   }
 
-  async ingest({ uid, projectId: id, missionId, uri, artifactId }) {
+  async ingest({ uid, projectId: id, missionId, uri, artifactId, launchSeq }) {
     checkId(missionId)
     checkId(artifactId)
     const key = projectKey(uid, id)
@@ -126,7 +128,9 @@ export class Projects {
     const digest = sha256(JSON.stringify({ files, source, screenshot }))
     const verified = !!(screenshot && await this.verifiedBuild?.({ uid, id, missionId, artifactId, uri, digest, files, screenshot }))
     const reserved = await this.db.transaction(async tx => {
-      const [project, replay] = await Promise.all([tx.get(key), tx.get(replayKey)])
+      const [project, replay, mission] = await Promise.all([tx.get(key), tx.get(replayKey),
+        launchSeq === undefined ? undefined : tx.get('users/' + uid + '/missions/' + missionId)])
+      requireValue(launchSeq === undefined || mission?.launchSeq === launchSeq && mission.state === 'running', 409, 'Ejecución no vigente.')
       requireValue(project, 404, 'Proyecto no encontrado.')
       if (replay) {
         requireValue(replay.digest === digest && replay.uri === uri, 409, 'La salida ya se registró con otra huella.')
@@ -144,8 +148,15 @@ export class Projects {
     await this.objects.put(prefix + 'source.zip', zip)
     if (build.screenshot) await this.objects.put(prefix + 'screenshot.png', build.screenshot)
     const revisionKey = versionKey(key, version)
+    /** @type {Omit<Extract<import('../../packages/contracts/src/events.ts').MissionEvent, { type: 'artifact.created' | 'artifact.updated' }>, 'seq' | 'at'>} */
+    const event = { type: version === 1 ? 'artifact.created' : 'artifact.updated', missionId, artifact: {
+      id, kind: 'web', title, version, href: artifactRef(id, version), previewHref: artifactRef(id, version) + '/preview',
+    } }
     await this.db.transaction(async tx => {
-      const [project, previous] = await Promise.all([tx.get(key), tx.get(revisionKey)])
+      const [project, previous, mission] = await Promise.all([tx.get(key), tx.get(revisionKey),
+        launchSeq === undefined ? undefined : tx.get('users/' + uid + '/missions/' + missionId)])
+      requireValue(launchSeq === undefined || mission?.launchSeq === launchSeq && mission.state === 'running', 409, 'Ejecución no vigente.')
+      if (launchSeq !== undefined) await this.appendArtifact({ uid, dedupeKey: replayKey, event, launchSeq, transaction: tx })
       if (previous) {
         if (verified && !previous.verified) tx.set(revisionKey, { ...previous, verified })
         return
@@ -153,11 +164,7 @@ export class Projects {
       tx.set(revisionKey, { version, digest, files, sourceFiles, source, screenshot, verified, at: this.now(), ready: true })
       tx.set(key, { ...project, latest: Math.max(project.latest, version), updatedAt: this.now() })
     })
-    /** @type {Omit<Extract<import('../../packages/contracts/src/events.ts').MissionEvent, { type: 'artifact.created' | 'artifact.updated' }>, 'seq' | 'at'>} */
-    const event = { type: version === 1 ? 'artifact.created' : 'artifact.updated', missionId, artifact: {
-      id, kind: 'web', title, version, href: artifactRef(id, version), previewHref: artifactRef(id, version) + '/preview',
-    } }
-    await this.appendArtifact({ uid, dedupeKey: replayKey, event })
+    if (launchSeq === undefined) await this.appendArtifact({ uid, dedupeKey: replayKey, event })
     return event.artifact
   }
 
