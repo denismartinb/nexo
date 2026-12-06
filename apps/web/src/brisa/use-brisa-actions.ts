@@ -7,6 +7,14 @@ type Options = {
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
   activeId?: string; onSent: () => void; project: boolean; browser: boolean; provider: string;
+  files?: File[];
+}
+
+async function encodeFile(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return { name: file.name, data: btoa(binary) }
 }
 
 export function useBrisaActions(options: Options) {
@@ -45,7 +53,9 @@ export function useBrisaActions(options: Options) {
           browserUrl = text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '')
           if (!browserUrl) throw new Error('Incluye la URL https:// de la web para que pueda abrirla.')
         }
-        const payload = { goal: text, model, ...(options.project ? { project: 'web' } : {}), ...(browserUrl ? { browserUrl } : {}) }
+        const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
+        const payload = { goal: text, model, ...(options.project || attachments ? { project: 'web' } : {}),
+          ...(browserUrl ? { browserUrl } : {}), ...(attachments ? { attachments } : {}) }
         const serialized = JSON.stringify(payload)
         if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
         const next = await post<Mission>('missions', payload, { 'Idempotency-Key': requestKey.current!.key })

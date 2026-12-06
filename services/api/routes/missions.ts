@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { Problem,summary } from '../mission.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
+import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
@@ -59,6 +60,7 @@ export function registerMissions(app: Express, context: ApiContext) {
     }
     const mission = await engine.create(key, {
       ...config,
+      notificationEmail: context.config.env.NEXO_NOTIFICATION_ORIGIN ? currentUser()?.email : undefined,
       model: modelId,
       execution: selected.provider === 'claude'
         ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
@@ -125,6 +127,9 @@ export function registerMissions(app: Express, context: ApiContext) {
     const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
     const mission = await engine.resolve(missionId, step, version, choice)
     await schedule(mission)
+    if (mission.state === 'completed' || mission.state === 'failed') {
+      await context.notifications.capture(mission).catch(() => console.warn(JSON.stringify({ event: 'notification.capture_failed' })))
+    }
     res.json(summary(mission))
   })
 

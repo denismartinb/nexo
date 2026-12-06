@@ -35,6 +35,8 @@ export type Mission = {
   browserUrl?: string;
   threadId?: string;
   project?: 'web';
+  attachments?: import('./mission-inputs.ts').MissionInputs;
+  notificationEmail?: string;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
   projectRepair?: string;
@@ -99,8 +101,9 @@ export function dependencies(m: Mission, node: Node) { return node.dependsOn.eve
 export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
-    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures, ...visible } = m
-  return visible
+    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
+    attachments, notificationEmail: _notificationEmail, ...visible } = m
+  return { ...visible, ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
 }
 
 export function settle(m: Mission, now: number) {

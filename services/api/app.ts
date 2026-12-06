@@ -17,6 +17,7 @@ import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
+import { registerNotifications } from './routes/notifications.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
 import { createServices } from './services.ts'
@@ -46,15 +47,18 @@ export function createApp(config: Config = loadConfig()) {
     next()
   })
 
+  const regularBody = express.json({ limit: '16kb' })
+  const missionBody = express.json({ limit: '100kb' })
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
     if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
-  }, express.json({ limit: '16kb' }))
+  }, (req, res, next) => (req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody)(req, res, next))
 
   registerModels(app, context)
+  registerNotifications(app, context)
   registerSettings(app, config)
   registerMissions(app, context)
   registerThreads(app, context)

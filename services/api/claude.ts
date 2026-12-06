@@ -126,19 +126,21 @@ export class FallbackBudget {
     this.db = new Firestore({ projectId: project, databaseId: firestoreDatabaseId() })
     this.monthlyCents = Number.isSafeInteger(monthlyCents) && monthlyCents > 0 ? monthlyCents : 0
   }
-  async reserve(id: string, limit: number) {
+  async reserve(id: string, limit: number, onWarning?: () => void) {
     if (limit < reservationCents || this.monthlyCents < reservationCents) return false
     const ledger = this.db.collection(firestoreCollectionName('claudeFallback'))
     const mission = ledger.doc(id)
     const monthly = ledger.doc('month-' + new Date().toISOString().slice(0, 7))
-    return this.db.runTransaction(async tx => {
+    const reservation = await this.db.runTransaction(async tx => {
       const docs = await tx.getAll(mission, monthly)
       const caps = [limit, this.monthlyCents]
       const next = docs.map(doc => (doc.get('cents') ?? 0) + reservationCents)
-      if (next.some((value, index) => value > caps[index])) return false
+      if (next.some((value, index) => value > caps[index])) return null
       docs.forEach((doc, index) => tx.set(doc.ref, { cents: next[index] }))
-      return true
+      return { warning: next[0] - reservationCents < limit * 0.8 && next[0] >= limit * 0.8 }
     })
+    if (reservation?.warning) onWarning?.()
+    return reservation !== null
   }
 }
 
@@ -152,7 +154,7 @@ export class SubscriptionModel extends PromptModel {
     this.askVertex = vertex.ask.bind(vertex)
     this.reserve = () => {
       const limit = mission.execution?.provider === 'claude' && mission.execution.fallbackCents
-      return limit ? budget.reserve(mission.id, limit) : Promise.resolve(false)
+      return limit ? budget.reserve(mission.id, limit, () => event(mission, 'budget.warning')) : Promise.resolve(false)
     }
   }
   protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal, responseSchema?: Record<string, unknown>) {
