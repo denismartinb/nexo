@@ -373,7 +373,7 @@ export class Engine {
       await Promise.all(ready.map(async node => {
         if (needsDecision(node) && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve')) {
           m.steps[node.id] = { state: 'waiting' }
-          m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, requestedAt: now, expiresAt: now + decisionReminder,
+          m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, requestedAt: now, expiresAt: now + decisionReminder, chatIndex: m.chat.length,
             ...(node.tool === 'project-release' && m.projectPreview ? { projectSha256: m.projectPreview.sha256 } : {}) })
           event(m, 'decision.requested', node.id)
           await checkpoint()
@@ -588,6 +588,7 @@ export class Engine {
     const saved = await this.store.change(id, current => {
       if (!current) throw new Problem(404, 'Misión inexistente.')
       if (current.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+      for (const decision of current.decisions) if (!decision.choice) decision.chatIndex ??= current.chat.length
       current.chat.push({ role: 'user', text: question })
       event(current, 'chat.updated')
       return { value: current, mission: current }

@@ -39,6 +39,26 @@ function fixture() {
   return { store, model, clock, advance: (ms: number) => { now += ms } }
 }
 
+test('las preguntas posteriores conservan la posición de una aprobación antigua sin autorizarla', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [{ ...node('approval'), risks: ['publication'] }]
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('approval-chat-position', { goal: 'Preparar un borrador' })
+  await engine.work(id)
+  await engine.work(id)
+  const before = (await store.read(id))!
+  assert.equal(before.decisions[0].chatIndex, before.chat.length)
+  await store.change(id, current => {
+    delete current!.decisions[0].chatIndex // Documento anterior al marcador.
+    return { value: current, mission: current! }
+  })
+  await engine.chat(id, '¿Qué vas a compartir?')
+  const updated = await engine.chat(id, 'No lo envíes todavía.')
+  assert.equal(updated.decisions[0].chatIndex, before.chat.length)
+  assert.equal(updated.decisions[0].choice, undefined)
+  assert.equal(updated.state, 'waiting')
+})
+
 test('Vertex quota errors retry with backoff and a visible quota message', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => { throw new VertexQuotaError() }

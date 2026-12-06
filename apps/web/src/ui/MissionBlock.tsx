@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import type { Mission } from '../mission-types'
 import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
@@ -61,12 +61,13 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const thinking = ['queued', 'running'].includes(mission.state)
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
-  const messages = mission.chat.filter((message, index) => !(index === 0 && message.role === 'user' && message.text === mission.goal))
-  return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
-    <div className={s.bubble}>{mission.goal}</div>
-    <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
-      {messages.map((message, index) => message.role === 'user' ? <div className={s.bubble} key={index}>{message.text}</div>
-        : <RichResponse key={index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla en el lienzo.' : message.text} />)}
+  const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
+    : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
+      : <RichResponse key={'chat-' + index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla en el lienzo.' : message.text} />)
+  // Keep the approval and its draft where they were requested, not below a
+  // later question and answer. Stable keys preserve the existing chat DOM.
+  const boundary = Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
+  messages.splice(boundary, 0, <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
@@ -76,6 +77,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
       {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
+  </Fragment>)
+  return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
+    <div className={s.bubble}>{mission.goal}</div>
+    <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
+      {messages}
       <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>{active && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>
     </div></div>
   </article>
