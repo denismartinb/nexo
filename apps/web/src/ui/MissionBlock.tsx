@@ -30,7 +30,7 @@ export function AgentsPanel({ mission }: { mission: Mission }) {
   if (!nodes.length) return null
   const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
   const percent = Math.round(done / nodes.length * 100)
-  return <section className={s.agents} aria-label={copy.agents}><header><span>{mission.design ? 'Subagentes en paralelo' : copy.agents}</span><strong>{percent}%</strong></header>
+  return <section className={mission.design ? `${s.agents} ${s.designAgents}` : s.agents} aria-label={copy.agents}><header><span>{mission.design ? 'Subagentes en paralelo' : copy.agents}</span><strong>{percent}%</strong></header>
     <div>{nodes.map(node => {
       const state = mission.steps[node.id]?.state ?? 'queued'
       const executing = mission.activity?.stepIds.includes(node.id) && state === 'queued'

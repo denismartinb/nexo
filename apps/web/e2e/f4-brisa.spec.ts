@@ -10,6 +10,10 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   const mission = await started.json()
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
+  if (test.info().project.name === 'desktop') {
+    const agent = article.getByRole('progressbar').first().locator('..').locator('div')
+    await expect(agent).toHaveCSS('flex-direction', 'row')
+  }
   await article.getByRole('button', { name: 'Abrir diseño' }).click()
   const editor = page.getByRole('region', { name: 'Editor de diseño' })
   await editor.getByRole('button', { name: 'Preparar el cartel' }).click()
