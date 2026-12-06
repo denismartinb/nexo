@@ -174,7 +174,7 @@ test('amplía y configura el presupuesto de tokens para revisiones y entregables
   } finally {
     console.log = originalLog
   }
-  assert.deepEqual(anthropicRequests.map(request => request.data.max_tokens), [16_000, 16_000, 8192])
+  assert.deepEqual(anthropicRequests.map(request => request.data.max_tokens), [16_000, 16_000, 16_000])
 
   let geminiRequest: { data: Record<string, any> } | undefined
   const geminiAuth = {
