@@ -77,7 +77,7 @@ export function LiveConversation({ thread, preview, busy, draftingArtifact, arti
         <label>Continúa la conversación<textarea rows={2} maxLength={900} value={question} onChange={event => setQuestion(event.target.value)} required /></label>
         <div className="card-top"><button className="button primary" disabled={busy}>Enviar</button>
           {generateImage && <button type="button" className="button secondary" disabled={busy || !question.trim()}
-            title="La descripción se envía a Imagen en EE. UU.; la imagen queda privada en Bélgica."
+            title="Solo la descripción se envía a Gemini en Bélgica; la imagen queda privada en la misma región."
             onClick={() => { generateImage(question.trim()); setPickedImage(undefined); setQuestion('') }}>Generar imagen</button>}
           <button type="button" className="button secondary" disabled={busy} onClick={convert}>Convertir en misión</button></div>
       </form>

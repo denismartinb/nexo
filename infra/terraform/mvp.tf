@@ -1,12 +1,9 @@
 variable "nexo_imagen_model" {
   type    = string
-  default = null
+  default = "gemini-2.5-flash-image"
   validation {
-    condition = var.nexo_imagen_model == null || contains([
-      "imagen-4.0-generate-001", "imagen-4.0-fast-generate-001",
-      "imagen-4.0-ultra-generate-001", "imagen-3.0-generate-002"
-    ], coalesce(var.nexo_imagen_model, "disabled"))
-    error_message = "Configura un identificador de Imagen compatible o deja la generación desactivada."
+    condition     = var.nexo_imagen_model == null || var.nexo_imagen_model == "gemini-2.5-flash-image"
+    error_message = "Usa gemini-2.5-flash-image o null para desactivar la generación de imágenes."
   }
 }
 

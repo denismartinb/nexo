@@ -316,7 +316,7 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
                 }
               }} placeholder="Pregunta o pide algo…" required /><span className="enter-hint" aria-hidden="true"><kbd>↵</kbd> ENTER</span></motion.div>
               <div className="compose-actions"><div className="mission-options">
-                {imagesAvailable && !restricted && <button type="button" className="button secondary compact" title="La descripción se envía a Imagen en EE. UU.; la imagen queda privada en Bélgica."
+                {imagesAvailable && !restricted && <button type="button" className="button secondary compact" title="Solo la descripción se envía a Gemini en Bélgica; la imagen queda privada en la misma región."
                   disabled={busy || !goal.trim()} onClick={() => void generateImage(goal.trim())}>Generar imagen</button>}
                 <label>Modelo <select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
                   <option value="gemini">Gemini</option><option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>

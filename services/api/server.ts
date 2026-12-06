@@ -391,7 +391,7 @@ app.get('/v1/threads/:id/images/:image', async (req, res) => {
   const image = imageId.parse(req.params.image)
   const thread = await threads.read(key)
   if (!thread?.messages.some(message => message.image === image)) throw new Problem(404, 'Imagen privada inexistente.')
-  res.type('jpeg').send(await images.read(key, image))
+  res.type('png').send(await images.read(key, image))
 })
 app.get('/v1/threads/:id/artifacts/:version/:operation', async (req, res, next) => {
   const operation = req.params.operation
