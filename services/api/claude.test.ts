@@ -61,3 +61,15 @@ test('Claude recibe el esquema y la replanificación tolera texto alrededor del 
   assert.deepEqual(await model.projectRepair({ goal: 'web', design: [], manifest: [], files: {}, diagnostic: 'fallo',
     strategy: 'replan', repeated: false, failure: 'preview' }, new AbortController().signal), plan)
 })
+
+test('el generador limita por esquema el array de comprobaciones del manifiesto', async () => {
+  const manifest = [{ path: 'src/App.jsx', purpose: 'Encabezado Hola' }]
+  const model = new CodeSubscriptionModel({ ask: async (_instruction, data) => {
+    const request = data as { responseSchema: Record<string, unknown>; input: { manifest: typeof manifest } }
+    assert.equal(request.responseSchema.type, 'array')
+    assert.equal(request.responseSchema.maxItems, 6)
+    assert.deepEqual(request.input.manifest, manifest)
+    return '[{"kind":"role","role":"heading","name":"Hola"}]'
+  } }, { ask: async () => { throw Error('Sin respaldo') } }, { events: [] } as unknown as Mission)
+  assert.deepEqual(await model.projectChecks('web', {}, manifest), [{ kind: 'role', role: 'heading', name: 'Hola' }])
+})

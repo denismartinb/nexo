@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { projectCheck } from './browser.ts'
+import { projectCheck, projectChecks } from './browser.ts'
 import { workspacePath } from './workspace.ts'
 
 export const projectFileEntry = z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(300) }).strict()
@@ -17,12 +17,14 @@ export const repairDiagnosis = z.object({
 }).strict()
 
 function vertexSchema(schema: Record<string, unknown>): Record<string, unknown> {
-  const { $schema: _version, pattern: _pattern, minLength: _minLength, maxLength: _maxLength, properties, items, anyOf, ...supported } = schema
+  const { $schema: _version, pattern: _pattern, minLength: _minLength, maxLength: _maxLength, properties, items, anyOf, const: constant, ...supported } = schema
   return {
     ...supported,
+    ...(constant === undefined ? {} : { enum: [constant] }),
     ...(properties ? { properties: Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, vertexSchema(value)])) } : {}),
     ...(items ? { items: vertexSchema(items as Record<string, unknown>) } : {}),
     ...(Array.isArray(anyOf) ? { anyOf: anyOf.map(vertexSchema) } : {}),
   }
 }
 export const repairResponseSchema = vertexSchema(z.toJSONSchema(repairDiagnosis))
+export const checksResponseSchema = vertexSchema(z.toJSONSchema(projectChecks))
