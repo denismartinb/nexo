@@ -150,7 +150,7 @@ export function createServices(config: Config) {
   const decisionId = z.string().regex(new RegExp('^[a-f0-9]{64}\\.' + stepIdPattern + '$'))
 
   const input = z.object({
-    goal: z.string().trim().min(1).max(900),
+    goal: z.string().trim().min(1).max(2000),
     recipe: z.literal('review-brief').optional(),
     params: z.record(z.string(), z.string().trim().min(1).max(200)).optional(),
     model: z.string().trim().min(1).max(100).optional(),

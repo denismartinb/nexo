@@ -1,87 +1,158 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
-import AxeBuilder from '@axe-core/playwright'
+import { test, expect } from '@playwright/test'
+import { createMission, openMission, waitForState, accessible } from './helpers'
 
-async function mission(request: APIRequestContext, goal: string) {
-  const response = await request.post('/v1/missions', { data: { goal, model: 'scripted' }, headers: { 'Idempotency-Key': crypto.randomUUID() } })
-  expect(response.status()).toBe(202)
-  return response.json()
-}
-async function open(page: Page, goal: string) {
-  await page.goto('/mision')
-  await page.locator('.nx-list-mission').filter({ hasText: goal }).click()
-  await expect(page.getByRole('region', { name: 'Plan de la misión' })).toBeVisible()
-}
-async function accessible(page: Page) {
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
-  expect(violations.filter(item => ['serious', 'critical'].includes(item.impact ?? ''))).toEqual([])
-}
-
-test('crea desde el compositor, entrega y permite corregir por chat', async ({ page, request }) => {
-  const goal = `Prepara un informe de lectura ${crypto.randomUUID().slice(0, 8)}`
+test('la tarea en una web usa el operador real, no una respuesta de texto simulada', async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('.nx-composer').getByLabel('Modelo', { exact: true })).toHaveValue('scripted')
+  await page.getByRole('button', { name: 'Tarea en una web', exact: true }).click()
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill('Comprueba https://example.com')
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('Operador de navegador no configurado')
+  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Comprueba https://example.com')
+})
+
+test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ page, request }, info) => {
+  const goal = 'Prepara un informe de lectura ' + crypto.randomUUID().slice(0, 8)
+  await page.goto('/')
   await accessible(page)
-  await page.getByLabel('¿Qué quieres conseguir?', { exact: true }).fill(goal)
-  await page.getByRole('button', { name: 'Iniciar misión' }).click()
-  await expect(page).toHaveURL(/\/mision\/[a-f0-9]{64}$/)
-  await expect(page.getByText('Resultado preparado y guardado en la misión')).toBeVisible()
-  await expect(page.locator('.nx-result')).toContainText('Respuesta del proveedor de pruebas')
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(goal)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect(page).toHaveURL(/\/chat\?m=[a-f0-9]{64}$/)
+  const article = page.getByRole('article', { name: goal, exact: true })
+  await expect(article).toContainText('Respuesta del proveedor de pruebas')
   await accessible(page)
+  const desktop = info.project.name === 'desktop'
+  if (desktop) {
+    await article.getByRole('button', { name: 'Abrir documento', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
+  }
+  const canvas = new URL(page.url()).searchParams.get('lienzo')
+  await article.getByRole('button', { name: 'Responder', exact: true }).click()
   const correction = 'Añade una conclusión sobre accesibilidad.'
-  await page.getByLabel('Nuevo encargo o pregunta', { exact: true }).fill(correction)
-  await page.locator('.nx-followup').getByRole('button', { name: 'Enviar', exact: true }).click()
-  await expect(page.locator('.nx-chat-thread')).toContainText(correction)
-  await expect.poll(async () => {
-    const rows = await (await request.get('/v1/missions')).json()
-    const item = rows.find((value: { goal: string }) => value.goal === goal)
-    const detail = await (await request.get('/v1/missions/' + item.id)).json()
-    return detail.chat.at(-1)?.role
-  }).toBe('assistant')
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect(article).toContainText(correction)
+  if (desktop) {
+    await expect(page).toHaveURL(url => url.searchParams.get('lienzo') === canvas)
+    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).not.toBeVisible()
+  }
+  const id = new URL(page.url()).searchParams.get('m')!
+  await expect.poll(async () => (await (await request.get('/v1/missions/' + id)).json()).chat.at(-1)?.role).toBe('assistant')
   await page.reload()
-  await expect(page.locator('.nx-chat-thread')).toContainText(correction)
-  await page.goto('/atencion')
-  await expect(page).toHaveURL(/\/atencion$/)
+  await expect(article).toContainText(correction)
+  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
   await page.goBack()
-  await expect(page.locator('.nx-chat-thread')).toContainText(correction)
+  await expect(article).toContainText(correction)
 })
 
 for (const choice of ['approve', 'reject'] as const) test(`una decisión explícita ${choice === 'approve' ? 'continúa' : 'detiene'} la acción`, async ({ page, request }) => {
-  const goal = `Aprueba el informe ${choice} ${crypto.randomUUID().slice(0, 8)}`
-  const created = await mission(request, goal)
-  await expect.poll(async () => (await (await request.get('/v1/missions/' + created.id)).json()).state).toBe('waiting')
-  await open(page, goal)
-  const action = page.getByRole('button', { name: choice === 'approve' ? 'Aprobar' : 'Rechazar', exact: true })
+  const created = await createMission(request, 'Aprueba el informe ' + choice + ' ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, created.id, 'waiting')
+  const article = await openMission(page, created)
+  const action = article.getByRole('button', { name: choice === 'approve' ? 'Aprobar' : 'Todavía no', exact: true })
   await expect(action).toBeVisible()
+  const approval = article.getByRole('region', { name: 'Decisión pendiente', exact: true })
+  await expect(approval).toContainText('Preparar la entrega')
+  await expect(approval).toContainText('Redactar un resultado útil para el objetivo.')
+  await expect(approval).toContainText(created.goal)
+  await expect(approval).toContainText('No envía ni publica nada.')
+  await expect(action).toBeEnabled()
   await accessible(page)
   await action.click()
-  await expect.poll(async () => (await (await request.get('/v1/missions/' + created.id)).json()).state).toBe(choice === 'approve' ? 'completed' : 'failed')
+  await waitForState(request, created.id, choice === 'approve' ? 'completed' : 'failed')
   const detail = await (await request.get('/v1/missions/' + created.id)).json()
   expect(detail.decisions[0].choice).toBe(choice)
   expect(detail.steps.entrega.state).toBe(choice === 'approve' ? 'done' : 'rejected')
+  await expect(article).toContainText(choice === 'approve' ? 'Autorizado' : 'Ese paso no se hará')
+  if (choice === 'reject') {
+    await expect(article).not.toContainText('No he podido terminar este encargo')
+    await expect(article.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0)
+  }
 })
 
-test('crea una rutina real y permite pausarla', async ({ page, request }) => {
+test('Tu día muestra una rutina real y permite pausarla y reactivarla', async ({ page, request }) => {
   const title = 'Lectura diaria ' + crypto.randomUUID().slice(0, 8)
-  await page.goto('/automatizaciones')
-  await page.getByRole('button', { name: 'Nueva automatización', exact: true }).click()
-  await page.getByLabel('Nombre', { exact: true }).fill(title)
-  await page.getByLabel('Intervalo en minutos', { exact: true }).fill('1440')
-  await page.getByLabel('Objetivo', { exact: true }).fill('Prepara un resumen de lectura.')
-  await accessible(page)
-  await page.getByRole('button', { name: 'Guardar', exact: true }).click()
-  const card = page.locator('.nx-automation-card').filter({ hasText: title })
-  await expect(card).toBeVisible()
-  await card.getByRole('button', { name: 'Pausar', exact: true }).click()
-  await expect(card.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
-  const rules = await (await request.get('/v1/automations')).json()
-  expect(rules.find((rule: { title: string }) => rule.title === title).active).toBe(false)
+  const response = await request.post('/v1/automations', { data: { title,
+    trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara un resumen de lectura.' } } })
+  expect(response.ok()).toBe(true)
+  await page.goto('/')
+  const toggle = page.getByRole('switch', { name: title, exact: true })
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
+  expect((await (await request.get('/v1/automations')).json()).find((rule: { title: string }) => rule.title === title).active).toBe(false)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
   await accessible(page)
 })
 
-for (const [hash, heading] of [['actividad', 'Actividad'], ['ajustes', 'Ajustes'], ['atencion', 'Atención'], ['mision', 'Misiones']] as const) {
-  test(`accesibilidad de ${heading}`, async ({ page }) => {
-    await page.goto('/' + hash)
-    await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible()
-    await accessible(page)
+test('Ajustes se abre en el lienzo y vuelve al chat con Escape', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Cuenta y ajustes/ }).click()
+  const heading = page.getByRole('heading', { name: 'Ajustes', exact: true })
+  await expect(heading).toBeVisible()
+  await expect(heading).toBeFocused()
+  await accessible(page)
+  await page.keyboard.press('Escape')
+  await expect(heading).not.toBeVisible()
+  await expect(page).toHaveURL(/\/chat$/)
+  await expect(page.getByRole('button', { name: /Cuenta y ajustes/ })).toBeFocused()
+})
+
+test('conserva la palabra elegida y respeta reduced motion', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  if (info.project.name === 'mobile') await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'LISTO', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'LISTO', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'LISTO', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  if (info.project.name === 'mobile') await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('region', { name: 'Tu equipo, en marcha', exact: true }).click({ position: { x: 200, y: 180 } })
+  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toBeVisible()
+  await accessible(page)
+})
+
+test('sin conexión mantiene el borrador y desactiva el envío', async ({ page, context }) => {
+  await page.goto('/')
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill('Guarda este borrador')
+  await expect(page.getByRole('button', { name: 'Pedir', exact: true })).toBeEnabled()
+  try {
+    await context.setOffline(true)
+    await expect(page.locator('main').getByText('Sin conexión', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Pedir', exact: true })).toBeDisabled()
+    await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Guarda este borrador')
+  } finally { await context.setOffline(false) }
+  await expect(page.getByRole('button', { name: 'Pedir', exact: true })).toBeEnabled()
+})
+
+test('el héroe y el compositor conservan las cajas Brisa', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  const hero = await page.getByRole('region', { name: 'Tu equipo, en marcha', exact: true }).boundingBox()
+  const form = await page.getByRole('form', { name: 'Nuevo encargo', exact: true }).boundingBox()
+  const mobile = info.project.name === 'mobile'
+  expect(hero!.x).toBe(mobile ? 10 : 12)
+  expect(hero!.y).toBe(mobile ? 10 : 12)
+  expect(hero!.width).toBe(mobile ? 370 : 1416)
+  expect(hero!.height).toBe(mobile ? 350 : 520)
+  expect(form!.height).toBe(mobile ? 58 : 68)
+  expect(form!.y).toBe(mobile ? 330 : 500)
+  expect(form!.width).toBe(mobile ? 354 : 760)
+  const type = await page.getByRole('heading', { level: 1 }).evaluate(element => {
+    const style = getComputedStyle(element)
+    return { size: style.fontSize, weight: style.fontWeight, family: style.fontFamily }
   })
-}
+  expect(type.size).toBe(mobile ? '24px' : '17px')
+  expect(type.weight).toBe(mobile ? '600' : '500')
+  expect(type.family.startsWith(mobile ? '"Inter Tight"' : 'Inter')).toBe(true)
+  if (mobile) {
+    const nav = await page.getByRole('navigation', { name: 'Navegación principal' }).boundingBox()
+    expect(nav!.width).toBe(232)
+    expect(nav!.height).toBe(56)
+    expect(nav!.y).toBe(766)
+  }
+  expect(await page.locator('body').evaluate(element => element.scrollWidth)).toBe(mobile ? 390 : 1440)
+})

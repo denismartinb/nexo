@@ -17,3 +17,4 @@ node_modules/
 screenshots/
 playwright-report/
 test-results/
+storybook-static/

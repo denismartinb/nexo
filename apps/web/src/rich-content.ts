@@ -1,5 +1,7 @@
 type Block = { kind: 'heading' | 'paragraph'; text: string } | { kind: 'table'; headings: string[]; rows: string[][] }
-const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim())
+  | { kind: 'list'; ordered: boolean; items: string[] } | { kind: 'code'; language: string; text: string }
+  | { kind: 'image'; alt: string; url: string }
+const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll('\\|', '|'))
 
 export function richBlocks(text: string): Block[] {
   const lines = text.split(/\r?\n/)
@@ -7,6 +9,26 @@ export function richBlocks(text: string): Block[] {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim()
     if (!line) continue
+    const fence = /^```([\w-]*)\s*$/.exec(line)
+    if (fence) {
+      const code: string[] = []
+      while (i + 1 < lines.length && !/^```\s*$/.test(lines[i + 1].trim())) code.push(lines[++i])
+      if (i + 1 < lines.length) i++
+      blocks.push({ kind: 'code', language: fence[1], text: code.join('\n') })
+      continue
+    }
+    const image = /^!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)\s*$/.exec(line)
+    if (image) { blocks.push({ kind: 'image', alt: image[1], url: image[2] }); continue }
+    const list = /^(?:([-*])|\d+[.)])\s+(.+)$/.exec(line)
+    if (list) {
+      const ordered = !list[1], items = [list[2]]
+      while (i + 1 < lines.length) {
+        const next = /^(?:([-*])|\d+[.)])\s+(.+)$/.exec(lines[i + 1].trim())
+        if (!next || !next[1] !== ordered) break
+        items.push(next[2]); i++
+      }
+      blocks.push({ kind: 'list', ordered, items }); continue
+    }
     const headings = tableCells(line)
     if (line.includes('|') && headings.length > 1 && lines[i + 1]?.includes('|')) {
       const separator = tableCells(lines[i + 1])

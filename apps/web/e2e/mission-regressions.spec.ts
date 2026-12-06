@@ -1,96 +1,72 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect } from '@playwright/test'
+import { createMission, openMission, waitForState } from './helpers'
 
-// These tests use the real memory/scripted API. No cloud account or external action.
-test.use({ baseURL: 'http://127.0.0.1:8080' })
-
-async function createMission(request: APIRequestContext, goal: string) {
-  const response = await request.post('/v1/missions', {
-    data: { goal, model: 'scripted' }, headers: { 'Idempotency-Key': crypto.randomUUID() },
-  })
-  expect(response.status()).toBe(202)
-  return response.json()
-}
-
-async function openMission(page: Page, goal: string) {
-  await page.goto('/mision')
-  await page.locator('.nx-list-mission').filter({ hasText: goal }).click()
-  await expect(page.getByRole('region', { name: 'Plan de la misión' })).toBeVisible()
-}
-
-test('una aprobación sigue en Atención durante 15 segundos con el detalle abierto', async ({ page, request }) => {
-  const goal = `Aprueba el informe de biblioteca ${crypto.randomUUID().slice(0, 8)}`
-  const mission = await createMission(request, goal)
-  await expect.poll(async () => (await (await request.get(`/v1/missions/${mission.id}`)).json()).state).toBe('waiting')
-  await openMission(page, goal)
-  // Keep selected set while navigating away: its 1.2 s detail poll remains active.
-  await page.evaluate(() => {
-    history.pushState(null, '', '/atencion')
-    window.dispatchEvent(new PopStateEvent('popstate'))
-  })
-  await expect(page).toHaveURL(/\/atencion$/)
-  const card = page.locator('.nx-attention-card').filter({ hasText: goal })
-  await expect(card.getByRole('button', { name: 'Aprobar', exact: true })).toBeVisible()
-  // Observe every DOM mutation, not just snapshots at the start and end.
-  await page.evaluate(goal => {
-    const monitor = { missing: false }
-    Object.assign(window, { attentionMonitor: monitor })
-    const check = () => {
-      const cards = Array.from(document.querySelectorAll('.nx-attention-card'))
-      if (!cards.some(card => card.textContent?.includes(goal) && card.textContent?.includes('Aprobar'))) monitor.missing = true
-    }
-    new MutationObserver(check).observe(document.querySelector('main')!, { childList: true, subtree: true, characterData: true })
-  }, goal)
+test('una aprobación permanece en el hilo durante quince segundos', async ({ page, request }) => {
+  const mission = await createMission(request, 'Aprueba el informe de biblioteca ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, mission.id, 'waiting')
+  const article = await openMission(page, mission)
+  await expect(article.getByRole('button', { name: 'Aprobar', exact: true })).toBeVisible()
+  await page.evaluate(id => {
+    const target = document.getElementById('mission-' + id)!
+    const monitor = { missing: false }; Object.assign(window, { attentionMonitor: monitor })
+    new MutationObserver(() => { if (!target.textContent?.includes('Aprobar')) monitor.missing = true })
+      .observe(target, { childList: true, subtree: true, characterData: true })
+  }, mission.id)
   await page.waitForTimeout(15_000)
   expect(await page.evaluate(() => (window as unknown as { attentionMonitor: { missing: boolean } }).attentionMonitor.missing)).toBe(false)
-  await expect(card.getByRole('button', { name: 'Aprobar', exact: true })).toBeVisible()
-  await card.getByRole('button', { name: 'Rechazar', exact: true }).click()
-  await expect(card).toHaveCount(0)
+  await article.getByRole('button', { name: 'Todavía no', exact: true }).click()
+  await expect(article.getByRole('button', { name: 'Aprobar', exact: true })).toHaveCount(0)
 })
 
-test('no inventa progreso al planificar y cuenta los pasos terminados', async ({ page, request }) => {
-  const goal = `Aprueba el plan de lectura ${crypto.randomUUID().slice(0, 8)}`
-  const initial = await createMission(request, goal)
+test('no inventa progreso al planificar y cuenta solo pasos terminados', async ({ page, request }) => {
+  const initial = await createMission(request, 'Aprueba el plan de lectura ' + crypto.randomUUID().slice(0, 8))
   expect(initial.plan).toHaveLength(0)
   let planning = true
-  // Hold the real creation snapshot so the otherwise brief planning state is deterministic.
-  await page.route(`**/v1/missions/${initial.id}`, route => planning
-    ? route.fulfill({ json: initial }) : route.continue())
-  await openMission(page, goal)
-  const plan = page.getByRole('region', { name: 'Plan de la misión' })
-  await expect(plan).toContainText('Preparando el plan…')
-  await expect(plan.getByRole('progressbar')).toHaveCount(0)
-  await expect(plan).not.toContainText('100%')
-  await expect.poll(async () => (await (await request.get(`/v1/missions/${initial.id}`)).json()).state).toBe('waiting')
+  await page.route('**/v1/missions/' + initial.id, async route => {
+    if (planning) await route.fulfill({ json: initial })
+    else await route.continue()
+  })
+  await page.route('**/v1/timeline*', async route => {
+    const response = await route.fetch(), data = await response.json()
+    if (planning) data.missions = data.missions.map((mission: { id: string }) => mission.id === initial.id ? initial : mission)
+    await route.fulfill({ response, json: data })
+  })
+  await page.route('**/v1/day', async route => {
+    const response = await route.fetch(), data = await response.json()
+    if (planning) data.missions = data.missions.map((mission: { id: string }) => mission.id === initial.id ? initial : mission)
+    await route.fulfill({ response, json: data })
+  })
+  const article = await openMission(page, initial)
+  await expect(article).toContainText('Entendiendo lo que necesitas')
+  await expect(article.getByRole('progressbar')).toHaveCount(0)
+  await expect(article).not.toContainText('100%')
+  await waitForState(request, initial.id, 'waiting')
   planning = false
-  await expect(plan).toContainText('1 DE 2')
-  await expect(plan.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
-  const detail = await (await request.get(`/v1/missions/${initial.id}`)).json()
+  await article.getByText('Ver progreso', { exact: true }).click()
+  await expect(article).toContainText('50%')
+  expect(await article.getByRole('progressbar').evaluateAll(elements => elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(1)
+  const detail = await (await request.get('/v1/missions/' + initial.id)).json()
   const decision = detail.decisions.find((value: { choice?: string }) => !value.choice)
-  await request.post(`/v1/decisions/${decision.id}/resolve`, { data: { version: decision.version, choice: 'approve' } })
-  await expect(plan).toContainText('2 DE 2')
-  await expect(plan.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100')
+  await request.post('/v1/decisions/' + decision.id + '/resolve', { data: { version: decision.version, choice: 'approve' } })
+  await expect(article).toContainText('100%')
 })
 
-test('el compositor deja visibles y pulsables las acciones de la entrega en móvil', async ({ page, request }) => {
+test('el compositor crece sin tapar la entrega y el documento se descarga desde la hoja', async ({ page, request }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  const goal = `Prepara una guía de lectura ${crypto.randomUUID().slice(0, 8)}`
-  const mission = await createMission(request, goal)
-  await expect.poll(async () => (await (await request.get(`/v1/missions/${mission.id}`)).json()).state).toBe('completed')
-  await openMission(page, goal)
-  const form = page.locator('.nx-followup')
-  const thread = page.locator('.nx-chat-thread')
-  const reserved = () => thread.evaluate(element => parseFloat(getComputedStyle(element).paddingBottom))
-  const height = () => form.evaluate(element => element.getBoundingClientRect().height)
-  expect(await reserved()).toBeGreaterThanOrEqual(await height() + 23)
-  // A taller composer must update the reserved space too (zoom / multiline input).
-  await form.locator('textarea').evaluate(element => { element.style.height = '160px' })
-  await expect.poll(reserved).toBeGreaterThanOrEqual(await height() + 23)
-  const download = page.getByRole('button', { name: 'Descargar', exact: true })
+  const mission = await createMission(request, 'Prepara una guía de lectura ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  const form = page.getByRole('form', { name: 'Responder a Nexo', exact: true })
+  const download = article.getByRole('button', { name: 'Abrir documento', exact: true })
+  await form.locator('textarea').fill('Una pregunta\n'.repeat(7))
   await download.scrollIntoViewIfNeeded()
   await download.click({ trial: true })
-  const bounds = await download.boundingBox()
-  const composer = await form.boundingBox()
-  expect(bounds!.y + bounds!.height).toBeLessThan(composer!.y)
-  const [file] = await Promise.all([page.waitForEvent('download'), download.click()])
-  expect(file.suggestedFilename()).toBe('resultado.txt')
+  const bounds = await download.boundingBox(), composer = await form.boundingBox()
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(composer!.y)
+  await download.click()
+  await expect(page).toHaveURL(/lienzo=document/)
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar documento', exact: true }).click()])
+  expect(file.suggestedFilename()).toBe('nexo-' + mission.id.slice(0, 8) + '.md')
+  await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
+  await expect(download).toBeFocused()
 })

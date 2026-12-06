@@ -14,7 +14,7 @@ function model(run: Model['run'], ids = ['first', 'second', 'third']): Model {
 test('los pasos terminados sobreviven a una pérdida de proceso antes de finish', async () => {
   const memory = new MemoryStore()
   const store: Store = {
-    read: id => memory.read(id), list: () => memory.list(), due: at => memory.due(at),
+    read: id => memory.read(id), list: () => memory.list(), active: () => memory.active(), due: at => memory.due(at),
     change: (id, update) => memory.change(id, current => {
       const result = update(current)
       // Simulate process death at the third step checkpoint: finish never runs.

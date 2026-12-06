@@ -39,6 +39,11 @@ export class ScriptedModel extends PromptModel {
     if (json && instruction.startsWith('Define de dos a seis comprobaciones')) return JSON.stringify([{ kind: 'text', name: 'Respuesta del proveedor de pruebas' }])
     const node = input?.node as Node | undefined
     const goal = String(input?.goal ?? '')
+    if (!json && node?.tool === 'draft' && goal.includes('comparación interactiva e2e')) {
+      const response = '## Comparación del equipo\n\nDatos facilitados para la prueba determinista.\n\n| Equipo | Coste mensual | Capacidad | Balance |\n| --- | --- | --- | --- |\n| Norte | 19 € | 120 | -10 |\n| Sur | 39 € | 250 | 20 |\n| Éste | 9 € | 80 | 0 |\n\n- **Recomendación:** elegir según capacidad.\n- Los datos de esta prueba no son tarifas de un proveedor.\n\n![Referencia visual de Google](https://www.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png)\n\n[Fuente de la imagen](https://www.google.com)\n\n```js\nconst total = 19 + 39 + 9\n```'
+      progress?.(response)
+      return response
+    }
     if (!json && node?.tool === 'draft' && /(página web|sitio web|una web|html|vista web)/i.test(goal)) {
       const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Estudio Nexo</title><style>body{margin:0;background:#f4f1e9;color:#1c262e;font:16px/1.5 system-ui}main{max-width:760px;margin:12vh auto;padding:48px}small{letter-spacing:.16em;text-transform:uppercase;color:#62716d}h1{max-width:560px;font-size:clamp(42px,8vw,76px);line-height:.98}a{display:inline-block;padding:12px 18px;border-radius:99px;background:#1c262e;color:white;text-decoration:none}</style></head><body><main><small>Estudio Nexo · Propuesta web</small><h1>Ideas que se convierten en acción.</h1><p>Una propuesta clara para dar forma al próximo gran proyecto.</p><a href="#propuesta">Ver propuesta</a></main></body></html>'
       const response = `\`\`\`html\n${html}\n\`\`\``

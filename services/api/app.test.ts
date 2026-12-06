@@ -42,6 +42,18 @@ test('la app compuesta conserva las rutas reales y sirve enlaces profundos sin i
       await new Promise(resolve => setTimeout(resolve, 100))
     }
     assert.equal(state, 'completed')
+    const dayResponse = await fetch(origin + '/v1/day')
+    assert.equal(dayResponse.headers.get('cache-control'), 'private, no-store')
+    assert.deepEqual(await dayResponse.json(), { working: 0, pending: 0, missions: [] })
+    const timelineResponse = await fetch(origin + '/v1/timeline')
+    assert.equal(timelineResponse.headers.get('cache-control'), 'private, no-store')
+    const timeline = await timelineResponse.json()
+    assert.equal(timeline.missions[0].id, id)
+    assert.equal(timeline.missions[0].state, 'completed')
+    assert.ok(timeline.missions[0].chat.some((message: { role: string }) => message.role === 'assistant'))
+    assert.equal(timeline.nextCursor, null)
+    assert.equal((await fetch(origin + '/v1/timeline?before=invalid')).status, 400)
+    assert.equal((await fetch(origin + '/v1/timeline?limit=51')).status, 400)
     assert.match(await (await fetch(origin + '/mision/' + id, { headers: { Accept: 'text/html' } })).text(), /Nexo-SPA/)
     assert.equal((await fetch(origin + '/v1/nonexistent')).status, 404)
   } finally {

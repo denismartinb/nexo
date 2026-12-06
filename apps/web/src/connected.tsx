@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect,useState } from 'react'
 import { ownerAccessEvent,request,userChangedEvent } from './client'
-import { Live } from './mission-app'
+import { Brisa } from './brisa/Brisa'
 
 export function Connected() {
   const client = useQueryClient()
@@ -29,5 +29,5 @@ export function Connected() {
     <h1>No podemos conectar con Nexo</h1><p>Comprueba tu conexión y vuelve a intentarlo. No se ha enviado ningún encargo.</p>
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
   </section></main>
-  return <Live ownerAccess={ownerAccess} />
+  return <Brisa ownerAccess={ownerAccess} />
 }
