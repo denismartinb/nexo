@@ -4,7 +4,9 @@ import type { BoundPolicy } from './runner-action.ts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 
+export type RunnerExecution = { provider: 'gemini' | 'claude-personal' }
 export type F1Mission = RunnerMission & {
+  execution?: RunnerExecution
   restartCount: number
   progressSeq: number
   startedSeq?: number

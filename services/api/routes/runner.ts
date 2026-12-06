@@ -14,16 +14,22 @@ const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, settings }: ApiContext) {
+export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, settings, modelCatalog, requireOwner }: ApiContext) {
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments, quality: quality.optional(), projectId: segment.optional(),
+    execution: z.object({ provider: z.enum(['gemini', 'claude', 'claude-personal']) }).strict().optional(),
   }).strict()
 
   app.post('/v1/missions', async (req, res) => {
     const uid = requireUserId()
-    const { quality: selected, ...input } = createInput.parse(req.body)
-    const mission = await runner.create(uid, key.parse(req.get('Idempotency-Key')), {
-      ...input, quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
+    const { quality: selected, execution, ...input } = createInput.parse(req.body)
+    const requestKey = key.parse(req.get('Idempotency-Key'))
+    const provider = execution ? execution.provider === 'gemini' ? 'gemini' : 'claude-personal'
+      : uid === config.env.NEXO_CLAUDE_OWNER_UID && !config.scriptedRemote && (await modelCatalog.list()).default === 'claude'
+        ? 'claude-personal' : 'gemini'
+    if (provider === 'claude-personal' && uid === config.env.NEXO_CLAUDE_OWNER_UID) await requireOwner(req, res)
+    const mission = await runner.create(uid, requestKey, {
+      ...input, execution: { provider }, quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
     })
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })

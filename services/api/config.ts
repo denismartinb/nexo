@@ -18,6 +18,7 @@ const schema = z.object({
   NEXO_RUNNER_STORE_URL: optionalUrl,
   NEXO_RUNNER_PROXY_CA: optional,
   NEXO_RUNNER_ARTIFACT_BUCKET: optional,
+  NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE: z.literal('1').optional(),
   NPM_REGISTRY: optionalUrl,
   NEXO_RUNNER_MISSION_BUDGET_CENTS: count('500', 1),
   NEXO_RUNNER_DAILY_BUDGET_CENTS: count('2500', 1),
@@ -31,6 +32,7 @@ const schema = z.object({
   NEXO_FIRESTORE_DATABASE: optional,
   NEXO_CLAUDE_URL: optionalUrl,
   NEXO_CLAUDE_AUDIENCE: optional,
+  NEXO_CLAUDE_OWNER_UID: z.string().regex(/^[\w-]{1,128}$/).optional(),
   NEXO_CLAUDE_CA_PEM: optional,
   NEXO_ENABLE_CLAUDE_CODES: z.enum(['true', 'false', '1']).default('false'),
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),
@@ -58,12 +60,15 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   const authConfig = authConfiguration(env)
   const memoryMode = env.NEXO_STORE === 'memory'
   const scriptedMode = env.NEXO_MODEL === 'scripted'
+  const scriptedRemote = env.NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE === '1'
+  if (scriptedRemote && (memoryMode || env.NEXO_ENGINE !== 'runner' || !env.NEXO_COLLECTION_PREFIX || env.NEXO_COLLECTION_PREFIX === 'agente_'))
+    throw new Error('Scripted remoto requiere runner, Firestore y un prefijo aislado.')
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
   return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
     memoryMode, scriptedMode, engineMode: env.NEXO_ENGINE ?? 'legacy',
-    localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
+    localMode: memoryMode && scriptedMode, localAccess: authConfig.local, scriptedRemote }
 }
 export type Config = ReturnType<typeof loadConfig>
 

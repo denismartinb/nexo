@@ -7,6 +7,12 @@ import type { F1Mission } from './runner-store.ts'
 const namespace = 'nexo-agente-runner'
 const collection = '/apis/batch/v1/namespaces/' + namespace + '/jobs'
 const status = (error: unknown) => (error as { response?: { status?: number } })?.response?.status
+function jobFailure(operation: string, error: unknown) {
+  const failure = error as { code?: string; response?: { data?: { reason?: string; error?: { details?: { reason?: string }[] } } } }
+  const reason = failure.response?.data?.error?.details?.find(detail => detail.reason)?.reason ?? failure.response?.data?.reason ?? failure.code
+  console.warn(JSON.stringify({ event: 'runner.gke_job_failed', operation, status: status(error) ?? null,
+    reason: typeof reason === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(reason) ? reason : null }))
+}
 export const runnerJobName = (id: string, seq: number) => 'nexo-agente-f1-' + id.slice(0, 32) + '-' + seq
 
 export function buildRunnerJob(mission: F1Mission, config: Config) {
@@ -18,6 +24,9 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
     ...(env.NEXO_RUNNER_PROXY_CA ? { NEXO_RUNNER_PROXY_CA: env.NEXO_RUNNER_PROXY_CA } : {}),
     ...(env.NPM_REGISTRY ? { NPM_REGISTRY: env.NPM_REGISTRY } : {}),
     ...(mission.jobToken ? { NEXO_RUNNER_TOKEN: mission.jobToken } : {}),
+    ...(mission.model === 'scripted' && config.scriptedRemote ? {
+      NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE: '1', NEXO_COLLECTION_PREFIX: env.NEXO_COLLECTION_PREFIX,
+    } : {}),
   }
   const resources = { cpu: '500m', memory: '4Gi', 'ephemeral-storage': '1Gi' }
   return {
@@ -76,6 +85,8 @@ export class CloudRunnerJobs implements RunnerJobs {
   }
 
   async create(mission: F1Mission) {
+    if (mission.model === 'scripted' && !this.config.scriptedRemote)
+      throw new Problem(503, 'Scripted remoto no habilitado.')
     const image = this.config.env.NEXO_RUNNER_IMAGE
     if (!image || !/^[a-z0-9-]+-docker\.pkg\.dev\/[a-z0-9-]+\/[a-z0-9-]+\/nexo-runner@sha256:[a-f0-9]{64}$/.test(image))
       throw new Problem(503, 'La imagen del agente no está configurada.')
@@ -83,7 +94,10 @@ export class CloudRunnerJobs implements RunnerJobs {
     try {
       await this.auth.request({ url, method: 'POST', data: buildRunnerJob(mission, this.config), retry: false, timeout: 10_000 })
     } catch (error) {
-      if (status(error) !== 409) throw new Problem(503, 'El clúster no pudo iniciar la misión.')
+      if (status(error) !== 409) {
+        jobFailure('create', error)
+        throw new Problem(503, 'El clúster no pudo iniciar la misión.')
+      }
     }
   }
 
@@ -95,6 +109,7 @@ export class CloudRunnerJobs implements RunnerJobs {
       return false
     } catch (error) {
       if (status(error) === 404) return true
+      jobFailure('delete', error)
       throw new Problem(503, 'El clúster no confirmó la retirada del agente.')
     }
   }

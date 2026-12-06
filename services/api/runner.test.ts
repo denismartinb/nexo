@@ -17,6 +17,34 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
+test('scripted remoto exige activación y prefijo aislado y solo los propaga al Job de prueba', async () => {
+  const remote = { NEXO_AUTH_MODE: 'iap', NEXO_OWNER_IAP_AUDIENCE: 'audience', NEXO_ALLOWED_EMAILS: 'synthetic@example.com',
+    NEXO_ENGINE: 'runner', NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE: '1' }
+  assert.throws(() => loadConfig(remote), /prefijo aislado/)
+  assert.throws(() => loadConfig({ ...remote, NEXO_COLLECTION_PREFIX: 'agente_' }), /prefijo aislado/)
+  const preflight = loadConfig({ ...remote, NEXO_COLLECTION_PREFIX: 'agente_f1prueba_' })
+  const runner = new RunnerService(config)
+  const mission = await runner.create('synthetic', 'scripted-test', input)
+  const env = buildRunnerJob(mission, preflight).spec.template.spec.containers[0].env
+  assert.ok(env.some(e => e.name === 'NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE' && e.value === '1'))
+  assert.ok(env.some(e => e.name === 'NEXO_COLLECTION_PREFIX' && e.value === 'agente_f1prueba_'))
+  assert.ok(!buildRunnerJob({ ...mission, model: 'claude-opus-5-5' }, preflight).spec.template.spec.containers[0].env
+    .some(e => e.name === 'NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE'))
+})
+
+test('persiste Claude personal solo para el dueño y no envía configuración del relay al Job', async () => {
+  const settings = loadConfig({ ...config.env, NEXO_CLAUDE_OWNER_UID: 'synthetic-owner', NEXO_CLAUDE_AUDIENCE: 'worker-id' })
+  const runner = new RunnerService(settings)
+  const personal = { ...input, execution: { provider: 'claude-personal' as const } }
+  const created = await runner.create('synthetic-owner', 'provider-test', personal)
+  assert.equal((await runner.read('synthetic-owner', created.id))?.execution?.provider, 'claude-personal')
+  assert.equal((await runner.create('other-user', 'provider-test', input)).execution?.provider, 'gemini')
+  await assert.rejects(runner.create('other-user', 'personal-request', personal), /no está habilitado/)
+  await assert.rejects(runner.create('synthetic-owner', 'provider-test', input), /otra solicitud/)
+  const env = buildRunnerJob(created, settings).spec.template.spec.containers[0].env
+  assert.ok(env.every(e => !e.name.includes('CLAUDE') && !e.name.includes('OAUTH') && e.value !== 'worker-id'))
+})
+
 test('misiones antiguas conservan chat y reintento legacy con el runner habilitado', async t => {
   assert.equal(loadConfig({ ...config.env, NEXO_ENGINE: undefined, NEXO_RUNNER_IMAGE: 'image' }).engineMode, 'legacy')
   const context = createServices(config)

@@ -12,7 +12,9 @@ Cada Job solicita y limita 4 GiB de memoria; la cuota dedicada de 17 GiB permite
 
 El stack configura el motor en callbacks, no en el servicio compartido `nexo-api`. Configurar `NEXO_ENGINE=runner` y la cola dedicada en el host de `nexo-agente` al activar F1.
 
-Mantener `NEXO_ENGINE=legacy` en el host activo mientras se necesite Claude personal para nuevas misiones. La ruta runner selecciona modelos Vertex por calidad; no usa la sesión OAuth del worker ni acepta `execution.provider`. Las respuestas y los reintentos por las rutas legacy mantienen el motor original.
+Para un preflight remoto guionizado, usar `NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE=1` en la API dedicada y `NEXO_COLLECTION_PREFIX=agente_f1prueba_` (nunca `agente_`). El Job recibe el flag y el prefijo solo para el modelo `scripted`. No usar `NEXO_MODEL=scripted` con Firestore.
+
+Mantener `NEXO_ENGINE=legacy` en el host activo mientras se necesite Claude personal para nuevas misiones. Las respuestas y los reintentos por las rutas legacy mantienen el motor original. F1 admite `execution.provider` y el broker puede enrutar el proveedor personal del propietario configurado, pero no habilitar `NEXO_CLAUDE_OWNER_UID` en la API ni configurar `NEXO_CLAUDE_RELAY_URL` en el broker hasta contar con un relay compatible que conserve OAuth en el worker dedicado.
 
 ## Fase 0
 

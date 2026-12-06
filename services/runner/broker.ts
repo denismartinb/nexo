@@ -36,6 +36,7 @@ export async function pipe(response: Response, res: ServerResponse) {
 export async function startBroker(options: {
   callbacks: URL; project: string; auth: GoogleAuth; port: number; host: string;
   authenticate?: () => Promise<string>; tls?: { key: Buffer; cert: Buffer };
+  claudePersonal?: { ownerUid: string; url: URL; authenticate: () => Promise<string> };
 }) {
   const { callbacks, project, auth, authenticate } = options
   const vertex = new Map<string, ReturnType<typeof startVertex>>()
@@ -64,8 +65,22 @@ export async function startBroker(options: {
         .parse(JSON.parse((await body(req, 2_000_000)).toString()))
       const state = await callback('/internal/runner/state', Buffer.from(JSON.stringify(launch)), 'application/json')
       if (!state.ok) { await state.body?.cancel(); fail(res, state.status); return }
-      const model = models.parse((await state.json() as { mission: { model: string } }).mission.model)
+      const { mission } = await state.json() as { mission: { model: string; userId?: string; execution?: { provider: string } } }
       if (route.pathname === '/internal/model') {
+        if (mission.execution?.provider === 'claude-personal') {
+          const relay = options.claudePersonal
+          if (!relay || launch.userId !== relay.ownerUid || mission.userId !== relay.ownerUid) { fail(res, 403); return }
+          const model = models.parse(mission.model)
+          const input = z.record(z.string(), z.unknown()).parse(payload)
+          await pipe(await fetch(new URL('/v1/messages', relay.url), { method: 'POST', redirect: 'error', signal: signal.signal,
+            headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01',
+              authorization: 'Bearer ' + await relay.authenticate(), 'x-nexo-owner-uid': relay.ownerUid },
+            body: JSON.stringify({ ...input, model }),
+          }), res)
+          return
+        }
+        if (mission.execution && mission.execution.provider !== 'gemini') { fail(res, 403); return }
+        const model = models.parse(mission.model)
         let pending = vertex.get(model)
         if (!pending) {
           pending = startVertex(auth, project, model)
@@ -103,8 +118,18 @@ if (import.meta.main) {
   if (local ? (callbacks.protocol !== 'http:' || callbacks.hostname !== '127.0.0.1') : callbacks.protocol !== 'https:') throw new Error('Callbacks no válido.')
   const auth = new GoogleAuth({ credentials: googleCredentials(process.env.GCP_DEV19_SA_KEY), scopes: ['https://www.googleapis.com/auth/cloud-platform'] })
   const client = local ? undefined : await auth.getIdTokenClient(callbacks.origin)
+  const relayConfig = process.env.NEXO_CLAUDE_RELAY_URL
+  const relayUrl = relayConfig ? new URL(relayConfig) : undefined
+  if (relayUrl && (relayUrl.protocol !== 'https:' || relayUrl.username || relayUrl.password ||
+    relayUrl.pathname !== '/' || relayUrl.search || relayUrl.hash)) throw new Error('Relay de Claude no válido.')
+  const ownerUid = relayUrl ? z.string().regex(/^[\w-]{1,128}$/).parse(process.env.NEXO_CLAUDE_OWNER_UID) : undefined
+  const audience = process.env.NEXO_CLAUDE_RELAY_AUDIENCE || relayUrl?.origin
+  const relayClient = audience ? await auth.getIdTokenClient(audience) : undefined
   await startBroker({ callbacks, project, auth, host: local ? '127.0.0.1' : '0.0.0.0', port: Number(process.env.PORT ?? 8443),
     authenticate: client ? () => client.idTokenProvider.fetchIdToken(callbacks.origin) : undefined,
+    claudePersonal: ownerUid && relayUrl && relayClient && audience ? {
+      ownerUid, url: relayUrl, authenticate: () => relayClient.idTokenProvider.fetchIdToken(audience),
+    } : undefined,
     tls: local ? undefined : { key: await readFile('/tls/tls.key'), cert: await readFile('/tls/tls.crt') },
   })
 }

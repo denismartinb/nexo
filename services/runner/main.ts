@@ -29,7 +29,9 @@ function identifier(name: string, fallback?: string) {
 async function main() {
   const local = process.env.NEXO_RUNNER_STORE === 'memory'
   const scripted = process.env.NEXO_RUNNER_MODEL === 'scripted'
-  if (scripted && (!local || process.env.NODE_ENV === 'production')) throw new Error('Modo guionizado no permitido.')
+  if (scripted && (local ? process.env.NODE_ENV === 'production' :
+    process.env.NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE !== '1' || !/^[a-zA-Z0-9_-]+$/.test(process.env.NEXO_COLLECTION_PREFIX ?? '') ||
+    process.env.NEXO_COLLECTION_PREFIX === 'agente_')) throw new Error('Modo guionizado no permitido.')
   const userId = identifier('USER_ID', local ? 'local' : undefined)
   const missionId = identifier('MISSION_ID', local ? 'local' : undefined)
   const project = identifier('GOOGLE_CLOUD_PROJECT', 'mov-dev19')

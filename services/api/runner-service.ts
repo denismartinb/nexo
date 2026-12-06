@@ -4,7 +4,7 @@ import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
-import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
+import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
 import { bindScriptedSend, matchesRunnerPolicy, type BoundPolicy } from './runner-action.ts'
 
@@ -28,13 +28,15 @@ export class RunnerService {
   private jobs: RunnerJobs
   private now: () => number
   private scripted: boolean
+  private claudeOwner?: string
   private runLocally: boolean
   constructor(config: Config, jobs?: RunnerJobs, now = Date.now) {
     this.store = new RunnerStore(config)
     this.missionBudget = Number(config.env.NEXO_RUNNER_MISSION_BUDGET_CENTS)
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
     this.now = now
-    this.scripted = config.scriptedMode
+    this.scripted = config.scriptedMode || config.scriptedRemote
+    this.claudeOwner = config.env.NEXO_CLAUDE_OWNER_UID
     this.runLocally = config.localMode && !jobs
     this.jobs = jobs ?? (config.memoryMode ? {
       enqueue: launch => this.start(launch), create: async () => {}, delete: async () => true,
@@ -74,20 +76,24 @@ export class RunnerService {
     if (m.state === 'queued') await this.jobs.enqueue({ userId: m.userId, missionId: m.id, seq: m.launchSeq })
   }
 
-  async create(uid: string, key: string, input: { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string },
+  async create(uid: string, key: string, input: { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; execution?: RunnerExecution },
     origin: F1Mission['origin'] = 'user') {
+    const execution = input.execution ?? { provider: 'gemini' }
+    if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))
+      throw new Problem(403, 'Claude personal no está habilitado para este usuario.')
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
       const current = await tx.get<F1Mission>(path)
       if (current) {
-        if (current.goal !== input.goal || (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
+        if (current.goal !== input.goal || (current.execution?.provider ?? 'gemini') !== execution.provider ||
+          (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
           JSON.stringify(current.attachments) !== JSON.stringify(input.attachments)) throw new Problem(409, 'Esa clave ya corresponde a otra solicitud.')
         return current
       }
       const at = this.now()
       const mission: F1Mission = {
-        ...input, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
+        ...input, execution, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
         model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
         jobToken: randomBytes(32).toString('hex'),
