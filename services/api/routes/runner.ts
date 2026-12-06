@@ -18,10 +18,6 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments, quality: quality.optional(), projectId: segment.optional(),
   }).strict()
-  const legacy = async (uid: string, missionId: string) => {
-    if (await runner.read(uid, missionId)) return
-    if (await store.read(missionId)) throw new Problem(409, 'Esta misión antigua es de solo lectura.')
-  }
 
   app.post('/v1/missions', async (req, res) => {
     const uid = requireUserId()
@@ -41,7 +37,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     ], { field: 'updatedAt', direction: 'desc', limit: 31 })
     const old = cursor ? [] : (await store.list()).filter(m => !state || m.state === state || m.state === 'waiting' && state === 'waiting_user')
     res.json({
-      missions: [...items.slice(0, 30).map(runnerSummary), ...old.map(m => ({ ...summary(m), readOnly: true }))],
+      missions: [...items.slice(0, 30).map(runnerSummary), ...old.map(summary)],
       nextCursor: items.length > 30 ? items[29].updatedAt : null,
     })
   })
@@ -51,7 +47,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     if (!mission) {
       const old = await store.read(missionId)
       if (!old) throw new Problem(404, 'Misión inexistente.')
-      res.json({ ...summary(old), readOnly: true }); return
+      res.json(summary(old)); return
     }
     const path = runner.store.mission(uid, missionId)
     const [events, artifacts] = await Promise.all([runner.store.events(uid, missionId),
@@ -77,17 +73,17 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     if (!artifact) throw new Problem(404, 'Entregable inexistente.')
     res.json(artifact)
   })
-  app.post(['/v1/missions/:id/messages', '/v1/missions/:id/chat'], async (req, res) => {
+  app.post(['/v1/missions/:id/messages', '/v1/missions/:id/chat'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
-    await legacy(uid, missionId)
+    if (/\/chat\/?$/i.test(req.path) && !await runner.read(uid, missionId)) { next(); return }
     const input = z.object({ text: z.string().trim().min(1).max(20_000), attachments }).strict().parse(req.body)
     const messageKey = key.optional().parse(req.get('Idempotency-Key'))
     res.status(202).json(await runner.message(uid, missionId, input, messageKey))
   })
-  app.post(['/v1/missions/:id/control', '/v1/missions/:id/cancel', '/v1/missions/:id/retry'], async (req, res) => {
+  app.post(['/v1/missions/:id/control', '/v1/missions/:id/cancel', '/v1/missions/:id/retry'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
-    await legacy(uid, missionId)
-    const alias = req.path.split('/').at(-1)
+    const alias = req.path.replace(/\/$/, '').split('/').at(-1)?.toLowerCase()
+    if (alias !== 'control' && !await runner.read(uid, missionId)) { next(); return }
     const selected = alias === 'control' ? z.object({ action }).strict().parse(req.body).action : action.parse(alias)
     res.json(runnerSummary(await runner.control(uid, missionId, selected)))
   })

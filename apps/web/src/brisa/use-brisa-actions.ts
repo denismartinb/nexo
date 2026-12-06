@@ -6,7 +6,7 @@ import type { Quality } from './use-theme-settings'
 type Options = {
   missions: Mission[]; draft: string; quality?: Quality; legacyBrowserTask?: boolean;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
-  refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>; openChat: (id?: string) => void;
+  refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>; refetchMission: () => Promise<unknown>; openChat: (id?: string) => void;
   activeId?: string; onSent: () => void;
 }
 
@@ -30,8 +30,8 @@ export function useBrisaActions(options: Options) {
     void perform(async () => {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
       if (active) {
-        if (!active.f1) throw new Error('Esta misión anterior es de solo lectura.')
-        await post('missions/' + encodeURIComponent(active.id) + '/messages', { text })
+        await post('missions/' + encodeURIComponent(active.id) + (active.f1 ? '/messages' : '/chat'), { text })
+        if (!active.f1) await options.refetchMission()
       } else {
         const browserUrl = options.legacyBrowserTask ? text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '') : undefined
         if (options.legacyBrowserTask && !browserUrl) throw new Error('Incluye la URL https:// de la web para que pueda abrirla.')

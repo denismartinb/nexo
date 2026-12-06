@@ -100,10 +100,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
       {mission.f1?.costCents != null && <p className={s.receipt}>Coste estimado: {dollars.format(mission.f1.costCents / 100)}</p>}
-      {mission.f1 && <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
-        {thinking && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'pause')}>Pausar</button>}
-        {mission.state === 'paused' && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'resume')}>Reanudar</button>}
-        {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'cancel')}>{copy.cancel}</button>}</div>}
+      <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
+        {mission.f1 && thinking && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'pause')}>Pausar</button>}
+        {mission.f1 && mission.state === 'paused' && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'resume')}>Reanudar</button>}
+        {mission.f1 && (active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'cancel')}>{copy.cancel}</button>}</div>
     </div></div>
   </article>
 }

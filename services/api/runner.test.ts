@@ -9,11 +9,40 @@ import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerService } from './runner-service.ts'
 import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
+import { registerMissions } from './routes/missions.ts'
+import { asUser } from './user-context.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('misiones antiguas conservan chat y reintento legacy con el runner habilitado', async t => {
+  assert.equal(loadConfig({ ...config.env, NEXO_ENGINE: undefined, NEXO_RUNNER_IMAGE: 'image' }).engineMode, 'legacy')
+  const context = createServices(config)
+  const user = { uid: 'legacy-test', email: 'legacy@example.com' }
+  const mission = await asUser(user, () => context.engine.create('legacy-key', { goal: 'Informe anterior', model: 'scripted' }))
+  await context.store.change(mission.id, current => ({ value: undefined, mission: { ...current!, state: 'failed', nextRunAt: null } }))
+  const app = express()
+  app.use(express.json(), (_req, res, next) => { res.locals.ownerVerified = true; asUser(user, next) })
+  registerRunner(app, context.runner!, context)
+  registerMissions(app, context)
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/missions/' + mission.id
+  const post = (path: string, body: object) => fetch(url + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const answer = await post('/chat', { text: 'Añade una conclusión.' })
+  assert.equal(answer.status, 200)
+  const { chat } = await answer.json()
+  assert.deepEqual(chat.at(-2), { role: 'user', text: 'Añade una conclusión.' })
+  assert.match(chat.at(-1).text, /Respuesta del proveedor de pruebas/)
+  assert.equal(await context.runner!.read(user.uid, mission.id), undefined)
+  const retry = await post('/retry', {})
+  assert.equal(retry.status, 200)
+  assert.equal((await retry.json()).state, 'queued')
+  assert.equal(await context.runner!.read(user.uid, mission.id), undefined)
+})
 
 test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efectos al reanudar', async t => {
   const settings = loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local' })

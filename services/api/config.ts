@@ -62,7 +62,7 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
   return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
-    memoryMode, scriptedMode, engineMode: env.NEXO_ENGINE ?? (env.NEXO_RUNNER_IMAGE ? 'runner' : 'legacy'),
+    memoryMode, scriptedMode, engineMode: env.NEXO_ENGINE ?? 'legacy',
     localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
 }
 export type Config = ReturnType<typeof loadConfig>

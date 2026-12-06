@@ -1,5 +1,5 @@
 import { base as test, test as f1, expect } from './f1-fixture'
-import { openMission, accessible } from './helpers'
+import { openMission, accessible, createMission } from './helpers'
 
 test('la tarea en una web usa el operador real, no una respuesta de texto simulada', async ({ page }) => {
   await page.goto('/')
@@ -8,6 +8,20 @@ test('la tarea en una web usa el operador real, no una respuesta de texto simula
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('Operador de navegador no configurado')
   await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Comprueba https://example.com')
+})
+
+test('permite responder en la conversación de una misión legacy', async ({ page, request }) => {
+  const mission = await createMission(request, 'Informe legacy ' + crypto.randomUUID().slice(0, 8))
+  const article = await openMission(page, mission)
+  await article.getByRole('button', { name: 'Responder', exact: true }).click()
+  const followUp = 'Añade una conclusión al informe anterior.'
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(followUp)
+  const [response] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/v1/missions/' + mission.id + '/chat')),
+    page.getByRole('button', { name: 'Pedir', exact: true }).click(),
+  ])
+  expect(response.ok()).toBe(true)
+  await expect(article.getByText(followUp, { exact: true })).toBeVisible()
 })
 
 f1('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ page, request }, info) => {

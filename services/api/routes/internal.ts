@@ -30,14 +30,13 @@ export function registerInternal(app: Express, context: ApiContext) {
   })
 
   app.post('/internal/mission', express.json({ limit: '4kb' }), async (req, res) => {
-    if (context.runner) { res.status(204).end(); return }
     const target = z.object({ id }).strict().parse(req.body)
     await workAndSchedule(target.id)
     res.status(204).end()
   })
 
   app.post('/internal/tick', async (_req, res) => {
-    if (!context.runner) await eachConcurrent(await store.due(Date.now()), 4, workAndSchedule)
+    await eachConcurrent(await store.due(Date.now()), 4, workAndSchedule)
     res.status(204).end()
   })
 }

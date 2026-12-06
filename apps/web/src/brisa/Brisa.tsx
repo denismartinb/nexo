@@ -49,7 +49,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const { missions, working, activeMission } = data
   const actions = useBrisaActions({ missions, draft, setDraft, quality: theme.qualityIsServerSetting ? undefined : theme.quality,
     legacyBrowserTask: browserTask && !theme.qualityIsServerSetting,
-    refetchRoutines: data.refetchRoutines, refetchAgenda: data.refetchAgenda, activeId: chat ? selected : undefined,
+    refetchRoutines: data.refetchRoutines, refetchAgenda: data.refetchAgenda, refetchMission: data.refetchMission, activeId: chat ? selected : undefined,
     onSent: () => { if (!chat) setBrowserTask(false); setBurstSignal(value => value + 1) }, openChat })
   const pending = data.pending + (data.agenda?.pendingEmail.length ?? 0)
   const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
@@ -85,8 +85,8 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   function startNew() { setBrowserTask(false); setDrafts(current => ({ ...current, new: '' })); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
-  const showChatComposer = !!selected && (!activeMission || !!activeMission.f1)
-  const composer = <Composer value={draft} onChange={setDraft} onSubmit={actions.send} busy={actions.busy} chat={chat} typing={typing} ready={online && (chat ? !!activeMission?.f1 : !browserTask || !theme.loading)} />
+  const showChatComposer = !!selected
+  const composer = <Composer value={draft} onChange={setDraft} onSubmit={actions.send} busy={actions.busy} chat={chat} typing={typing} ready={online && (chat ? !!activeMission : !browserTask || !theme.loading)} />
   return <><div className={s.app} data-brisa-main>
     <div className="sr-only" role="status" aria-live="polite">{status}</div>
     <a className={s.skip} href={chat ? selected ? showChatComposer ? '#chat-goal' : '#mission-thread' : '#chats-list' : '#goal'}>

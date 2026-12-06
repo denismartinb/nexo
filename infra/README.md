@@ -12,7 +12,7 @@ Cada Job solicita y limita 4 GiB de memoria; la cuota dedicada de 17 GiB permite
 
 El stack configura el motor en callbacks, no en el servicio compartido `nexo-api`. Configurar `NEXO_ENGINE=runner` y la cola dedicada en el host de `nexo-agente` al activar F1.
 
-Mantener `NEXO_ENGINE=legacy` en el host activo mientras se necesite Claude personal o continuar misiones del motor anterior. La ruta runner selecciona modelos Vertex por calidad; no usa la sesión OAuth del worker, ni acepta `execution.provider`. Puede mostrar el historial legacy, pero no continuar ni reintentar esas misiones.
+Mantener `NEXO_ENGINE=legacy` en el host activo mientras se necesite Claude personal para nuevas misiones. La ruta runner selecciona modelos Vertex por calidad; no usa la sesión OAuth del worker ni acepta `execution.provider`. Las respuestas y los reintentos por las rutas legacy mantienen el motor original.
 
 ## Fase 0
 

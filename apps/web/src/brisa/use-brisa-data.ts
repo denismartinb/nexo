@@ -50,13 +50,15 @@ export function useBrisaData(targetId?: string) {
   const refresh = () => client.invalidateQueries({ queryKey: scope })
   const refetchRoutines = () => client.invalidateQueries({ queryKey: [...scope, 'routines'] })
   const refetchAgenda = () => client.invalidateQueries({ queryKey: [...scope, 'agenda'] })
+  const refetchMission = () => client.invalidateQueries({ queryKey: [...scope, 'mission', targetId] })
   const activeMission = targetId && (detail.data || stream.summaries.has(targetId)) ? missions.find(mission => mission.id === targetId) : undefined
   return { missions, activeMission, detailLoading: !!targetId && detail.isPending,
     working: counters?.running ?? missions.filter(mission => mission.state === 'running' || mission.state === 'queued').length,
     pending: counters?.attentionOpen ?? missions.reduce((sum, mission) => sum + (mission.f1?.attentionCount ?? Number(mission.state === 'waiting')), 0),
     rules: routines.data ?? [], agenda: agenda.data, loading: timeline.isPending,
     error: detail.error ?? timeline.error ?? routines.error ?? agenda.error ?? attention.error,
-    more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh, refetchRoutines, refetchAgenda }
+    more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(),
+    refresh, refetchRoutines, refetchAgenda, refetchMission }
 }
 
 function isF1(snapshot: Snapshot): snapshot is MissionSummary & MissionDocument {
