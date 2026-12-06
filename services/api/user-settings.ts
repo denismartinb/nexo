@@ -6,7 +6,10 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { currentUser, requireUserId } from './user-context.ts'
 import type { Config } from './config.ts'
 
-export const settingsInput = z.object({ theme: z.enum(['system', 'light', 'dark']) }).strict()
+export const settingsInput = z.object({
+  theme: z.enum(['system', 'light', 'dark']).optional(),
+  quality: z.enum(['rapida', 'equilibrada', 'maxima']).optional(),
+}).strict().refine(value => value.theme !== undefined || value.quality !== undefined)
 export const accountInput = z.object({ memory: z.string().trim().max(1500) }).strict()
 export type UserSettings = z.infer<typeof settingsInput>
 export const onboardingInput = z.object({
@@ -26,9 +29,10 @@ export class SettingsStore {
   }
   async read() {
     const stored = await this.stored()
-    const theme = settingsInput.safeParse(stored && { theme: stored.theme }).data?.theme ?? 'system'
+    const settings = settingsInput.safeParse(stored && { theme: stored.theme, quality: stored.quality }).data
+    const theme = settings?.theme ?? 'system'
     const firstName = (onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name)?.trim().split(/\s+/)[0]
-    return { theme, ...(firstName ? { firstName } : {}) }
+    return { theme, ...(settings?.quality ? { quality: settings.quality } : {}), ...(firstName ? { firstName } : {}) }
   }
   async save(input: UserSettings) {
     await this.update(settingsInput.parse(input))

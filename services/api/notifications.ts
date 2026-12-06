@@ -9,6 +9,7 @@ import type { Mission } from './mission.ts'
 import { Problem } from './mission.ts'
 import { notificationApproval } from './notification-approval.ts'
 import type { Store } from './store.ts'
+import type { F1Mission } from './runner-store.ts'
 
 export const notificationKinds = ['attention', 'completed', 'failed', 'budget'] as const
 type Kind = typeof notificationKinds[number]
@@ -31,6 +32,7 @@ type Subscription = z.infer<typeof pushSubscription>
 type Profile = { preferences: Preferences; subscriptions: Record<string, Subscription> }
 type Alert = {
   id: string; kind: Kind; decision?: { id: string; version: number };
+  runner?: true;
   body?: string;
   at: number; phase: 'push' | 'email'; claim?: string; opened?: boolean;
 }
@@ -111,13 +113,16 @@ export class Notifications {
   private origin?: string
   private push?: Push
   private now: () => number
-  constructor(data: NotificationData, store: Pick<Store, 'read'>, email: EmailProvider, origin?: string, push?: Push, now = Date.now) {
+  private readRunner?: (uid: string, id: string) => Promise<F1Mission | undefined>
+  constructor(data: NotificationData, store: Pick<Store, 'read'>, email: EmailProvider, origin?: string, push?: Push, now = Date.now,
+    readRunner?: (uid: string, id: string) => Promise<F1Mission | undefined>) {
     this.data = data
     this.store = store
     this.email = email
     this.origin = origin
     this.push = push
     this.now = now
+    this.readRunner = readRunner
   }
   async settings(uid: string) {
     return { preferences: (await this.data.profile(uid))?.preferences ?? defaults, publicKey: this.origin ? this.push?.publicKey ?? null : null }
@@ -179,6 +184,20 @@ export class Notifications {
     const due = await this.data.due(this.now())
     await Promise.all(due.map(id => this.deliver(id)))
   }
+  async captureRunner(mission: F1Mission) {
+    const candidate = mission.notificationPending
+    if (!this.origin || !candidate) return
+    const now = this.now()
+    await this.data.changeInbox(mission.id, (inbox = { uid: mission.userId, cursor: 0, alerts: [], lastSent: null, nextAt: null }) => {
+      if (inbox.uid !== mission.userId || inbox.cursor >= candidate.seq) return
+      inbox.cursor = candidate.seq
+      inbox.alerts = inbox.alerts.filter(alert => alert.phase !== 'push' || alert.claim)
+      inbox.alerts.push({ id: String(candidate.seq), kind: candidate.kind, runner: true, phase: 'push',
+        at: Math.max(now, (inbox.lastSent ?? -Infinity) + groupMs), ...(candidate.body ? { body: candidate.body } : {}) })
+      return save(inbox)
+    })
+    await this.deliver(mission.id)
+  }
   async deliver(id: string) {
     const now = this.now(), token = randomUUID()
     let claimed: { uid: string; alert: Alert } | undefined
@@ -200,22 +219,26 @@ export class Notifications {
     })
     if (!claimed) return
     const { uid, alert } = claimed
-    const [mission, profile] = await Promise.all([this.store.read(id), this.data.profile(uid)])
+    const [mission, runnerMission, profile] = await Promise.all([
+      alert.runner ? undefined : this.store.read(id), alert.runner ? this.readRunner?.(uid, id) : undefined, this.data.profile(uid),
+    ])
+    const target = mission ?? runnerMission
     const pending = alert.decision && mission?.decisions.find(decision =>
       decision.id === alert.decision?.id && decision.version === alert.decision.version && !decision.choice)
-    const eligible = mission?.userId === uid && (profile?.preferences ?? defaults)[alert.kind] &&
-      (alert.kind !== 'attention' || mission.state === 'waiting' && (!alert.decision || pending))
+    const eligible = target?.userId === uid && (profile?.preferences ?? defaults)[alert.kind] &&
+      (alert.kind !== 'attention' || runnerMission?.state === 'waiting_user' && runnerMission.attentionCount > 0 ||
+        mission?.state === 'waiting' && (!alert.decision || pending))
     let fallbackAt: number | undefined
     if (eligible) {
       const payload: Payload = { title: title[alert.kind], mission: id, id: alert.id,
-        ...(pending && notificationApproval(mission, pending, this.now())
+        ...(mission && pending && notificationApproval(mission, pending, this.now())
           ? { decision: { id: pending.id, version: pending.version, safeToApprove: true } } : {}),
         ...(alert.body ? { body: alert.body } : {}) }
       const sent = alert.phase === 'push' && this.push ? await this.deliverPush(uid, profile, payload) : false
-      if (sent && mission.notificationEmail) fallbackAt = this.now() + fallbackMs
-      else if (!sent && mission.notificationEmail && this.origin) {
+      if (sent && target.notificationEmail) fallbackAt = this.now() + fallbackMs
+      else if (!sent && target.notificationEmail && this.origin) {
         const link = new URL('/chat?m=' + id, this.origin).href
-        try { await this.email.send({ to: mission.notificationEmail, subject: payload.title, body: alert.body ? alert.body + '\n\n' + link : link }) }
+        try { await this.email.send({ to: target.notificationEmail, subject: payload.title, body: alert.body ? alert.body + '\n\n' + link : link }) }
         catch { fallbackAt = this.now() + groupMs }
       }
     }

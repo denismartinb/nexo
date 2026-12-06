@@ -6,6 +6,7 @@ export type Control = 'pause' | 'cancel'
 export type MissionMessage = { id: string; text: string; createdAt: number; deliveredAt?: number }
 export type Checkpoint = { id: string; object: string }
 export type MissionRecord = {
+  context?: string;
   goal: string; state: MissionState; eventSeq?: number; launchSeq?: number; usage?: Usage; checkpoint?: Checkpoint
   pendingAttentionId?: string | null; control?: Control | null; controlId?: string; handledControlId?: string; heartbeatAt?: number
 }

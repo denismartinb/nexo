@@ -23,14 +23,17 @@ import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
 import { registerNotifications } from './routes/notifications.ts'
+import { projectsMiddleware } from './routes/projects.ts'
 import { registerReview } from './routes/review.ts'
+import { registerRunner } from './routes/runner.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
 import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3], context = createServices(config)) {
+export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3], context = createServices(config),
+  createProjects?: Parameters<typeof projectsMiddleware>[1]) {
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 
@@ -54,6 +57,8 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
     if (res.locals.user) res.set('X-Nexo-User', res.locals.user.uid)
     next()
   })
+  if (entrypoint === 'web' && context.runner && config.env.NEXO_PROJECT_BUILDS_BUCKET)
+    app.use(projectsMiddleware(config.env, createProjects))
 
   const regularBody = express.json({ limit: '16kb' })
   const missionBody = express.json({ limit: '100kb' })
@@ -73,6 +78,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerNotifications(app, context)
   registerMemory(app, context)
   registerReview(app, context)
+  if (context.runner) registerRunner(app, context.runner, context)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)

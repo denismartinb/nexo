@@ -4,7 +4,7 @@ import type { Tokens } from './budget.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 import type { Claim, MissionMessage, MissionRecord, RunnerStore, ToolResult } from './store.ts'
 
-type Snapshot = { mission: MissionRecord & { sessionRef?: string }; messages: MissionMessage[]; attention: AttentionItem[]; artifactIds: string[] }
+type Snapshot = { mission: MissionRecord & { sessionRef?: string }; context?: string; messages: MissionMessage[]; attention: AttentionItem[]; artifactIds: string[] }
 
 export class RunnerHttp {
   readonly base: URL
@@ -42,9 +42,9 @@ export class HttpRunnerStore implements RunnerStore {
   constructor(http: RunnerHttp) { this.http = http }
 
   async mission() {
-    const { mission } = await this.snapshot()
+    const { mission, context } = await this.snapshot()
     const [id, object] = (mission.sessionRef ?? '').split(':')
-    return { ...mission, ...(id && object ? { checkpoint: { id, object } } : {}) }
+    return { ...mission, context, ...(id && object ? { checkpoint: { id, object } } : {}) }
   }
   private checkpoint(payload: { sessionRef?: string; delivered?: string[]; events?: EventPayload[] }) {
     return this.http.command<{ eventSeq: number; at: number }>('checkpoint', { checkpointId: randomUUID(), ...payload })

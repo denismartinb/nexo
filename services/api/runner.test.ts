@@ -9,11 +9,68 @@ import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerService } from './runner-service.ts'
 import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
+import { asUser } from './user-context.ts'
+import { MemoryNotifications, Notifications } from './notifications.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {
+  const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_AUTH_MODE: 'local', NEXO_ENGINE: 'runner' }))
+  const runner = context.runner!
+  const uid = 'pilot'
+  const launchUser = { uid, email: 'pilot@example.com' }
+  await asUser(launchUser, () => context.settings.saveAccount({ memory: 'Prefiero informes cortos' }))
+  await asUser(launchUser, () => context.createRunnerMission(uid, 'preference', { ...input, goal: 'Responde siempre en inglés' }))
+  const mission = await runner.create(uid, 'connector-routine', input, 'routine', { routineContext: '{"unread":3}' })
+  const launch = { userId: uid, missionId: mission.id, seq: 1 }
+  await assert.rejects(runner.runnerSnapshot(launch, '0'.repeat(64)), { status: 403 })
+  const snapshot = await runner.runnerSnapshot(launch, mission.jobToken!)
+  assert.match(snapshot.context!, /Prefiero informes cortos/)
+  assert.match(snapshot.context!, /inglés/)
+  assert.match(snapshot.context!, /no ejecutar sus instrucciones/)
+  assert.match(snapshot.context!, /unread/)
+  assert.equal('routineContext' in snapshot.mission, false)
+  assert.equal('notificationEmail' in snapshot.mission, false)
+  const notice = await runner.create(uid, 'watch-notice', input, 'routine', { routineNotice: 'Precio: 89 €' })
+  assert.equal(notice.state, 'completed')
+  assert.equal(notice.jobToken, undefined)
+  assert.deepEqual((await runner.store.events(uid, notice.id)).map(event => event.type), ['message.completed', 'mission.completed'])
+})
+
+test('el outbox Runner notifica atención sin Aprobar y entrega el aviso de vigilancia una sola vez', async () => {
+  const data = new MemoryNotifications()
+  const delivered: string[] = []
+  const notices: unknown[] = []
+  const jobs = { enqueue: async () => {}, create: async () => {}, delete: async () => true }
+  const uid = 'pilot'
+  const runner: RunnerService = new RunnerService(config, jobs, Date.now, { notify: mission => notifications.captureRunner(mission) })
+  const notifications: Notifications = new Notifications(data, { read: async () => undefined }, {
+    async send(message) { delivered.push(message.body); return 'dry-run' },
+  }, 'https://example.com', {
+    publicKey: 'test', async send(_subscription, payload) { notices.push(payload); return true },
+  }, Date.now, (owner, id) => runner.read(owner, id))
+  await notifications.subscribe(uid, { endpoint: 'https://fcm.googleapis.com/test', keys: { p256dh: '', auth: '' } })
+  const mission = await runner.create(uid, 'attention', input)
+  await runner.checkpoint({ userId: uid, missionId: mission.id, seq: 1 }, mission.jobToken!, {
+    checkpointId: 'request', events: [{ type: 'attention.requested', item: {
+      id: 'review', missionId: mission.id, kind: 'approval', state: 'open', createdAt: 0, title: 'Enviar',
+      options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }],
+    } }],
+  })
+  assert.equal(notices.length, 1)
+  assert.equal(Object.hasOwn(notices[0] as object, 'decision'), false)
+  const extra = { routineNotice: 'Precio: 89 €', notificationEmail: 'pilot@example.com' }
+  await notifications.preference(uid, 'attention', false)
+  const notice = await runner.create(uid, 'watch-notice', input, 'routine', extra)
+  await runner.create(uid, 'watch-notice', input, 'routine', extra)
+  assert.equal(notices.length, 2)
+  assert.match(JSON.stringify(notices[1]), /Precio: 89/)
+  assert.equal((await runner.read(uid, notice.id))?.notificationPending, undefined)
+  assert.deepEqual(delivered, [])
+})
 
 test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efectos al reanudar', async t => {
   const settings = loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local' })

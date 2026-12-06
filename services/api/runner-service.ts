@@ -12,6 +12,12 @@ const stale = 180_000
 const active = (mission: F1Mission) => mission.state === 'queued' || mission.state === 'running'
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
+type MissionInput = { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string }
+type F2Hooks = {
+  context?: (mission: F1Mission) => Promise<string>
+  remember?: (uid: string, text: string) => Promise<void>
+  notify?: (mission: F1Mission) => Promise<void>
+}
 const micro = 1_000_000
 const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
 
@@ -19,6 +25,9 @@ export function runnerSummary(mission: F1Mission): MissionSummary {
   const { id, title, state, statusPhrase, attentionCount, origin, createdAt, updatedAt } = mission
   return { id, title, state, ...(statusPhrase ? { statusPhrase } : {}), attentionCount, origin, createdAt, updatedAt }
 }
+
+export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
+  notificationPendingSeq, ...mission }: F1Mission) { return mission }
 
 export class RunnerService {
   readonly store: RunnerStore
@@ -28,7 +37,9 @@ export class RunnerService {
   private now: () => number
   private scripted: boolean
   private runLocally: boolean
-  constructor(config: Config, jobs?: RunnerJobs, now = Date.now) {
+  private f2: F2Hooks
+  constructor(config: Config, jobs?: RunnerJobs, now = Date.now, f2: F2Hooks = {}) {
+    this.f2 = f2
     this.store = new RunnerStore(config)
     this.missionBudget = Number(config.env.NEXO_RUNNER_MISSION_BUDGET_CENTS)
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
@@ -43,20 +54,45 @@ export class RunnerService {
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
 
   async change<T>(uid: string, id: string, update: (tx: RunnerTransaction, m: F1Mission, path: string, at: number) => Promise<T>) {
-    return this.store.change(async tx => {
+    const { result, pending } = await this.store.change(async tx => {
       const path = this.store.mission(uid, id)
       const m = await tx.get<F1Mission>(path)
       if (!m) throw new Problem(404, 'Misión inexistente.')
       const result = await update(tx, m, path, this.now())
       tx.set(path, m)
-      return result
+      return { result, pending: m.notificationPending && m }
     })
+    if (pending) await this.captureNotification(pending)
+    return result
+  }
+
+  private async captureNotification(m: F1Mission) {
+    const seq = m.notificationPendingSeq
+    if (!seq || !this.f2.notify) return
+    try {
+      await this.f2.notify(m)
+      await this.store.change(async tx => {
+        const path = this.store.mission(m.userId, m.id)
+        const current = await tx.get<F1Mission>(path)
+        if (current?.notificationPendingSeq !== seq) return
+        delete current.notificationPending
+        delete current.notificationPendingSeq
+        tx.set(path, current)
+      })
+    } catch { console.warn('No se pudo registrar la notificación del encargo.') }
   }
 
   emit(tx: RunnerTransaction, path: string, mission: F1Mission, at: number, input: EventInput) {
     const event = { ...input, missionId: mission.id, at, seq: ++mission.eventSeq } as MissionEvent
     tx.set(path + '/events/' + eventKey(event.seq), event)
     mission.updatedAt = at
+    const kind = input.type === 'attention.requested' ? 'attention' : input.type === 'mission.completed' ? 'completed'
+      : input.type === 'mission.failed' ? 'failed' : input.type === 'usage.warning' ? 'budget' : undefined
+    if (this.f2.notify && kind) {
+      mission.notificationPendingSeq = event.seq
+      mission.notificationPending = { seq: event.seq, kind,
+        ...(mission.routineNotice !== undefined && input.type === 'mission.completed' ? { body: input.summary.slice(0, 300) } : {}) }
+    }
     return event
   }
 
@@ -73,28 +109,39 @@ export class RunnerService {
     if (m.state === 'queued') await this.jobs.enqueue({ userId: m.userId, missionId: m.id, seq: m.launchSeq })
   }
 
-  async create(uid: string, key: string, input: { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string },
-    origin: F1Mission['origin'] = 'user') {
+  async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
+    f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail'> = {}) {
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
       const current = await tx.get<F1Mission>(path)
       if (current) {
         if (current.goal !== input.goal || (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
+          current.origin !== origin || current.routineContext !== f2.routineContext || current.routineNotice !== f2.routineNotice ||
           JSON.stringify(current.attachments) !== JSON.stringify(input.attachments)) throw new Problem(409, 'Esa clave ya corresponde a otra solicitud.')
         return current
       }
       const at = this.now()
       const mission: F1Mission = {
-        ...input, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
+        ...input, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
         model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
       }
+      if (f2.routineNotice !== undefined) {
+        mission.state = 'completed'
+        delete mission.jobToken
+        tx.set(path + '/messages/routine-notice', { id: 'routine-notice', role: 'assistant',
+          text: f2.routineNotice, attachments: [], createdAt: at, deliveredAt: at })
+        this.emit(tx, path, mission, at, { type: 'message.completed', messageId: 'routine-notice', role: 'assistant', text: f2.routineNotice })
+        this.emit(tx, path, mission, at, { type: 'mission.completed', summary: f2.routineNotice, artifactIds: [] })
+      }
       tx.set(path, mission)
       return mission
     })
+    if (origin === 'user') await this.f2.remember?.(uid, input.goal)
+    await this.captureNotification(m)
     await this.schedule(m)
     return m
   }
@@ -150,6 +197,7 @@ export class RunnerService {
       if (!active(m)) { m.restartCount = 0; this.nextLaunch(m, at) }
       return { m, message }
     })
+    await this.f2.remember?.(uid, input.text)
     await this.schedule(m)
     return message
   }
@@ -288,8 +336,9 @@ export class RunnerService {
       this.store.policies(userId),
       this.store.list<Artifact>(path + '/artifacts'),
     ])
-    const { jobToken: _token, ...mission } = m
-    return { mission, messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
+    const mission = runnerPublicMission(m)
+    const context = await this.f2.context?.(m)
+    return { mission, context, messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
   }
 
   async effect(launch: RunnerLaunch, token: string, id: string, result?: { text: string; error?: boolean }) {

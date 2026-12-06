@@ -74,7 +74,7 @@ export async function runMission({ store, session, workspace, missionId, search,
     if (command === 'pause') { await pause('user'); return }
     await store.emit({ type: initial.checkpoint || initial.state !== 'queued' ? 'mission.resumed' : 'mission.started' },
       { state: 'running', heartbeatAt: Date.now(), pendingAttentionId: null })
-    let prompt = initial.checkpoint ? 'Continúa el objetivo a partir del trabajo guardado.' : initial.goal
+    let prompt = [initial.checkpoint ? 'Continúa el objetivo a partir del trabajo guardado.' : initial.goal, initial.context].filter(Boolean).join('\n\n')
     if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)
       + (attention.resolution.edit ? '\nTexto aportado por el usuario: ' + attention.resolution.edit : '')
     while (!terminated) {

@@ -11,6 +11,23 @@ const schema = z.object({
   PORT: count('8080', 1, 65535),
   NEXO_STORE: z.enum(['memory', 'firestore']).default('firestore'),
   NEXO_MODEL: z.literal('scripted').optional(),
+  NEXO_ENGINE: z.enum(['legacy', 'runner']).optional(),
+  NEXO_RUNNER_ENDPOINT: optional,
+  NEXO_RUNNER_IMAGE: optional,
+  NEXO_RUNNER_QUEUE: optional,
+  NEXO_RUNNER_STORE_URL: optionalUrl,
+  NEXO_RUNNER_PROXY_CA: optional,
+  NEXO_RUNNER_ARTIFACT_BUCKET: optional,
+  NEXO_PROJECT_BUILDS_BUCKET: optional,
+  NEXO_APP_ORIGIN: optionalUrl,
+  NEXO_PREVIEW_ORIGIN: optionalUrl,
+  NEXO_PREVIEW_SIGNING_KEY: optional,
+  NEXO_SITES_DOMAIN: optional,
+  NEXO_SITES_BUCKET: optional,
+  NEXO_SITES_URL_MAP: optional,
+  NPM_REGISTRY: optionalUrl,
+  NEXO_RUNNER_MISSION_BUDGET_CENTS: count('500', 1),
+  NEXO_RUNNER_DAILY_BUDGET_CENTS: count('2500', 1),
   NEXO_AUTH_MODE: z.enum(['iap', 'local', 'identity']).optional(),
   NEXO_IDENTITY_API_KEY: optional,
   NEXO_GOOGLE_CLIENT_ID: optional,
@@ -91,7 +108,23 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
     throw new Error('El navegador aislado requiere la delegación HMAC de F5.')
   }
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
+  if (env.NEXO_ENTRYPOINT === 'web' && env.NEXO_ENGINE === 'runner' && env.NEXO_PROJECT_BUILDS_BUCKET &&
+      (!env.NEXO_COLLECTION_PREFIX.startsWith('agente_') || !env.NEXO_APP_ORIGIN || !env.NEXO_PREVIEW_ORIGIN ||
+       !env.NEXO_PREVIEW_SIGNING_KEY || !env.NEXO_RUNNER_ARTIFACT_BUCKET)) throw new Error('La configuración de proyectos del Runner está incompleta.')
   return { env, vertexRates, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
-    memoryMode, scriptedMode, identityMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
+    memoryMode, scriptedMode, identityMode, engineMode: env.NEXO_ENGINE ?? 'legacy', localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
 }
 export type Config = ReturnType<typeof loadConfig>
+
+export const qualityModels = {
+  rapida: 'claude-haiku-5-5',
+  equilibrada: 'claude-sonnet-5-5',
+  maxima: 'claude-opus-5-5',
+} as const
+
+export const runnerPrices = {
+  'claude-haiku-5-5': { input: 100, output: 500, cached: 10 },
+  'claude-sonnet-5-5': { input: 300, output: 1500, cached: 30 },
+  'claude-opus-5-5': { input: 500, output: 2500, cached: 50 },
+  scripted: { input: 500, output: 2500, cached: 50 },
+} as const

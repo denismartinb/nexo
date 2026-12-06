@@ -13,6 +13,11 @@ export type F1Mission = RunnerMission & {
   jobToken?: string
   costMicroCents?: number
   warnedAtBudget?: number
+  routineContext?: string
+  notificationEmail?: string
+  routineNotice?: string
+  notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }
+  notificationPendingSeq?: number
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
@@ -110,6 +115,7 @@ export class RunnerStore {
       { field: 'heartbeatAt', op: '<=', value: at - 180_000 },
       { field: 'attentionSweepAt', op: '<=', value: at },
       { field: 'deleteSeq', op: '>=', value: 0 },
+      { field: 'notificationPendingSeq', op: '>=', value: 1 },
     ]
     const ownMission = (path: string) => path.startsWith(this.users + '/') && /^[^/]+\/[^/]+\/missions\/[^/]+$/.test(path)
     if (!this.db) return [...this.documents].filter(([path, data]) => ownMission(path) && filters.some((filter, i) =>

@@ -19,7 +19,7 @@ test('el host F3 autentica proyectos, publicación y lectura de enlaces detrás 
     if (assertion !== 'verified') throw new Problem(403, 'Se requiere identidad verificada.')
     return { uid: 'owner', email: 'owner@example.com' }
   })
-  const app = createApp(config, ({ authenticate }) => ({ async handler(request) {
+  const app = createApp(config, undefined, undefined, ({ authenticate }) => ({ async handler(request) {
     const { pathname } = new URL(request.url)
     const user = await authenticate(request)
     if (pathname === '/v1/shared/artifacts') {

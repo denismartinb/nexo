@@ -8,6 +8,7 @@ import type { Email } from './email.ts'
 import type { Mission, Node } from './mission.ts'
 import { MemoryNotifications, Notifications, pushSubscription } from './notifications.ts'
 import type { ApiContext } from './services.ts'
+import { createServices } from './services.ts'
 
 const id = 'a'.repeat(64), decision = { id: id + '.review', stepId: 'review', version: 1, expiresAt: 99_999_999 }
 const preparation: Node = { id: 'review', title: 'Revisión privada', instruction: 'Revisa el borrador privado.',
@@ -61,8 +62,8 @@ test('resolver desde un aviso comprueba en la transacción el tipo, la vigencia 
   const { draft } = setup()
   draft.userId = 'local-owner'
   draft.decisions[0].expiresAt = Date.now() + 60_000
-  let context!: ApiContext
-  const server = createApp(config, undefined, value => { context = value }).listen(0, '127.0.0.1')
+  const context: ApiContext = createServices(config)
+  const server = createApp(config, undefined, context).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const resolve = (version: number) => fetch('http://127.0.0.1:' + (server.address() as AddressInfo).port +
     '/v1/decisions/' + decision.id + '/resolve', {
