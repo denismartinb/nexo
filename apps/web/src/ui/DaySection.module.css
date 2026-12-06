@@ -71,6 +71,7 @@
   .mobileRoutine { display:flex; align-items:center; justify-content:space-between; gap:var(--br-12); border-bottom:var(--br-separator); min-height:var(--br-56); }
   .mobileRoutine>span { font-size:var(--br-14); font-weight:500; }.mobileRoutine small { display:block; font-size:var(--br-12); font-weight:400; color:var(--nx-muted); margin-top:var(--br-2); }
   .mobileRoutine .switchRow { margin:0; }
+  .mobileRoutine .switchRow button>span { box-shadow:var(--nx-shadow-knob-mobile); }
   .filters { gap:var(--br-6); }
   .filters button { font-size:var(--br-12); padding:0 var(--br-12); }
   .cards { margin-inline:calc(-1 * var(--br-18)); padding:0; gap:var(--br-10); }

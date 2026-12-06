@@ -7,8 +7,10 @@ test('las pills admiten gestos horizontales sin desplazar verticalmente el carru
   await page.goto('/')
   const row = page.getByRole('group', { name: 'Sugerencias de encargo' })
   await expect(row).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Tarea en una web' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   const bounds = (await row.boundingBox())!
+  expect((await row.getByRole('button', { name: 'Web', exact: true }).boundingBox())!.y).toBe(bounds.y)
   const main = page.locator('main')
   const before = await main.evaluate(element => element.scrollTop)
   const cdp = await page.context().newCDPSession(page)
