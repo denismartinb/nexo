@@ -1,33 +1,20 @@
-import { useEffect, useState } from 'react'
-
-type Frame = {
-  revision: number; phase: 'agent' | 'manual' | 'approval' | 'finished'; title: string; url: string; jpeg?: string
-  fields: { index: number; label: string }[]; forms: { index: number; method: string }[]
-  approval?: { id: string; target: string; fields: string[] }; effect?: string
-}
+import { useState } from 'react'
+import { useBrowserFrame, type BrowserFrame } from './brisa/use-browser-frame'
 
 export function LiveBrowser({ id, post, active }: { id: string; active: boolean; post: <T>(path: string, data: unknown) => Promise<T> }) {
-  const [frame, setFrame] = useState<Frame>()
+  const streamed = useBrowserFrame(id)
+  const [acted, setActed] = useState<{ id: string; frame: BrowserFrame }>()
+  const frame = acted?.id === id && acted.frame.revision > (streamed?.revision ?? -1) ? acted.frame : streamed
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  function update(next: Frame) { setFrame(old => !old || next.revision >= old.revision ? next : old) }
-  useEffect(() => {
-    const stream = new EventSource('/v1/browser/' + id + '/frames')
-    stream.addEventListener('frame', event => {
-      const next: Frame = JSON.parse(event.data)
-      update(next)
-      if (next.phase === 'finished') stream.close()
-    })
-    return () => stream.close()
-  }, [id])
   async function act(kind: string, params = {}) {
     if (!active || !frame) return
     setBusy(true); setError('')
     try {
-      update(await post<Frame>('browser/' + id + '/action', { kind, revision: frame.revision, ...params }))
+      setActed({ id, frame: await post<BrowserFrame>('browser/' + id + '/action', { kind, revision: frame.revision, ...params }) })
       setValue('')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Acción no disponible.') }
     finally { setBusy(false) }

@@ -10,6 +10,13 @@ export const copy = {
   connectionError: 'No he podido conectar. Tu encargo sigue aquí; vuelve a intentarlo.',
   offline: 'Estás sin conexión. Guarda esta pestaña y seguimos cuando vuelvas.',
   filters: ['Todo', 'En curso', 'Temas', 'Rutinas'],
+  emptyTopics: 'Todavía no vigilo ningún tema.', emptyRoutines: 'Todavía no hay rutinas. Pídeme una arriba.',
+  routineHistory: 'Historial de la rutina', emptyHistory: 'Esta rutina todavía no se ha ejecutado.',
+  routineRun: { dispatching: 'En curso', fired: 'Hecho', ignored: 'Sin novedad', failed: 'No se pudo completar' },
+  browser: 'Navegador', browserCapture: 'Captura del navegador', browserActivity: 'Lo que hago', browserNow: 'Ahora:',
+  browserLoading: 'Esperando la primera captura…', browserTake: 'Tomar el control', browserOpen: 'Abrir navegador',
+  browserPhase: { agent: 'Estoy trabajando en esta página.', manual: 'Tienes el control.', approval: 'Necesito tu OK para seguir.', finished: 'Terminé en esta página.' },
+  insightChange: 'Variación respecto al primer dato', insightChart: 'Evolución en el tiempo', insightSource: 'Fuente',
   presets: [
     { id: 'web', label: 'Web', text: 'Crea la web de mi estudio y publícala' },
     { id: 'browser', label: 'Tarea en una web', text: 'Entra en la web del taller y pídeme cita para el jueves' },

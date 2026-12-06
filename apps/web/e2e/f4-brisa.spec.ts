@@ -1,0 +1,62 @@
+import { expect, test, type Locator } from '@playwright/test'
+import { createMission } from './helpers'
+
+async function geometry(element: Locator, expected: [number, number, number, number], radius?: string) {
+  await expect(element).toBeVisible()
+  await expect.poll(() => element.evaluate((node, target) => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return Math.max(...[x, y, width, height].map((value, index) => Math.abs(value - target[index])))
+  }, expected)).toBeLessThanOrEqual(1)
+  if (radius) await expect(element).toHaveCSS('border-radius', radius)
+}
+
+test('geometría Brisa del héroe y compositor, con movimiento reducido', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  await page.clock.setFixedTime(new Date('2026-10-01T10:00:00Z'))
+  await page.goto('/')
+  const mobile = info.project.name === 'mobile'
+  await geometry(page.getByRole('region', { name: 'Tu equipo, en marcha' }), mobile ? [10, 10, 370, 350] : [12, 12, 1416, 520], mobile ? '30px' : '28px')
+  await geometry(page.getByRole('form', { name: 'Nuevo encargo' }), mobile ? [18, 330, 354, 58] : [340, 500, 760, 68])
+})
+
+test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', async ({ page, request }) => {
+  const mission = await createMission(request, 'Entrega semanal F4')
+  const rule = { id: 'routine-e2e', title: 'Informe semanal', active: true, nextAt: 1_792_857_600_000,
+    trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara el informe de la semana' } }
+  const watch = { ...rule, id: 'watch-e2e', title: 'Tu web', trigger: { kind: 'monitor' } }
+  const runs = [
+    { id: 'run-routine', ruleId: rule.id, at: rule.nextAt, state: 'fired', missionId: mission.id },
+    { id: 'run-monitor', ruleId: watch.id, at: rule.nextAt, state: 'fired', notice: 'Cambio detectado en la portada' },
+  ]
+  await page.route('**/v1/automations', route => route.fulfill({ json: [rule, watch] }))
+  await page.route('**/v1/agenda', route => route.fulfill({ json: { next: [], recent: runs, pendingEmail: [] } }))
+  await page.goto('/')
+  await expect(page.getByText('Cambio detectado en la portada', { exact: false }).filter({ visible: true })).toBeVisible()
+  await page.getByRole('button', { name: rule.title, exact: true }).click()
+  const history = page.getByRole('region', { name: 'Historial de la rutina' })
+  await expect(history).toBeVisible()
+  await expect(history.getByText('Cambio detectado en la portada')).toHaveCount(0)
+  await history.getByRole('button', { name: 'Abrir en el chat' }).click()
+  await expect(page).toHaveURL(new RegExp('m=' + mission.id))
+})
+
+test('la tarjeta del navegador usa la captura del stream y el lienzo la reutiliza', async ({ page, request }) => {
+  const mission = await createMission(request, 'Revisar la página F4')
+  const url = 'https://example.org/resultado'
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...mission, state: 'waiting', browserUrl: url } }))
+  const jpeg = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII='
+  const frame = { revision: 2, phase: 'agent', title: 'Página de prueba', url, jpeg, effect: 'Resultado observado', fields: [], forms: [] }
+  let streams = 0
+  await page.route('**/v1/browser/' + mission.id + '/frames', route => {
+    streams++
+    return route.fulfill({ contentType: 'text/event-stream', body: 'retry: 60000\nevent: frame\ndata: ' + JSON.stringify(frame) + '\n\n' })
+  })
+  await page.goto('/chat?m=' + mission.id)
+  const browser = page.getByRole('region', { name: 'Navegador', exact: true })
+  await expect(browser.getByText(url, { exact: true })).toBeVisible()
+  await expect(browser.getByRole('img', { name: 'Captura del navegador: Página de prueba' })).toBeVisible()
+  await expect(browser.getByText('Resultado observado', { exact: false })).toBeVisible()
+  await browser.getByRole('button', { name: 'Tomar el control' }).click()
+  await expect(page.getByRole('region', { name: 'Navegador de la misión' }).getByRole('img')).toBeVisible()
+  expect(streams).toBe(1)
+})

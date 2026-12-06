@@ -9,6 +9,7 @@ import { Hero, type HeroWord } from '../ui/Hero'
 import { ParticleOrb, type ParticleZState } from '../ui/ParticleZ'
 import { Composer } from '../ui/Composer'
 import { DaySection } from '../ui/DaySection'
+import { RoutineHistory } from '../ui/RoutineHistory'
 import { Thread } from '../ui/Thread'
 import { CanvasPanel } from '../ui/CanvasPanel'
 import type { ResultKind } from '../ui/MissionBlock'
@@ -51,6 +52,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const [typingSignal, setTypingSignal] = useState(0), [burstSignal, setBurstSignal] = useState(0)
   const listeningTimer = useRef<number | undefined>(undefined)
   const data = useBrisaData(!chat || !selected)
+  const routine = chat && !selected ? data.rules.find(rule => rule.id === params.get('rutina')) : undefined
   const targetId = canvasId ?? selected
   const targeted = useQuery({ queryKey: ['brisa', sessionUserKey(), 'mission', targetId],
     enabled: !!targetId,
@@ -110,19 +112,21 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {!online && <p className={s.notice} role="status">{copy.offline}</p>}
-      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} open={openChat} toggle={actions.toggle} busy={actions.busy} />}
+      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} open={openChat}
+        openRoutine={id => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString())} toggle={actions.toggle} busy={actions.busy} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
       <header className={s.chatHeader}><button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>
-        {selected && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}>‹ Chats</button>}
-        <div className={s.missionHeading}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}</div>
+        {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}>‹ Chats</button>}
+        <div className={s.missionHeading}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
         <button className={s.accountButton} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} aria-label="Cuenta y ajustes"><ParticleOrb size={22} state={selected ? missionState : state} typingSignal={typingSignal} burstSignal={burstSignal} /></button>
       </header>
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={s.chatColumn}>
         {!online && <p className={s.notice} role="status">{copy.offline}</p>}{error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
         {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, reply: () => focusComposer(), cancel: actions.cancel, retry: actions.retry, busy: actions.busy }} loading={!activeMission && targeted.isPending} />
-          : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} create={startNew} loadMore={data.loadMore} />}
-        {data.agenda?.pendingEmail.filter(email => !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id}><p>¿Envío la entrega de «{email.title}» a {email.delivery?.to}?</p><div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy}>{copy.approve}</button></div></section>)}
+          : routine ? <RoutineHistory runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
+            : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} create={startNew} loadMore={data.loadMore} />}
+        {data.agenda?.pendingEmail.filter(email => routine ? email.ruleId === routine.id : !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id}><p>¿Envío la entrega de «{email.title}» a {email.delivery?.to}?</p><div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy}>{copy.approve}</button></div></section>)}
         {selected && <div className={s.chatComposer}>{composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}

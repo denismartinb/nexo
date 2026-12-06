@@ -13,6 +13,9 @@
 .tag.waiting { background:var(--nx-accent-bg); color:var(--nx-accent-ink); }
 .card h3 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-card-title); font-weight:600; line-height:var(--br-title-line); letter-spacing:var(--br-title-track); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
 .card p { color:var(--nx-muted); font-size:var(--br-13); line-height:var(--br-text-line); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.ruleLink { font:inherit; letter-spacing:inherit; text-align:left; overflow-wrap:anywhere; min-height:var(--br-44); padding:0; color:inherit; border:0; background:transparent; }
+.ruleLink:hover { text-decoration:underline; }
+.ruleLink:focus-visible { outline-offset:calc(-1 * var(--br-3)); }
 .progress { margin-top:auto; display:grid; gap:var(--br-6); }
 .progress>div { display:grid; grid-template-columns:var(--br-90) minmax(0,1fr); align-items:center; gap:var(--br-8); font-size:var(--br-12); }
 .progress span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
