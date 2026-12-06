@@ -5,6 +5,7 @@ import type { Agenda, Rule } from '../live-automations'
 import { activeNodes } from '../mission-utils'
 import { approvalDetails } from '../brisa/approval'
 import { missionBlockMessage } from '../brisa/mission-message'
+import { TopicObservation } from './TopicObservation'
 import s from './DaySection.module.css'
 
 export function DaySection({ missions, rules, recent, open, openRoutine, toggle, busy }: {
@@ -27,6 +28,7 @@ export function DaySection({ missions, rules, recent, open, openRoutine, toggle,
     return <article className={s.card} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : rule.nextAt === null ? 'Rutina' : 'Rutina · ' + displayTime(rule.nextAt)}</span>
       <h3><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button></h3>
       <p>{description(rule)}</p>
+      {rule.trigger.kind === 'monitor' && <TopicObservation observations={rule.observations} html={rule.trigger.format === 'html'} />}
       {run && <p>{run.notice ?? copy.routineRun[run.state]} · <time dateTime={new Date(run.at).toISOString()}>{displayTime(run.at)}</time></p>}
       <div className={s.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
         <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>

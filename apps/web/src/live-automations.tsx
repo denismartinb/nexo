@@ -5,7 +5,8 @@ import { Glyph, IconTile } from './glyph'
 type Trigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } |
   { kind: 'monitor'; everyMinutes: number; url: string; format: 'json' | 'html'; path: string; expected: string }
 type Action = { kind: 'mission'; goal: string } | { kind: 'notice'; text: string; email?: string }
-export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; trigger: Trigger; action: Action }
+export type Observation = { at: number; value: number | string | boolean }
+export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; trigger: Trigger; action: Action; observations?: Observation[] }
 type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
 export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[] }
