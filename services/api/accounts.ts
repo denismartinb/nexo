@@ -14,6 +14,7 @@ import { GcsSiteObjects } from './site-release.ts'
 import type { MemoryStore } from './store.ts'
 import type { StorageQuota } from './storage-quota.ts'
 import type { UsageStore } from './usage.ts'
+import { requireUserId } from './user-context.ts'
 import type { SettingsStore } from './user-settings.ts'
 
 const collections = ['missions', 'automations', 'automationRuns', 'threads', 'userSettings', 'userMigrations',
@@ -82,10 +83,10 @@ export class Accounts {
       routines: routines.map(doc => exposedRule(doc.data() as Rule)), occurrences: occurrences.map(doc => doc.data()), ...f2 }
   }
   async erase(uid: string) {
-    this.requirePublic(uid)
+    if (this.config.identityMode) this.requirePublic(uid)
+    else if (this.config.localAccess || uid !== requireUserId()) throw new Problem(403, 'Solo puedes borrar tus propios datos.')
     if (this.db) {
-      const marker = this.marker(uid)
-      await marker.set({ requestedAt: Date.now() }, { merge: true })
+      if (this.config.identityMode) await this.marker(uid).set({ requestedAt: Date.now() }, { merge: true })
       const missions = await this.docs('missions', uid)
       if (missions.some(doc => {
         const mission = doc.data() as Mission
@@ -108,8 +109,8 @@ export class Accounts {
       }
       return
     }
-    this.deleted.add(uid)
-    await this.audit.eraseUser(uid)
+    if (this.config.identityMode) this.deleted.add(uid)
+    await this.audit.eraseUser(uid, this.config.identityMode)
     if (this.memory) {
       for (const mission of await this.memory.missions.list()) this.memory.outputs.eraseMission(mission.id)
       this.memory.missions.eraseUser(uid)

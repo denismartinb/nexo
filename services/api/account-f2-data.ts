@@ -1,10 +1,11 @@
 import type { Firestore } from '@google-cloud/firestore'
 import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
+import { connectorProviders } from './connectors/manifest.ts'
+import { connectorSecretId } from './connectors/token-store.ts'
 import { Problem } from './mission.ts'
 import { quotaKey } from './plans.ts'
 
-const providers = ['gmail', 'google_calendar', 'google_drive', 'slack'] as const
 const text = z.string().optional()
 const time = z.number().optional()
 const memory = z.object({ id: text, text, source: text, createdAt: time, lastUsedAt: time })
@@ -17,7 +18,7 @@ const alert = z.object({ id: text, kind: text, decision: z.object({ id: text, ve
   body: text, at: time, phase: text, opened: z.boolean().optional(),
 })
 const inbox = z.object({ cursor: time, lastSent: time.nullable(), nextAt: time.nullable(), alerts: z.array(alert) })
-const connection = z.object({ provider: z.enum(providers), status: z.enum(['connected', 'disconnected', 'error']),
+const connection = z.object({ provider: z.enum(connectorProviders), status: z.enum(['connected', 'disconnected', 'error']),
   scopes: z.array(z.string()), accountEmail: text, accountLabel: text, connectedAt: time, updatedAt: time,
 })
 
@@ -38,13 +39,9 @@ export class F2AccountData {
   private readonly prefix: string
   private readonly projectId: string
   private readonly deleteSecret: typeof deleteOAuthSecret
-  private readonly oauthConfigured: boolean
-  constructor(
-    db: Firestore, prefix: string, projectId: string, deleteSecret = deleteOAuthSecret,
-    oauthConfigured = Boolean(process.env.NEXO_GOOGLE_OAUTH_CLIENT_ID || process.env.NEXO_SLACK_OAUTH_CLIENT_ID),
-  ) {
+  constructor(db: Firestore, prefix: string, projectId: string, deleteSecret = deleteOAuthSecret) {
     this.db = db; this.prefix = prefix; this.projectId = projectId
-    this.deleteSecret = deleteSecret; this.oauthConfigured = oauthConfigured
+    this.deleteSecret = deleteSecret
   }
 
   private user(uid: string) { return this.db.collection(this.prefix + 'nexo_users_v1').doc(quotaKey(uid)) }
@@ -77,8 +74,8 @@ export class F2AccountData {
   async erase(uid: string) {
     const [connections, outbox] = await Promise.all([this.connections(uid), this.outbox(uid)])
     // F2 saves the secret before its Firestore record, so also check for unlinked credentials.
-    if (this.oauthConfigured || !connections.empty) for (const provider of providers) {
-      const id = 'nexo-agente-conn-' + quotaKey(uid).slice(0, 16) + '-' + provider.replace(/_/g, '-')
+    for (const provider of connectorProviders) {
+      const id = connectorSecretId(uid, provider)
       try { await this.deleteSecret('projects/' + this.projectId + '/secrets/' + id) }
       catch (error) {
         const failure = error as { status?: number; response?: { status?: number } } | undefined

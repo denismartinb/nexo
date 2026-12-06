@@ -71,7 +71,7 @@ test('el borrado F2 conserva registros para reintentar ante un fallo de OAuth y 
     if (denied) throw { response: { status: 403 } }
     deleted.push(name)
     if (!name.endsWith('-gmail')) throw { response: { status: 404 } }
-  }, false)
+  })
   await assert.rejects(data.erase(uid), { status: 503 })
   assert.deepEqual([...rows.keys()], before)
   denied = false
@@ -79,14 +79,18 @@ test('el borrado F2 conserva registros para reintentar ante un fallo de OAuth y 
   assert.deepEqual(deleted, ['gmail', 'google-calendar', 'google-drive', 'slack']
     .map(provider => 'projects/test/secrets/nexo-agente-conn-' + digest(uid).slice(0, 16) + '-' + provider))
   assert.deepEqual([...rows.keys()], before.slice(6))
+  const firstPass = [...deleted]
   await data.erase(uid)
-  assert.equal(deleted.length, 4)
+  assert.deepEqual(deleted, [...firstPass, ...firstPass])
 })
 
-test('OAuth configurado busca credenciales huérfanas aunque no exista la colección de conexiones', async () => {
+test('el borrado F2 intenta los cuatro contenedores sin depender de OAuth ni de filas de conexión', async () => {
   const { db, rows } = fixture()
   rows.clear()
   const deleted: string[] = []
-  await new F2AccountData(db, 'agente_', 'test', async name => { deleted.push(name) }, true).erase(uid)
+  await new F2AccountData(db, 'agente_', 'test', async name => {
+    deleted.push(name)
+    throw { response: { status: 404 } }
+  }).erase(uid)
   assert.equal(deleted.length, 4)
 })
