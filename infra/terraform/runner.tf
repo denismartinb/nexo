@@ -19,6 +19,10 @@ variable "nexo_engine" {
 variable "nexo_runner_store_url" {
   type    = string
   default = null
+  validation {
+    condition     = var.nexo_runner_store_url == null || can(regex("^https://nexo-agente-api[.]nexo-agente-runner[.]svc[.]cluster[.]local:8443/?$", var.nexo_runner_store_url))
+    error_message = "La URL del broker debe apuntar a nexo-agente-api en el namespace nexo-agente-runner."
+  }
 }
 
 variable "nexo_runner_proxy_ca" {
@@ -30,7 +34,7 @@ variable "nexo_runner_npm_registry" {
   type    = string
   default = null
   validation {
-    condition     = var.nexo_runner_npm_registry == null || can(regex("^https://nexo-npm-proxy[.]nexo[.]svc[.]cluster[.]local:8443(/[^?#]*)?$", var.nexo_runner_npm_registry))
+    condition     = var.nexo_runner_npm_registry == null || can(regex("^https://nexo-agente-npm-proxy[.]nexo-agente-runner[.]svc[.]cluster[.]local:8443(/[^?#]*)?$", var.nexo_runner_npm_registry))
     error_message = "NPM_REGISTRY debe apuntar al proxy npm interno en el puerto 8443, sin credenciales."
   }
 }
@@ -50,25 +54,25 @@ locals {
 }
 
 resource "google_service_account" "runner" {
-  account_id   = "nexo-runner"
+  account_id   = "nexo-agente-runner"
   display_name = "Nexo · Runner sin permisos directos sobre Firestore"
 }
 
 resource "google_service_account_iam_member" "runner_workload_identity" {
   service_account_id = google_service_account.runner.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${local.project}.svc.id.goog[nexo-workspace/nexo-runner]"
+  member             = "serviceAccount:${local.project}.svc.id.goog[nexo-agente-runner/nexo-agente-runner]"
 }
 
 resource "google_service_account" "runner_broker" {
-  account_id   = "nexo-runner-broker"
+  account_id   = "nexo-agente-broker"
   display_name = "Nexo · Proxy privado del runner"
 }
 
 resource "google_service_account_iam_member" "runner_broker_identity" {
   service_account_id = google_service_account.runner_broker.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${local.project}.svc.id.goog[nexo/nexo-runner-broker]"
+  member             = "serviceAccount:${local.project}.svc.id.goog[nexo-agente-runner/nexo-agente-broker]"
 }
 
 resource "google_cloud_run_v2_service_iam_member" "runner_broker_callbacks" {
@@ -85,18 +89,18 @@ resource "google_project_iam_member" "runner_broker_vertex" {
 }
 
 resource "google_project_iam_member" "runner_connect" {
-  count   = var.nexo_runner_image == null || var.nexo_workspace_image != null ? 0 : 1
+  count   = var.nexo_runner_image == null ? 0 : 1
   project = local.project
   role    = "roles/container.clusterViewer"
   member  = google_service_account.nexo["api"].member
   condition {
-    title      = "nexo_runner_cluster_only"
+    title      = "nexo_agente_runner_cluster_only"
     expression = "resource.type == 'container.googleapis.com/Cluster' && resource.name.endsWith('/locations/europe-west1/clusters/nexo-autopilot')"
   }
 }
 
 resource "google_cloud_tasks_queue" "runner" {
-  name     = "nexo-runner"
+  name     = "nexo-agente-runner"
   location = local.region
   rate_limits {
     max_dispatches_per_second = 4
@@ -120,7 +124,7 @@ resource "google_cloud_tasks_queue_iam_member" "runner_enqueue" {
 
 resource "google_cloud_scheduler_job" "runner_heartbeat" {
   count            = var.nexo_engine == "runner" ? 1 : 0
-  name             = "nexo-runner-heartbeat"
+  name             = "nexo-agente-runner-heartbeat"
   region           = local.region
   schedule         = "*/5 * * * *"
   attempt_deadline = "360s"

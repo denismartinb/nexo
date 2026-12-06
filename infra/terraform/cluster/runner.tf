@@ -7,12 +7,16 @@ variable "nexo_runner_image" {
   }
 }
 
+locals {
+  runner_labels = { app = "nexo-agente-runner" }
+}
+
 resource "kubernetes_service_account_v1" "runner" {
   metadata {
-    name      = "nexo-runner"
-    namespace = kubernetes_namespace_v1.workspace.metadata[0].name
+    name      = "nexo-agente-runner"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
     annotations = {
-      "iam.gke.io/gcp-service-account" = "nexo-runner@mov-dev19.iam.gserviceaccount.com"
+      "iam.gke.io/gcp-service-account" = "nexo-agente-runner@mov-dev19.iam.gserviceaccount.com"
     }
   }
   automount_service_account_token = false
@@ -20,14 +24,14 @@ resource "kubernetes_service_account_v1" "runner" {
 
 resource "kubernetes_network_policy_v1" "runner_egress" {
   metadata {
-    name      = "nexo-runner-egress"
-    namespace = kubernetes_namespace_v1.workspace.metadata[0].name
+    name      = "nexo-agente-runner-network"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
   }
   spec {
     pod_selector {
-      match_labels = { app = "nexo-runner" }
+      match_labels = local.runner_labels
     }
-    policy_types = ["Egress"]
+    policy_types = ["Ingress", "Egress"]
     egress {
       to {
         namespace_selector {
@@ -49,14 +53,18 @@ resource "kubernetes_network_policy_v1" "runner_egress" {
     egress {
       to {
         namespace_selector {
-          match_labels = { "kubernetes.io/metadata.name" = "nexo" }
+          match_labels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.agente.metadata[0].name }
         }
         pod_selector {
-          match_expressions {
-            key      = "app"
-            operator = "In"
-            values   = ["nexo-model-proxy", "nexo-search-proxy", "nexo-runner-api", "nexo-npm-proxy"]
-          }
+          match_labels = local.broker_labels
+        }
+      }
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.agente.metadata[0].name }
+        }
+        pod_selector {
+          match_labels = { app = "nexo-agente-npm-proxy" }
         }
       }
       ports {
@@ -72,25 +80,22 @@ resource "kubernetes_manifest" "runner_job_policy" {
   manifest = {
     apiVersion = "admissionregistration.k8s.io/v1"
     kind       = "ValidatingAdmissionPolicy"
-    metadata   = { name = "nexo-runner-jobs" }
+    metadata   = { name = "nexo-agente-runner-jobs" }
     spec = {
       failurePolicy = "Fail"
       matchConstraints = {
         namespaceSelector = {
-          matchLabels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.workspace.metadata[0].name }
+          matchLabels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.agente.metadata[0].name }
         }
         resourceRules = [{ apiGroups = ["batch"], apiVersions = ["v1"], operations = ["CREATE", "UPDATE"], resources = ["jobs"] }]
       }
-      matchConditions = [{
-        name       = "runner-job"
-        expression = "object.metadata.name.startsWith('nexo-f1-') || (has(object.spec.template.spec.serviceAccountName) && object.spec.template.spec.serviceAccountName == 'nexo-runner') || (has(object.spec.template.metadata.labels) && 'app' in object.spec.template.metadata.labels && object.spec.template.metadata.labels.app == 'nexo-runner')"
-      }]
       variables = [
         { name = "pod", expression = "object.spec.template.spec" },
         { name = "runner", expression = "variables.pod.containers[0]" },
       ]
       validations = [
-        { expression = "variables.pod.runtimeClassName == 'gvisor' && variables.pod.serviceAccountName == 'nexo-runner' && variables.pod.automountServiceAccountToken == false && variables.pod.restartPolicy == 'Never'", message = "El agente requiere su sandbox y su cuenta dedicada." },
+        { expression = "object.metadata.name.startsWith('nexo-agente-f1-') && has(object.spec.template.metadata.labels) && 'app' in object.spec.template.metadata.labels && object.spec.template.metadata.labels.app == 'nexo-agente-runner'", message = "El Job requiere el nombre y la etiqueta que aplican la política de red del agente." },
+        { expression = "variables.pod.runtimeClassName == 'gvisor' && variables.pod.serviceAccountName == 'nexo-agente-runner' && variables.pod.automountServiceAccountToken == false && variables.pod.restartPolicy == 'Never'", message = "El agente requiere su sandbox y su cuenta dedicada." },
         { expression = "variables.pod.containers.size() == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && variables.runner.image == '${var.nexo_runner_image}' && !has(variables.runner.command) && !has(variables.runner.args)", message = "El agente requiere la imagen fijada por digest." },
         { expression = "variables.pod.volumes.all(v, v.name in ['work', 'tmp'] && has(v.emptyDir)) && !has(variables.pod.imagePullSecrets) && !has(variables.runner.envFrom) && variables.runner.env.all(e, !has(e.valueFrom) && e.name in ['USER_ID', 'MISSION_ID', 'NEXO_RUNNER_SEQ', 'NEXO_RUNNER_MODEL', 'NEXO_RUNNER_STORE_URL', 'NEXO_RUNNER_PROXY_CA', 'NEXO_RUNNER_TOKEN', 'NPM_REGISTRY'])", message = "El agente no admite secretos de Kubernetes ni credenciales de terceros." },
         { expression = "variables.runner.securityContext.readOnlyRootFilesystem == true && variables.runner.securityContext.allowPrivilegeEscalation == false && object.spec.activeDeadlineSeconds <= 21600 && object.spec.ttlSecondsAfterFinished <= 300 && object.spec.backoffLimit == 0", message = "La ejecución del agente debe ser efímera." },
@@ -104,7 +109,56 @@ resource "kubernetes_manifest" "runner_job_policy_binding" {
   manifest = {
     apiVersion = "admissionregistration.k8s.io/v1"
     kind       = "ValidatingAdmissionPolicyBinding"
-    metadata   = { name = "nexo-runner-jobs" }
+    metadata   = { name = "nexo-agente-runner-jobs" }
     spec       = { policyName = kubernetes_manifest.runner_job_policy[0].manifest.metadata.name, validationActions = ["Deny"] }
   }
+}
+
+resource "kubernetes_resource_quota_v1" "runner" {
+  metadata {
+    name      = "nexo-agente-runner-budget"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
+  }
+  spec {
+    hard = {
+      "count/jobs.batch" = "8"
+      "requests.memory"  = "17Gi"
+      "limits.memory"    = "17Gi"
+    }
+  }
+}
+
+resource "kubernetes_role_v1" "runner_api" {
+  count = var.nexo_runner_image == null ? 0 : 1
+  metadata {
+    name      = "nexo-agente-runner-api"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
+  }
+  rule {
+    api_groups = ["batch"]
+    resources  = ["jobs"]
+    verbs      = ["create", "get", "delete"]
+  }
+}
+
+resource "kubernetes_role_binding_v1" "runner_api" {
+  count = var.nexo_runner_image == null ? 0 : 1
+  metadata {
+    name      = "nexo-agente-runner-api"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.runner_api[0].metadata[0].name
+  }
+  dynamic "subject" {
+    for_each = local.workspace_api_principals
+    content {
+      api_group = "rbac.authorization.k8s.io"
+      kind      = "User"
+      name      = subject.value
+    }
+  }
+  depends_on = [kubernetes_manifest.runner_job_policy_binding, kubernetes_network_policy_v1.runner_egress]
 }

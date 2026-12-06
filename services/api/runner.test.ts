@@ -11,7 +11,8 @@ import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
-  NPM_REGISTRY: 'https://nexo-npm-proxy.nexo.svc.cluster.local:8443' })
+  NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
+  NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
 test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efectos al reanudar', async t => {
@@ -75,12 +76,16 @@ test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin p
   await runner.start(launched[0])
   assert.equal(jobs.length, 1)
   const job = buildRunnerJob(jobs[0], config)
-  assert.equal(job.metadata.namespace, 'nexo-workspace')
+  assert.equal(job.metadata.namespace, 'nexo-agente-runner')
+  assert.match(job.metadata.name, /^nexo-agente-f1-/)
+  assert.equal(job.spec.template.metadata.labels.app, 'nexo-agente-runner')
+  assert.equal(job.spec.template.spec.serviceAccountName, 'nexo-agente-runner')
   assert.equal(job.spec.template.spec.runtimeClassName, 'gvisor')
   assert.equal(job.spec.template.spec.automountServiceAccountToken, false)
   assert.equal(job.spec.template.spec.containers[0].resources.requests.memory, '4Gi')
   assert.equal(job.spec.template.spec.containers[0].resources.limits.memory, '4Gi')
   assert.ok(job.spec.template.spec.containers[0].env.some(env => env.name === 'NPM_REGISTRY' && env.value === config.env.NPM_REGISTRY))
+  assert.ok(job.spec.template.spec.containers[0].env.some(env => env.name === 'NEXO_RUNNER_STORE_URL' && env.value === config.env.NEXO_RUNNER_STORE_URL))
   assert.equal(job.spec.activeDeadlineSeconds, 21600)
   assert.equal(job.spec.ttlSecondsAfterFinished, 300)
   await runner.start(launched[2])

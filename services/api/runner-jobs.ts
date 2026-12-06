@@ -4,10 +4,10 @@ import type { Config } from './config.ts'
 import { Problem } from './mission.ts'
 import type { F1Mission } from './runner-store.ts'
 
-const namespace = 'nexo-workspace'
+const namespace = 'nexo-agente-runner'
 const collection = '/apis/batch/v1/namespaces/' + namespace + '/jobs'
 const status = (error: unknown) => (error as { response?: { status?: number } })?.response?.status
-export const runnerJobName = (id: string, seq: number) => 'nexo-f1-' + id.slice(0, 32) + '-' + seq
+export const runnerJobName = (id: string, seq: number) => 'nexo-agente-f1-' + id.slice(0, 32) + '-' + seq
 
 export function buildRunnerJob(mission: F1Mission, config: Config) {
   const { env } = config
@@ -21,11 +21,11 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
   }
   const resources = { cpu: '500m', memory: '4Gi', 'ephemeral-storage': '1Gi' }
   return {
-    apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace, labels: { app: 'nexo-runner' } },
+    apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace, labels: { app: 'nexo-agente-runner' } },
     spec: {
       backoffLimit: 0, activeDeadlineSeconds: 21600, ttlSecondsAfterFinished: 300,
-      template: { metadata: { labels: { app: 'nexo-runner' } }, spec: {
-        runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: 'nexo-runner',
+      template: { metadata: { labels: { app: 'nexo-agente-runner' } }, spec: {
+        runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: 'nexo-agente-runner',
         automountServiceAccountToken: false, terminationGracePeriodSeconds: 20,
         securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
         containers: [{
