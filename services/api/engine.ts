@@ -137,7 +137,7 @@ export class Engine {
     const previews: NonNullable<Activity['previews']> = {}
     let renewing: Promise<unknown> | undefined
     const renew = () => {
-      if (renewing) return
+      if (renewing) return renewing
       renewing = this.store.change(m.id, current => {
         if (current?.lease?.id !== owner || !current.activity) return { value: undefined }
         const now = this.clock()
@@ -145,8 +145,18 @@ export class Engine {
         current.nextRunAt = current.lease.until
         current.activity.heartbeatAt = now
         if (Object.keys(previews).length) current.activity.previews = { ...previews }
+        if (m.activity?.projectStage) current.activity.projectStage = m.activity.projectStage
+        if (m.projectBuildAttempts) current.projectBuildAttempts = m.projectBuildAttempts
         return { value: undefined, mission: current }
       }).catch(() => {}).finally(() => { renewing = undefined })
+      return renewing
+    }
+    const projectStage = async (stage: NonNullable<Activity['projectStage']>) => {
+      if (!m.projectChange || !m.activity) return
+      m.activity.projectStage = stage
+      if (stage === 'build') m.projectBuildAttempts = (m.projectBuildAttempts ?? 0) + 1
+      await renewing
+      await renew()
     }
     const heartbeat = setInterval(renew, 5000)
     const progress = (stepId: string) => (delta: string) => { previews[stepId] = ((previews[stepId] ?? '') + delta).slice(0, 3200) }
@@ -275,13 +285,13 @@ export class Engine {
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
                 : node.tool === 'workspace'
-                  ? await (this.projectWorkspace?.build(m, code?.model ?? model, inputs, progress(node.id)) ??
+                  ? await (this.projectWorkspace?.build(m, code?.model ?? model, inputs, progress(node.id), () => projectStage('build')) ??
                     Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
                   : node.tool === 'project-preview'
                     ? await (this.projectDelivery?.check(m, model) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
                     : node.tool === 'project-release'
                       ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
-                        d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
+                        d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m, undefined, () => projectStage('retest'))
                         : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
                       : await model.run(m.projectChange && node.tool === 'draft' ? m.goal + '\n\nCambio solicitado: ' + m.projectChange.text : m.goal,
                         safeNode, inputs, progress(node.id))
@@ -363,6 +373,7 @@ export class Engine {
       m.projectChange = { text, baseDigest: base.digest }
       m.projectRepair = 'Cambio solicitado sobre la versión privada activa: ' + text
       delete m.projectDraft
+      delete m.projectBuildAttempts
       delete m.projectPreview
       delete m.projectRepairState
       delete m.projectTestFailures

@@ -12,7 +12,7 @@ export const projectReleaseInput = releaseInput.extend({
 type Objects = Pick<GcsSiteObjects, 'put' | 'read'>
 type Check = (html: string) => Promise<{ ok: boolean }>
 
-export async function releaseProject(enabled: boolean, input: unknown, open: (bucket: string) => Objects, verify: Check) {
+export async function releaseProject(enabled: boolean, input: unknown, open: (bucket: string) => Objects, verify: Check, startRetest?: () => Promise<void>) {
   if (!enabled) throw new Problem(403, 'El despliegue privado de proyectos está desactivado.')
   const { mission, version, bucket, sha256, previousGeneration, html } = projectReleaseInput.parse(input)
   if (Buffer.byteLength(html) > 350_000 || htmlDigest(html) !== sha256) {
@@ -28,6 +28,7 @@ export async function releaseProject(enabled: boolean, input: unknown, open: (bu
   }
   const deployed = await objects.read(artifact)
   if (htmlDigest(deployed) !== sha256) throw new Problem(409, 'La versión desplegada no coincide con la huella aprobada.')
+  await startRetest?.()
   if (!(await verify(deployed)).ok) throw new Problem(422, 'La versión privada desplegada no supera la revalidación; no se activó.')
   const active = `${base}/active.json`
   const generation = await objects.put(active, JSON.stringify({ version, sha256, artifact }), 'application/json', previousGeneration)

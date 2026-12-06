@@ -4,7 +4,7 @@ import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
-import { event, Problem, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
+import { event, Problem, projectProgress, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { conversationInstruction, conversationOutput, Threads } from './conversation.ts'
 import { browserAction, browserUrl, BrowserWorker, operate } from './browser.ts'
@@ -282,9 +282,11 @@ app.post('/internal/automation/tick', async (_req, res) => {
   res.status(204).end()
 })
 app.get('/v1/missions', async (_req, res) => {
-  res.json((await store.list()).map(({ id, goal, state, createdAt, decisions, block }) => ({
-    id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0,
-  })))
+  res.json((await store.list()).map(mission => {
+    const { id, goal, state, createdAt, decisions, block } = mission
+    return { id, goal, state, createdAt, projectProgress: projectProgress(mission),
+      pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0 }
+  }))
 })
 app.post('/v1/missions', async (req, res) => {
   const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))

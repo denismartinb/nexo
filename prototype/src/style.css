@@ -3,6 +3,8 @@
 .live-grid { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3fr); gap: 16px; align-items: start; }
 .live-mission { width: 100%; justify-content: space-between; text-align: left; overflow-wrap: anywhere; }
 .live-mission small { display: block; margin-top: 4px; }
+.project-progress ol { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style-position: inside; margin: 0; padding: 0; }
+.project-progress [aria-current="step"] { color: var(--purple); font-weight: 700; text-decoration: underline; }
 .live-mission[aria-pressed="true"] { background: #d5e4ed; }
 .live-step { padding: 12px; overflow-wrap: anywhere; }
 .live-text { white-space: pre-wrap; overflow-wrap: anywhere; }

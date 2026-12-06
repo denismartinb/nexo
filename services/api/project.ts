@@ -280,11 +280,12 @@ export class ProjectWorkspace {
     if (revisedChecks) mission.projectBrowserChecks = revisedChecks
     return { files: validated, manifest: entries }
   }
-  async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
+  async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void, startBuild?: () => Promise<void>) {
     if (!this.available || !model.projectManifest || !model.projectFile || !model.projectRepair) {
       throw new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')
     }
     const { files, manifest } = await this.prepare(mission, model, design, progress)
+    await startBuild?.()
     const result = await this.workspace.run(files, progress).catch(error => {
       if (error instanceof Problem) throw new ProjectProblem(error.status, error.message)
       throw error

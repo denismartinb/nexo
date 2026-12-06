@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Engine } from './engine.ts'
-import { checkedPlan, Problem } from './mission.ts'
+import { checkedPlan, Problem, projectProgress } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, normalizeModelPlan } from './model.ts'
@@ -124,12 +124,21 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
     return [{ kind: 'text', name: 'Cafetería' }]
   }
   model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
-  const workspace = new ProjectWorkspace({ available: true, run: async () => ({
-    ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>',
-  }) }, objects)
+  let id: string
+  const workspace = new ProjectWorkspace({ available: true, run: async () => {
+    if (repairs.length === 3) {
+      assert.deepEqual(projectProgress((await store.read(id))!), { version: 2, stage: 'build', attempt: 1 })
+    }
+    return { ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>' }
+  } }, objects)
   const inspected: string[] = []
   const delivery = new ProjectDelivery(workspace, { inspectProject: async html => {
     inspected.push(html)
+    if (inspected.length === 6 || inspected.length === 7) {
+      assert.deepEqual(projectProgress((await store.read(id))!), {
+        version: 2, stage: inspected.length === 6 ? 'release' : 'retest', attempt: 1,
+      })
+    }
     return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0, results: [{
       action: 'visible', expected: { kind: 'text', name: 'Cafetería' }, ok: false,
       observed: 'Sin coincidencias.', dom: 'h1: Café', console: ['error de prueba'], jpeg: '/9j/',
@@ -137,7 +146,7 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
       { ok: true, errors: 0, passed: 1, denied: 0, jpeg: '/9j/' }
   } }, objects, 'nexo-artifacts-test')
   const engine = new Engine(store, model, clock, undefined, workspace, delivery)
-  const { id } = await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })
+  id = (await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })).id
   for (let i = 0; i < 4; i++) await engine.work(id)
   assert.equal((await store.read(id))?.steps.build.state, 'queued')
   advance(5000)
@@ -169,11 +178,13 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   await assert.rejects(engine.reviseProject(id, change, '2'), { status: 409 })
   const revised = await engine.reviseProject(id, change, generation)
   assert.equal(revised.id, id)
+  assert.deepEqual(projectProgress(revised), { version: 2, stage: 'design', attempt: 1 })
   assert.equal(revised.projectChange?.baseDigest, complete.projectRelease?.revisions[0].digest)
   await assert.rejects(engine.reviseProject(id, change, generation), { status: 409 })
   for (let i = 0; i < 4; i++) await engine.work(id)
   const next = (await store.read(id))!
   assert.equal(next.state, 'waiting')
+  assert.deepEqual(projectProgress(next), { version: 2, stage: 'approval', attempt: 1 })
   assert.equal(next.projectRelease?.active, 1)
   assert.equal(await delivery.releasedHtml(next), inspected[3])
   assert.equal(next.decisions[0].projectSha256, next.projectPreview?.sha256)
@@ -184,6 +195,7 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   await engine.work(id)
   const v2 = (await store.read(id))!
   assert.equal(v2.state, 'completed')
+  assert.deepEqual(projectProgress(v2), { version: 2, stage: 'done', attempt: 1 })
   assert.equal(v2.projectRelease?.active, 2)
   assert.deepEqual(v2.projectRelease?.revisions.map(item => item.version), [1, 2])
   assert.equal(inspected.length, 7)

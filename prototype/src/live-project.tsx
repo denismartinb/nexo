@@ -1,19 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { LiveProjectProgress } from './live-project-progress'
+import type { ProjectProgress } from './project-progress'
 
 type Preview = { digest: string; sha256: string; passed: number }
 type Release = { active: number; generation: string; revisions: { version: number }[] }
 type Build = { digest: string; files: Record<string, string>; logs: string; preview?: Preview; release?: Release }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 
-export function LiveProject({ id, digest, updated, request, editable, revise }: {
+export function LiveProject({ id, digest, updated, request, editable, revise, progress, state }: {
   id: string; digest?: string; updated: number; request: Request; editable: boolean
-  revise: (text: string, generation: string) => Promise<void>
+  revise: (text: string, generation: string) => Promise<number | undefined>
+  progress?: ProjectProgress; state: string
 }) {
   const [build, setBuild] = useState<Build>()
   const [file, setFile] = useState('src/App.jsx')
   const [error, setError] = useState('')
   const [changing, setChanging] = useState(false)
   const [change, setChange] = useState('')
+  const [received, setReceived] = useState<number>()
   const path = 'projects/' + id
   useEffect(() => {
     const controller = new AbortController()
@@ -38,12 +42,19 @@ export function LiveProject({ id, digest, updated, request, editable, revise }: 
     const text = change.trim()
     if (!text || !build?.release || !editable || changing) return
     setChanging(true)
-    try { await revise(text, build.release.generation); setChange(''); setError('') }
+    setReceived(undefined)
+    try {
+      setReceived((await revise(text, build.release.generation)) ?? build.release.revisions.length + 1)
+      setChange(''); setError('')
+    }
     catch { setError('No se pudo iniciar la revisión del proyecto.') }
     finally { setChanging(false) }
   }
   return <section className="surface stack" aria-label="Workspace del proyecto">
     <h2>Workspace del proyecto</h2>
+    {received && progress?.stage !== 'done' && state !== 'failed' && state !== 'cancelled' &&
+      <p role="status">Cambio recibido · v{received} en curso</p>}
+    {progress && <LiveProjectProgress progress={progress} state={state} />}
     {error && <p role="alert">{error}</p>}
     {!build && !error && <p role="status">Leyendo archivos y pruebas…</p>}
     {build?.preview && build.preview.digest === digest && <div className="stack">

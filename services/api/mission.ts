@@ -25,6 +25,7 @@ export type Block = { kind: 'quota' | 'access' | 'recovery'; message: string; st
 export type Activity = {
   phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;
   stepIds: string[]; previews?: Record<string, string>;
+  projectStage?: 'build' | 'retest';
 }
 export type Mission = {
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
@@ -33,6 +34,7 @@ export type Mission = {
   threadId?: string;
   project?: 'web';
   projectChange?: { text: string; baseDigest: string };
+  projectBuildAttempts?: number;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
   projectRepair?: string;
@@ -97,11 +99,23 @@ export function finalOutput(m: Mission) {
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
 export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
 export function needsDecision(node: Node) { return node.risks.length > 0 }
+export function projectProgress(m: Mission) {
+  if (!m.projectChange || !m.projectRelease) return undefined
+  const released = m.steps['private-release']?.state === 'done'
+  const version = m.projectRelease.revisions.length + Number(!released)
+  const approved = m.decisions.some(decision => decision.stepId === 'private-release' && decision.choice === 'approve')
+  const stage = released ? 'done' : m.steps.design?.state !== 'done' ? 'design'
+    : m.steps.build?.state !== 'done' ? m.activity?.projectStage === 'build' ? 'build' : 'code'
+      : m.steps.preview?.state !== 'done' ? 'browser'
+        : !approved ? 'approval' : m.activity?.projectStage === 'retest' ? 'retest' : 'release'
+  return { version, stage, attempt: Math.max(1, m.projectBuildAttempts ?? 0) } as const
+}
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    projectBrowserChecks: _browserChecks, projectBrowserEvidence: _browserEvidence, projectChange: _change, ...visible } = m
-  return visible
+    projectBrowserChecks: _browserChecks, projectBrowserEvidence: _browserEvidence, projectChange: _change,
+    projectBuildAttempts: _buildAttempts, ...visible } = m
+  return { ...visible, projectProgress: projectProgress(m) }
 }
 
 export function settle(m: Mission, now: number) {

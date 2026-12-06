@@ -11,6 +11,8 @@ import type { ClaudeStatus } from './live-claude'
 import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveProject } from './live-project'
+import { LiveProjectProgress } from './live-project-progress'
+import { projectStatus, type ProjectProgress } from './project-progress'
 import { LiveSetup } from './live-setup'
 import { LiveConversation, readConversation } from './live-conversation'
 import type { Answer, Thread, ThreadItem } from './live-conversation'
@@ -30,7 +32,9 @@ function duration(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
 }
-type Item = { id: string; goal: string; state: keyof typeof states; pending: number }
+type Item = { id: string; goal: string; state: keyof typeof states; pending: number; projectProgress?: ProjectProgress }
+const missionStatus = ({ state, projectProgress }: Pick<Item, 'state' | 'projectProgress'>) =>
+  projectStatus(state, states[state], projectProgress)
 type Decision = { id: string; stepId: string; version: number; choice?: string; expiresAt: number }
 type Mission = Omit<Item, 'pending'> & {
   browserUrl?: string
@@ -170,6 +174,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
     return () => { abort.abort(); source.close(); window.clearInterval(timer) }
   }, [selected])
   const displayed = mission?.id === selected ? mission : undefined
+  const statusFor = (item: Item) => missionStatus(item.id === displayed?.id ? displayed : item)
   const plan = displayed?.plan.at(-1)
   const lastStep = [...(plan?.nodes ?? [])].reverse().find(node => displayed?.steps[node.id]?.output && displayed.steps[node.id]?.state === 'done')
   const deliverable = displayed?.result ?? (lastStep ? displayed?.steps[lastStep.id]?.output : undefined)
@@ -201,7 +206,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   }
   const conversationOptions = () => ({ provider, ...(provider === 'claude' && fallback ? { fallbackCents: Number(fallback) } : {}) })
   function showMission(next: Mission) {
-    setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0 }, ...items.filter(item => item.id !== next.id)])
+    setItems(items => [{ id: next.id, goal: next.goal, state: next.state, pending: 0, projectProgress: next.projectProgress }, ...items.filter(item => item.id !== next.id)])
     update(next); openMission(next.id)
     setOutput(next.project ? 'Lienzo' : 'Chat')
   }
@@ -319,7 +324,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
             </details>
             <div className="section-title"><h2>Resumen</h2></div>
             <div className="home-grid">
-              {items[0] && <article className="panel overview"><div className="over-icon purple"><Glyph name="mission" /></div><div className="overview-copy"><div className="eyebrow">MISIÓN RECIENTE</div><h3>{items[0].goal}</h3></div><button className="icon-btn" aria-label="Ver misión reciente" onClick={() => openMission(items[0].id)}><ArrowUpRight size={20} /></button></article>}
+              {items[0] && <article className="panel overview"><div className="over-icon purple"><Glyph name="mission" /></div><div className="overview-copy"><div className="eyebrow">MISIÓN RECIENTE</div><h3>{items[0].goal}</h3><small>{statusFor(items[0])}</small></div><button className="icon-btn" aria-label="Ver misión reciente" onClick={() => openMission(items[0].id)}><ArrowUpRight size={20} /></button></article>}
               <article className="panel overview"><div className="over-icon amber"><Glyph name="attention" size={20} /></div><div className="overview-copy"><div className="eyebrow">ATENCIÓN</div><h3>{totalPending} {totalPending === 1 ? 'respuesta pendiente' : 'respuestas pendientes'}</h3></div><a className="icon-btn" href="#atencion" aria-label="Ver atención"><ArrowUpRight size={20} /></a></article>
             </div>
           </section>
@@ -331,7 +336,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         {page === 'automatizaciones' && <><Heading title="Automatizaciones" icon="automation" /><LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} /></>}
         {page === 'mision' && <Heading title="Misiones" icon="mission" />}
         {(page === 'mision' || page === 'atencion') && <div className="live-grid">
-          <nav className="surface stack" aria-label="Listado de misiones">{(page === 'atencion' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{states[item.id === displayed?.id ? displayed.state : item.state]}</small></span><ArrowRight size={14} /></button>)}
+          <nav className="surface stack" aria-label="Listado de misiones">{(page === 'atencion' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{statusFor(item)}</small></span><ArrowRight size={14} /></button>)}
             {(page === 'atencion' ? pending : items).length === 0 && <p>{page === 'atencion' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
@@ -344,7 +349,8 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
                 {displayed.block.kind === 'access' && <a className="button secondary compact" href="#ajustes">Abrir Ajustes</a>}</div>
             </section>}
             <section className="surface stack" aria-label="Plan">
-              <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{states[displayed.state]}</span></div>
+              <div className="card-top"><h2>{displayed.goal}</h2><span className="badge">{missionStatus(displayed)}</span></div>
+              {displayed.projectProgress && <LiveProjectProgress progress={displayed.projectProgress} state={displayed.state} />}
               {displayed.threadId && <button className="button secondary compact" onClick={() => void openThread(displayed.threadId!)}>Ver conversación</button>}
               <p role="status"><small>{lastSync && clock - lastSync < 15000 ? stream ? 'En directo' : 'Sondeo activo' : 'Esperando actualización'}{plan && ` · ${plan.nodes.filter(node => displayed.steps[node.id]?.state === 'done').length}/${plan.nodes.length} pasos completados`}</small></p>
               {displayed.activity && <div role="status">
@@ -374,7 +380,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
             {['running', 'waiting'].includes(displayed.state) && displayed.decisions.filter(decision => !decision.choice).map(decision => {
               const node = plan?.nodes.find(step => step.id === decision.stepId)
               return <section className="surface stack" key={decision.id}>
-                <h2>Aprobación · {node?.title}</h2><p>{node?.instruction}</p><small>Motivo: {node?.risks.map(risk => risks[risk]).join(', ')} · v{decision.version}</small>
+                <h2>Aprobación · {node?.title}</h2><p>{node?.instruction}</p><small>Motivo: {node?.risks.map(risk => risks[risk]).join(', ')} · v{displayed.projectProgress?.version ?? decision.version}</small>
                 <div className="card-top"><button className="button primary" disabled={busy} onClick={() => resolve(decision, 'approve')}>Aprobar</button><button className="button secondary" disabled={busy} onClick={() => resolve(decision, 'reject')}>Rechazar</button></div>
               </section>
             })}
@@ -389,8 +395,13 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
                 {output === 'Entregables' && displayed.state === 'completed' && deliverable && <details open><summary>Resultado de la misión</summary><p className="live-text">{deliverable}</p></details>}
                 {!restricted && (displayed.projectBuild || displayed.projectRelease) ? <LiveProject key={displayed.id} id={displayed.id}
                   digest={displayed.projectBuild?.digest} updated={displayed.events.length} request={request}
+                  progress={displayed.projectProgress} state={displayed.state}
                   editable={['completed', 'failed', 'cancelled'].includes(displayed.state)}
-                  revise={async (text, generation) => update(await post<Mission>('projects/' + displayed.id + '/revisions', { text, generation }))} />
+                  revise={async (text, generation) => {
+                    const next = await post<Mission>('projects/' + displayed.id + '/revisions', { text, generation })
+                    update(next)
+                    return next.projectProgress?.version
+                  }} />
                   : !restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} project={displayed.project === 'web'} />
                   : <p>{restricted ? 'El Lienzo requiere acceso de propietario.' : 'El Lienzo no está disponible.'}</p>}
               </div>}

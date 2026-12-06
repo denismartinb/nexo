@@ -51,7 +51,7 @@ export class ProjectDelivery {
     if (!/^[A-Za-z0-9+/]+=*$/.test(jpeg) || jpeg.length > 550_000) throw new Problem(502, 'La captura no es válida.')
     return Buffer.from(jpeg, 'base64')
   }
-  async release(m: Mission, version?: number) {
+  async release(m: Mission, version?: number, startRetest?: () => Promise<void>) {
     const preview = m.projectPreview
     const current = m.projectRelease
     const revisions = current?.revisions ?? []
@@ -79,7 +79,7 @@ export class ProjectDelivery {
     async body => {
       const report = await this.browser.inspectProject(body, revision.checks)
       return { ok: report.ok && !report.errors && !report.denied && report.passed === revision.checks.length }
-    })
+    }, startRetest)
     return 'Versión privada v' + revision.version + ' activada y verificada tras la escritura. Sin publicación pública.'
   }
   async releasedHtml(m: Mission) {
