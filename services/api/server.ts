@@ -272,6 +272,7 @@ app.post('/v1/automations/:id/delete', async (req, res) => {
   res.json({ deleted: true })
 })
 app.post('/v1/agenda/:id/email', async (req, res) => {
+  await requireOwner(req, res)
   const { choice } = z.object({ choice: z.enum(['approve', 'reject']) }).strict().parse(req.body)
   res.json(await automations.resolveEmail(eventKey.parse(req.params.id), choice))
 })

@@ -32,35 +32,54 @@ export class GmailEmail implements EmailProvider {
 }
 
 const sender = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('oauth'), client_id: z.string().min(1), client_secret: z.string().min(1), refresh_token: z.string().min(1) }),
-  z.object({ type: z.literal('workspace'), client_email: z.email(), private_key: z.string().min(1), subject: z.email() }),
+  z.object({ type: z.literal('oauth'), client_id: z.string().min(1), client_secret: z.string().min(1), refresh_token: z.string().min(1) }).strict(),
+  z.object({ type: z.literal('workspace'), client_email: z.email(), private_key: z.string().min(1), subject: z.email() }).strict(),
 ])
 
-export class ProjectEmail implements EmailProvider {
-  private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
-  private secret?: string
-  private fallback = new LogEmail()
-  constructor(secret?: string) { this.secret = secret }
-  async send(email: Email) {
-    if (!this.secret) return this.fallback.send(email)
-    const client = await this.auth.getClient()
+type Sender = z.infer<typeof sender>
+type ReadSender = (name: string) => Promise<Sender | undefined>
+const gmailScope = 'https://www.googleapis.com/auth/gmail.send'
+
+export function gmailSenderSecret(auth: Pick<GoogleAuth, 'request'> = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })): ReadSender {
+  return async name => {
     let data: { payload: { data: string } }
     try {
-      const response = await client.request<typeof data>({
-        url: 'https://secretmanager.googleapis.com/v1/' + this.secret + '/versions/latest:access', timeout: 8000,
+      const response = await auth.request<typeof data>({
+        url: 'https://secretmanager.googleapis.com/v1/' + name + '/versions/latest:access', timeout: 8000,
       })
       data = response.data
     } catch (error) {
-      if (error instanceof Error && 'status' in error && error.status === 404) return this.fallback.send(email)
+      const failure = error as { status?: number; response?: { status?: number } } | undefined
+      if (failure?.response?.status === 404 || failure?.status === 404) return undefined
       throw error
     }
-    const credentials = sender.parse(JSON.parse(Buffer.from(data.payload.data, 'base64').toString('utf8')))
-    if (credentials.type === 'workspace') {
-      return new GmailEmail(new JWT({ email: credentials.client_email, key: credentials.private_key, subject: credentials.subject,
-        scopes: ['https://www.googleapis.com/auth/gmail.send'] })).send(email)
-    }
-    const oauth = new OAuth2Client(credentials.client_id, credentials.client_secret)
-    oauth.setCredentials({ refresh_token: credentials.refresh_token })
-    return new GmailEmail(oauth).send(email)
+    return sender.parse(JSON.parse(Buffer.from(data.payload.data, 'base64').toString('utf8')))
+  }
+}
+
+type GmailClient = Pick<OAuth2Client, 'request'>
+function gmailCredentials(credentials: Sender): GmailClient {
+  if (credentials.type === 'workspace') {
+    return new JWT({ email: credentials.client_email, key: credentials.private_key, subject: credentials.subject, scopes: [gmailScope] })
+  }
+  const oauth = new OAuth2Client(credentials.client_id, credentials.client_secret)
+  oauth.setCredentials({ refresh_token: credentials.refresh_token })
+  return oauth
+}
+
+export class ProjectEmail implements EmailProvider {
+  private secret?: string
+  private read: ReadSender
+  private connect: (sender: Sender) => GmailClient
+  private fallback = new LogEmail()
+  constructor(secret?: string, read = gmailSenderSecret(), connect = gmailCredentials) {
+    this.secret = secret
+    this.read = read
+    this.connect = connect
+  }
+  async send(email: Email) {
+    const credentials = this.secret ? await this.read(this.secret) : undefined
+    if (!credentials) return this.fallback.send(email)
+    return new GmailEmail(this.connect(credentials)).send(email)
   }
 }

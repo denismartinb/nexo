@@ -18,6 +18,25 @@ Para una misión terminada, **Lienzo y entregables** crea una página estática 
 
 En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.
 
+### Conectar una cuenta remitente de Gmail
+
+1. En Google Cloud, dentro de `mov-dev19`, abre **Google Auth Platform**. Configura el consentimiento para tu organización (tipo interno si está disponible); si usas una aplicación externa en pruebas, añade la cuenta remitente como usuario de prueba. Los tokens de una app externa en pruebas con este permiso pueden caducar a los siete días.
+2. Crea un cliente OAuth de tipo **Aplicación web**. Autoriza exactamente la URI de retorno `https://developers.google.com/oauthplayground`. Configura solo el alcance de Gmail `https://www.googleapis.com/auth/gmail.send`. Gmail API ya está gestionada por Terraform; si Workspace restringe el alcance, el administrador debe autorizar el cliente.
+3. En el [OAuth Playground de Google](https://developers.google.com/oauthplayground/), abre el engranaje, elige **Use your own OAuth credentials**, introduce el ID y el secreto de ese cliente, y selecciona **Access type: Offline**. Introduce el alcance `https://www.googleapis.com/auth/gmail.send`, pulsa **Authorize APIs** e inicia sesión con la cuenta exacta que enviará los correos. Pulsa **Exchange authorization code for tokens** y copia solo el **Refresh token**. No uses el token de acceso ni ejecutes una solicitud de Gmail en el Playground.
+4. Guarda los tres valores en una nueva versión del secreto regional existente. En un terminal Bash de confianza de tu máquina, con tu identidad autorizada para añadir versiones:
+
+```bash
+read -rsp 'ID del cliente OAuth: ' CLIENT_ID; printf '\n'
+read -rsp 'Secreto del cliente OAuth: ' CLIENT_SECRET; printf '\n'
+read -rsp 'Token de refresco OAuth: ' REFRESH_TOKEN; printf '\n'
+printf '%s\0%s\0%s' "$CLIENT_ID" "$CLIENT_SECRET" "$REFRESH_TOKEN" |
+  jq -Rs 'split("\u0000") | {type:"oauth",client_id:.[0],client_secret:.[1],refresh_token:.[2]}' |
+  gcloud secrets versions add nexo-email-sender --project=mov-dev19 --data-file=-
+unset CLIENT_ID CLIENT_SECRET REFRESH_TOKEN
+```
+
+No pegues esos valores en el chat ni los guardes en el repositorio. Configurar el secreto **no envía correos**: una automatización genera un aviso y el titular debe revisarlo y pulsar **Aprobar correo** en Atención. Sin una versión del secreto el envío es simulado. Si Gmail no confirma el envío, Nexo lo marca como incierto y no lo vuelve a intentar automáticamente. Para desconectar, revoca la concesión de la aplicación en tu cuenta de Google y deshabilita la versión correspondiente del secreto sin borrarla.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).
