@@ -44,11 +44,11 @@ numérica, no texto de credenciales ni `latest` (salvo donde el código lo lee).
 | `NEXO_GOOGLE_OAUTH_REDIRECT_URI` | Ninguno | No fijar uno común: la API deriva uno por proveedor desde `NEXO_NOTIFICATION_ORIGIN`. |
 | `NEXO_SLACK_OAUTH_CLIENT_ID`, `NEXO_SLACK_OAUTH_CLIENT_SECRET`, `NEXO_SLACK_OAUTH_REDIRECT_URI` | Ambos cuando haya app | `nexo-agente-slack-oauth-client-id:<versión>`, `nexo-agente-slack-oauth-client-secret:<versión>`, `https://nexo-agente-jq5zm7qymq-ew.a.run.app/v1/connections/slack/callback` |
 | `NEXO_APPROVAL_HMAC_KEY` (F5) | Ambos | `nexo-agente-approvals-hmac:<misma-versión>` |
-| `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` | Ambos | `https://browser.nexo-agente.internal:8443` (nombre DNS **propuesto**, resolver a la IP privada reservada del broker), CA del certificado para ese SAN |
-| `NEXO_BROWSER_HMAC_KEY` | Solo web y broker | `nexo-agente-browser-hmac:<misma-versión>`; nunca en callbacks ni Jobs |
+| `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` | Ambos | `https://browser.nexo-agente.internal:8443`, PEM de la CA que firma el certificado del broker full para ese SAN |
+| `NEXO_BROWSER_HMAC_KEY` | Solo web y los dos frontales de GKE | `nexo-agente-browser-hmac:<misma-versión-numérica>`; nunca en callbacks, preview ni Jobs |
 | `NEXO_WORKSPACE_IMAGE`, `NEXO_WORKSPACE_ENDPOINT`, `NEXO_WORKSPACE_BUCKET`, `NEXO_OUTPUT_BUCKET` | Ambos | Digest de workspace, `gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog` (sin esquema), bucket de workspace existente `nexo-artifacts-mov-dev19` solo si hay acceso aislado aprobado, outputs `nexo-agente-artifacts-mov-dev19` |
 | `NEXO_CLAUDE_URL`, `NEXO_CLAUDE_CA_PEM`, `NEXO_CLAUDE_AUDIENCE`, `NEXO_ENABLE_CLAUDE_CODES`, `NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS` | Solo si se conserva el contrato previo | Conservar endpoint/CA ya aprobados sin cambiarlos, audiencia `nexo-claude-worker`, flags y límite existentes. Vertex es independiente. |
-| `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM` | Solo consumidor previo de vistas de proyecto | Conservar endpoint/CA existentes, sin cambiar identidad o política del worker compartido; no usar para el navegador F2. |
+| `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM`, `NEXO_BROWSER_AUDIENCE` | Ambos | `https://browser-legacy.nexo-agente.internal:8443`, PEM de la CA del endpoint legacy para ese SAN, `nexo-agente-browser-worker`. No usar `10.20.0.91` con las SA nuevas. |
 | `NEXO_WEB_DIR`, `NEXO_PROJECT_DELIVERY`, `NEXO_ENABLE_SITE_RELEASE` | Ambos | `web`; conservar flags existentes, no activar publicación con F2. |
 | `NEXO_MODEL`, `NEXO_LOCAL_OWNER`, `NEXO_LEGACY_OWNER_EMAIL` | Ninguno | No inyectar (ni simular IAP, ni migrar titulares). |
 
@@ -110,6 +110,30 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
 
 ## Navegador: KMS, bucket, STS y red
 
+Los manifiestos de [nexo-agente-browser](../infra/k8s/nexo-agente-browser/)
+están pendientes de revisión; no se han aplicado. Incluyen dos balanceadores
+internos en `nexo-autopilot` y un Service ClusterIP sin salida de red para
+ejecutar previews. No cambian Claude, workspace ni Runner ni requieren
+acceso a sus namespaces.
+
+| Workload | Contrato y acceso |
+|---|---|
+| `nexo-agente-browser-legacy` | `GET/POST /sessions/:id`, `POST /sessions/:id/action`, `POST /inspect` y `POST /project-preview`. Ambas SA pueden leer y ejecutar acciones de agente; solo web puede delegar acciones de usuario firmadas. Sesiones efímeras, captura enmascarada y listas de destinos existentes. |
+| `nexo-agente-browser-preview` | Solo legacy llama a `POST /check` por ClusterIP. No recibe salida de red, token de Kubernetes, HMAC ni credenciales. Es el renderer de `NEXO_PROJECT_DELIVERY=true`; full no sustituye a `browser.legacyAvailable`. |
+| `nexo-agente-browser-broker` | `/operations/:id/*`: ambas SA operan como agente; `status` y `control` siguen reservados a web, y `control` exige HMAC. Cada Job conserva el perfil cifrado F2. |
+
+Con full configurado, las misiones de navegador lo siguen eligiendo;
+legacy conserva su API de sesiones y atiende la entrega de proyectos.
+No se reintentan acciones de full en legacy. El endpoint legacy no
+sustituye el workspace ni los objetos requeridos por `NEXO_PROJECT_DELIVERY`.
+
+| Titular | Permisos y acciones pendientes |
+|---|---|
+| Infra/red | Reservar dos IP privadas nuevas en `europe-west1`, publicar los dos registros A de la tabla en DNS privado visible desde `nexo-vpc`, verificar alcance desde el CIDR dedicado de Direct VPC egress de ambas SA y el destino del control plane. No ampliar la subred compartida; comprobar el origen con `externalTrafficPolicy: Local`. |
+| Infra/GKE | Instalar solo objetos en el namespace nuevo. El broker tiene RBAC local `create jobs.batch` y `list pods`. Legacy y preview usan `nexo-agente-browser-runtime`, sin RoleBinding, GSA ni token montado. Si faltan permisos para el nuevo digest, `roles/artifactregistry.reader` solo al lector de GKE en el repositorio de la imagen; `roles/artifactregistry.writer` allí al publicador. |
+| Titular de Cloud Run y Secret Manager | OIDC de la propia SA de ejecución con audiencia `nexo-agente-browser-worker`, sin claves ni Token Creator adicional. Si falta, `roles/iam.serviceAccountUser` del desplegador sobre las dos SA nuevas. Solo web recibe `roles/secretmanager.secretAccessor` en `nexo-agente-browser-hmac`. Quien sincronice la versión necesita lectura solo de ese secreto y permiso de escribir el Secret del namespace; las KSA y callbacks no acceden a Secret Manager. |
+| Titular de WIF, KMS y GCS | Solo la identidad de sesión full requiere los permisos de perfiles descritos a continuación. |
+
 Usar [los dos manifiestos aislados](../infra/k8s/nexo-agente-browser/) en
 `nexo-agente-browser`. Bucket privado `gs://nexo-agente-browser-mov-dev19`
 (`europe-west1`, acceso uniforme, prevención pública, solo `.jpg` expira
@@ -158,18 +182,33 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    ADC es el recurso del proveedor prefijado por `//iam.googleapis.com/`.
    Validar desde un Job que el flujo STS/impersonación alcanza KMS/GCS por
    HTTPS sin metadata.
-4. El ConfigMap `nexo-agente-browser-config` lleva `NEXO_BROWSER_BUCKET`,
+4. El ConfigMap `nexo-agente-browser-config` lleva `NEXO_BROWSER_BUCKET=nexo-agente-browser-mov-dev19`,
    `NEXO_BROWSER_KMS_RING` como arriba, `NEXO_BROWSER_WIF_AUDIENCE=nexo-agente-browser-sts`,
    `NEXO_BROWSER_IMAGE` con digest, `NEXO_BROWSER_CALLER` con la SA web y
    `NEXO_BROWSER_CALLBACKS_CALLER` con la SA de callbacks. El cliente
    emite OIDC con audiencia fija `nexo-agente-browser-worker`.
-   Crear Secret TLS `nexo-agente-browser-tls` (`tls.crt`, `tls.key`) y
-   sincronizar el HMAC fijo como Secret `nexo-agente-browser-hmac`, clave
-   `value`, sin registrarlo. Aplicar solo `broker.yaml` y `network.yaml`
-   renderizados con digest, CIDR del control plane, IP/DNS privada y **CIDR
-   de salida dedicado** a agente. La subred compartida actual no sustituye
-   ese CIDR: el titular debe asignar ruta/subred dedicada antes de habilitar.
-   No ampliar ingress, no reutilizar TLS/SA del worker compartido.
+   Preparar Secrets TLS `nexo-agente-browser-tls` (SAN `browser.nexo-agente.internal`)
+   y `nexo-agente-browser-legacy-tls` (SAN `browser-legacy.nexo-agente.internal`),
+   ambos con `tls.crt` y `tls.key`. Sincronizar la versión del HMAC de web
+   como Secret `nexo-agente-browser-hmac`, clave `value`, sin registrarla.
+5. Renderizar `broker.yaml`, `legacy.yaml` y `network.yaml` sustituyendo
+   `NEXO_AGENTE_BROWSER_IMAGE_TO_SET` por
+   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-agente-browser@sha256:<digest>`,
+   las dos marcas `NEXO_AGENTE_BROWSER_FULL_IP_TO_SET` y `NEXO_AGENTE_BROWSER_LEGACY_IP_TO_SET`
+   por sus IP privadas reservadas, `NEXO_AGENTE_EGRESS_CIDR_TO_SET` por el
+   CIDR dedicado y `CONTROL_PLANE_CIDR_TO_SET` por el destino del API server
+   que use realmente el broker a través de `kubernetes.default.svc:443`.
+   No adivinar los rangos ni reutilizar `10.20.0.91`. Tras revisión, instalar
+   primero namespace y NetworkPolicy, después Secrets/ConfigMaps y por último
+   Deployments/Services. Legacy se entrega con `NEXO_BROWSER_HOSTS=""` y
+   `NEXO_BROWSER_FORMS=""`: aprobar hosts HTTPS antes de habilitar navegación
+   legacy y destinos POST exactos solo si se requieren. Preview no necesita
+   habilitar esas listas.
+6. Antes de cambiar tráfico, probar ambas SA con la audiencia correcta,
+   comprobar el rechazo de `nexo-api@`, que callbacks no resuelve decisiones
+   y que Chromium y preview funcionan en gVisor. Verificar egress denegado
+   en preview, acceso STS de la sesión full y lectura/escritura de un perfil
+   de prueba. No usar la SA compartida como alternativa.
 
 ## Plan de imágenes y conmutación
 
@@ -180,7 +219,8 @@ selectores ni tags de despliegues compartidos.
 1. `docker build -f services/workspace/Dockerfile -t "$REGISTRY/nexo-workspace:$SHA" .`.
    Conservar nombre de imagen: código y política validan ese path exacto.
 2. `docker build -f services/browser-worker/Dockerfile -t "$REGISTRY/nexo-agente-browser:$SHA" services/browser-worker`.
-   El manifiesto fuerza `node full-server.mjs`, no el CMD legado.
+   Los manifiestos eligen `node full-server.mjs`, `node server.mjs --isolated`
+   o `node project-preview-server.mjs`; el CMD sin argumentos sigue intacto.
 3. `bash services/api/scripts/docker-smoke.sh`, después
    `docker build -f services/api/Dockerfile -t "$REGISTRY/nexo-agente:$SHA" .`.
    El mismo digest sirve ambos entrypoints. `docker push` de cada referencia

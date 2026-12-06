@@ -67,7 +67,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: broker
-          image: IMAGE_TO_SET
+          image: NEXO_AGENTE_BROWSER_IMAGE_TO_SET
           command: ["node", "full-server.mjs"]
           ports:
             - containerPort: 8443
@@ -119,6 +119,8 @@ metadata:
     networking.gke.io/load-balancer-type: Internal
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerIP: NEXO_AGENTE_BROWSER_FULL_IP_TO_SET
   loadBalancerSourceRanges:
     - NEXO_AGENTE_EGRESS_CIDR_TO_SET
   selector:

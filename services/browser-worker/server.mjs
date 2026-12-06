@@ -2,18 +2,26 @@ import { readFile } from 'node:fs/promises'
 import { createServer as http } from 'node:http'
 import { createServer as https } from 'node:https'
 import { OAuth2Client } from 'google-auth-library'
+import { isolatedLegacyActor, verifiedBrowserCaller } from './authorization.mjs'
 import { BrowserSessions } from './browser.mjs'
 import { Rejected } from './network.mjs'
 
 const preview = process.env.NEXO_BROWSER_PREVIEW === 'true'
+const isolated = process.argv.includes('--isolated')
 const hosts = new Set((process.env.NEXO_BROWSER_HOSTS ?? '').split(',').map(s => s.trim()).filter(Boolean))
 const writes = new Set((process.env.NEXO_BROWSER_FORMS ?? '').split(',').map(s => s.trim()).filter(Boolean))
 const sessions = new BrowserSessions({ hosts, writes, sandbox: !preview })
 const oauth = new OAuth2Client()
 const caller = process.env.NEXO_BROWSER_CALLER
+const identities = { web: caller, callbacks: process.env.NEXO_BROWSER_CALLBACKS_CALLER }
+const key = process.env.NEXO_BROWSER_HMAC_KEY
 const projectPreview = !preview && process.env.NEXO_PROJECT_PREVIEW === 'true'
+const previewEndpoint = isolated ? 'http://nexo-agente-browser-preview.nexo-agente-browser.svc.cluster.local:8080/check'
+  : 'http://nexo-project-preview.nexo.svc.cluster.local:8080/check'
 const audience = 'nexo-browser-worker'
 if (!preview && (!caller || !process.env.NEXO_BROWSER_TLS)) throw Error('Identidad y TLS son obligatorios.')
+if (isolated && (preview || !identities.callbacks || identities.callbacks === identities.web || (key?.length ?? 0) < 32))
+  throw Error('El navegador aislado requiere TLS, identidades separadas y delegación HMAC.')
 
 async function body(req, limit = 4096) {
   if (req.headers['content-type'] !== 'application/json') throw new Rejected(415, 'Se requiere JSON.')
@@ -45,7 +53,9 @@ function send(res, status, result) {
 async function handle(req, res) {
   try {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true })
-    if (!preview) {
+    let authenticated
+    if (isolated) authenticated = await verifiedBrowserCaller(req.headers.authorization, identities)
+    else if (!preview) {
       const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
       const identity = bearer ? await oauth.verifyIdToken({ idToken: bearer, audience }).then(token => token.getPayload()).catch(() => null) : null
       if (identity?.email !== caller || identity?.email_verified !== true) throw new Rejected(401, 'Identidad no autorizada.')
@@ -57,7 +67,7 @@ async function handle(req, res) {
     }
     if (projectPreview && req.method === 'POST' && req.url === '/project-preview') {
       const input = await body(req, 750_000)
-      const result = await fetch('http://nexo-project-preview.nexo.svc.cluster.local:8080/check', {
+      const result = await fetch(previewEndpoint, {
         method: 'POST', body: JSON.stringify(input), headers: { 'Content-Type': 'application/json' },
         redirect: 'error', signal: AbortSignal.timeout(30_000),
       })
@@ -73,7 +83,9 @@ async function handle(req, res) {
     }
     if (!endpoint && req.method === 'POST') return send(res, 200, await sessions.create(id, (await body(req))?.url))
     if (endpoint === 'action' && req.method === 'POST') {
-      const { actor, action } = (await body(req)) ?? {}
+      const payload = await body(req)
+      const action = payload?.action
+      const actor = isolated ? isolatedLegacyActor({ ...identities, caller: authenticated, key, session: id }, payload) : payload?.actor
       if (actor !== 'agent' && actor !== 'user') throw new Rejected(400, 'Actor no válido.')
       checkAction(action)
       return send(res, 200, await sessions.action(id, actor, action))

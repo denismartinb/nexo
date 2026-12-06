@@ -30,3 +30,10 @@ export function authorizedActor({ caller, web, callbacks, key, session, action, 
   }
   throw new Rejected(403, 'Falta autorización de usuario.')
 }
+
+export function isolatedLegacyActor(context, payload) {
+  if (!payload || typeof payload !== 'object' || Object.hasOwn(payload, 'actor') || !payload.action ||
+      typeof payload.action !== 'object' || Object.hasOwn(payload.action, 'actor'))
+    throw new Rejected(400, 'Acción no válida.')
+  return authorizedActor({ ...context, action: payload.action, delegation: payload.delegation })
+}
