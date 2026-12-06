@@ -1,0 +1,105 @@
+import { Firestore } from '@google-cloud/firestore'
+import type { Config } from './config.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
+import { firestoreDatabaseId } from './firestore-database.ts'
+import { exposedRule, type Rule } from './automation-types.ts'
+import type { MemoryAutomations } from './automations.ts'
+import { Problem, terminal, type Mission } from './mission.ts'
+import type { MemoryOutputStore } from './outputs.ts'
+import { metered, quotaKey } from './plans.ts'
+import { GcsSiteObjects } from './site-release.ts'
+import type { MemoryStore } from './store.ts'
+import type { StorageQuota } from './storage-quota.ts'
+import type { UsageStore } from './usage.ts'
+import type { SettingsStore } from './user-settings.ts'
+
+const collections = ['missions', 'automations', 'automationRuns', 'threads', 'userSettings', 'userMigrations',
+  'betaAdmissions', 'accountQuotas', 'usageEvents'] as const
+type Collection = (typeof collections)[number]
+type Memory = { missions: MemoryStore; routines: MemoryAutomations; outputs: MemoryOutputStore }
+
+export class Accounts {
+  private db?: Firestore
+  private config: Config
+  private deleted = new Set<string>()
+  private memory?: Memory
+  private settings: SettingsStore
+  private usage: UsageStore
+  private storage: StorageQuota
+  constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, memory?: Memory) {
+    this.config = config; this.settings = settings; this.usage = usage; this.storage = storage; this.memory = memory
+    if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
+  }
+  private collection(name: Collection) { return this.db!.collection(firestoreCollectionName(name, this.config.env)) }
+  private marker(uid: string) { return this.collection('accountQuotas').doc('deleted-' + quotaKey(uid)) }
+  async isDeleted(uid: string) { return this.db ? (await this.marker(uid).get()).exists : this.deleted.has(uid) }
+  private async docs(name: Collection, uid: string) { return (await this.collection(name).where('userId', '==', uid).get()).docs }
+  private buckets(id: string) {
+    if (!/^[a-f0-9]{64}$/.test(id)) return []
+    const flags = this.config.env
+    const output = flags.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + this.config.project
+    const objects = [{ bucket: output, prefix: 'outputs/' + id + '/' }]
+    if (flags.NEXO_WORKSPACE_BUCKET) objects.push({ bucket: flags.NEXO_WORKSPACE_BUCKET, prefix: 'workspaces/' + id + '/' },
+      { bucket: flags.NEXO_WORKSPACE_BUCKET, prefix: 'sites/' + id + '/' })
+    return objects
+  }
+  async export(uid: string) {
+    this.requirePublic(uid)
+    const profile = await this.settings.profile()
+    const preferences = await this.settings.read()
+    const usage = await this.usage.month(uid)
+    if (!this.db && this.memory) {
+      const missions = await this.memory.missions.list()
+      const { routines, occurrences } = this.memory.routines.exportUser(uid)
+      return { profile, preferences, usage, missions, routines: routines.map(exposedRule), occurrences,
+        files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
+    }
+    const [missions, routines, occurrences] = await Promise.all([
+      this.docs('missions', uid), this.docs('automations', uid), this.docs('automationRuns', uid),
+    ])
+    const files = []
+    for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) {
+      const objects = new GcsSiteObjects(bucket)
+      for (const { name, generation } of await objects.listVersions(prefix))
+        files.push({ key: name, generation, text: await objects.read(name, generation) })
+    }
+    return { profile, preferences, usage, files, missions: missions.map(doc => doc.data()), routines: routines.map(doc => exposedRule(doc.data() as Rule)),
+      occurrences: occurrences.map(doc => doc.data()) }
+  }
+  async erase(uid: string) {
+    this.requirePublic(uid)
+    if (this.db) {
+      const marker = this.marker(uid)
+      await marker.set({ requestedAt: Date.now() }, { merge: true })
+      const missions = await this.docs('missions', uid)
+      if (missions.some(doc => {
+        const mission = doc.data() as Mission
+        return !terminal(mission) && mission.lease && mission.lease.until > Date.now()
+      })) throw new Problem(409, 'Hay un encargo terminando. Vuelve a intentar borrar la cuenta cuando se detenga.')
+      for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
+      for (const name of collections) {
+        const docs = name === 'missions' ? missions : await this.docs(name, uid)
+        if (name === 'threads') {
+          await Promise.all(docs.map(doc => this.db!.recursiveDelete(doc.ref)))
+        } else for (let start = 0; start < docs.length; start += 250) {
+          const batch = this.db.batch()
+          for (const doc of docs.slice(start, start + 250)) batch.delete(doc.ref)
+          await batch.commit()
+        }
+      }
+      return
+    }
+    this.deleted.add(uid)
+    if (this.memory) {
+      for (const mission of await this.memory.missions.list()) this.memory.outputs.eraseMission(mission.id)
+      this.memory.missions.eraseUser(uid)
+      this.memory.routines.eraseUser(uid)
+    }
+    this.settings.eraseMemory(uid)
+    this.usage.eraseMemory(uid)
+    this.storage.eraseMemory(uid)
+  }
+  private requirePublic(uid: string) {
+    if (!metered(uid)) throw new Problem(403, 'Esta operación está disponible para las cuentas públicas.')
+  }
+}

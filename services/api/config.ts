@@ -31,6 +31,8 @@ const schema = z.object({
   NEXO_BROWSER_URL: optionalUrl,
   NEXO_BROWSER_CA_PEM: optional,
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
+  NEXO_OPUS_INPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
+  NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
   NEXO_WORKSPACE_BUCKET: optional,
   NEXO_WORKSPACE_ENDPOINT: optional,
   NEXO_WORKSPACE_IMAGE: optional,

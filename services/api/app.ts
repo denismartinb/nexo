@@ -24,7 +24,7 @@ import { createServices } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[2]) {
+export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3]) {
   const context = createServices(config)
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
@@ -33,7 +33,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
 
-  if (config.identityMode) registerIdentity(app, config, identity)
+  if (config.identityMode) registerIdentity(app, config, context.accounts, identity)
   else app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
     ...(!memoryMode && config.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
       new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), config.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
@@ -59,7 +59,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   }, express.json({ limit: '16kb' }))
 
   registerModels(app, context)
-  registerSettings(app, config)
+  registerSettings(app, context)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)

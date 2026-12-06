@@ -1,8 +1,13 @@
 import { FieldPath, Firestore } from '@google-cloud/firestore'
-import type { Mission } from './mission.ts'
+import { Problem, terminal, type Mission } from './mission.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { assertVisible, userQuery, visible } from './user-context.ts'
+import { betaPlan, enforceCount, metered, plans, quotaKey } from './plans.ts'
+
+const activeStates = ['queued', 'running', 'waiting']
+const occupiesSlot = (mission?: Mission) => mission !== undefined && !terminal(mission)
+const missionQuota = 'Has alcanzado el límite de 3 misiones simultáneas.'
 
 export type MissionPage = { limit: number; before?: { at: number; id: string } }
 export interface Store {
@@ -15,6 +20,7 @@ export interface Store {
 
 export class MemoryStore implements Store {
   private items = new Map<string, Mission>()
+  eraseUser(uid: string) { for (const [id, item] of this.items) if (item.userId === uid) this.items.delete(id) }
   async read(id: string) { return structuredClone(visible(this.items.get(id))) }
   async list(page?: MissionPage) {
     const before = page?.before
@@ -33,6 +39,9 @@ export class MemoryStore implements Store {
     assertVisible(this.items.get(id))
     const { value, mission } = update(structuredClone(this.items.get(id)))
     assertVisible(mission)
+    if (mission && metered(mission.userId) && occupiesSlot(mission) && !occupiesSlot(this.items.get(id)))
+      enforceCount([...this.items.values()].filter(item => item.userId === mission.userId && occupiesSlot(item)).length,
+        plans[betaPlan].concurrentMissions, missionQuota)
     if (mission) this.items.set(id, structuredClone(mission))
     return value
   }
@@ -40,8 +49,10 @@ export class MemoryStore implements Store {
 
 export class FirestoreStore implements Store {
   private collection
+  private quotas
   constructor(projectId: string, client = new Firestore({ projectId, databaseId: firestoreDatabaseId() })) {
     this.collection = client.collection(firestoreCollectionName('missions'))
+    this.quotas = client.collection(firestoreCollectionName('accountQuotas'))
   }
   async read(id: string) { return visible((await this.collection.doc(id).get()).data() as Mission | undefined) }
   async list(page?: MissionPage) {
@@ -67,6 +78,16 @@ export class FirestoreStore implements Store {
       assertVisible(current)
       const { value, mission } = update(current)
       assertVisible(mission)
+      if (mission && metered(mission.userId) && (await tx.get(this.quotas.doc('deleted-' + quotaKey(mission.userId)))).exists)
+        throw new Problem(403, 'Esta cuenta se está eliminando.')
+      if (mission && metered(mission.userId) && occupiesSlot(mission) && !occupiesSlot(current)) {
+        const gate = this.quotas.doc('missions-' + quotaKey(mission.userId))
+        await tx.get(gate)
+        const active = await tx.get(this.collection.where('userId', '==', mission.userId).where('state', 'in', activeStates)
+          .limit(plans[betaPlan].concurrentMissions))
+        enforceCount(active.size, plans[betaPlan].concurrentMissions, missionQuota)
+        tx.set(gate, { userId: mission.userId })
+      }
       if (mission) tx.set(doc, mission)
       return value
     })

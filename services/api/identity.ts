@@ -3,6 +3,7 @@ import { Firestore } from '@google-cloud/firestore'
 import express, { type CookieOptions, type Express } from 'express'
 import { OAuth2Client } from 'google-auth-library'
 import { z } from 'zod'
+import type { Accounts } from './accounts.ts'
 import type { Config } from './config.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
@@ -13,7 +14,7 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest('hex
 const certificateUrl = 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
 const maxSessionMs = 55 * 60_000
 const sessionInput = z.object({ credential: z.string().min(1).max(8192), invite: z.string().trim().max(128).optional() }).strict()
-type IdentityProvider = { verify(token: string): Promise<UserIdentity>; exchange(credential: string): Promise<string> }
+type IdentityProvider = { verify(token: string): Promise<UserIdentity>; exchange(credential: string): Promise<string>; erase?(token: string): Promise<void> }
 
 function provider(config: Config): IdentityProvider {
   const client = new OAuth2Client()
@@ -29,6 +30,12 @@ function provider(config: Config): IdentityProvider {
     validUntil = Date.now() + seconds * 1000
   }
   return {
+    async erase(token) {
+      const response = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:delete?key=' + encodeURIComponent(config.env.NEXO_IDENTITY_API_KEY!), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ idToken: token }),
+      })
+      if (!response.ok) throw new Problem(503, 'No se pudo eliminar la identidad. Vuelve a intentarlo.')
+    },
     async exchange(credential) {
       try {
         await client.verifyIdToken({ idToken: credential, audience: config.env.NEXO_GOOGLE_CLIENT_ID! })
@@ -109,13 +116,18 @@ class Admissions {
       if (!member.exists && !waiting.exists) tx.create(waiting.ref, { userId: user.uid, email: user.email, requestedAt: Date.now() })
     })
   }
+  eraseMemory(uid: string) {
+    const key = sha256(uid)
+    this.memory.delete('user-' + key)
+    this.waiting.delete('waiting-' + key)
+  }
 }
 
 function readCookie(header: string | undefined, name: string) {
   return header?.split(';').map(value => value.trim()).find(value => value.startsWith(name + '='))?.slice(name.length + 1)
 }
 
-export function registerIdentity(app: Express, config: Config, identity: IdentityProvider = provider(config)) {
+export function registerIdentity(app: Express, config: Config, accounts: Pick<Accounts, 'isDeleted'>, identity: IdentityProvider = provider(config)) {
   const admissions = new Admissions(config)
   const origin = config.env.NEXO_PUBLIC_ORIGIN!
   const secure = origin.startsWith('https:')
@@ -132,6 +144,9 @@ export function registerIdentity(app: Express, config: Config, identity: Identit
     const { credential, invite } = sessionInput.parse(req.body)
     const token = await identity.exchange(credential)
     const user = await identity.verify(token)
+    if (await accounts.isDeleted(user.uid)) {
+      res.cookie(name, token, { ...cookie, maxAge: maxSessionMs }).json({ signedIn: true }); return
+    }
     if (!await admissions.admit(user, invite)) {
       await admissions.waitlist(user)
       res.status(403).json({ waitlisted: true, error: 'La beta es por invitación. Introduce un código válido para continuar.' }); return
@@ -145,8 +160,15 @@ export function registerIdentity(app: Express, config: Config, identity: Identit
     const token = readCookie(req.get('Cookie'), name)
     if (!token) throw new Problem(401, 'Inicia sesión con Google.')
     const user = await identity.verify(token)
-    if (!await admissions.admit(user)) throw new Problem(403, 'La beta es por invitación.')
+    const deleted = await accounts.isDeleted(user.uid)
+    if (deleted && !/^\/v1\/me\/(?:delete|account-status)\/?$/i.test(req.path)) throw new Problem(403, 'Esta cuenta se está eliminando.')
+    if (!deleted && !await admissions.admit(user)) throw new Problem(403, 'La beta es por invitación.')
     res.locals.user = user
+    res.locals.eraseIdentity = async () => {
+      await identity.erase?.(token)
+      admissions.eraseMemory(user.uid)
+      res.clearCookie(name, cookie)
+    }
     asUser(user, next)
   })
 }

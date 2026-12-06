@@ -9,10 +9,12 @@ import { type Engine } from './engine.ts'
 import { Problem } from './mission.ts'
 import { evaluate, monitorUrl } from './monitor.ts'
 import type { z } from 'zod'
+import { betaPlan, enforceCount, metered, plans, quotaKey } from './plans.ts'
 import { asUser, assertVisible, currentUser, requireUserId, userQuery, visible } from './user-context.ts'
 
 export type TriggerJob = { ruleId: string; revision: number; key: number | string }
 type Change<T> = { value: T; rule?: Rule | null; run?: Occurrence }
+const routineQuota = 'Has alcanzado el límite de rutinas de tu plan.'
 export interface AutomationStore {
   list(): Promise<Rule[]>
   upcoming(at: number): Promise<Rule[]>
@@ -25,6 +27,14 @@ export interface AutomationStore {
 export class MemoryAutomations implements AutomationStore {
   private rules = new Map<string, Rule>()
   private runs = new Map<string, Occurrence>()
+  exportUser(uid: string) {
+    return { routines: [...this.rules.values()].filter(item => item.userId === uid).map(item => structuredClone(item)),
+      occurrences: [...this.runs.values()].filter(item => item.userId === uid).map(item => structuredClone(item)) }
+  }
+  eraseUser(uid: string) {
+    for (const [id, item] of this.rules) if (item.userId === uid) this.rules.delete(id)
+    for (const [id, item] of this.runs) if (item.userId === uid) this.runs.delete(id)
+  }
   constructor(scripted = false) {
     if (!scripted) return
     const now = Date.now()
@@ -54,6 +64,8 @@ export class MemoryAutomations implements AutomationStore {
     assertVisible(this.rules.get(id)); assertVisible(this.runs.get(key))
     const { value, rule, run } = update(structuredClone(this.rules.get(id)), structuredClone(this.runs.get(key)))
     assertVisible(rule ?? undefined); assertVisible(run)
+    if (rule && !this.rules.has(id) && metered(rule.userId))
+      enforceCount([...this.rules.values()].filter(item => item.userId === rule.userId).length, plans[betaPlan].routines, routineQuota)
     if (rule === null) this.rules.delete(id)
     else if (rule) this.rules.set(id, structuredClone(rule))
     if (run) this.runs.set(key, structuredClone(run))
@@ -88,6 +100,16 @@ export class FirestoreAutomations implements AutomationStore {
       assertVisible(rule.data() as Rule | undefined); assertVisible(run.data() as Occurrence | undefined)
       const result = update(rule.data() as Rule | undefined, run.data() as Occurrence | undefined)
       assertVisible(result.rule ?? undefined); assertVisible(result.run)
+      const uid = result.rule?.userId ?? result.run?.userId
+      if (uid && metered(uid) && (await tx.get(this.db.collection(firestoreCollectionName('accountQuotas')).doc('deleted-' + quotaKey(uid)))).exists)
+        throw new Problem(403, 'Esta cuenta se está eliminando.')
+      if (result.rule && !rule.exists && metered(result.rule.userId)) {
+        const gate = this.db.collection(firestoreCollectionName('accountQuotas')).doc('routines-' + quotaKey(result.rule.userId))
+        await tx.get(gate)
+        const routines = await tx.get(this.rules.where('userId', '==', result.rule.userId).limit(plans[betaPlan].routines))
+        enforceCount(routines.size, plans[betaPlan].routines, routineQuota)
+        tx.set(gate, { userId: result.rule.userId })
+      }
       if (result.rule === null) tx.delete(doc)
       else if (result.rule) tx.set(doc, result.rule)
       if (result.run) tx.set(event, result.run)
@@ -217,7 +239,7 @@ export class Automations {
     })
     if (!pending) return
     const goal = rule.action.kind === 'mission' ? rule.action.goal : undefined
-    const mission = goal ? await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, { goal })) : undefined
+    const mission = goal ? await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, { goal, routineId: rule.id })) : undefined
     await this.store.change(rule.id, id, (_current, run) => {
       if (run?.state !== 'dispatching') return { value: undefined }
       return { value: undefined, run: { ...run, state: 'fired',

@@ -1,7 +1,9 @@
 import type { Response } from 'express'
+import { createHash } from 'node:crypto'
 import express from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { Accounts } from './accounts.ts'
 import { eventId,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate } from './browser.ts'
@@ -23,12 +25,18 @@ import { ProjectWorkspace } from './project.ts'
 import { ScriptedModel } from './scripted-model.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { FirestoreStore,MemoryStore } from './store.ts'
+import { StorageQuota } from './storage-quota.ts'
 import { currentUser, identityUidPrefix } from './user-context.ts'
+import { UsageStore } from './usage.ts'
+import { SettingsStore } from './user-settings.ts'
 import { Workspace } from './workspace.ts'
 
 export function createServices(config: Config) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
+  const usage = new UsageStore(config)
+  const storageQuota = new StorageQuota(config)
+  const settings = new SettingsStore(config)
 
   const threads = new Threads(project, memoryMode)
 
@@ -43,7 +51,7 @@ export function createServices(config: Config) {
 
   const fallbackBudget = new FallbackBudget(project, Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 
-  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
+  const browser = new BrowserWorker(config.identityMode ? undefined : config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
 
   const vertexConfigs = vertexModels.map(candidate => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
@@ -65,6 +73,9 @@ export function createServices(config: Config) {
     if (id === 'scripted' && scripted) return scripted
     const config = vertexConfigs.find(candidate => candidate.id === id)
     if (!config) throw new Problem(400, 'El modelo de la misión no está configurado.')
+    if (mission.userId.startsWith(identityUidPrefix) && id === identityModel.id)
+      return new AnthropicVertex({ project, model: config.model, location: config.location,
+        meter: (input, output) => usage.begin(mission, input, output) })
     let model = modelInstances.get(id)
     if (!model) {
       model = config.publisher === 'google' ? new Vertex(project, config.model, config.location)
@@ -79,7 +90,17 @@ export function createServices(config: Config) {
 
   const workspaceBucket = config.env.NEXO_WORKSPACE_BUCKET
 
-  const projectObjects = workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined
+  const workspaceObjects = workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined
+  const projectObjects = workspaceObjects ? {
+    read: workspaceObjects.read.bind(workspaceObjects),
+    async put(name: string, data: string, type: string, generation: string) {
+      const id = /^workspaces\/([a-f0-9]{64})\//.exec(name)?.[1]
+      const mission = id ? await store.read(id) : undefined
+      if (!mission) throw new Problem(404, 'Misión inexistente.')
+      await storageQuota.reserve(mission.userId, workspaceBucket + '/' + name, Buffer.byteLength(data))
+      return workspaceObjects.put(name, data, type, generation)
+    },
+  } : undefined
 
   const projectWorkspace = new ProjectWorkspace(new Workspace(config.env.NEXO_WORKSPACE_ENDPOINT, config.env.NEXO_WORKSPACE_IMAGE),
     projectObjects)
@@ -87,12 +108,24 @@ export function createServices(config: Config) {
   const projectDelivery = workspaceBucket && projectObjects && browser.available && config.env.NEXO_PROJECT_DELIVERY === 'true'
     ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 
+  const outputBucket = config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project
+  const outputs = memoryMode ? new MemoryOutputStore() : new GcsOutputStore(outputBucket)
   const engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
-    }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),
-    memoryMode ? new MemoryOutputStore() : new GcsOutputStore(config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project))
+    }, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
+      ? { model: selectModel(mission), provider: 'gemini' }
+      : { model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }, {
+    read: outputs.read.bind(outputs),
+    async put(id, step, text) {
+      const mission = await store.read(id)
+      if (!mission) throw new Problem(404, 'Misión inexistente.')
+      const digest = createHash('sha256').update(text).digest('hex')
+      await storageQuota.reserve(mission.userId, outputBucket + '/outputs/' + id + '/' + step + '/' + digest, Buffer.byteLength(text))
+      return outputs.put(id, step, text)
+    },
+  })
 
   const missionTasks = new MissionTasks()
 
@@ -130,7 +163,10 @@ export function createServices(config: Config) {
     async publish(job: TriggerJob) { await localAutomationProcess?.(job) },
   }
 
-  const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
+  const routineStore = memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project)
+  const accounts = new Accounts(config, settings, usage, storageQuota, store instanceof MemoryStore && routineStore instanceof MemoryAutomations &&
+    outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined)
+  const automations = new Automations(routineStore, { async create(key, input) {
     const publicRoutine = currentUser()?.uid.startsWith(identityUidPrefix)
     if (publicRoutine && input.execution?.provider === 'claude') throw new Problem(400, 'La cuenta personal de Claude no está disponible.')
     const model = publicRoutine ? identityModel.id : input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
@@ -189,6 +225,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, usage, settings, accounts, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

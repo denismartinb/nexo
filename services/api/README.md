@@ -24,6 +24,12 @@ Activa el proveedor Google de Identity Platform en el proyecto; registra el orig
 
 `NEXO_ALLOWED_EMAILS` admite al titular por correo verificado. El resto queda en la lista de espera de Firestore. Para invitar a alguien, genera un código aleatorio de alta entropía, entrega el código por privado e incluye solo su SHA-256 (hexadecimal) en `NEXO_INVITE_HASHES`, separado por comas. Cada código funciona una sola vez y el acceso queda asociado al UID de Identity Platform. La sesión web dura 55 minutos y se guarda en una cookie HttpOnly. La identidad de esta entrada es un espacio distinto del UID IAP interno; no migra sus datos sin un proceso explícito.
 
+### Cuotas y datos
+
+La beta usa el plan gratuito: 3 encargos simultáneos (se incluyen los que esperan aprobación), hasta 10 rutinas, 100 MiB para archivos y 20 USD de cómputo por día UTC. Incluye en **web y callbacks** las tarifas de Opus contratado en Vertex: `NEXO_OPUS_INPUT_MICROS_PER_TOKEN` y `NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN` (numéricamente iguales a USD por millón de tokens para tarifas enteras). Sin ambas tarifas, los encargos públicos no pueden hacer llamadas. Una llamada reserva su máximo estimado y liquida los tokens comunicados por Vertex; si Vertex no devuelve uso tras el envío, se conserva la reserva como estimación. No se cobra al usuario.
+
+El exportador y el borrado de la beta usan las colecciones prefijadas de Nexo Agente y los objetos de las misiones en sus buckets de resultados y workspace. Antes de activar la web pública, comprueba que no utiliza buckets compartidos y concede a su cuenta de servicio `storage.objects.list/get/delete` en dichos buckets. Si hay una misión con concesión vigente, el borrado bloquea la cuenta y pide reintentar al expirar la concesión. Se conserva una marca irreversiblemente derivada del UID para impedir reanudar trabajo en segundo plano. El acceso público no usa el worker de sesiones compartido, la cuenta personal de Claude ni guarda secretos de conectores.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).

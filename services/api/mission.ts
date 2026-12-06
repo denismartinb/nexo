@@ -34,6 +34,7 @@ export type Mission = {
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   browserUrl?: string;
   threadId?: string;
+  routineId?: string;
   project?: 'web';
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;

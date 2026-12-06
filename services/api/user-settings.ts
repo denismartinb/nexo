@@ -40,6 +40,7 @@ export class SettingsStore {
     await this.update({ profile: onboardingInput.parse(profile) })
     return this.profile()
   }
+  eraseMemory(uid: string) { this.memory.delete(uid) }
   private async stored() {
     const uid = requireUserId()
     return this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)

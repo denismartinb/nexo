@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { nodeSchema, OutputLimit, Problem, type Node } from './mission.ts'
 import { repairDiagnosis, repairResponseSchema } from './project-repair-schema.ts'
 import type { TestFailure } from './workspace.ts'
+import type { TokenUsage } from './usage.ts'
 import { z } from 'zod'
 
 export type ProjectFile = { path: string; purpose: string }
@@ -314,16 +315,19 @@ export class Vertex extends PromptModel {
 
 type Media = string | ((delta: string) => void)
 type ModelOptions = { project: string; model: string; location: string; auth?: GoogleAuth }
+type Meter = (estimatedInput: number, maxOutput: number) => Promise<(usage: TokenUsage | undefined, attempted: boolean) => Promise<void>>
 
 export class AnthropicVertex extends PromptModel {
   private auth: GoogleAuth
   private url: string
   private model: string
-  constructor({ project, model, location = process.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global', auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }:
-    Omit<ModelOptions, 'location'> & { location?: string }) {
+  private meter?: Meter
+  constructor({ project, model, location = process.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global', auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }), meter }:
+    Omit<ModelOptions, 'location'> & { location?: string; meter?: Meter }) {
     super()
     this.auth = auth
     this.model = model
+    this.meter = meter
     const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
     this.url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/anthropic/models/${model}:rawPredict`
   }
@@ -332,7 +336,9 @@ export class AnthropicVertex extends PromptModel {
     const started = performance.now()
     let callDiagnostic: ModelResponseDiagnostic | undefined
     let stopReason: string | undefined
-    let usage: { input_tokens?: number; output_tokens?: number } | undefined
+    let usage: TokenUsage | undefined
+    let settle: Awaited<ReturnType<Meter>> | undefined
+    let attempted = false
     let failure: unknown
     let failed = false
     try {
@@ -342,10 +348,14 @@ export class AnthropicVertex extends PromptModel {
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: media } },
         { type: 'text', text },
       ] : text
+      const maxOutput = vertexReviewMaxTokens(context) ?? modelOutputTokens()
+      settle = await this.meter?.(Buffer.byteLength(instruction) + Buffer.byteLength(text) +
+        (typeof media === 'string' ? media.length : 0) + 512, maxOutput)
+      attempted = true
       const { data } = await client.request<{
         content?: { type?: string; text?: string }[]
         stop_reason?: string
-        usage?: { input_tokens?: number; output_tokens?: number }
+        usage?: TokenUsage
       }>({
         url: this.url,
         method: 'POST',
@@ -354,7 +364,7 @@ export class AnthropicVertex extends PromptModel {
         signal,
         data: {
           anthropic_version: 'vertex-2023-10-16',
-          max_tokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
+          max_tokens: maxOutput,
           system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
             (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
           ...(json ? { output_config: { effort: 'low' } }
@@ -381,6 +391,7 @@ export class AnthropicVertex extends PromptModel {
       failed = true
       throw attachModelResponseDiagnostic(failure, callDiagnostic)
     } finally {
+      await settle?.(usage, attempted)
       const log: Record<string, unknown> = {
         event: 'anthropic_vertex.model_call',
         model: this.model,

@@ -40,10 +40,34 @@ export class GcsSiteObjects implements Objects {
     }
   }
 
-  async read(name: string) {
+  async read(name: string, generation?: string) {
     const url = new URL('/storage/v1/b/' + this.bucket + '/o/' + encodeURIComponent(name) + '?alt=media', root)
+    if (generation) url.searchParams.set('generation', generation)
     const response = await this.auth.request<string>({ url: url.href, responseType: 'text', timeout: 15_000, retry: false })
     return response.data
+  }
+  async listVersions(prefix: string) {
+    const schema = z.object({ nextPageToken: z.string().optional(),
+      items: z.array(z.object({ name: z.string(), generation: z.string() })).default([]) })
+    const items: { name: string; generation: string }[] = []
+    let pageToken: string | undefined
+    do {
+      const url = new URL('/storage/v1/b/' + this.bucket + '/o', root)
+      url.search = new URLSearchParams({ prefix, versions: 'true', ...(pageToken ? { pageToken } : {}) }).toString()
+      const page = schema.parse((await this.auth.request({ url: url.href, timeout: 15_000, retry: false })).data)
+      items.push(...page.items.filter(item => item.name.startsWith(prefix)))
+      pageToken = page.nextPageToken
+    } while (pageToken)
+    return items
+  }
+  async erasePrefix(prefix: string) {
+    for (const { name, generation } of await this.listVersions(prefix)) {
+      const url = new URL('/storage/v1/b/' + this.bucket + '/o/' + encodeURIComponent(name), root)
+      url.search = new URLSearchParams({ generation, ifGenerationMatch: generation }).toString()
+      await this.auth.request({ url: url.href, method: 'DELETE', timeout: 15_000, retry: false }).catch(error => {
+        if (error.response?.status !== 404) throw error
+      })
+    }
   }
 }
 

@@ -3,6 +3,7 @@ import { useEffect,useState } from 'react'
 import { ownerAccessEvent,request,userChangedEvent } from './client'
 import { Brisa } from './brisa/Brisa'
 import { Login, Onboarding, type Profile } from './product-access'
+import { AccountData } from './brisa/AccountData'
 
 export function Connected() {
   const client = useQueryClient()
@@ -10,7 +11,7 @@ export function Connected() {
   const [identity, setIdentity] = useState(false)
   const [profile, setProfile] = useState<Profile>()
   const [clientId, setClientId] = useState('')
-  const [mode, setMode] = useState<'loading' | 'unavailable' | 'live' | 'login'>('loading')
+  const [mode, setMode] = useState<'loading' | 'unavailable' | 'live' | 'login' | 'deleting'>('loading')
   useEffect(() => {
     const reconnect = () => { client.clear(); setMode('loading') }
     window.addEventListener(ownerAccessEvent, reconnect)
@@ -37,7 +38,12 @@ export function Connected() {
           const response = await fetch('/auth/config', { signal, cache: 'no-store' })
           if (response.ok) {
             const config = await response.json()
-            if (!controller.signal.aborted && typeof config.googleClientId === 'string') { setClientId(config.googleClientId); setMode('login'); return }
+            if (!controller.signal.aborted && typeof config.googleClientId === 'string') {
+              const data = await fetch('/v1/me/account-status', { signal, cache: 'no-store' })
+              if (controller.signal.aborted) return
+              setClientId(config.googleClientId)
+              setMode(data.ok && (await data.json()).deleting === true ? 'deleting' : 'login'); return
+            }
           }
         } catch {}
         if (!controller.signal.aborted) setMode('unavailable')
@@ -47,6 +53,7 @@ export function Connected() {
   }, [mode])
   if (mode === 'loading') return <div className="content" role="status">Abriendo Nexo…</div>
   if (mode === 'login') return <Login clientId={clientId} reconnect={() => setMode('loading')} />
+  if (mode === 'deleting') return <main className="content"><AccountData retryOnly deleted={() => window.location.assign('/')} /></main>
   if (mode === 'unavailable') return <main className="content"><section className="surface stack" role="alert">
     <h1>No podemos conectar con Nexo</h1><p>Comprueba tu conexión y vuelve a intentarlo. No se ha enviado ningún encargo.</p>
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
