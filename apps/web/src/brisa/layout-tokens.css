@@ -6,7 +6,7 @@
   --br-30:30px; --br-32:32px; --br-34:34px; --br-36:36px; --br-38:38px; --br-40:40px; --br-42:42px;
   --br-44:44px; --br-48:48px; --br-56:56px; --br-60:60px; --br-64:64px; --br-68:68px;
   --br-90:90px; --br-96:96px; --br-110:110px; --br-118:118px; --br-144:144px; --br-150:150px;
-  --br-200:200px; --br-250:250px; --br-300:300px; --br-350:350px; --br-500:500px; --br-520:520px;
+  --br-170:170px; --br-200:200px; --br-250:250px; --br-300:300px; --br-350:350px; --br-500:500px; --br-520:520px;
   --br-720:720px; --br-760:760px;
   --br-circle:50%; --br-disabled:.55; --br-text-line:1.4; --br-word-line:.8; --br-word-track:-.065em;
   --br-word-size:clamp(150px,17vw,250px); --br-word-mobile:clamp(100px,30.26vw,118px);
@@ -26,6 +26,7 @@
   --br-submit-home-pad:0 22px; --br-submit-chat-pad:0 18px;
   --br-draft-max:144px; --br-home-composer-overlap:-32px; --br-home-composer-mobile-overlap:-30px;
   --br-home-composer-width:min(760px,calc(100% - 48px));
+  --br-preview-mobile:390px;
   --br-halftone:var(--nx-halftone-image-desktop);
   --br-halftone-mobile:var(--nx-halftone-image-mobile);
   --br-halftone-size:100% 100%,7px 7px;
@@ -36,7 +37,7 @@
   --br-day-title:26px; --br-card-pad:20px; --br-card-title:22px;
   --br-chip-pad:0 14px; --br-tag-pad:5px 10px;
   --br-nav-bottom:22px; --br-nav-pad:5px; --br-nav-minheight:44px;
-  --br-chat-header-margin:12px 12px 0; --br-chat-header-pad:12px 24px;
+  --br-chat-header-margin:12px 12px 0; --br-chat-header-pad:10px 24px;
   --br-chat-main-pad:16px 24px 20px; --br-thread-pad:8px 8px 16px;
   --br-mobile-header-pad:24px 16px 10px; --br-mobile-thread-pad:6px 14px 12px;
   --br-mobile-composer-margin:0 12px 96px;

@@ -178,12 +178,12 @@ export class Automations {
   private engine: Pick<Engine, 'create'>
   private triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>
   private email: EmailProvider
-  private monitor: typeof evaluate
+  private monitor: (trigger: Parameters<typeof evaluate>[0]) => Promise<Awaited<ReturnType<typeof evaluate>> | boolean>
   private now: typeof Date.now
   private routines?: RoutineOptions
   constructor(
     store: AutomationStore, engine: Pick<Engine, 'create'>, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
-    email: EmailProvider, monitor = evaluate, now = Date.now,
+    email: EmailProvider, monitor: Automations['monitor'] = evaluate, now = Date.now,
     routines?: RoutineOptions,
   ) {
     this.store = store
@@ -389,15 +389,23 @@ export class Automations {
     if (this.routines || 'instruction' in rule) return this.processRoutine(asRoutine(rule), job, id)
     let matched = false
     let failed = false
+    let value: NonNullable<Rule['observations']>[number]['value'] | undefined
     if (rule.trigger.kind === 'monitor' && eligible(rule)) {
-      try { matched = await this.monitor(rule.trigger) } catch { failed = true }
+      try {
+        const observed = await this.monitor(rule.trigger)
+        matched = typeof observed === 'boolean' ? observed : observed.matched
+        value = typeof observed === 'boolean' ? observed : observed.value
+      } catch { failed = true }
     }
     const pending = await this.store.change(rule.id, id, (current, run) => {
       if (run) return { value: run.state === 'dispatching' && current?.revision === job.revision && current.active }
       if (!current || !eligible(current)) return { value: false }
       const now = this.now()
       const updated = { ...current, nextAt: scheduledAt(current, now) }
-      if (current.trigger.kind === 'monitor' && !failed) updated.matched = matched
+      if (current.trigger.kind === 'monitor' && !failed) {
+        updated.matched = matched
+        if (value !== undefined) updated.observations = [...(current.observations ?? []), { at: now, value }].slice(-12)
+      }
       const shouldFire = !failed && (current.trigger.kind !== 'monitor' || (matched && !current.matched))
       return { value: shouldFire, rule: updated, run: {
         id, userId: current.userId, ruleId: current.id, title: current.title, kind: current.trigger.kind, at: now,

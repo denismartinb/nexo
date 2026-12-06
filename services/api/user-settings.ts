@@ -7,6 +7,7 @@ import { currentUser, requireUserId } from './user-context.ts'
 import type { Config } from './config.ts'
 
 export const settingsInput = z.object({ theme: z.enum(['system', 'light', 'dark']) }).strict()
+export const accountInput = z.object({ memory: z.string().trim().max(1500) }).strict()
 export type UserSettings = z.infer<typeof settingsInput>
 export const onboardingInput = z.object({
   name: z.string().trim().min(1).max(100),
@@ -17,6 +18,7 @@ export const onboardingInput = z.object({
 type Onboarding = z.infer<typeof onboardingInput>
 export class SettingsStore {
   private memory = new Map<string, Partial<UserSettings & { profile: Onboarding }>>()
+  private account = new Map<string, z.infer<typeof accountInput>>()
   private collection?: FirebaseFirestore.CollectionReference
   constructor(config: Config) {
     if (!config.memoryMode) this.collection = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
@@ -40,7 +42,7 @@ export class SettingsStore {
     await this.update({ profile: onboardingInput.parse(profile) })
     return this.profile()
   }
-  eraseMemory(uid: string) { this.memory.delete(uid) }
+  eraseMemory(uid: string) { this.memory.delete(uid); this.account.delete(uid) }
   private async stored() {
     const uid = requireUserId()
     return this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)
@@ -49,6 +51,17 @@ export class SettingsStore {
     const uid = requireUserId()
     if (this.collection) await this.collection.doc(this.key(uid)).set({ ...data, userId: uid }, { merge: true })
     else this.memory.set(uid, { ...this.memory.get(uid), ...data })
+  }
+  async readAccount() {
+    const uid = requireUserId()
+    const stored = this.collection ? (await this.collection.doc(this.key(uid)).get()).data()?.account : this.account.get(uid)
+    return accountInput.safeParse(stored).data ?? { memory: '' }
+  }
+  async saveAccount(input: z.infer<typeof accountInput>) {
+    const uid = requireUserId()
+    if (this.collection) await this.collection.doc(this.key(uid)).set({ account: input, userId: uid }, { merge: true })
+    else this.account.set(uid, input)
+    return input
   }
   private key(uid: string) { return createHash('sha256').update(uid).digest('hex') }
 }

@@ -27,6 +27,11 @@ test('PATCH de apariencia valida identidad/origen/JSON; perfiles y previews HTTP
     assert.deepEqual(await (await call('me/settings', 'alice', patch('dark'))).json(), { theme: 'dark' })
     assert.deepEqual(await (await call('me/settings', 'bob')).json(), { theme: 'system' })
     assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark' })
+    assert.equal((await call('me/preferences')).status, 403)
+    const saveMemory = (memory: string) => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memory }) })
+    assert.deepEqual(await (await call('me/preferences', 'alice', saveMemory('Prefiero respuestas breves.'))).json(), { memory: 'Prefiero respuestas breves.' })
+    assert.deepEqual(await (await call('me/preferences', 'bob')).json(), { memory: '' })
+    assert.deepEqual(await (await call('me/preferences', 'alice', saveMemory(''))).json(), { memory: '' })
     const response = await call('missions', 'alice', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'theme-preview-http-test' }, body: JSON.stringify({ goal: 'Prepara una web HTML de ejemplo' }) })
     assert.equal(response.status, 202)
     const mission = await response.json() as { id: string }

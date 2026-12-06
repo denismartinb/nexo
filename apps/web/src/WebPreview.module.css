@@ -1,0 +1,4 @@
+.views { display:flex; flex-wrap:wrap; gap:var(--br-8); margin-bottom:var(--br-12); }
+.views [aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
+.preview { display:block; margin-inline:auto; }
+.mobile { max-width:var(--br-preview-mobile); }

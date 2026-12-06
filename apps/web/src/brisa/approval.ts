@@ -7,8 +7,8 @@ export function approvalDetails(mission: Mission, decision: Mission['decisions']
   const node = mission.plan.find(plan => plan.version === decision.version)?.nodes.find(node => node.id === decision.stepId)
   const described = !!node?.title.trim() && !!node.instruction.trim()
   const internal = described && preparation.has(node?.tool ?? '')
+  const routine = described && node?.tool === 'routine.create'
   const release = described && node?.tool === 'project-release' && !!decision.projectSha256 &&
     decision.projectSha256 === mission.projectPreview?.sha256 && !!mission.projectBuild?.digest && mission.projectBuild.digest === mission.projectPreview?.digest
-  const routine = described && node?.tool === 'routine.create'
-  return { node, internal, release, canApprove: !!(internal || release || routine) }
+  return { node, internal, release, routine, canApprove: !!(internal || release || routine) }
 }

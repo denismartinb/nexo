@@ -7,14 +7,19 @@ import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
 import { copy } from '../copy/es'
 import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
+import { BrowserCard } from './BrowserCard'
+import { InsightSummary } from './InsightSummary'
+import { insightSeries } from './insight-series'
+import { Poster } from './Poster'
 import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
-export type ResultKind = 'document' | 'web' | 'browser'
+export type ResultKind = 'document' | 'web' | 'browser' | 'design'
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
   reply: (mission: Mission) => void; cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
+  control?: (action: 'pause' | 'resume') => void;
 }
 export const resultText = (mission: Mission) => mission.result ?? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
@@ -43,13 +48,15 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
   const preview = useMemo(() => richBlocks(text.slice(0, 3000)).flatMap(block => block.kind === 'heading' || block.kind === 'paragraph' ? [block.text] : block.kind === 'list' ? block.items : [])
     .join(' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|`/g, '').slice(0, 180), [text])
   const hasPreview = !!html || !!mission.projectBuild
+  const series = useMemo(() => hasPreview ? undefined : insightSeries(text), [hasPreview, text])
   if (!text && !hasPreview) return null
   return <article className={s.result}>
     {hasPreview ? <><div className={s.url}><span aria-hidden="true" />Vista previa · privada</div><div className={s.thumbnail}>
       {mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
         : html ? <iframe srcDoc={sandboxedDocument(html)} sandbox="allow-scripts" title="Vista previa privada" aria-hidden="true" inert tabIndex={-1} referrerPolicy="no-referrer" />
           : <p>Abre el lienzo para ver los detalles.</p>}</div></>
-      : <div className={s.documentPreview} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg><span>{preview || 'Abre el documento para ver el contenido.'}</span></div>}
+      : series ? <InsightSummary series={series} />
+        : <div className={s.documentPreview} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg><span>{preview || 'Abre el documento para ver el contenido.'}</span></div>}
     <div className={s.resultFooter}><span><small>{hasPreview ? mission.project ? 'Tu web' : 'Vista previa' : copy.document}</small><strong>{mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
     <button className={s.resultOverlay} onClick={() => open(mission, hasPreview ? 'web' : 'document')} aria-label={hasPreview ? 'Abrir vista previa' : 'Abrir documento'} />
   </article>
@@ -59,6 +66,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
+  const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
+    : mission.activity?.phase === 'verifying' ? copy.checkingActivity : copy.thinking
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
@@ -70,10 +79,14 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   messages.splice(boundary, 0, <Fragment key="mission-context">
-      {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
+      {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
-      <ResultCard mission={mission} open={actions.openResult} />
-      {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
+      {mission.design && mission.state === 'completed' ? <article className={s.result}>
+        {mission.designVersion && <Poster design={mission.designVersion} />}
+        <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ?? mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
+        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
+      </article> : <ResultCard mission={mission} open={actions.openResult} />}
+      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
@@ -84,7 +97,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
-      <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>{active && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>
+      {!mission.readOnly && <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
+        {actions.control && (active || mission.state === 'paused') && <button disabled={actions.busy}
+          onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar misión' : 'Pausar misión'}</button>}
+        {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>}
     </div></div>
   </article>
 }

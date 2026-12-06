@@ -7,7 +7,8 @@ type LegacyTrigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webho
 type Trigger = LegacyTrigger | { kind: 'cron'; expression: string } | { kind: 'interval'; everyMinutes: number } |
   { kind: 'watch'; everyMinutes: number; url: string } | { kind: 'event'; source: 'gmail' | 'calendar'; filter?: string }
 type Action = { kind: 'mission'; goal: string } | { kind: 'notice'; text: string; email?: string }
-export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action }
+export type Observation = { at: number; value: number | string | boolean }
+export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action; observations?: Observation[] }
 type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
 export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[] }

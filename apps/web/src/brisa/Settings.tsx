@@ -32,7 +32,7 @@ export function Settings({ ownerAccess, signOut, quality, onQuality, provider, o
       <p className="muted">Sistema sigue el aspecto de tu dispositivo. La elección se guarda en tu cuenta.</p>
       {theme.pending && <p role="status">Guardando el tema…</p>}{theme.error && <p role="alert">{theme.error}</p>}
       {theme.unavailable && <div role="alert"><p>No he podido leer tu preferencia.</p><button className="button" onClick={theme.retry}>Reintentar</button></div>}</section>
-    {!signOut && <><section className="surface stack"><h3>Cómo trabajo</h3><label className="field">Conexión para tareas nuevas<select value={provider} onChange={event => onProvider(event.target.value)}>
+    {!signOut && <><section className="surface stack"><h3>Calidad</h3><label className="field">Conexión para tareas nuevas<select value={provider} onChange={event => onProvider(event.target.value)}>
       <option value="automatic">Tu cuenta de Claude, si está conectada</option><option value="claude" disabled={!hasPersonal}>Tu cuenta de Claude</option><option value="project">Conexión de Nexo</option></select></label>
       {provider === 'project' && <label className="field">Calidad<select value={quality} onChange={event => onQuality(event.target.value)}><option value="fast">Rápida</option><option value="balanced">Equilibrada</option><option value="maximum">Máxima</option></select></label>}
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section></>}

@@ -3,6 +3,7 @@ import type { Canvas } from './canvas.ts'
 import type { OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
 import { routineInput } from './routine-schedule.ts'
+import type { DesignRevision } from './design.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
 export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create'])
@@ -44,6 +45,9 @@ export type Mission = {
   project?: 'web';
   attachments?: import('./mission-inputs.ts').MissionInputs;
   notificationEmail?: string;
+  design?: true;
+  preferences?: string;
+  designs?: DesignRevision[];
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
   projectRepair?: string;
@@ -111,7 +115,7 @@ export function needsDecision(node: Node) { return node.tool === 'routine.create
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, decisions, ...visible } = m
+    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, ...visible } = m
   return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision),
     ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
 }

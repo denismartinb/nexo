@@ -1,0 +1,18 @@
+.editor { display: grid; gap: var(--br-12); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--br-8); }
+.toolbar button, .layers button { min-height: var(--br-44); min-width: var(--br-44); border: 0; border-radius: var(--br-10); background: var(--nx-inset); color: var(--nx-ink); }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1.5fr); gap: var(--br-12); }
+.layers, .properties { display: flex; flex-direction: column; gap: var(--br-8); }
+.layers button[aria-pressed=true] { background: var(--nx-ink); color: var(--nx-ink-inverse); }
+.stage { display: grid; align-content: center; justify-items: center; gap: var(--br-12); padding: var(--br-12); background: var(--nx-inset) var(--nx-canvas-grid-desktop); background-size: var(--br-16) var(--br-16); border-radius: var(--br-12); }
+.stage p { margin: 0; padding: var(--br-8); background: var(--nx-surface); border-radius: var(--br-10); }
+.zoomed { max-width: 100%; }
+.poster { display: block; width: 100%; max-width: var(--br-350); height: auto; margin-inline: auto; border-radius: var(--br-6); }
+.properties fieldset { display: grid; min-width: 0; gap: var(--br-8); border: 0; padding: 0; margin: 0; }
+.properties label { display: grid; gap: var(--br-4); }
+.properties input { min-height: var(--br-44); min-width: var(--br-44); }
+@media (max-width: 767px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .stage { order: -1; background-image: var(--nx-canvas-grid-mobile); }
+  .layers { flex-direction: row; flex-wrap: wrap; }
+}

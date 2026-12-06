@@ -1,14 +1,15 @@
 import type { Express } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { Problem,summary } from '../mission.ts'
+import { event,Problem,summary } from '../mission.ts'
+import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
-  const { config, store, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit } = context
+  const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
@@ -60,6 +61,7 @@ export function registerMissions(app: Express, context: ApiContext) {
     const created = await engine.create(key, {
       ...config,
       notificationEmail: context.config.env.NEXO_NOTIFICATION_ORIGIN ? currentUser()?.email : undefined,
+      preferences: (await settings.readAccount()).memory,
       model: modelId,
       execution: selected.provider === 'claude'
         ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
@@ -126,15 +128,32 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/missions/:id/chat', async (req, res) => {
     const key = id.parse(req.params.id)
-    if ((await store.read(key))?.execution?.provider === 'claude') await requireOwner(req, res)
+    const mission = await store.read(key)
+    if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
     const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
+    if (mission?.design && mission.state === 'completed') {
+      const previous = mission.designs?.at(-1)
+      const next = await composeDesign(selectModel(mission), mission, text, previous)
+      const updated = await store.change(key, current => {
+        if (!current?.design) throw new Problem(404, 'Diseño inexistente.')
+        if (current.chat.filter(item => item.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+        const revision = saveDesign(current, previous?.version ?? 0, next)
+        current.chat.push({ role: 'user', text }, { role: 'assistant', text: 'He guardado la versión ' + revision.version + ' del cartel.' })
+        event(current, 'chat.updated')
+        return { value: current, mission: current }
+      })
+      res.json(summary(updated))
+      return
+    }
     res.json(summary(await engine.chat(key, text)))
   })
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {
     const [missionId, step] = decisionId.parse(req.params.id).split('.')
-    const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
-    const mission = await engine.resolve(missionId, step, version, choice)
+    const { choice, version, fromNotification } = z.object({
+      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
+    }).strict().parse(req.body)
+    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
     await audit.write('mission.decision', missionId + '.' + step, choice)
     if (mission.state === 'completed' || mission.state === 'failed') {

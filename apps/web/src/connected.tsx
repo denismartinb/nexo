@@ -12,12 +12,14 @@ export function Connected() {
   const [profile, setProfile] = useState<Profile>()
   const [clientId, setClientId] = useState('')
   const [mode, setMode] = useState<'loading' | 'unavailable' | 'live' | 'login' | 'deleting'>('loading')
+  const [sessionExpired, setSessionExpired] = useState(false)
   useEffect(() => {
-    const reconnect = () => { client.clear(); setMode('loading') }
-    window.addEventListener(ownerAccessEvent, reconnect)
+    const reconnect = () => { client.clear(); setSessionExpired(false); setMode('loading') }
+    const expire = () => setSessionExpired(true)
+    window.addEventListener(ownerAccessEvent, expire)
     window.addEventListener(userChangedEvent, reconnect)
     return () => {
-      window.removeEventListener(ownerAccessEvent, reconnect)
+      window.removeEventListener(ownerAccessEvent, expire)
       window.removeEventListener(userChangedEvent, reconnect)
     }
   }, [client])
@@ -59,7 +61,7 @@ export function Connected() {
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
   </section></main>
   if (profile && !profile.onboarded) return <Onboarding profile={profile} done={() => setProfile({ ...profile, onboarded: true })} />
-  return <Brisa ownerAccess={ownerAccess} signOut={identity ? async () => {
+  return <Brisa sessionExpired={sessionExpired} ownerAccess={ownerAccess} signOut={identity ? async () => {
     const response = await fetch('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     if (!response.ok) throw new Error('No se ha podido cerrar la sesión.')
     client.clear(); setMode('loading')

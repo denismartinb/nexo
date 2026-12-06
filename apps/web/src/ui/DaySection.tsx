@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
-import type { Rule } from '../live-automations'
+import type { Agenda, Rule } from '../live-automations'
 import { activeNodes } from '../mission-utils'
 import { approvalDetails } from '../brisa/approval'
 import { missionBlockMessage } from '../brisa/mission-message'
+import { TopicObservation } from './TopicObservation'
 import s from './DaySection.module.css'
 
-export function DaySection({ missions, rules, open, toggle, busy }: {
-  missions: Mission[]; rules: Rule[]; open: (id?: string) => void; toggle: (id: string, active: boolean) => void; busy: boolean;
+export function DaySection({ missions, rules, recent, open, openRoutine, toggle, busy }: {
+  missions: Mission[]; rules: Rule[]; recent: Agenda['recent']; open: (id?: string) => void;
+  openRoutine: (id: string) => void; toggle: (id: string, active: boolean) => void; busy: boolean;
 }) {
   const [filter, setFilter] = useState('Todo')
   const current = missions.filter(mission => ['running', 'queued', 'waiting'].includes(mission.state)).reverse().slice(0, 3)
@@ -19,17 +21,25 @@ export function DaySection({ missions, rules, open, toggle, busy }: {
   const showTopics = filter === 'Todo' || filter === 'Temas'
   const showRoutines = filter === 'Todo' || filter === 'Rutinas'
   const empty = !(showMissions && current.length || showTopics && watches.length || showRoutines && routines.length)
+  const emptyText = filter === 'Temas' ? copy.emptyTopics : filter === 'Rutinas' ? copy.emptyRoutines :
+    filter === 'En curso' ? copy.emptyCurrent : copy.emptyDay
+  const description = (rule: Rule) => rule.action.kind === 'mission' ? rule.action.goal : rule.action.text
+  const displayTime = (at: number) => new Date(at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
   function routineCard(rule: Rule, topic = false) {
-    return <article className={`${s.card} ${s.routine}`} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : 'Rutina'}</span>
-      <h3>{rule.title}</h3>{rule.humanSchedule && <p>{rule.humanSchedule}</p>}<p>{rule.nextAt ? `Próxima vez: ${new Date(rule.nextAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })}` : rule.active ? 'Te avisaré cuando haya novedades.' : 'En pausa hasta que tú quieras.'}</p>
+    const run = topic ? recent.find(item => item.ruleId === rule.id) : undefined
+    return <article className={s.card} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : rule.nextAt === null ? 'Rutina' : 'Rutina · ' + displayTime(rule.nextAt)}</span>
+      <h3><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button></h3>
+      <p>{rule.humanSchedule ?? description(rule)}</p>
       {rule.lastNotice && <p role="status">{rule.lastNotice}</p>}
+      {rule.trigger.kind === 'monitor' && <TopicObservation observations={rule.observations} html={rule.trigger.format === 'html'} />}
+      {run && <p>{run.notice ?? copy.routineRun[run.state]} · <time dateTime={new Date(run.at).toISOString()}>{displayTime(run.at)}</time></p>}
       <div className={s.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
         <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>
     </article>
   }
   return <section className={s.day} aria-labelledby="day-title"><header><h2 id="day-title">{copy.day}</h2>
     <div className={s.filters} aria-label="Filtrar tu día">{copy.filters.map(item => <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>)}</div></header>
-    <div className={s.desktop}>{empty ? <p className={s.empty}>{copy.emptyDay}</p> : <div className={s.cards}>
+    <div className={s.desktop}>{empty ? <p className={s.empty}>{emptyText}</p> : <div className={s.cards}>
       {showMissions && current.map(mission => {
         const waiting = mission.decisions.some(decision => !decision.choice) || !!mission.block
         const nodes = activeNodes(mission)
@@ -46,7 +56,7 @@ export function DaySection({ missions, rules, open, toggle, busy }: {
       <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>{mission.decisions.some(decision => !decision.choice) || mission.block ? copy.approval : copy.working} ↗</small></button>)}</section>
       {!!watches.length && <><h2>Tus temas</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true))}</div></>}
       {!!routines.length && <section className={s.mobileRoutines}><h2>{copy.routines}</h2>{routines.map(rule => <div className={s.mobileRoutine} key={rule.id}>
-        <span>{rule.title}<small>{rule.active ? rule.humanSchedule ?? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}</section>}
+        <span><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button><small>{rule.active ? rule.humanSchedule ?? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}</section>}
     </div>
   </section>
 }

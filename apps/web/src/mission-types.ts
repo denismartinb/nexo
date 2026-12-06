@@ -5,9 +5,12 @@ export type StepState = keyof typeof stepLabels
 export type Item = { id: string; goal: string; state: MissionState; pending: number; blocked?: boolean; createdAt?: number }
 export type ModelChoice = { id: string; label: string; provider: 'claude' | 'vertex'; available: boolean; reason?: string }
 export type ModelCatalog = { default: string; models: ModelChoice[] }
+export type DesignRevision = { version: number; at: number; title: string; subtitle: string; action: string; background: string; titleSize: number }
 export type Node = { id: string; title: string; instruction: string; tool?: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
 export type Mission = Omit<Item, 'pending' | 'blocked'> & {
+  runner?: true; readOnly?: true
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
+  design?: true; designVersion?: DesignRevision
   projectPreview?: { digest: string; sha256: string }
   activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
   retrying?: { attempt: number; at: number; message: string }; result?: string

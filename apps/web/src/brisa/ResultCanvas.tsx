@@ -8,6 +8,7 @@ const WebPreview = lazy(() => import('../web-preview-view').then(module => ({ de
 const Project = lazy(() => import('../live-project').then(module => ({ default: module.LiveProject })))
 const Browser = lazy(() => import('../live-browser').then(module => ({ default: module.LiveBrowser })))
 const Versions = lazy(() => import('../live-canvas').then(module => ({ default: module.LiveCanvas })))
+const Design = lazy(() => import('../ui/DesignEditor').then(module => ({ default: module.DesignEditor })))
 
 export function ResultCanvas({ mission, kind }: { mission: Mission; kind: ResultKind }) {
   const text = resultText(mission)
@@ -22,6 +23,7 @@ export function ResultCanvas({ mission, kind }: { mission: Mission; kind: Result
   const html = resultHtml(mission)
   return <Suspense fallback={<p role="status">Abriendo el lienzo…</p>}>
     {kind === 'browser' ? <Browser id={mission.id} post={post} active={mission.state === 'running' || mission.state === 'waiting'} />
+      : kind === 'design' ? <Design mission={mission} />
       : kind === 'web' && mission.projectBuild ? <Project id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />
         : kind === 'web' && html ? <div className="stack"><WebPreview html={html} src={`/v1/missions/${mission.id}/preview`} /><Versions id={mission.id} request={request} post={post} completed={mission.state === 'completed'} /></div>
           : <div className="stack"><div className="inline">{full ? <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>

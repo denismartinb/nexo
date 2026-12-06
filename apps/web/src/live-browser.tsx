@@ -9,6 +9,7 @@ type FullFrame = Omit<Frame, 'fields' | 'forms' | 'approval'> & {
   frameSequence: number; width: number; height: number; reason?: string
   approval?: { id: string; target: string; label: string; fields: { name: string; value: string }[] }
 }
+import { useBrowserFrame } from './brisa/use-browser-frame'
 
 type Post = <T>(path: string, data: unknown) => Promise<T>
 
@@ -111,25 +112,19 @@ function FullControls({ id, frame, active, post, update }: {
 }
 
 export function LiveBrowser({ id, post, active }: { id: string; active: boolean; post: Post }) {
-  const [frame, setFrame] = useState<Frame | FullFrame>()
+  const streamed = useBrowserFrame(id) as Frame | FullFrame | undefined
+  const [acted, setActed] = useState<{ id: string; frame: Frame | FullFrame }>()
+  const notOlder = (next: Frame | FullFrame, previous?: Frame | FullFrame) => !previous || next.revision > previous.revision ||
+    next.revision === previous.revision && ('frameSequence' in next ? next.frameSequence : 0) >= ('frameSequence' in previous ? previous.frameSequence : 0)
+  const frame = acted?.id === id && notOlder(acted.frame, streamed) ? acted.frame : streamed
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   function update(next: Frame | FullFrame) {
-    setFrame(old => !old || next.revision > old.revision || next.revision === old.revision &&
-      (!('frameSequence' in old) || 'frameSequence' in next && next.frameSequence >= old.frameSequence) ? next : old)
+    setActed(old => !old || old.id !== id || notOlder(next, old.frame) ? { id, frame: next } : old)
   }
-  useEffect(() => {
-    const stream = new EventSource('/v1/browser/' + id + '/frames')
-    stream.addEventListener('frame', event => {
-      const next: Frame | FullFrame = JSON.parse(event.data)
-      update(next)
-      if (next.phase === 'finished') stream.close()
-    })
-    return () => stream.close()
-  }, [id])
   async function act(kind: string, params = {}) {
     if (!active || !frame) return
     setBusy(true); setError('')

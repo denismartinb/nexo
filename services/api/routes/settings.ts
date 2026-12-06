@@ -2,11 +2,16 @@ import type { Express } from 'express'
 import { z } from 'zod'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
-import { onboardingInput, settingsInput } from '../user-settings.ts'
+import { accountInput, onboardingInput, settingsInput } from '../user-settings.ts'
 
 export function registerSettings(app: Express, { config, settings, accounts, usage, store, automations }: ApiContext) {
   app.get('/v1/me/settings', async (_req, res) => res.json(await settings.read()))
   app.patch('/v1/me/settings', async (req, res) => res.json(await settings.save(settingsInput.parse(req.body))))
+  app.get('/v1/me/preferences', async (_req, res) => res.json(await settings.readAccount()))
+  app.patch('/v1/me/preferences', async (req, res) => res.json(await settings.saveAccount(accountInput.parse(req.body))))
+  app.get('/v1/me/budget', async (_req, res) => res.json({
+    monthlyFallbackCents: Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS),
+  }))
   app.get('/v1/me', async (_req, res) => res.json(await settings.profile()))
   app.post('/v1/me/onboarding', async (req, res) => res.json(await settings.finishOnboarding(onboardingInput.parse(req.body))))
   if (!config.identityMode) return

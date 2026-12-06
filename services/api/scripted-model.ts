@@ -16,6 +16,10 @@ export class ScriptedModel extends PromptModel {
         ? { kind: 'request_user', reason: 'Necesito que inicies sesión en el sitio de prueba.' }
         : { kind: 'close', summary: 'Lectura de navegador: ' + String(input?.observation?.title || 'página de prueba') + '.' })
     }
+    if (json && instruction.startsWith('Devuelve solo el JSON de un cartel')) {
+      return JSON.stringify({ title: 'Inauguración', subtitle: 'Celebra con nosotros', action: 'Te esperamos',
+        background: '#fff0dc', titleSize: 32, ...input.previous, ...(input.request.includes('rojo') ? { background: '#bb0000' } : {}) })
+    }
     if (json && instruction.startsWith('Diseña entre')) {
       const goal = requestedGoal.toLocaleLowerCase('es')
       const schedule = goal.match(/recuérdame cada lunes a las (\d{1,2})(?::(\d{2}))? (.+)/)

@@ -1,0 +1,117 @@
+import { expect, test, type Locator } from '@playwright/test'
+import { createMission, openMission, waitForState } from './helpers'
+
+test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', async ({ page, request }) => {
+  const started = await request.post('/v1/missions', {
+    data: { goal: 'Diseña un cartel para la inauguración', model: 'scripted', design: true },
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+  })
+  expect(started.status()).toBe(202)
+  const mission = await started.json()
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  const editor = page.getByRole('region', { name: 'Editor de diseño' })
+  await editor.getByRole('button', { name: 'Preparar el cartel' }).click()
+  const versions = editor.getByLabel('Versión')
+  await expect(versions).toHaveValue('1')
+  const title = editor.getByRole('navigation', { name: 'Capas' }).getByRole('button', { name: 'Título', exact: true })
+  await title.click()
+  await expect(title).toHaveAttribute('aria-pressed', 'true')
+  await editor.getByRole('button', { name: 'Aumentar tamaño del título' }).click()
+  await expect(versions).toHaveValue('2')
+  await editor.getByLabel('Color de fondo').fill('#223344')
+  await expect(versions).toHaveValue('3')
+  await page.getByRole('button', { name: 'Cerrar lienzo' }).click()
+  const composer = page.getByRole('form', { name: 'Responder a Nexo' })
+  await composer.getByRole('textbox').fill('Cambia el fondo a rojo')
+  await composer.getByRole('button', { name: 'Pedir' }).click()
+  await expect(article.getByText('He guardado la versión 4 del cartel.')).toBeVisible()
+  await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  await expect(versions).toHaveValue('4')
+  await expect(editor.getByLabel('Color de fondo')).toHaveValue('#bb0000')
+  await versions.selectOption('3')
+  await expect(editor.getByLabel('Color de fondo')).toHaveValue('#223344')
+  for (const format of ['PNG', 'PDF']) {
+    const [download] = await Promise.all([page.waitForEvent('download'), editor.getByRole('button', { name: 'Exportar ' + format }).click()])
+    expect(download.suggestedFilename()).toBe('cartel-v3.' + format.toLowerCase())
+    expect(await download.failure()).toBeNull()
+  }
+  const conflict = await request.post('/v1/missions/' + mission.id + '/design', { data: { version: 3, titleSize: 25 } })
+  expect(conflict.status()).toBe(409)
+})
+
+async function geometry(element: Locator, expected: [number, number, number, number], radius?: string) {
+  await expect(element).toBeVisible()
+  await expect.poll(() => element.evaluate((node, target) => {
+    const { x, y, width, height } = node.getBoundingClientRect()
+    return Math.max(...[x, y, width, height].map((value, index) => Math.abs(value - target[index])))
+  }, expected)).toBeLessThanOrEqual(1)
+  if (radius) await expect(element).toHaveCSS('border-radius', radius)
+}
+
+test('geometría Brisa del héroe y compositor, con movimiento reducido', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  await page.clock.setFixedTime(new Date('2026-10-01T10:00:00Z'))
+  await page.goto('/')
+  const mobile = info.project.name === 'mobile'
+  await geometry(page.getByRole('region', { name: 'Tu equipo, en marcha' }), mobile ? [10, 10, 370, 350] : [12, 12, 1416, 520], mobile ? '30px' : '28px')
+  await geometry(page.getByRole('form', { name: 'Nuevo encargo' }), mobile ? [18, 330, 354, 58] : [340, 500, 760, 68])
+})
+
+test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', async ({ page, request }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
+  const mission = await createMission(request, 'Entrega corta para medir el lienzo F4')
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  const mobile = info.project.name === 'mobile'
+  if (!mobile) await geometry(page.locator('header').filter({ has: page.getByRole('heading', { name: mission.goal, exact: true }) }), [12, 12, 1416, 64], '20px')
+  await article.getByRole('button', { name: 'Abrir documento' }).click()
+  const panel = page.getByRole(mobile ? 'dialog' : 'region', { name: mission.goal, exact: true })
+  await geometry(panel, mobile ? [0, 34, 390, 810] : [540, 92, 876, 788], mobile ? undefined : '28px')
+  if (!mobile) await expect(page.getByRole('main').locator(':scope > div').first()).toHaveCSS('width', '500px')
+})
+
+test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', async ({ page, request }) => {
+  const mission = await createMission(request, 'Entrega semanal F4')
+  const rule = { id: 'routine-e2e', title: 'Informe semanal', active: true, nextAt: 1_792_857_600_000,
+    trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara el informe de la semana' } }
+  const watch = { ...rule, id: 'watch-e2e', title: 'Tu web', trigger: { kind: 'monitor' } }
+  const runs = [
+    { id: 'run-routine', ruleId: rule.id, at: rule.nextAt, state: 'fired', missionId: mission.id },
+    { id: 'run-monitor', ruleId: watch.id, at: rule.nextAt, state: 'fired', notice: 'Cambio detectado en la portada' },
+  ]
+  await page.route('**/v1/automations', route => route.fulfill({ json: [rule, watch] }))
+  await page.route('**/v1/agenda', route => route.fulfill({ json: { next: [], recent: runs, pendingEmail: [] } }))
+  await page.goto('/')
+  await expect(page.getByText('Cambio detectado en la portada', { exact: false }).filter({ visible: true })).toBeVisible()
+  await page.getByRole('button', { name: rule.title, exact: true }).click()
+  const history = page.getByRole('region', { name: 'Historial de la rutina' })
+  await expect(history).toBeVisible()
+  await expect(history.getByText('Cambio detectado en la portada')).toHaveCount(0)
+  await history.getByRole('button', { name: 'Abrir en el chat' }).click()
+  await expect(page).toHaveURL(new RegExp('m=' + mission.id))
+})
+
+test('la tarjeta del navegador usa la captura del stream y el lienzo la reutiliza', async ({ page, request }) => {
+  const mission = await createMission(request, 'Revisar la página F4')
+  await waitForState(request, mission.id, 'completed')
+  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
+  const url = 'https://example.org/resultado'
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...detail, browserUrl: url } }))
+  const jpeg = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII='
+  const frame = { revision: 2, phase: 'finished', title: 'Página de prueba', url, jpeg, effect: 'Resultado observado', fields: [], forms: [] }
+  let streams = 0
+  await page.route('**/v1/browser/' + mission.id + '/frames', route => {
+    streams++
+    return route.fulfill({ contentType: 'text/event-stream', body: 'event: frame\ndata: ' + JSON.stringify(frame) + '\n\n' })
+  })
+  await page.goto('/chat?m=' + mission.id)
+  const browser = page.getByRole('region', { name: 'Navegador', exact: true })
+  await expect(browser.getByText(url, { exact: true })).toBeVisible()
+  await expect(browser.getByRole('img', { name: 'Captura del navegador: Página de prueba' })).toBeVisible()
+  await expect(browser.getByText('Resultado observado', { exact: false })).toBeVisible()
+  await browser.getByRole('button', { name: 'Abrir navegador' }).click()
+  await expect(page.getByRole('region', { name: 'Navegador de la misión' }).getByRole('img')).toBeVisible()
+  expect(streams).toBe(1)
+})
