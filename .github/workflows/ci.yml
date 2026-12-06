@@ -16,6 +16,12 @@ env:
   NODE_VERSION: '24'
 
 jobs:
+  api-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash services/api/scripts/docker-smoke.sh
+
   api:
     runs-on: ubuntu-24.04
     defaults:
