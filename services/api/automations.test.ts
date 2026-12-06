@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { test } from 'node:test'
+import { test } from './test-fixture.ts'
 import { type Occurrence, type Rule, exposedRule } from './automation-types.ts'
 import { Automations, type AutomationStore, type TriggerJob } from './automations.ts'
 import type { Mission } from './mission.ts'

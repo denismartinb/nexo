@@ -9,6 +9,7 @@ import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
+import { requireUserId } from './user-context.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
@@ -121,7 +122,8 @@ export class Engine {
   }
 
   async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
-    const id = hash(key)
+    const userId = requireUserId()
+    const id = hash(JSON.stringify([userId, key]))
     const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
       ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : []), ...(input.project ? [{ project: input.project }] : [])]))
     let recipe: Node[] | undefined
@@ -136,7 +138,7 @@ export class Engine {
       }
       const now = this.clock()
       const m: Mission = {
-        id, goal: input.goal, requestHash: signature, ...(input.recipe ? { recipe: input.recipe } : {}),
+        id, userId, goal: input.goal, requestHash: signature, ...(input.recipe ? { recipe: input.recipe } : {}),
         ...(input.model ? { model: input.model } : {}),
         ...(input.execution ? { execution: input.execution } : {}),
         ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),

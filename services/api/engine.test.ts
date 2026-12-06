@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
 import { checkedPlan, OutputLimit, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'

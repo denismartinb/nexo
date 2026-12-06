@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from './test-fixture.ts'
 import { operate, type BrowserView } from './browser.ts'
 import { generateCanvas } from './canvas.ts'
 import { conversationOutput, Threads } from './conversation.ts'

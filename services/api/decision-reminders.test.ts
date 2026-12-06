@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
 import { MemoryStore } from './store.ts'
 import type { Model } from './model.ts'
