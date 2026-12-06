@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { post, request, sessionUserKey } from '../client'
 import { LiveClaude, type ClaudeStatus } from '../live-claude'
+import { ConnectionsPanel } from './ConnectionsPanel'
 import type { useThemeSettings } from './use-theme-settings'
 import { useId } from 'react'
 
@@ -25,7 +26,7 @@ export function Settings({ ownerAccess, quality, onQuality, provider, onProvider
       {provider === 'project' && <label className="field">Calidad<select value={quality} onChange={event => onQuality(event.target.value)}><option value="fast">Rápida</option><option value="balanced">Equilibrada</option><option value="maximum">Máxima</option></select></label>}
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section>
     <section className="stack"><h3>Conexiones</h3>{ownerAccess === false ? <p>Vuelve a entrar con tu identidad para gestionar la conexión.</p> :
-      claude.data ? <LiveClaude status={claude.data} setStatus={status => { cache.setQueryData(key, status); void cache.invalidateQueries({ queryKey: ['brisa', sessionUserKey(), 'models'] }) }} post={post} />
-        : claude.error ? <div role="alert"><p>No he podido leer la conexión.</p><button className="button" onClick={() => void claude.refetch()}>Reintentar</button></div> : <p role="status">Leyendo tu conexión…</p>}</section>
+      <><ConnectionsPanel ownerAccess={ownerAccess} />{claude.data ? <LiveClaude status={claude.data} setStatus={status => { cache.setQueryData(key, status); void cache.invalidateQueries({ queryKey: ['brisa', sessionUserKey(), 'models'] }) }} post={post} />
+        : claude.error ? <div role="alert"><p>No he podido leer la conexión.</p><button className="button" onClick={() => void claude.refetch()}>Reintentar</button></div> : <p role="status">Leyendo tu conexión…</p>}</>}</section>
   </div>
 }

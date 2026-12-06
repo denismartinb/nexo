@@ -9,7 +9,10 @@ import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
 import type { Config } from './config.ts'
 import { Threads } from './conversation.ts'
-import { ProjectEmail } from './email.ts'
+import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
+import { ConnectorService } from './connectors/connector-service.ts'
+import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
+import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { MissionTasks } from './mission-tasks.ts'
@@ -125,12 +128,35 @@ export function createServices(config: Config) {
     async publish(job: TriggerJob) { await localAutomationProcess?.(job) },
   }
 
+  const connectors = new ConnectorService({
+    connections: memoryMode ? new MemoryConnectionStore() : new FirestoreConnectionStore(project, config.env),
+    tokens: memoryMode ? new MemoryTokenStore() : new SecretManagerTokenStore(project),
+    allowDoubles: memoryMode,
+    oauth: {
+      ...(config.env.NEXO_GOOGLE_OAUTH_CLIENT_ID && config.env.NEXO_GOOGLE_OAUTH_CLIENT_SECRET ? {
+        google: {
+          clientId: config.env.NEXO_GOOGLE_OAUTH_CLIENT_ID,
+          clientSecret: config.env.NEXO_GOOGLE_OAUTH_CLIENT_SECRET,
+          ...(config.env.NEXO_GOOGLE_OAUTH_REDIRECT_URI ? { redirectUri: config.env.NEXO_GOOGLE_OAUTH_REDIRECT_URI } : {}),
+        },
+      } : {}),
+      ...(config.env.NEXO_SLACK_OAUTH_CLIENT_ID && config.env.NEXO_SLACK_OAUTH_CLIENT_SECRET ? {
+        slack: {
+          clientId: config.env.NEXO_SLACK_OAUTH_CLIENT_ID,
+          clientSecret: config.env.NEXO_SLACK_OAUTH_CLIENT_SECRET,
+          ...(config.env.NEXO_SLACK_OAUTH_REDIRECT_URI ? { redirectUri: config.env.NEXO_SLACK_OAUTH_REDIRECT_URI } : {}),
+        },
+      } : {}),
+      ...(config.env.NEXO_CONNECTOR_STATE_SECRET ? { stateSecret: config.env.NEXO_CONNECTOR_STATE_SECRET } : {}),
+    },
+  })
+
   const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
     const model = input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
     const mission = await engine.create(key, { ...input, model })
     await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ProjectEmail(config.env.NEXO_EMAIL_SECRET))
+  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors))
 
   if (memoryMode) {
     localAutomationProcess = job => automations.process(job)
@@ -182,6 +208,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

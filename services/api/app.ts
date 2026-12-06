@@ -14,6 +14,7 @@ import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
+import { registerConnections } from './routes/connections.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
@@ -50,7 +51,7 @@ export function createApp(config: Config = loadConfig()) {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
-    if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
+    if (['POST', 'PATCH', 'DELETE'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
   }, express.json({ limit: '16kb' }))
 
@@ -61,6 +62,7 @@ export function createApp(config: Config = loadConfig()) {
   registerAutomations(app, context)
   registerCanvas(app, context)
   registerBrowser(app, context)
+  registerConnections(app, context)
   registerAuth(app, context)
   registerInternal(app, context)
 

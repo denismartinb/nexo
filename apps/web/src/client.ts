@@ -29,3 +29,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export function post<T>(path: string, data: unknown, extra?: Record<string, string>) {
   return request<T>(path, { method: 'POST', body: JSON.stringify(data), headers: { 'Content-Type': 'application/json', ...extra } })
 }
+
+export function del<T>(path: string) {
+  return request<T>(path, { method: 'DELETE' })
+}
