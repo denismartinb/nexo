@@ -1,6 +1,6 @@
 variable "nexo_provision_firebase_hosting" {
   type    = bool
-  default = false
+  default = true
 }
 
 variable "nexo_public_project" {
@@ -57,7 +57,7 @@ resource "google_firebase_hosting_site" "nexo" {
 }
 
 resource "google_project_iam_custom_role" "firebase_publisher" {
-  count       = var.nexo_enable_public_release ? 1 : 0
+  count       = var.nexo_provision_firebase_hosting ? 1 : 0
   project     = local.project
   role_id     = "nexoFirebasePublisher"
   title       = "Publicador de Firebase Hosting de Nexo"
@@ -65,7 +65,7 @@ resource "google_project_iam_custom_role" "firebase_publisher" {
 }
 
 resource "google_project_iam_member" "firebase_publisher" {
-  count   = var.nexo_enable_public_release ? 1 : 0
+  count   = var.nexo_provision_firebase_hosting ? 1 : 0
   project = local.project
   role    = google_project_iam_custom_role.firebase_publisher[0].name
   member  = google_service_account.nexo["api"].member
