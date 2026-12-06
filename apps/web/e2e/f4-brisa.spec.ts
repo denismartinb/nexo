@@ -40,6 +40,11 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   await composer.getByRole('textbox').fill('Cambia el fondo a rojo')
   await composer.getByRole('button', { name: 'Pedir' }).click()
   await expect(article.getByText('He guardado la versión 4 del cartel.')).toBeVisible()
+  if (test.info().project.name === 'desktop') {
+    const thumbnail = article.getByRole('img', { name: /Inauguración/ })
+    await expect(thumbnail).toHaveCSS('width', '64px')
+    await expect(thumbnail).toHaveCSS('height', '80px')
+  }
   await article.getByRole('button', { name: 'Abrir diseño' }).click()
   await editor.getByLabel('Más opciones del cartel').click()
   await expect(versions).toHaveValue('4')

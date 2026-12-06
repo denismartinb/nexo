@@ -84,7 +84,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
-          <small className={s.designHint}>Toca para abrir el diseño</small></span><b>{copy.openCanvas} ↗</b></div>
+          <small className={s.designHint}>Toca para abrir el diseño</small></span><b>Abrir diseño</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
