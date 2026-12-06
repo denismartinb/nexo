@@ -92,9 +92,9 @@ metadata:
 spec:
   type: LoadBalancer
   externalTrafficPolicy: Local
-  loadBalancerIP: NEXO_AGENTE_BROWSER_LEGACY_IP_TO_SET
+  loadBalancerIP: 10.20.0.210
   loadBalancerSourceRanges:
-    - NEXO_AGENTE_EGRESS_CIDR_TO_SET
+    - 10.23.0.0/24
   selector:
     app.kubernetes.io/name: nexo-agente-browser-legacy
   ports:

@@ -55,7 +55,7 @@ spec:
   ingress:
     - from:
         - ipBlock:
-            cidr: NEXO_AGENTE_EGRESS_CIDR_TO_SET
+            cidr: 10.23.0.0/24
       ports:
         - { port: 8443, protocol: TCP }
   egress:
@@ -83,7 +83,9 @@ spec:
         - { port: 443, protocol: TCP }
     - to:
         - ipBlock:
-            cidr: CONTROL_PLANE_CIDR_TO_SET
+            cidr: 10.22.0.1/32
+        - ipBlock:
+            cidr: 10.20.0.2/32
       ports:
         - { port: 443, protocol: TCP }
 ---
@@ -100,7 +102,7 @@ spec:
   ingress:
     - from:
         - ipBlock:
-            cidr: NEXO_AGENTE_EGRESS_CIDR_TO_SET
+            cidr: 10.23.0.0/24
       ports:
         - { port: 8443, protocol: TCP }
   egress:

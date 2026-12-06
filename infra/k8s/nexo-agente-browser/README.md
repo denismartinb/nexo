@@ -5,8 +5,10 @@ Esta instalación es nueva y opcional. No reutiliza ni reemplaza el Deployment
 
 Revisar primero [el runbook de despliegue](../../../docs/F2-despliegue.md#navegador-kms-bucket-sts-y-red)
 para las variables, permisos y pasos reservados al titular. Los manifiestos
-no están listos para aplicar directamente: requieren un digest publicado,
-dos IP privadas, CIDR dedicados y los Secrets y ConfigMaps indicados.
+no están listos para aplicar directamente: las IP privadas y el CIDR de
+Direct VPC ya están fijados, pero falta el digest publicado y completar
+los Secrets y ConfigMaps indicados. `ca.pem` es la CA pública de ambos
+endpoints browser; no contiene claves privadas.
 
 - `broker.yaml`: namespace, ServiceAccounts e ILB full para los Jobs F2 con perfiles.
 - `owner-rbac.yaml`: bloque del titular junto al RBAC de workspace de F5.
