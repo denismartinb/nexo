@@ -3,7 +3,7 @@ import test from 'node:test'
 import { ProjectWorkspace } from './project.ts'
 import { workspaceFiles, workspaceJob } from './workspace.ts'
 import { OutputLimit, type Mission } from './mission.ts'
-import type { Model } from './model.ts'
+import type { Model, RepairStrategy } from './model.ts'
 
 const files = { 'src/App.jsx': 'export default () => <h1>Hola</h1>', 'test/app.test.js': 'import "node:test"' }
 const entries = Object.keys(files).map(path => ({ path, purpose: path }))
@@ -11,7 +11,7 @@ const model: Model = {
   plan: async () => [], run: async () => '', expand: async () => ({}), reply: async () => '', verify: async () => ({ ok: true }),
   projectManifest: async () => entries,
   projectFile: async ({ file }) => ({ done: true, code: files[file.path as keyof typeof files] }),
-  projectRepair: async () => ['src/App.jsx'],
+  projectRepair: async () => ({ cause: 'source', instruction: 'Corregir la vista', paths: ['src/App.jsx'] }),
 }
 const mission: Mission = {
   id: 'a'.repeat(64), goal: 'Crea una web', requestHash: 'demo', project: 'web', state: 'running', createdAt: 1, nextRunAt: 1,
@@ -87,6 +87,62 @@ test('genera archivos en paralelo, continúa tras el límite y cambia solo el ar
   const before = calls.length
   await project.build(working, modelWithRepair, [], () => {})
   assert.deepEqual(calls.slice(before), ['src/App.jsx'])
+  assert.equal(working.projectRepair, undefined)
+})
+
+test('validarEmail conserva las aserciones y escala del parche a la reescritura y a la replanificación', async () => {
+  const working = structuredClone(mission)
+  const objects = new Map<string, string>()
+  const logic = 'src/logic.js'
+  const suite = 'test/app.test.js'
+  const original = 'export const validarEmail = email => email.endsWith(".es")'
+  const tests = `import test from 'node:test'
+import { strictEqual as comprobar } from 'node:assert/strict'
+import { validarEmail } from '../src/logic.js'
+test('validarEmail debe retornar true para emails válidos', () => {
+  comprobar(validarEmail('cliente@example.com'), true)
+  comprobar(validarEmail('sin-arroba'), false)
+})`
+  const output = 'TAP version 13\nnot ok 1 - validarEmail debe retornar true para emails válidos\n  Expected: true\n  Actual: false\n'
+  const strategies: RepairStrategy[] = []
+  let jobs = 0
+  const project = new ProjectWorkspace({ available: true, run: async submitted => {
+    jobs++
+    assert.equal(submitted[suite], tests)
+    const { validarEmail } = await import('data:text/javascript,' + encodeURIComponent(submitted[logic]))
+    return validarEmail('cliente@example.com') && !validarEmail('sin-arroba')
+      ? { ok: true, html: '<html>Cafetería</html>', logs: '# pass 1' }
+      : { ok: false, logs: output }
+  } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  const repairModel: Model = {
+    ...model,
+    projectManifest: async () => [...entries, { path: logic, purpose: 'Validación de reservas' }],
+    projectRepair: async request => {
+      assert.equal(request.diagnostic, output)
+      assert.equal(request.files[suite], tests)
+      assert.equal(request.files[logic], original)
+      strategies.push(request.strategy)
+      return request.strategy === 'rewrite'
+        ? { cause: 'expectation', instruction: 'Contrastar la expectativa con el objetivo', paths: [suite] }
+        : { cause: 'source', instruction: 'Aceptar dominios válidos sin restringir el TLD', paths: [logic] }
+    },
+    projectFile: async ({ file, repair }) => ({
+      done: true,
+      code: file.path === suite ? repair ? tests.replace("  comprobar(validarEmail('sin-arroba'), false)", '') : tests :
+        file.path === logic ? repair?.strategy === 'replan' ? 'export const validarEmail = email => /^[^@ ]+@[^@ ]+[.][^@ ]+$/.test(email)' :
+          original : files['src/App.jsx'],
+    }),
+  }
+  const build = () => project.build(working, repairModel, [], () => {})
+  await assert.rejects(build(), /validarEmail/)
+  working.projectRepairState!.attempts = 1
+  await assert.rejects(build(), /repitió una versión/)
+  working.projectRepairState!.attempts = 2
+  await assert.rejects(build(), /reducía o deshabilitaba/)
+  working.projectRepairState!.attempts = 4
+  await build()
+  assert.deepEqual(strategies, ['patch', 'rewrite', 'replan'])
+  assert.equal(jobs, 2)
   assert.equal(working.projectRepair, undefined)
 })
 

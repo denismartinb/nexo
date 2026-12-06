@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { htmlDigest } from './canvas.ts'
 import { OutputLimit, Problem, type Mission } from './mission.ts'
-import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest, type ProjectSplitRequest } from './model.ts'
+import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest, type ProjectRepairRequest, type ProjectSplitRequest } from './model.ts'
+import { testShape } from './project-test-shape.ts'
 import type { GcsSiteObjects } from './site-release.ts'
 import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
 
@@ -21,7 +22,17 @@ const draft = z.object({ manifest, files: z.record(workspacePath, z.string().min
 const chunk = z.object({ code: z.string(), done: z.boolean() })
 const maxFileBytes = 6500
 export class ProjectProblem extends Problem {}
+export class ProjectRepairPending extends ProjectProblem {
+  constructor(message: string) { super(422, message) }
+}
 class SplitFile extends Error {}
+const testPath = 'test/app.test.js'
+const diagnosis = z.object({
+  cause: z.enum(['source', 'expectation', 'integration']),
+  instruction: z.string().trim().min(1).max(1500),
+  paths: z.array(workspacePath).min(1).max(12),
+}).strict()
+const treeHash = (files: Record<string, string>) => htmlDigest(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))))
 
 function unfence(code: string) {
   const blocks = [...code.matchAll(/^[ \t]*\x60{3,}(?:jsx?|javascript|css)?[ \t]*\r?\n([\s\S]*?)^[ \t]*\x60{3,}[ \t]*\r?$/gim)]
@@ -123,11 +134,28 @@ export class ProjectWorkspace {
     progress(previous ? 'Localizando los archivos que hay que corregir.\n' : 'Preparando el manifiesto de archivos.\n')
     let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(mission.goal, design, signal))
     const diagnostic = mission.projectRepair
+    const state = mission.projectRepairState
+    let repair: ProjectFileRequest['repair']
     let pending = previous?.pending ? entries.filter(file => previous.pending!.includes(file.path)) : entries
-    if (previous && diagnostic && !previous.pending) {
-      const targets = z.array(workspacePath).min(1).max(entries.length).parse(await model.projectRepair!(entries, diagnostic, signal))
-      if (targets.some(path => !Object.hasOwn(previous.files, path))) throw new ModelFormatError('La corrección indica un archivo fuera del manifiesto.')
-      pending = entries.filter(file => targets.includes(file.path))
+    if (previous && diagnostic) {
+      const attempts = state?.attempts ?? 0
+      const request: ProjectRepairRequest = {
+        goal: mission.goal, design, manifest: entries, files: previous.files, diagnostic, failure: state?.failure ?? 'build',
+        strategy: attempts >= 4 || state?.repeated && state.lastStrategy === 'rewrite' ? 'replan' :
+          attempts === 3 || state?.repeated ? 'rewrite' : 'patch',
+        repeated: state?.repeated ?? false,
+      }
+      if (state) {
+        state.lastStrategy = request.strategy
+        state.repeated = false
+      }
+      progress('Estrategia de reparación: ' + ({ patch: 'cambio puntual', rewrite: 'reescritura del módulo', replan: 'replanificación de la parte afectada' })[request.strategy] + '.\n')
+      const plan = diagnosis.parse(await model.projectRepair!(request, signal))
+      if (plan.paths.some(path => !Object.hasOwn(previous.files, path) || path === testPath && plan.cause !== 'expectation')) {
+        throw new ModelFormatError('La corrección indica un archivo no autorizado por el diagnóstico.')
+      }
+      repair = { ...request, instruction: plan.instruction }
+      pending = entries.filter(file => plan.paths.includes(file.path))
     }
     const files = { ...previous?.files }
     try {
@@ -135,7 +163,7 @@ export class ProjectWorkspace {
         const group = pending.slice(0, 3)
         const batch = await Promise.allSettled(group.map(file => writeFile(model.projectFile!.bind(model), {
           goal: mission.goal, manifest: entries, design, file,
-          ...(diagnostic ? { diagnostic, previous: previous?.files[file.path] } : {}),
+          ...(repair ? { repair, diagnostic, previous: previous?.files[file.path] } : {}),
         }, signal)))
         for (const [index, item] of batch.entries()) {
           if (item.status !== 'fulfilled') continue
@@ -149,7 +177,7 @@ export class ProjectWorkspace {
           if (!(item.reason instanceof SplitFile)) throw item.reason
           const file = group[index]
           const slots = Math.min(2, 12 - entries.length)
-          if (!model.projectSplit || !slots) throw new ProjectProblem(422, 'No se pudo dividir el archivo ' + file.path + ' dentro del límite del workspace.')
+          if (!model.projectSplit || !slots || file.path === testPath) throw new ProjectProblem(422, 'No se pudo dividir el archivo ' + file.path + ' dentro del límite del workspace.')
           progress('Dividiendo el archivo ' + file.path + ' en módulos más pequeños.\n')
           const pieces = await splitFile(model.projectSplit.bind(model), { manifest: entries, file, slots }, signal)
           entries = manifest.parse(entries.flatMap(old => old.path === file.path ? pieces : [old]))
@@ -157,12 +185,27 @@ export class ProjectWorkspace {
         }
       }
     } catch (error) {
-      mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files, pending: pending.map(file => file.path) })))
+      if (!repair) mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files, pending: pending.map(file => file.path) })))
       throw error
     }
     const validated = workspaceFiles.parse(files)
+    if (repair && previous) {
+      const before = previous.files[testPath]
+      const after = validated[testPath]
+      if (after !== before) {
+        const baseline = testShape(before)
+        const revised = testShape(after)
+        if (!revised.checks || !revised.cases || revised.checks < baseline.checks || revised.cases < baseline.cases || revised.disabled > baseline.disabled) {
+          throw new ProjectRepairPending('Se rechazó una reparación que reducía o deshabilitaba pruebas o aserciones.')
+        }
+      }
+      const digest = treeHash(validated)
+      if (digest === treeHash(previous.files) || state?.hashes.includes(digest)) {
+        if (state) state.repeated = true
+        throw new ProjectRepairPending('La reparación repitió una versión del código; se probará otro enfoque.')
+      }
+    }
     mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files: validated })))
-    delete mission.projectRepair
     return validated
   }
   async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
@@ -176,12 +219,17 @@ export class ProjectWorkspace {
     })
     if (!result.ok) {
       const message = 'Compilación o pruebas no válidas: ' + result.logs.replace(/[\x00-\x1f\x7f]+/g, ' ').slice(0, 800)
-      mission.projectRepair = message
-      throw new ProjectProblem(422, message)
+      mission.projectRepair = result.logs
+      const state = mission.projectRepairState
+      mission.projectRepairState = { attempts: state?.attempts ?? 0, startedAt: state?.startedAt ?? Date.now(),
+        hashes: [...new Set([...(state?.hashes ?? []), treeHash(files)])], repeated: false, failure: 'build',
+        ...(state?.lastStrategy ? { lastStrategy: state.lastStrategy } : {}) }
+      throw new ProjectRepairPending(message)
     }
     const document = JSON.stringify({ files, html: result.html, logs: result.logs })
     const digest = await this.save(mission.id, document)
     mission.projectBuild = { digest, at: Date.now() }
+    delete mission.projectRepair
     return 'Compilación de React correcta en gVisor. Pruebas unitarias aprobadas. Workspace privado: ' + digest.slice(0, 12) + '.'
   }
   private async save(id: string, document: string) {

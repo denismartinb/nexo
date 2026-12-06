@@ -21,6 +21,8 @@ const revision = z.object({
 })
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
+const projectRepairAttempts = 18
+const projectRepairTime = 35 * 60_000
 const leaseDuration = 90_000
 function halt(m: Mission, block: Block) {
   if (m.block) return
@@ -164,6 +166,30 @@ export class Engine {
         halt(m, { kind: status === 429 ? 'quota' : 'access', message: reason, ...stepId })
         return
       }
+      const previewFailure = node?.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build
+      if (previewFailure || node?.tool === 'workspace' && m.projectRepair) {
+        const repair = m.projectRepairState ??= { attempts: 0, startedAt: this.clock(), hashes: [], repeated: false, failure: 'build' }
+        const expired = this.clock() - repair.startedAt >= projectRepairTime
+        if (expired || repair.attempts >= projectRepairAttempts) {
+          const budget = expired ? '35 minutos de reparación' : projectRepairAttempts + ' intentos automáticos de reparación'
+          halt(m, { kind: 'recovery', message: 'Se agotó el presupuesto de ' + budget + ' sin superar la validación. Último fallo: ' + reason, ...stepId })
+          return
+        }
+        const attempt = ++repair.attempts
+        defer = Math.max(defer, Math.min(15_000, 3_000 * attempt))
+        m.retrying = { attempt, at: this.clock() + defer, message: reason, ...stepId }
+        if (step) step.retries = (step.retries ?? 0) + 1
+        if (previewFailure) {
+          m.projectRepair = reason
+          repair.failure = 'preview'
+          m.steps.build = { state: 'queued', error: reason }
+          delete m.projectBuild
+          delete m.projectPreview
+          this.publish(m, latest(m)!.nodes, 'Corregir React tras la prueba del navegador: ' + reason)
+        }
+        event(m, 'step.retrying', node!.id)
+        return
+      }
       const count = m.recoveries ?? 0
       if (count >= recoveryBudget) {
         halt(m, { kind: 'recovery', message: reason + ' Se agotó el presupuesto de recuperación. Reanuda o cancela la misión.', ...stepId })
@@ -174,13 +200,7 @@ export class Engine {
       m.retrying = { attempt: count + 1, at: this.clock() + defer, message: reason, ...stepId }
       if (step && node) {
         step.retries = (step.retries ?? 0) + 1
-        if (node.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build) {
-          m.projectRepair = reason
-          m.steps.build = { state: 'queued', error: reason, retries: step.retries }
-          delete m.projectBuild
-          delete m.projectPreview
-          this.publish(m, latest(m)!.nodes, 'Corregir React tras la prueba del navegador: ' + reason)
-        } else if (step.retries === 2 && !['browser', 'authorize', 'project-preview', 'project-release'].includes(node.tool)) {
+        if (step.retries === 2 && !['browser', 'authorize', 'project-preview', 'project-release'].includes(node.tool)) {
           const revised = latest(m)!.nodes.map(item => item.id === node.id ? {
             ...item, instruction: item.instruction.slice(0, 460) +
               ' Enfoque alternativo: resuelve primero el núcleo con los datos disponibles y entrega una síntesis breve. Explicita las limitaciones.',
@@ -261,6 +281,9 @@ export class Engine {
                       : await model.run(m.goal, safeNode, inputs, progress(node.id))
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
+            if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
+              delete m.projectRepairState
+            }
           }
           event(m, 'step.completed', node.id)
         } catch (error) {
@@ -364,6 +387,11 @@ export class Engine {
       }
       m.attempts = 0
       m.recoveries = 0
+      if (m.projectRepairState) {
+        m.projectRepairState.attempts = 0
+        m.projectRepairState.startedAt = this.clock()
+        m.projectRepairState.repeated = true
+      }
       delete m.block
       delete m.lease
       delete m.activity
