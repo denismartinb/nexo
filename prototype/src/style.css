@@ -1045,16 +1045,18 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
 .nx-trigger-timeline time, .nx-activity-list time { font: 11px var(--font-mono); color: var(--color-muted); }
 .nx-activity-list { padding: 12px 18px; border: 1px solid var(--color-line); border-radius: 18px; background: white; }
 .nx-activity-icon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; background: var(--color-subtle); }
+.nx-attention-page > .nx-page-header { margin-bottom: 0; }
 .nx-attention-section-title { margin: 22px 0 12px; font: 650 16px var(--font-display); }
 .nx-attention-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.nx-attention-card { grid-template-columns: minmax(0,1fr) auto; align-content: start; }
-.nx-attention-card > .nx-attention-kind, .nx-attention-card > h2, .nx-attention-card > p, .nx-attention-card > .nx-attention-description, .nx-attention-card > .nx-attention-meta { grid-column: 1; }
-.nx-attention-card > .nx-attention-actions { grid-column: 2; grid-row: 1 / span 5; align-self: center; display: flex; flex-wrap: nowrap; justify-self: end; }
-.nx-attention-card > .nx-attention-actions .button { min-width: 130px; }
-.nx-attention-description p { display: -webkit-box; overflow: hidden; margin: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.5; }
+.nx-attention-card { grid-template-columns: minmax(0,1fr); align-content: start; gap: 10px; }
+.nx-attention-card > .nx-attention-kind, .nx-attention-card > h2, .nx-attention-card > p, .nx-attention-card > .nx-attention-description, .nx-attention-card > .nx-attention-meta, .nx-attention-card > .nx-attention-actions { grid-column: 1 / -1; }
+.nx-attention-card > .nx-attention-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 8px; }
+.nx-attention-card > .nx-attention-actions .button { flex: 0 1 180px; min-width: 150px; }
+.nx-attention-card > .nx-attention-description { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; min-width: 0; }
+.nx-attention-description p { display: -webkit-box; overflow: hidden; margin: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; }
 .nx-attention-description p.is-expanded { display: block; overflow: visible; -webkit-line-clamp: unset; }
-.nx-attention-description button { min-height: 30px; padding: 2px 0; border: 0; background: transparent; color: var(--color-ink-2); font-size: 12px; text-decoration: underline; }
-.nx-attention-meta { color: var(--color-muted); font: 11px var(--font-mono); }
+.nx-attention-description button { justify-self: start; min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--color-ink-2); font: inherit; font-size: 13px; text-decoration: underline; }
+.nx-attention-meta { overflow: hidden; color: var(--color-muted); font: 13px var(--font-text); text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 767px) {
   .app-live .content:has(.nx-attention-page) { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
   .app-live-mission .content { padding: 0 0 calc(120px + env(safe-area-inset-bottom)); }
@@ -1074,10 +1076,8 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
   .nx-claude-card > div { grid-template-columns: 1fr auto; }
   .nx-attention-grid { grid-template-columns: 1fr; }
   .nx-attention-card { padding: 12px; }
-  .nx-attention-card { grid-template-columns: 1fr; }
-  .nx-attention-card > .nx-attention-actions { grid-column: 1; grid-row: auto; justify-self: stretch; display: grid; width: 100%; }
-  .nx-attention-card > .nx-attention-actions { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .nx-attention-card > .nx-attention-actions .button { min-width: 0; width: 100%; min-height: 44px; padding-inline: 5px; font-size: 11px; }
+  .nx-attention-card > .nx-attention-actions { justify-self: stretch; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; }
+  .nx-attention-card > .nx-attention-actions .button { min-width: 0; width: 100%; min-height: 44px; padding-inline: 5px; font-size: 13px; }
   .nx-activity-list { padding-inline: 12px; }
   .nx-trigger-timeline time, .nx-activity-list time { font-size: 10px; }
   .nx-setup-banner > .button { width: 100%; }

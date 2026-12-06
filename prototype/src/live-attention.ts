@@ -1,4 +1,5 @@
 type PendingItem = { pending?: number | null }
+export type AttentionCardKind = 'Bloqueo' | 'Decisión' | 'Aprobación'
 
 export function sumAttentionCount(items: readonly PendingItem[], extra = 0) {
   const itemCount = items.reduce((total, item) =>
@@ -6,9 +7,23 @@ export function sumAttentionCount(items: readonly PendingItem[], extra = 0) {
   return itemCount + (Number.isFinite(extra) ? Math.max(0, extra) : 0)
 }
 
-export function attentionCardTitle(stepTitle: string | undefined, question: string | undefined) {
-  const source = stepTitle?.trim() || question?.trim() || 'Decisión pendiente'
-  const cleaned = source.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
-  const sentence = stepTitle?.trim() ? cleaned : cleaned.split(/(?<=[.!?])\s+/u, 1)[0]!
-  return sentence.length > 90 ? `${sentence.slice(0, 89).trimEnd()}…` : sentence
+function cleanText(value: string) {
+  return value.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function firstSentence(value: string) {
+  return value.match(/^.*?[.!?](?=\s|$)/u)?.[0] ?? value
+}
+
+export function attentionCardTitle(kind: AttentionCardKind, ask: string | undefined, stepTitle: string | undefined) {
+  const cleaned = cleanText(ask ?? '')
+  const sentence = firstSentence(cleaned)
+  const source = sentence || `${kind}: ${stepTitle?.trim() || 'Revisar pendiente'}`
+  return source.length > 90 ? `${source.slice(0, 89).trimEnd()}…` : source
+}
+
+export function attentionCardSummary(text: string, fallback: string) {
+  const cleaned = cleanText(text)
+  const sentence = firstSentence(cleaned)
+  return cleaned.slice(sentence.length).trim() || fallback
 }

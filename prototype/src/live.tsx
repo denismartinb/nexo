@@ -11,7 +11,7 @@ import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveProject } from './live-project'
 import { mergeSnapshot } from './live-sync'
-import { attentionCardTitle, sumAttentionCount } from './live-attention'
+import { attentionCardSummary, attentionCardTitle, sumAttentionCount, type AttentionCardKind } from './live-attention'
 import { extractHtmlDocument, removeHtmlDocumentFence } from './web-preview'
 import { HtmlPreview } from './web-preview-view'
 
@@ -175,7 +175,7 @@ function AttentionDescription({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false)
   return <div className="nx-attention-description">
     <p className={expanded ? 'is-expanded' : undefined}>{text}</p>
-    {text.length > 160 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+    {text.length > 120 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
       {expanded ? 'Ver menos' : 'Ver más'}
     </button>}
   </div>
@@ -669,37 +669,48 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
           <time>{new Date(run.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time></article>)}
         {!items.length && !agenda.recent.length && <p className="nx-empty">Todavía no hay actividad.</p>}
       </section></div>}
-    {page === 'atencion' && <div className="nx-attention-page"><LivePageHeader eyebrow="CONTROL HUMANO" title="Necesita tu atención" subtitle="Revisa decisiones, bloqueos y aprobaciones." />
+    {page === 'atencion' && <div className="nx-attention-page"><LivePageHeader eyebrow="CONTROL HUMANO" title="Atención" subtitle="Solo lo que requiere tu criterio o tu permiso." />
       <LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={id => void openMission(id)} resolve={resolveEmail} />
-      <h2 className="nx-attention-section-title">Pendientes · {attentionCount} · bloqueos primero</h2>
       <div className="nx-attention-grid">{pending.flatMap(item => {
         const detail = attentionDetails[item.id]
+        const blockedStepId = detail?.activity?.stepIds.at(-1)
+        const node = detail?.plan.at(-1)?.nodes.find(value => value.id === blockedStepId) ??
+          detail?.plan.at(-1)?.nodes.find(value => detail?.steps[value.id]?.state === 'waiting')
         if (detail?.block) return [<article className="nx-attention-card" key={item.id}>
-          <span className="nx-attention-kind">Bloqueo</span><h2>{missionTitle(item.goal)}</h2><AttentionDescription text={detail.block.message} />
-          <small className="nx-attention-meta">Misión bloqueada · Requiere revisión</small>
-          <div className="nx-attention-actions"><button className="button primary" disabled={busy} onClick={() => void perform(async () => {
+          <span className="nx-attention-kind is-bloqueo">Bloqueo</span>
+          <h2>{attentionCardTitle('Bloqueo', detail.block.message, node?.title)}</h2>
+          <AttentionDescription text={attentionCardSummary(detail.block.message, 'Resuelve el bloqueo para reanudar la misión.')} />
+          <small className="nx-attention-meta">{missionTitle(item.goal)} · {node?.title ?? 'Bloqueo'}</small>
+          <div className="nx-attention-actions"><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button>
+            <button className="button primary" disabled={busy} onClick={() => void perform(async () => {
             const next = await post<Mission>('missions/' + item.id + '/retry', {})
             setAttentionDetails(current => ({ ...current, [item.id]: next }))
             setItems(current => current.map(value => value.id === item.id ? { ...value, state: next.state, blocked: !!next.block } : value))
-          })}>Reanudar</button><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
+          })}>Reanudar</button></div>
         </article>]
         const decisions = detail?.decisions.filter(decision => !decision.choice) ?? []
         if (!decisions.length) return [<article className="nx-attention-card" key={item.id} role="status">
           <span className="nx-attention-kind">Decisión</span><h2>{missionTitle(item.goal)}</h2><p>Abriendo los detalles de la decisión…</p>
-          <div className="nx-attention-actions"><button className="button primary" onClick={() => void openMission(item.id)}>Revisar misión</button><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
+          <div className="nx-attention-actions"><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button><button className="button primary" onClick={() => void openMission(item.id)}>Revisar misión</button></div>
         </article>]
         return decisions.map(decision => {
           const node = detail?.plan.at(-1)?.nodes.find(value => value.id === decision.stepId)
           const goal = item.goal.toLocaleLowerCase('es')
-          const kind = goal.includes('bloqueo') ? 'Bloqueo' : goal.includes('aprueba') ? 'Aprobación' : 'Decisión'
-          const question = decision.question?.trim() || decision.actionSummary?.trim() ||
+          const kind: AttentionCardKind = goal.includes('bloqueo') ? 'Bloqueo' : goal.includes('aprueba') ? 'Aprobación' : 'Decisión'
+          const question = decision.question?.trim()
+          const actionSummary = decision.actionSummary?.trim()
+          const ask = question || actionSummary ||
             detail?.chat.find(message => message.role === 'user')?.text || item.goal
+          const summary = actionSummary
+            ? question ? actionSummary : attentionCardSummary(actionSummary, node?.instruction || 'Nexo espera una decisión para continuar.')
+            : node?.instruction || 'Nexo espera una decisión para continuar.'
           return <article className="nx-attention-card" key={decision.id}>
-            <span className={'nx-attention-kind is-' + kind.toLocaleLowerCase('es')}>{kind}</span><h2>{attentionCardTitle(node?.title, question)}</h2>
-            <AttentionDescription text={node?.instruction ?? 'Nexo espera una decisión para continuar.'} />
-            <small className="nx-attention-meta">{node ? `Paso · ${node.title} · ` : ''}Misión · {missionTitle(item.goal)}</small>
-            <div className="nx-attention-actions"><button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button>
-              <button className="button secondary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'reject')}>Rechazar</button></div>
+            <span className={'nx-attention-kind is-' + kind.toLocaleLowerCase('es')}>{kind}</span>
+            <h2>{attentionCardTitle(kind, ask, node?.title)}</h2>
+            <AttentionDescription text={summary} />
+            <small className="nx-attention-meta">{missionTitle(item.goal)} · {node?.title ?? 'Revisar decisión'}</small>
+            <div className="nx-attention-actions"><button className="button secondary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'reject')}>Rechazar</button>
+              <button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button></div>
           </article>
         })
       })}</div>
