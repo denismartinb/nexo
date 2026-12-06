@@ -54,11 +54,11 @@
   .properties { flex-direction:row; align-items:center; justify-content:space-between; padding:0 var(--br-14) var(--br-24); }
   .properties fieldset { display:flex; align-items:center; }
   .titleControls .toolbar { gap:var(--br-12); }
-  .titleControls button { min-width:var(--br-40); min-height:var(--br-40); border:var(--br-line); border-radius:var(--nx-radius-12); background:var(--nx-surface); }
+  .titleControls button { min-width:var(--br-40); min-height:var(--br-40); border:var(--br-1) solid var(--nx-line-14); border-radius:var(--nx-radius-12); background:var(--nx-surface); }
   .titleControls .toolbar>span,.titleControls legend,.titleControls output { position:absolute; width:var(--br-1); height:var(--br-1); clip-path:inset(50%); overflow:hidden; }
   .swatches { display:flex; align-items:center; gap:var(--br-10); }
   .swatch { width:var(--br-32); height:var(--br-32); border:0; border-radius:var(--br-circle); }
-  .swatch[aria-pressed=true] { outline:var(--br-2) solid var(--nx-ink); outline-offset:var(--br-3); }
+  .swatch[aria-pressed=true] { box-shadow:0 0 0 var(--br-2) var(--nx-surface),0 0 0 var(--br-4) var(--swatch-color); }
   .more { position:absolute; top:var(--br-25); right:var(--br-14); z-index:1; }
   .more summary { display:grid; place-items:center end; list-style:none; min-height:var(--br-40); min-width:var(--br-40); font:var(--br-11) var(--nx-font-mono); }
   .options { position:absolute; right:0; width:min(var(--br-300),80vw); padding:var(--br-12); background:var(--nx-sheet); box-shadow:var(--nx-shadow-panel); border:var(--br-line); border-radius:var(--nx-radius-14); }

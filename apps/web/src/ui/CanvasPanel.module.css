@@ -20,7 +20,7 @@
   .designBackdrop { background:transparent; }
   .modal.design { border:0; }
   .design>header { border:0; min-height:0; padding:var(--br-25) var(--br-14) var(--br-10); gap:var(--br-8); }
-  .design>header>button { order:-1; min-height:var(--br-40); background:var(--nx-sheet-btn); }
+  .design>header>button { order:-1; min-height:var(--br-40); background:var(--nx-sheet-btn); font-weight:500; }
   .design>header>button>span:first-child { display:none; }
   .design h2 { flex:1; margin:0; text-align:center; font:600 var(--br-14) var(--nx-font-ui); }
   .design>header::after { content:''; width:var(--br-64); }

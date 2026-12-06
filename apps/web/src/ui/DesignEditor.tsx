@@ -61,7 +61,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
           {swatches.map((name, index) => {
             const background = colors.getPropertyValue(`--nx-swatch-${index + 1}`).trim().toLowerCase()
             return <button key={name} className={s.swatch} type="button" aria-label={name}
-              style={{ backgroundColor: background }} aria-pressed={shown.background.toLowerCase() === background}
+              style={{ backgroundColor: background, '--swatch-color': background } as CSSProperties} aria-pressed={shown.background.toLowerCase() === background}
               disabled={busy || !!older} onClick={() => void save({ background })} />
           })}
         </div>

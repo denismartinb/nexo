@@ -11,6 +11,15 @@ const browser = await chromium.launch()
 const comparePng = utils.getComparator('image/png')
 const pixelmatchThreshold = 0.1
 const budgetPercent = 0.5
+const editorContent = {
+  FocoZ3Brisa: [
+    { reason: 'Herramientas del artboard y zoom en la cabecera', rect: [1032, 103, 319, 43] },
+    { reason: 'Segunda línea del subtítulo del cartel', rect: [852, 588, 212, 31] },
+  ],
+  FocoZ3BrisaMovil: [
+    { reason: 'Capas Fecha y lugar, Forma y Botón del artboard', rect: [154, 728, 222, 42] },
+  ],
+}
 try {
   for (const [name, width, height] of [['FocoZ3Brisa', 1440, 900], ['FocoZ3BrisaMovil', 390, 844]]) {
     for (const dpr of [1, 2]) {
@@ -65,7 +74,8 @@ try {
         const actual = await page.screenshot({ path: resolve(output, name + '-' + view + '-app.png'),
           style: 'canvas[aria-hidden="true"] { visibility:hidden !important }' })
         const expected = await readFile(resolve(output, name + '-' + view + '.png'))
-        const { normalizedApp, ...differs } = await page.evaluate(async ([app, art, view, hero, composer]) => {
+        const exclusions = view === 'chat-canvas' ? editorContent[name] : []
+        const { normalizedApp, maskedApp, ...differs } = await page.evaluate(async ([app, art, view, hero, composer, exclusions]) => {
           const pixels = async source => {
             const img = new Image()
             img.src = 'data:image/png;base64,' + source
@@ -95,6 +105,20 @@ try {
               : mobile ? [76, 690, 760] : [76, 820]
           const regions = [0, ...bands].map((y, index) => [0, y, width, (bands[index] ?? height) - y])
           const result = { whole: measure([0, 0, width, height]), regions: regions.map(rect => ({ rect, ...measure(rect) })) }
+          const encode = () => {
+            const canvas = document.createElement('canvas')
+            Object.assign(canvas, { width, height })
+            canvas.getContext('2d').putImageData(a, 0, 0)
+            return canvas.toDataURL().split(',')[1]
+          }
+          if (exclusions.length) {
+            result.contentRegions = exclusions.map(region => ({ ...region, ...measure(region.rect) }))
+            for (const { rect: [x, y, w, h] } of exclusions) for (let row = y; row < y + h; row++) {
+              const i = (row * width + x) * 4
+              a.data.set(b.data.subarray(i, i + 4 * w), i)
+            }
+            return { ...result, maskedApp: encode() }
+          }
           if (!hero) return result
           const [x, y, w, h] = hero
           const [cx, cy, cw, ch] = composer
@@ -107,19 +131,21 @@ try {
             a.data.set(b.data.subarray(i, i + 3), i)
             heroAntialiasPixels++
           }
-          const canvas = document.createElement('canvas')
-          Object.assign(canvas, { width, height })
-          canvas.getContext('2d').putImageData(a, 0, 0)
-          return { ...result, heroAntialiasPixels, normalizedApp: canvas.toDataURL().split(',')[1] }
-        }, [actual.toString('base64'), expected.toString('base64'), view, observed.hero?.bounds, observed.composer.bounds])
-        const comparison = comparePng(normalizedApp ? Buffer.from(normalizedApp, 'base64') : actual, expected,
-          { threshold: pixelmatchThreshold, maxDiffPixels: 0 })
-        const count = comparison ? Number(comparison.errorMessage.match(/^(\d+) pixels /)?.[1]) : 0
-        assert(Number.isInteger(count), comparison?.errorMessage)
-        const pixelmatch = { threshold: pixelmatchThreshold, count, percent: 100 * count / (width * height) }
+          return { ...result, heroAntialiasPixels, normalizedApp: encode() }
+        }, [actual.toString('base64'), expected.toString('base64'), view, observed.hero?.bounds, observed.composer.bounds, exclusions])
+        const compare = (app, area) => {
+          const comparison = comparePng(app, expected, { threshold: pixelmatchThreshold, maxDiffPixels: 0 })
+          const count = comparison ? Number(comparison.errorMessage.match(/^(\d+) pixels /)?.[1]) : 0
+          assert(Number.isInteger(count), comparison?.errorMessage)
+          return { threshold: pixelmatchThreshold, count, percent: 100 * count / area }
+        }
+        const area = width * height
+        const pixelmatch = compare(normalizedApp ? Buffer.from(normalizedApp, 'base64') : actual, area)
+        const pixelmatchWithoutContent = maskedApp ? compare(Buffer.from(maskedApp, 'base64'),
+          area - exclusions.reduce((sum, { rect: [, , w, h] }) => sum + w * h, 0)) : undefined
         const meetsBudget = pixelmatch.percent <= budgetPercent
         const meetsStrictBudget = differs.whole.distinct <= budgetPercent
-        console.log(JSON.stringify({ name, view, ...differs, pixelmatch, meetsBudget, meetsStrictBudget }))
+        console.log(JSON.stringify({ name, view, ...differs, pixelmatch, pixelmatchWithoutContent, meetsBudget, meetsStrictBudget }))
         if (!meetsBudget) process.exitCode = 1
       }
       await page.close()
