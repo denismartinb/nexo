@@ -1,6 +1,19 @@
-# Nexo · Prototipo navegable
+# Nexo · Web y demo aislada
 
-`npm ci` instala las dependencias. `npm run dev -- --host 0.0.0.0 --port 5173` inicia la vista local. `npm run build` genera un HTML autocontenido en `dist/index.html`: puede abrirse directamente, sin servidor ni acceso a red. `npm test` comprueba las transiciones del plan (Node 24).
+## Aplicación real
+
+Node 24. Ejecuta `npm ci` y `npm run dev -- --host 0.0.0.0 --port 5173`; `/v1` se reenvía a la API local en el puerto 8080. Para probar sin nube, inicia la API con `NEXO_STORE=memory NEXO_MODEL=scripted node server.ts` desde `services/api` tras instalar sus dependencias.
+
+`npm run build` comprueba TypeScript y genera `dist/index.html`, que sirve la API. El Dockerfile de la API construye esta web desde el código fuente. El bundle no contiene ni carga la simulación; si no hay API, muestra un error recuperable, nunca resultados ficticios. `?demo` no activa una demo en producción.
+
+`npm test` ejecuta las pruebas unitarias del producto y de la demo. `dist/` y las capturas generadas no se versionan.
+
+## Demo local (no forma parte del producto)
+
+`npm run dev:demo -- --host 0.0.0.0` inicia exclusivamente `demo/index.html`, sin API. `npm run build:demo` valida también la demo y genera un HTML autocontenido en `demo/dist/`. Los archivos simulados y sus pruebas viven en `demo/`; se retirarán cuando Brisa esté completo.
+
+### Recorrido de la demo
+
 
 Recorrido sugerido: crea un bot o usa el de ejemplo, inicia una misión y observa cómo las tres ramas avanzan a la vez. Cuando terminen, abre **Necesita tu atención** y aprueba o rechaza la entrega; vuelve a **Misiones** para ver el estado final. En **Automatizaciones**, crea una regla, simula un disparo y consulta **Actividad**.
 

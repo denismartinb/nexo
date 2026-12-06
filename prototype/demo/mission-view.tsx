@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { animate, motion, useReducedMotion } from 'motion/react'
-import { Glyph, IconTile } from './glyph'
+import { Glyph, IconTile } from '../src/glyph'
 import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, FileText, GitFork, Globe, LockKeyhole, Maximize2, Monitor, Terminal, X } from 'lucide-react'
 import { outputs, type MissionPlan, type Output } from './mission-plan'
 import { modelName, type Mission } from './simulation'
