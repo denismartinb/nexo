@@ -15,6 +15,7 @@ import { Workspace } from './workspace.ts'
 import { ProjectWorkspace } from './project.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { PublicProjects, publicProjectTarget } from './public-project.ts'
+import { FirebaseHosting } from './firebase-hosting.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { Images, imageId, imagePrompt } from './images.ts'
 import { Vertex } from './model.ts'
@@ -47,11 +48,11 @@ const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WOR
 const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
   ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 const publicProjects = new PublicProjects(store,
-  publicProjectTarget(process.env.NEXO_ENABLE_PUBLIC_RELEASE, process.env.NEXO_PUBLIC_BUCKET, process.env.NEXO_PUBLIC_ORIGIN),
+  publicProjectTarget(process.env.NEXO_ENABLE_PUBLIC_RELEASE, process.env.NEXO_FIREBASE_SITE, process.env.NEXO_PUBLIC_PROJECT),
   async mission => {
     if (!projectDelivery) throw new Problem(404, 'No hay una versión privada verificada.')
     return projectDelivery.releasedHtml(mission)
-  }, bucket => new GcsSiteObjects(bucket))
+  }, site => new FirebaseHosting(site))
 const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')

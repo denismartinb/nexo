@@ -87,6 +87,10 @@ resource "google_cloud_run_v2_service" "api" {
   depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"], google_secret_manager_secret_iam_member.email_sender]
   lifecycle {
     precondition {
+      condition     = !var.nexo_enable_public_release || (var.nexo_provision_firebase_hosting && var.nexo_public_project != null && var.nexo_enable_iap)
+      error_message = "La publicación pública requiere un sitio dedicado, un proyecto y la verificación por IAP."
+    }
+    precondition {
       condition     = !var.nexo_enable_claude_codes || (var.nexo_claude_url != null && var.nexo_enable_iap)
       error_message = "Los códigos reales requieren una audiencia IAP verificada y un worker privado."
     }
