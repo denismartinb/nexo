@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test'
+import { createMission, openMission, waitForState } from './helpers'
+
+test('programa una rutina semanal, confirma el horario y permite editarlo', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Crear rutina' }).click()
+  await page.getByLabel('Qué hacer').fill('Revisar los pedidos de la tienda')
+  await page.getByLabel('Cuándo').selectOption('lunes')
+  await page.getByLabel('A qué hora').fill('09:00')
+  await page.getByRole('button', { name: 'Guardar rutina' }).click()
+  const confirmation = page.getByRole('region', { name: 'Rutina guardada' })
+  await expect(confirmation).toContainText('Revisar los pedidos de la tienda')
+  await expect(confirmation).toContainText('Cada lunes a las 09:00')
+  await confirmation.getByRole('button', { name: 'Editar rutina' }).click()
+  await page.getByLabel('A qué hora').fill('10:30')
+  await page.getByRole('button', { name: 'Guardar cambios' }).click()
+  await expect(confirmation).toContainText('Cada lunes a las 10:30')
+  await expect(page).toHaveURL('/')
+})
+
+test('envíaselo pide aprobar el borrador existente y no afirma que se envió', async ({ page, request }) => {
+  const mission = await createMission(request, 'Escribe un correo para Ana sobre la reunión del 15 de mayo')
+  await waitForState(request, mission.id, 'completed')
+  const chat = await openMission(page, mission)
+  await page.getByRole('textbox').fill('Envíaselo')
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  const approval = chat.getByRole('region', { name: 'Decisión pendiente' })
+  await expect(approval).toContainText('Enviar:')
+  await approval.getByText('Revisar borrador').click()
+  await expect(approval).toContainText('reunión del 15 de mayo')
+  await expect(approval).toContainText('Ana')
+  await approval.getByRole('button', { name: 'Aprobar', exact: true }).click()
+  await expect(chat).toContainText('El correo queda pendiente de envío')
+  await expect(chat.getByText('Autorizado. Sigo con ello.')).toHaveCount(0)
+})

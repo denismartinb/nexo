@@ -6,6 +6,7 @@ import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
+import { externalEffect } from '../external-effect.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
@@ -120,7 +121,7 @@ export function registerMissions(app: Express, context: ApiContext) {
     const mission = await store.read(key)
     if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
     const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
-    if (mission?.design && mission.state === 'completed') {
+    if (mission?.design && mission.state === 'completed' && !externalEffect(text, mission.goal)) {
       const previous = mission.designs?.at(-1)
       const next = await composeDesign(selectModel(mission), mission, text, previous)
       const updated = await store.change(key, current => {
@@ -134,7 +135,9 @@ export function registerMissions(app: Express, context: ApiContext) {
       res.json(summary(updated))
       return
     }
-    res.json(summary(await engine.chat(key, text)))
+    const updated = await engine.chat(key, text)
+    if (updated.state === 'waiting') await schedule(updated)
+    res.json(summary(updated))
   })
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {

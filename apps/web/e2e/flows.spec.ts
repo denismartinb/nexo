@@ -41,7 +41,7 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
     await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
   }
   const canvas = new URL(page.url()).searchParams.get('lienzo')
-  await article.getByRole('button', { name: 'Responder', exact: true }).click()
+  await expect(article.getByRole('button', { name: 'Responder', exact: true })).toHaveCount(0)
   const correction = 'Añade una conclusión sobre accesibilidad.'
   await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
@@ -56,8 +56,8 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
   await expect.poll(async () => (await (await request.get('/v1/missions/' + id)).json()).chat.at(-1)?.role).toBe('assistant')
   await page.reload()
   await expect(article).toContainText(correction)
-  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
-  await expect(page).toHaveURL(/\/$/)
+  await page.getByRole('button', { name: desktop ? 'Ver todos los chats' : 'Inicio', exact: true }).click()
+  await expect(page).toHaveURL(desktop ? '/chat' : '/')
   await page.goBack()
   await expect(article).toContainText(correction)
 })
@@ -80,7 +80,7 @@ for (const choice of ['approve', 'reject'] as const) test(`una decisión explíc
   const detail = await (await request.get('/v1/missions/' + created.id)).json()
   expect(detail.decisions[0].choice).toBe(choice)
   expect(detail.steps.entrega.state).toBe(choice === 'approve' ? 'done' : 'rejected')
-  await expect(article).toContainText(choice === 'approve' ? 'Autorizado' : 'Ese paso no se hará')
+  await expect(article).toContainText(choice === 'approve' ? 'Aprobación registrada.' : 'Ese paso no se hará')
   if (choice === 'reject') {
     await expect(article).not.toContainText('No he podido terminar este encargo')
     await expect(article.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0)
@@ -92,7 +92,7 @@ for (const goal of ['Cómpralo', 'Envía el correo', 'Crea una web y publícala'
     const created = await createMission(request, goal + '. Caso ' + crypto.randomUUID())
     await waitForState(request, created.id, 'waiting')
     const approval = (await openMission(page, created)).getByRole('region', { name: 'Decisión pendiente' })
-    await expect(approval).toContainText('Nexo no hará la compra, el envío ni la publicación.')
+    await expect(approval).toContainText('Aquí solo puedo preparar el resultado para que tú completes la acción.')
     await expect(approval.getByRole('button', { name: 'Aprobar', exact: true })).toBeEnabled()
     await expect(approval.getByRole('button', { name: 'Todavía no', exact: true })).toBeEnabled()
   })
@@ -108,16 +108,16 @@ test('prepara un borrador y no simula entregarlo desde Outlook', async ({ page, 
   await expect(article).toContainText('Outlook no está conectado a Nexo')
 })
 
-test('crea una rutina diaria desde la tarjeta sin F2', async ({ page, request }) => {
+test('crea y confirma una rutina diaria pedida en el chat sin F2', async ({ page, request }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Crear rutina', exact: true }).click()
-  const text = 'Recuérdame todos los días a las 9 revisar ventas ' + crypto.randomUUID()
+  await expect(page.getByRole('button', { name: 'Crear rutina', exact: true })).toBeVisible()
+  const title = 'Revisar ventas ' + crypto.randomUUID().slice(0, 8)
+  const text = 'Recuérdame todos los días a las 9:00, ' + title
   await page.getByRole('textbox', { name: 'Pide lo que quieras' }).fill(text)
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
-  await expect(page).toHaveURL(/\/chat\?rutina=/)
-  await expect(page.getByRole('heading', { name: text, exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Rutina guardada' })).toContainText('Todos los días a las 09:00')
   const routines = await (await request.get('/v1/routines')).json()
-  expect(routines.find((rule: { title: string }) => rule.title === text)?.trigger.everyMinutes).toBe(1440)
+  expect(routines.find((rule: { title: string }) => rule.title === title)?.trigger.everyMinutes).toBe(1440)
 })
 
 test('Inicio móvil muestra un encargo terminado y deja acceder a la última rutina', async ({ page, request }, info) => {
@@ -132,9 +132,12 @@ test('Inicio móvil muestra un encargo terminado y deja acceder a la última rut
   const finished = page.getByRole('button', { name: new RegExp(mission.goal) })
   await expect(finished).toBeVisible()
   const create = page.getByRole('button', { name: 'Crear rutina', exact: true })
-  await page.locator('main').evaluate(node => { node.scrollTop = node.scrollHeight })
+  await create.scrollIntoViewIfNeeded()
   await expect(create).toBeInViewport({ ratio: 1 })
-  expect((await create.boundingBox())!.y + (await create.boundingBox())!.height)
+  const lastRoutine = page.getByRole('switch').last()
+  await page.locator('main').evaluate(node => { node.scrollTop = node.scrollHeight })
+  await expect(lastRoutine).toBeInViewport({ ratio: 1 })
+  expect((await lastRoutine.boundingBox())!.y + (await lastRoutine.boundingBox())!.height)
     .toBeLessThan((await page.locator('nav[aria-label="Navegación principal"]').filter({ visible: true }).boundingBox())!.y)
 })
 

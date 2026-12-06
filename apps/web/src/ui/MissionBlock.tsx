@@ -18,7 +18,7 @@ export type ResultKind = 'document' | 'web' | 'browser' | 'design'
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
-  reply: (mission: Mission) => void; cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
+  cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
   control?: (action: 'pause' | 'resume') => void;
 }
 export const resultText = (mission: Mission) => mission.result ?? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) ?? ''
@@ -88,7 +88,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
-      {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
+      {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
       {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
@@ -97,7 +97,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
-      {!mission.readOnly && <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
+      {!mission.readOnly && <div className={s.controls}>
         {actions.control && (active || mission.state === 'paused') && <button disabled={actions.busy}
           onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar misión' : 'Pausar misión'}</button>}
         {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>}

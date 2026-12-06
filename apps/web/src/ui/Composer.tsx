@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { copy } from '../copy/es'
 import s from './Composer.module.css'
 
@@ -7,19 +7,6 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
   typing?: () => void; ready?: boolean;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
-  const [placeholder, setPlaceholder] = useState(0)
-  const [mobile, setMobile] = useState(() => matchMedia('(max-width:767px)').matches)
-  useEffect(() => {
-    const media = matchMedia('(max-width:767px)')
-    const change = () => setMobile(media.matches)
-    media.addEventListener('change', change)
-    return () => media.removeEventListener('change', change)
-  }, [])
-  useEffect(() => {
-    if (chat || value || mobile) return
-    const timer = window.setInterval(() => setPlaceholder(index => (index + 1) % copy.presets.length), 3200)
-    return () => window.clearInterval(timer)
-  }, [chat, value, mobile])
   useLayoutEffect(() => {
     const element = input.current
     if (!element) return
@@ -30,7 +17,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}
-      placeholder={chat ? copy.reply : mobile ? copy.ask + '…' : copy.presets[placeholder].text + '…'}
+      placeholder={chat ? copy.reply : 'Escribe aquí tu encargo…'}
       onChange={event => { onChange(event.target.value); typing?.() }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

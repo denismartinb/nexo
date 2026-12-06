@@ -47,11 +47,11 @@ export function AccountSections() {
     finally { setExporting(false) }
   }
   return <>
-    <section className="surface stack"><h3>Presupuesto y uso</h3>
+    <section className="surface stack"><h3>Uso y límites</h3>
       <p>{budget.data ? budget.data.monthlyFallbackCents
-        ? 'Límite mensual compartido para la conexión de respaldo: ' + budget.data.monthlyFallbackCents + ' céntimos.'
-        : 'La conexión de respaldo no tiene presupuesto habilitado.'
-        : budget.isError ? 'No he podido consultar el presupuesto.' : 'Consultando el presupuesto…'}</p>
+        ? 'Si tu cuenta personal no está disponible, Nexo puede atender tus encargos hasta el límite compartido mensual de ' + (budget.data.monthlyFallbackCents / 100).toLocaleString('es-ES', { style: 'currency', currency: 'USD' }) + '.'
+        : 'Si tu cuenta personal no está disponible, no se activará un servicio de pago automáticamente.'
+        : budget.isError ? 'No he podido consultar el límite de uso.' : 'Consultando el límite de uso…'}</p>
       <p>No se mide el consumo de tu suscripción desde Nexo.</p>
     </section>
     <Usage />

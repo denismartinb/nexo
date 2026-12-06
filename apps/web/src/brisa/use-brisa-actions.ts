@@ -1,13 +1,16 @@
 import { useRef, useState } from 'react'
-import { post, RequestError } from '../client'
+import { post, request, RequestError } from '../client'
 import type { Mission, ModelCatalog } from '../mission-types'
+import type { Rule } from '../live-automations'
+
+export type SavedRoutine = Rule & { editable?: boolean }
 
 type Options = {
   missions: Mission[]; models?: ModelCatalog; quality: string; draft: string;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
   activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; provider: string; routine: boolean;
-  openRoutine: (id: string) => void;
+  onRoutine: (rule?: SavedRoutine | { id: string }) => void;
 }
 
 export function useBrisaActions(options: Options) {
@@ -24,26 +27,30 @@ export function useBrisaActions(options: Options) {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'No he podido completar la operación.') }
     finally { inFlight.current = false; setBusy(false) }
   }
+  async function saveRoutine(text: string, editId?: string) {
+    const payload = JSON.stringify({ text })
+    if (requestKey.current?.payload !== payload) requestKey.current = { payload, key: crypto.randomUUID() }
+    try {
+      const next = editId ? await request<SavedRoutine>('routines/' + editId, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: payload,
+      }) : await post<Mission | SavedRoutine | { id: string }>('routines', { text }, { 'Idempotency-Key': requestKey.current.key })
+      requestKey.current = null
+      if ('state' in next) { options.onRoutine(); options.openChat(next.id) }
+      else options.onRoutine(next)
+    } catch (error) {
+      if (!(error instanceof RequestError) || error.status !== 404 || editId) throw error
+      setRoutineMissing(true)
+      throw new Error('La creación de rutinas no está disponible. Conservé tu petición.')
+    }
+  }
   function send() {
     const text = options.draft.trim()
     if (!text || busy) return
     const active = options.missions.find(mission => mission.id === options.activeId)
     void perform(async () => {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
-      if (options.routine) {
-        const payload = JSON.stringify({ text })
-        if (requestKey.current?.payload !== payload) requestKey.current = { payload, key: crypto.randomUUID() }
-        try {
-          const next = await post<Mission | { id: string }>('routines', { text }, { 'Idempotency-Key': requestKey.current.key })
-          requestKey.current = null
-          if ('state' in next) options.openChat(next.id)
-          else options.openRoutine(next.id)
-        } catch (error) {
-          if (!(error instanceof RequestError) || error.status !== 404) throw error
-          setRoutineMissing(true)
-          throw new Error('La creación de rutinas no está disponible. Conservé tu petición.')
-        }
-      } else if (active) {
+      if (options.routine) await saveRoutine(text)
+      else if (active) {
         await post<Mission>('missions/' + active.id + '/chat', { text })
       } else {
         const available = options.models?.models.filter(model => model.available) ?? []
@@ -77,5 +84,6 @@ export function useBrisaActions(options: Options) {
   const retry = (id: string) => void perform(() => post('missions/' + id + '/retry', {}))
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(() => post('agenda/' + id + '/email', { choice }))
   const toggle = (id: string, active: boolean) => void perform(() => post('automations/' + id + '/state', { active }))
-  return { busy, error, setError, perform, send, resolve, cancel, retry, toggle, resolveEmail, routineMissing }
+  return { busy, error, setError, perform, send, resolve, cancel, retry, toggle, resolveEmail, routineMissing,
+    saveRoutine: (text: string, id?: string) => void perform(() => saveRoutine(text, id)) }
 }

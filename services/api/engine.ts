@@ -11,7 +11,7 @@ import type { Store } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { requireUserId } from './user-context.ts'
 import { notificationApproval } from './notification-approval.ts'
-import { needsOutlookConnection, requireExternalEffectReview } from './external-effect.ts'
+import { externalEffect, needsOutlookConnection, requireExternalEffectReview } from './external-effect.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
@@ -517,6 +517,19 @@ export class Engine {
       d.choice = choice
       m.steps[stepId] = { state: choice === 'approve' ? 'queued' : 'rejected' }
       event(m, 'decision.resolved', stepId)
+      if (stepId.startsWith('confirm-follow-up-')) {
+        m.steps[stepId] = { state: choice === 'approve' ? 'done' : 'rejected' }
+        m.state = 'completed'
+        m.nextRunAt = null
+        if (choice === 'approve') {
+          const node = latest(m)?.nodes.find(item => item.id === stepId)
+          const text = node?.risks.includes('personal_data') ? 'El borrador está aprobado. El correo queda pendiente de envío desde tu cuenta.'
+            : 'La solicitud está aprobada. Puedes completar la acción con el resultado que ya tienes.'
+          m.chat.push({ role: 'assistant', text })
+          event(m, 'chat.updated')
+        }
+        return { value: m, mission: m }
+      }
       settle(m, now)
       return { value: m, mission: m }
     })
@@ -591,6 +604,7 @@ export class Engine {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+    const followUp = externalEffect(question, m.goal)
     const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
     const saved = await this.store.change(id, current => {
       if (!current) throw new Problem(404, 'Misión inexistente.')
@@ -598,8 +612,21 @@ export class Engine {
       for (const decision of current.decisions) if (!decision.choice) decision.chatIndex ??= current.chat.length
       current.chat.push({ role: 'user', text: question })
       event(current, 'chat.updated')
+      if (followUp && current.state === 'completed') {
+        const now = this.clock()
+        followUp.id = 'confirm-follow-up-' + current.chat.length
+        const previous = (latest(current)?.nodes ?? []).filter(node => !node.id.startsWith('confirm-follow-up-'))
+        this.publish(current, previous.length < 12 ? [...previous, followUp] : [followUp], 'Confirmación solicitada en el chat')
+        current.steps[followUp.id] = { state: 'waiting' }
+        current.decisions.push({ id: current.id + '.' + followUp.id, stepId: followUp.id,
+          version: latest(current)!.version, requestedAt: now, expiresAt: now + decisionReminder, chatIndex: current.chat.length })
+        event(current, 'decision.requested', followUp.id)
+        current.state = 'waiting'
+        current.nextRunAt = now + decisionReminder
+      }
       return { value: current, mission: current }
     })
+    if (followUp && saved.decisions.at(-1)?.stepId === followUp.id) return saved
     const cancellation = this.controller(id)
     try {
     const response = needsOutlookConnection(question) ? 'No he enviado nada. Outlook no está conectado a Nexo; abre Outlook y envía el borrador desde tu cuenta.'

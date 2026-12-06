@@ -1,5 +1,6 @@
 .app { position:relative; height:var(--br-viewport-height,100dvh); min-height:var(--br-760); overflow:hidden; display:flex; flex-direction:column; background:var(--nx-ground); color:var(--nx-ink); }
 .home { flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; scrollbar-width:none; }
+.firstSteps { display:flex; justify-content:center; padding:var(--br-12) var(--br-18) 0; }
 .homeComposer { width:var(--br-home-composer-width); margin:var(--br-home-composer-overlap) auto 0; position:relative; z-index:var(--nx-z-composer); }
 .presets { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:var(--br-8); margin-top:var(--br-14); }
 .presets button { display:flex; align-items:center; gap:var(--br-8); min-height:var(--br-38); padding:var(--br-chip-pad); border:var(--br-line); border-radius:var(--nx-radius-pill); background:var(--nx-surface); font-size:var(--br-13); position:relative; }
@@ -23,6 +24,7 @@
 @media (max-width:1099px) { .withPanel .chatColumn { max-width:100%; }.canvasSpace { display:none; } }
 @media (max-width:767px) {
   .app { position:fixed; left:0; right:0; top:var(--br-viewport-top,0px); min-height:0; }
+  .home,.chatList { padding-bottom:calc(var(--br-96) + env(safe-area-inset-bottom,0px)); }
   .homeComposer { width:auto; margin:var(--br-home-composer-mobile-overlap) var(--br-18) 0; }
   .presets { margin:var(--br-14) 0 0; height:calc(var(--br-40) + var(--br-6)); padding:var(--br-3) var(--br-18); justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain none; touch-action:pan-x; scrollbar-width:none; }
   .presets button { min-height:var(--br-40); flex:none; box-shadow:var(--nx-shadow-frost-mobile); }

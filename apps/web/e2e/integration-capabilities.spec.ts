@@ -22,14 +22,15 @@ test('F2: envía el texto de una rutina desde el compositor', async ({ page, req
   const mission = await createMission(request, 'Rutina de prueba')
   await page.route('**/v1/routines', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: [] })
-    expect(route.request().postDataJSON()).toEqual({ text: 'Cada viernes, resume las novedades' })
+    expect(route.request().postDataJSON()).toEqual({ text: 'Cada viernes a las 09:00, resume las novedades' })
     expect(route.request().headers()['idempotency-key']).toHaveLength(36)
     return route.fulfill({ status: 202, json: mission })
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'Crear rutina' }).click()
-  await page.getByRole('textbox', { name: 'Pide lo que quieras' }).fill('Cada viernes, resume las novedades')
-  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await page.getByLabel('Qué hacer').fill('resume las novedades')
+  await page.getByLabel('Cuándo').selectOption('viernes')
+  await page.getByRole('button', { name: 'Guardar rutina' }).click()
   await expect(page).toHaveURL(new RegExp('/chat\\?m=' + mission.id))
 })
 

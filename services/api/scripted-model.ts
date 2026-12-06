@@ -3,6 +3,16 @@ import { PromptModel } from './model.ts'
 import type { Node } from './mission.ts'
 import { ProjectProblem } from './project.ts'
 
+function draftFor(goal: string) {
+  const recipient = /\b(?:correo|email)\s+(?:a|para)\s+(.+?)(?=\s+(?:para|sobre|por|el día|mañana)\b|[,;.!?]|$)/iu.exec(goal)?.[1]
+  const topic = /\b(?:sobre|para confirmar|para avisar de|acerca de)\s+(.+?)[.!?]*$/iu.exec(goal)?.[1]
+  if (/\b(?:correo|email|outlook)\b/i.test(goal)) {
+    const address = /[\w.+-]+@[\w.-]+\.[a-z]{2,}/i.exec(goal)?.[0]
+    return `## Borrador de correo\n\n**Para:** ${address ?? recipient ?? 'Por confirmar'}\n\n**Asunto:** ${topic ?? 'Confirmación de los detalles'}\n\nHola${recipient && !recipient.includes('@') ? ' ' + recipient : ''},\n\n${topic ? 'Te escribo por lo siguiente: ' + topic + '. ¿Me confirmas si te va bien?' : '¿Me confirmas los detalles cuando puedas? Así puedo preparar lo necesario.'}\n\nGracias y un saludo.\n\nBorrador para revisar antes del envío.`
+  }
+  return `## Propuesta para avanzar\n\n${goal ? 'Para «' + goal + '», ¿qué datos o material quieres que use? Si ya tienes una referencia, puedes pegarla aquí.' : '¿Qué quieres que cambie del resultado anterior?'}`
+}
+
 export class ScriptedModel extends PromptModel {
   readonly model = 'scripted'
   private readonly blockedGoals = new Set<string>()
@@ -56,9 +66,8 @@ export class ScriptedModel extends PromptModel {
       progress?.(response)
       return response
     }
-    const response = /\b(correo|email|outlook)\b/i.test(goal)
-      ? '## Borrador de correo\n\n**Asunto:** Seguimiento y próximos pasos\n\nHola,\n\nTe escribo para retomar lo que hablamos. ¿Podrías confirmarme si hay alguna novedad y qué necesitarías para avanzar? Si te parece, podemos revisar juntos los próximos pasos esta semana.\n\nGracias y un saludo.\n\nNo se ha enviado.'
-      : `## Propuesta para avanzar\n\n**Tu encargo:** ${goal || 'revisar el resultado anterior'}\n\n1. Identifica qué información ya tienes y qué hay que confirmar.\n2. Anota la opción preferida y el motivo.\n3. Comparte la propuesta con quien deba revisarla antes de dar el siguiente paso.`
+    const question = typeof input?.question === 'string' ? input.question : undefined
+    const response = draftFor(question ? `${goal}. Cambio solicitado: ${question}` : goal)
     progress?.(response)
     return json ? '{}' : response
   }
