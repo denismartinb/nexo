@@ -16,6 +16,16 @@ export function Thread({ mission, state, actions, loading }: {
   useLayoutEffect(() => {
     const element = scroll.current
     if (!element) return
+    const observer = new ResizeObserver(() => {
+      if (follow.current) element.scrollTop = element.scrollHeight
+    })
+    observer.observe(element)
+    if (element.firstElementChild) observer.observe(element.firstElementChild)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    const element = scroll.current
+    if (!element) return
     if (follow.current) element.scrollTop = element.scrollHeight
   }, [signature])
   return <div className={s.thread} ref={scroll} aria-label="Chat de esta misión" onScroll={event => {

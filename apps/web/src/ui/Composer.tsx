@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { copy } from '../copy/es'
 import s from './Composer.module.css'
 
@@ -20,7 +20,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     const timer = window.setInterval(() => setPlaceholder(index => (index + 1) % copy.presets.length), 3200)
     return () => window.clearInterval(timer)
   }, [chat, value, mobile])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = input.current
     if (!element) return
     element.style.height = 'auto'

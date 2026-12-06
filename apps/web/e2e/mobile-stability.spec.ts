@@ -43,7 +43,7 @@ test('acompaña altura y desplazamiento del visual viewport sin reservar hueco a
   await page.goto('/')
   await page.getByLabel('Pide lo que quieras', { exact: true }).focus()
   const nav = page.getByRole('navigation', { name: 'Navegación principal' })
-  await expect(nav).toBeHidden()
+  await expect(nav).toBeVisible()
   await page.evaluate(() => {
     Object.assign(window.visualViewport!, { height: 388, offsetTop: 137 })
     window.visualViewport!.dispatchEvent(new Event('resize'))
@@ -51,6 +51,7 @@ test('acompaña altura y desplazamiento del visual viewport sin reservar hueco a
   const app = page.locator('[data-brisa-main]')
   await expect.poll(async () => Math.round((await app.boundingBox())!.y)).toBe(137)
   expect(Math.round((await app.boundingBox())!.height)).toBe(388)
+  await expect(nav).toBeHidden()
   await page.evaluate(() => {
     Object.assign(window.visualViewport!, { offsetTop: 181 })
     window.visualViewport!.dispatchEvent(new Event('scroll'))
@@ -127,6 +128,9 @@ test('los eventos internos no arrastran hacia abajo a quien está leyendo el cha
   phase = 'verifying'
   await expect(article).toContainText('Comprobando el resultado')
   expect(Math.abs(await thread.evaluate(element => element.scrollTop) - before)).toBeLessThan(1)
+  await thread.evaluate(element => { element.scrollTop = element.scrollHeight; element.dispatchEvent(new Event('scroll')) })
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill('Una respuesta con contexto\n'.repeat(6))
+  await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1)
 })
 
 test('el chat no expone el informe interno al agotarse la recuperación automática', async ({ page, request }) => {
