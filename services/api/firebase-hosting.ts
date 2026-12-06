@@ -44,6 +44,11 @@ export class FirebaseHosting {
 
   async rollback(version: string) { await this.release(versionId.parse(version)) }
 
+  async withdraw() {
+    const response = await this.request(root + this.site + '/releases', { type: 'SITE_DISABLE' })
+    z.object({ type: z.literal('SITE_DISABLE') }).parse(response)
+  }
+
   private async release(version: string) {
     const name = this.site + '/versions/' + version
     const response = await this.request(root + this.site + '/releases?' + new URLSearchParams({ versionName: name }), {})

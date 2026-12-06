@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import type { Canvas } from './canvas.ts'
 import type { ProjectChecks } from './browser.ts'
-import type { PublicProjectRecord } from './public-project.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
 export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release'])
@@ -45,7 +44,6 @@ export type Mission = {
   projectRepairState?: { attempts: number; startedAt: number; hashes: string[]; repeated: boolean; failure: 'build' | 'preview'; lastStrategy?: 'patch' | 'rewrite' | 'replan' };
   projectPreview?: { digest: string; sha256: string; checks: ProjectChecks; passed: number; at: number };
   projectRelease?: { active: number; generation: string; revisions: { version: number; sha256: string; digest: string; checks: ProjectChecks }[] };
-  publicProject?: PublicProjectRecord;
   canvas?: Canvas;
   block?: Block;
   activity?: Activity;

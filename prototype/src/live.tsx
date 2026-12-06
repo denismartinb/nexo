@@ -11,6 +11,7 @@ import type { ClaudeStatus } from './live-claude'
 import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveProject } from './live-project'
+import { PublicationAttention, type PublicationCard } from './live-publication'
 import { LiveProjectProgress } from './live-project-progress'
 import { projectStatus, type ProjectProgress } from './project-progress'
 import { LiveSetup } from './live-setup'
@@ -102,6 +103,8 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
   const [fallback, setFallback] = useState('')
   const [rules, setRules] = useState<Rule[]>([])
   const [agenda, setAgenda] = useState<Agenda>({ next: [], recent: [], pendingEmail: [] })
+  const [publication, setPublication] = useState<PublicationCard | null>(null)
+  const [publicationMessage, setPublicationMessage] = useState('')
   const [goal, setGoal] = useState('')
   const [browserAvailable, setBrowserAvailable] = useState(false)
   const [canvasAvailable, setCanvasAvailable] = useState(false)
@@ -122,6 +125,15 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
     request<Agenda>('agenda', { signal }).then(setAgenda),
     request<Rule[]>('automations', { signal }).then(setRules),
   ])
+  useEffect(() => {
+    if (restricted) return
+    const abort = new AbortController()
+    const poll = () => void request<PublicationCard | null>('publication/attention', { signal: abort.signal })
+      .then(card => { if (!abort.signal.aborted) setPublication(card) }).catch(() => {})
+    poll()
+    const timer = window.setInterval(poll, 8000)
+    return () => { abort.abort(); window.clearInterval(timer) }
+  }, [restricted])
   useEffect(() => {
     if (restricted) return
     const abort = new AbortController()
@@ -190,7 +202,7 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
   const phases = Array.from(new Set(plan?.nodes.map(node => layer(node.id)) ?? [])).sort((a, b) => a - b)
   const pending = items.filter(item => item.pending > 0)
   const pendingEmails = agenda.pendingEmail.length
-  const totalPending = pending.reduce((sum, item) => sum + item.pending, 0) + pendingEmails
+  const totalPending = pending.reduce((sum, item) => sum + item.pending, 0) + pendingEmails + Number(!!publication)
   useEffect(() => {
     if (page === 'atencion' && !pending.some(item => item.id === selected)) select(pending[0]?.id ?? '')
     if (page === 'mision' && !selected) select(items[0]?.id ?? '')
@@ -198,6 +210,16 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
   const openMission = (id: string) => { select(id); setQuestion(''); navigate('mision') }
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => {
     void perform(async () => { await post('agenda/' + id + '/email', { choice }) })
+  }
+  function resolvePublication(card: PublicationCard, choice: 'approve' | 'reject') {
+    setPublicationMessage('')
+    void perform(async () => {
+      const { result } = await post<{ result: string }>('projects/' + card.mission + '/publication/decision', { id: card.id, choice })
+      setPublication(null)
+      setPublicationMessage(result === 'rejected' ? 'Solicitud rechazada; no se cambió el sitio público.'
+        : result === 'verified' ? 'Operación completada y comprobada en la URL pública.'
+          : 'Hosting aplicó la operación, pero la URL pública no pasó el re-test.')
+    })
   }
   async function perform(action: () => Promise<void>) {
     setBusy(true); setError('')
@@ -343,12 +365,16 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
         {page === 'ajustes' && <><Heading title="Ajustes" icon="settings" />{restricted && <p className="callout">El operador, el Lienzo y Claude Pro requieren acceso de propietario.</p>}<LiveSetup claude={claude} setClaude={setClaude} browser={!restricted && browserAvailable} post={post} start={() => navigate('inicio')} /></>}
         {page === 'canales' && <><Heading title="Canales" icon="channels" /><section className="panel settings"><WebChannel /></section></>}
         {page === 'actividad' && <><Heading title="Actividad" icon="activity" /><LiveRuns runs={agenda.recent} busy={busy} open={openMission} resolve={resolveEmail} /></>}
-        {page === 'atencion' && <><Heading title="Necesita tu atención" icon="attention" /><LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={openMission} resolve={resolveEmail} /></>}
+        {page === 'atencion' && <><Heading title="Necesita tu atención" icon="attention" /><LiveRuns runs={agenda.pendingEmail} attention busy={busy} open={openMission} resolve={resolveEmail} />
+          {publication && !restricted && <PublicationAttention card={publication} busy={busy} resolve={resolvePublication} />}
+          {publicationMessage && <p role="status">{publicationMessage}</p>}
+        </>}
         {page === 'automatizaciones' && <><Heading title="Automatizaciones" icon="automation" /><LiveAutomations rules={rules} post={post} perform={action => { void perform(action) }} busy={busy} /></>}
         {page === 'mision' && <Heading title="Misiones" icon="mission" />}
         {(page === 'mision' || page === 'atencion') && <div className="live-grid">
           <nav className="surface stack" aria-label="Listado de misiones">{(page === 'atencion' ? pending : items).map(item => <button type="button" key={item.id} aria-pressed={selected === item.id} onClick={() => { select(item.id); setQuestion('') }} className="button secondary live-mission"><span>{item.goal}<small>{statusFor(item)}</small></span><ArrowRight size={14} /></button>)}
-            {(page === 'atencion' ? pending : items).length === 0 && <p>{page === 'atencion' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
+            {(page === 'atencion' ? pending : items).length === 0 && (page !== 'atencion' || !publication) &&
+              <p>{page === 'atencion' ? 'Sin decisiones pendientes.' : 'Aún no hay misiones.'}</p>}
           </nav>
           {displayed && <div className="stack">
             {displayed.browserUrl && !restricted && browserAvailable && <LiveBrowser key={displayed.id} id={displayed.id} post={post}
@@ -407,6 +433,7 @@ function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesA
                 {!restricted && (displayed.projectBuild || displayed.projectRelease) ? <LiveProject key={displayed.id} id={displayed.id}
                   digest={displayed.projectBuild?.digest} updated={displayed.events.length} request={request}
                   progress={displayed.projectProgress} state={displayed.state}
+                  attention={publication} onPublication={setPublication}
                   editable={['completed', 'failed', 'cancelled'].includes(displayed.state)}
                   revise={async (text, generation) => {
                     const next = await post<Mission>('projects/' + displayed.id + '/revisions', { text, generation })

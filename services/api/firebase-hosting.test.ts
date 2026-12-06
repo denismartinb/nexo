@@ -58,3 +58,14 @@ test('Firebase no envía credenciales a una URL de carga de otro origen', async 
   await assert.rejects(hosting.publish(html), /URL de carga no válida/)
   assert.equal(step, 2)
 })
+
+test('retirar publicación crea un release SITE_DISABLE sin subir ni borrar versiones', async () => {
+  let calls = 0
+  const hosting = new FirebaseHosting(site, { async request({ url, method, data }) {
+    calls++
+    assert.deepEqual([url, method, data], [api + 'sites/' + site + '/releases', 'POST', { type: 'SITE_DISABLE' }])
+    return { data: { type: 'SITE_DISABLE' } }
+  } })
+  await hosting.withdraw()
+  assert.equal(calls, 1)
+})

@@ -3,15 +3,6 @@ variable "nexo_provision_firebase_hosting" {
   default = true
 }
 
-variable "nexo_public_project" {
-  type    = string
-  default = null
-  validation {
-    condition     = var.nexo_public_project == null || can(regex("^[a-f0-9]{64}$", var.nexo_public_project))
-    error_message = "Usa el identificador de un proyecto privado de Nexo."
-  }
-}
-
 variable "nexo_enable_public_release" {
   type    = bool
   default = false
@@ -21,8 +12,7 @@ locals {
   firebase_site_id = "nexo-sites-${local.project}"
   public_site_env = !var.nexo_enable_public_release || !var.nexo_provision_firebase_hosting ? {} : {
     NEXO_ENABLE_PUBLIC_RELEASE = "true"
-    NEXO_FIREBASE_SITE         = google_firebase_hosting_site.nexo[0].site_id
-    NEXO_PUBLIC_PROJECT        = var.nexo_public_project
+    NEXO_FIREBASE_SITE         = local.firebase_site_id
   }
 }
 
@@ -56,17 +46,16 @@ resource "google_firebase_hosting_site" "nexo" {
   }
 }
 
-resource "google_project_iam_custom_role" "firebase_publisher" {
-  count       = var.nexo_provision_firebase_hosting ? 1 : 0
-  project     = local.project
-  role_id     = "nexoHostingPublisher"
-  title       = "Publicador de Firebase Hosting de Nexo"
-  permissions = ["firebasehosting.sites.get", "firebasehosting.sites.update"]
+removed {
+  from = google_project_iam_custom_role.firebase_publisher
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "google_project_iam_member" "firebase_publisher" {
-  count   = var.nexo_provision_firebase_hosting ? 1 : 0
-  project = local.project
-  role    = google_project_iam_custom_role.firebase_publisher[0].name
-  member  = google_service_account.nexo["api"].member
+removed {
+  from = google_project_iam_member.firebase_publisher
+  lifecycle {
+    destroy = false
+  }
 }

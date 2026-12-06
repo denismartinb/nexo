@@ -2,91 +2,154 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { htmlDigest } from './canvas.ts'
 import type { Mission } from './mission.ts'
-import type { Store } from './store.ts'
-import { PublicProjects, publicProjectTarget } from './public-project.ts'
+import { PublicProjects, publicProjectTarget, verifyPublicRelease, type PublicationStore } from './public-project.ts'
 
 const id = '1'.repeat(64)
+const other = '2'.repeat(64)
 const html = '<h1>Café de prueba</h1>'
 const sha256 = htmlDigest(html)
 const destination = { site: 'nexo-sites-pruebas', origin: 'https://nexo-sites-pruebas.web.app' }
-const approval = { decision: 'PUBLICAR EN INTERNET', version: 1, destination, sha256 }
 
-function fixture(material = html, fail = false) {
-  let mission = { id, state: 'completed', events: [], projectRelease: { active: 1, generation: '1',
-    revisions: [{ version: 1, sha256, digest: 'build', checks: [] }] } } as unknown as Mission
-  const store: Pick<Store, 'read' | 'change'> = {
-    async read() { return structuredClone(mission) },
-    async change(_id, update) {
-      const result = update(structuredClone(mission))
-      if (result.mission) mission = result.mission
+function fixture(material = html, fail = false, badRetest = false) {
+  const missions = new Map([id, other].map(key => [key, { id: key, goal: 'Proyecto ' + key[0], state: 'completed', events: [], projectRelease: {
+    active: 1, generation: '1', revisions: [{ version: 1, sha256, digest: 'build', checks: [] }],
+  } } as unknown as Mission]))
+  let state: Awaited<ReturnType<PublicationStore['read']>> = { current: null, previous: null, card: null }
+  let now = 0
+  const store: PublicationStore = {
+    async read() { return structuredClone(state) },
+    async change(_site, mission, update) {
+      const result = update(structuredClone(state), structuredClone(missions.get(mission)))
+      if (result.state) state = result.state
       return result.value
     },
   }
   const writes: unknown[][] = []
-  const service = new PublicProjects(store, publicProjectTarget('true', destination.site, id), async () => material,
-    site => ({ async publish(source) {
-      assert.equal(mission.publicProject?.state, 'pending')
-      assert.equal(mission.events.at(-1)?.type, 'project.publication_approved')
+  const retests: unknown[] = []
+  const service = new PublicProjects(store, publicProjectTarget('true', destination.site), async () => material, site => ({
+    async publish(source) {
+      assert.equal(state.card?.state, 'approved')
       writes.push([site, source])
       if (fail) throw Error()
       return String(writes.length)
-    }, async rollback(version) {
-      assert.equal(mission.publicProject?.state, 'pending')
-      writes.push([site, 'rollback', version])
-    } }))
-  return { service, store, writes }
+    },
+    async rollback(version) { assert.equal(state.card?.state, 'approved'); writes.push([site, 'rollback', version]) },
+    async withdraw() { assert.equal(state.card?.state, 'approved'); writes.push([site, 'withdraw']) },
+  }), async (target, revision) => {
+    retests.push([target.origin, revision?.version ?? null, revision?.sha256 ?? null])
+    if (badRetest) throw Error()
+  }, () => now)
+  const request = (action: 'publish' | 'withdraw' | 'restore' = 'publish', project = id) => service.request(project, { action })
+  const approve = (card: Awaited<ReturnType<typeof request>>) => service.decide(card.mission, { id: card.id, choice: 'approve' })
+  return { service, missions, writes, retests, request, approve, expire: () => { now += 86_400_000 } }
 }
 
 test('la publicación desactivada no lee ni escribe y el destino debe ser independiente', async () => {
-  const target = publicProjectTarget(undefined, destination.site, id)
+  const target = publicProjectTarget(undefined, destination.site)
   const disabled = new PublicProjects({ read: async () => assert.fail(), change: async () => assert.fail() },
-    target, async () => assert.fail(), () => assert.fail())
-  await assert.rejects(disabled.status(id), { status: 404 })
-  await assert.rejects(disabled.approve(id, approval), { status: 404 })
-  assert.throws(() => publicProjectTarget('true', 'nexo-artifacts-mov-dev19', id))
-  assert.throws(() => publicProjectTarget('true', destination.site, 'https://nexo-api-jq5zm7qymq-ew.a.run.app'))
-  await assert.rejects(fixture().service.status('2'.repeat(64)), { status: 404 })
+    target, async () => assert.fail(), () => assert.fail(), async () => assert.fail())
+  assert.equal(await disabled.attention(), null)
+  await assert.rejects(disabled.status(undefined), { status: 404 })
+  await assert.rejects(disabled.request(id, { action: 'publish' }), { status: 404 })
+  await assert.rejects(disabled.decide(id, {}), { status: 404 })
+  assert.throws(() => publicProjectTarget('true', 'nexo-artifacts-mov-dev19'))
+  await assert.rejects(fixture().service.status(undefined), { status: 404 })
 })
 
-test('el titular debe aprobar la huella de la versión activa y el destino exacto antes de escribir', async () => {
-  const { service, writes } = fixture()
-  await assert.rejects(service.approve(id, { ...approval, decision: 'approve' }))
-  await assert.rejects(service.approve(id, { ...approval, sha256: '2'.repeat(64) }), { status: 409 })
-  await assert.rejects(service.approve(id, { ...approval, destination: { site: 'nexo-sites-otro', origin: 'https://nexo-sites-otro.web.app' } }), { status: 409 })
-  await assert.rejects(fixture('HTML modificado').service.approve(id, approval), { status: 409 })
-  assert.equal(writes.length, 0)
-  const result = await service.approve(id, approval)
-  assert.equal(result.url, destination.origin + '/')
+test('el POST directo no publica: la tarjeta fija la revisión y el destino, y la aprobación se consume una sola vez', async () => {
+  const { service, writes, retests, request, approve, missions } = fixture()
+  await assert.rejects(service.request(id, { decision: 'PUBLICAR EN INTERNET', version: 1, destination, sha256 }))
+  await assert.rejects(service.decide(id, { id: crypto.randomUUID(), choice: 'approve' }), { status: 409 })
+  const card = await request()
+  assert.deepEqual(await service.attention(), card)
+  assert.deepEqual([card.revision.version, card.revision.sha256, card.destination], [1, sha256, destination])
+  await assert.rejects(service.decide(other, { id: card.id, choice: 'approve' }), { status: 409 })
+  assert.deepEqual(writes, [])
+  const outcomes = await Promise.allSettled([approve(card), approve(card)])
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1)
+  await assert.rejects(approve(card), { status: 409 })
+  assert.equal(await service.attention(), null)
   assert.deepEqual(writes, [[destination.site, html]])
-  assert.equal((await service.status(id)).publication?.state, 'published')
+  assert.deepEqual(retests, [[destination.origin, 1, sha256]])
+  assert.equal((await service.status(missions.get(id))).current?.verified, true)
 })
 
-test('el rollback exige aprobar la huella de una versión pública anterior y reutiliza esa versión de Hosting', async () => {
-  const { service, store, writes } = fixture()
-  const rollback = { ...approval, decision: 'RESTAURAR PUBLICACIÓN' }
-  await assert.rejects(service.approve(id, rollback), { status: 409 })
-  await service.approve(id, approval)
-  await assert.rejects(service.approve(id, rollback), { status: 409 })
-  await store.change(id, mission => {
-    assert.ok(mission?.projectRelease)
-    mission.projectRelease.revisions.push({ ...mission.projectRelease.revisions[0], version: 2 })
-    mission.projectRelease.active = 2
-    return { mission, value: undefined }
-  })
-  await service.approve(id, { ...approval, version: 2 })
-  await assert.rejects(service.approve(id, { ...rollback, sha256: '2'.repeat(64) }), { status: 409 })
-  await service.approve(id, rollback)
-  assert.deepEqual(writes, [[destination.site, html], [destination.site, html], [destination.site, 'rollback', '1']])
-  const mission = await store.read(id)
-  assert.equal(mission?.projectRelease?.active, 2)
-  assert.equal(mission?.publicProject?.version, 1)
-  assert.equal(mission?.events.at(-1)?.type, 'project.publication_rollback')
+test('un cambio de huella o de versión, HTML distinto, caducidad o rechazo no permite publicar', async () => {
+  const { service, missions, writes, request, approve, expire } = fixture()
+  const card = await request()
+  const release = missions.get(id)!.projectRelease!
+  release.revisions[0].sha256 = 'a'.repeat(64)
+  await assert.rejects(approve(card), { status: 409 })
+  release.revisions[0].sha256 = sha256
+  release.revisions.push({ ...release.revisions[0], version: 2 })
+  release.active = 2
+  await assert.rejects(approve(card), { status: 409 })
+  await service.decide(id, { id: card.id, choice: 'reject' })
+  await assert.rejects(approve(card), { status: 409 })
+  const expired = await request()
+  expire()
+  assert.equal(await service.attention(), null)
+  await assert.rejects(approve(expired), { status: 409 })
+  const changed = fixture('HTML modificado')
+  await assert.rejects(changed.approve(await changed.request()), { status: 409 })
+  assert.deepEqual(changed.writes, [])
+  assert.deepEqual(writes, [])
 })
 
-test('un resultado incierto no vuelve a publicar automáticamente', async () => {
-  const { service, writes } = fixture(html, true)
-  await assert.rejects(service.approve(id, approval), { status: 502 })
-  assert.equal((await service.status(id)).publication?.state, 'uncertain')
-  await assert.rejects(service.approve(id, approval), { status: 409 })
-  assert.equal(writes.length, 1)
+test('otro proyecto puede publicar con aviso de reemplazo; restaurar y retirar requieren sus propias aprobaciones', async () => {
+  const { service, request, approve, writes, retests, missions } = fixture()
+  const first = await request()
+  await assert.rejects(request('publish', other), { status: 409 })
+  await approve(first)
+  await assert.rejects(request('restore'), { status: 409 })
+  const second = await request('publish', other)
+  assert.equal(second.replaces?.mission, id)
+  await approve(second)
+  await assert.rejects(request('withdraw'), { status: 409 })
+  const restore = await request('restore', other)
+  assert.equal(restore.revision.mission, id)
+  assert.equal(restore.revision.sha256, sha256)
+  assert.equal(writes.length, 2)
+  await approve(restore)
+  assert.equal((await service.status(missions.get(id))).current?.mission, id)
+  const withdraw = await request('withdraw')
+  assert.equal(writes.length, 3)
+  await approve(withdraw)
+  assert.deepEqual(writes, [[destination.site, html], [destination.site, html], [destination.site, 'rollback', '1'], [destination.site, 'withdraw']])
+  assert.deepEqual(retests.at(-1), [destination.origin, null, null])
+  assert.equal((await service.status(missions.get(id))).current, null)
+  assert.equal(missions.get(id)?.projectRelease?.active, 1)
+})
+
+test('un resultado incierto no vuelve a publicar automáticamente y un re-test fallido no marca el release como verificado', async () => {
+  const uncertain = fixture(html, true)
+  const card = await uncertain.request()
+  await assert.rejects(uncertain.approve(card), { status: 502 })
+  assert.equal((await uncertain.service.status(uncertain.missions.get(id))).result, 'uncertain')
+  await assert.rejects(uncertain.approve(card), { status: 409 })
+  await assert.rejects(uncertain.request(), { status: 409 })
+  assert.equal(uncertain.writes.length, 1)
+  const failedRetest = fixture(html, false, true)
+  assert.deepEqual(await failedRetest.approve(await failedRetest.request()), { result: 'unverified' })
+  const status = await failedRetest.service.status(failedRetest.missions.get(id))
+  assert.equal(status.current?.verified, false)
+  assert.equal(status.canWithdraw, true)
+})
+
+test('el re-test consulta la URL pública sin redirecciones y solo entrega los bytes aprobados al navegador', async () => {
+  const revision = { mission: id, goal: 'Café', version: 1, sha256, checks: [] }
+  let calls = 0
+  await verifyPublicRelease(destination, revision, async (source, checks) => {
+    assert.equal(source, html)
+    assert.equal(checks, revision.checks)
+    return true
+  }, async (url, options) => {
+    assert.equal(new URL(String(url)).origin, destination.origin)
+    assert.equal(options?.redirect, 'error')
+    return new Response(++calls === 1 ? 'HTML de la versión anterior' : html)
+  }, async () => {})
+  assert.equal(calls, 2)
+  await assert.rejects(verifyPublicRelease(destination, revision, async () => assert.fail(),
+    async () => new Response('HTML distinto'), async () => {}), { status: 502 })
+  await verifyPublicRelease(destination, null, async () => assert.fail(), async () => new Response(null, { status: 404 }))
 })

@@ -14,7 +14,7 @@ import { prototypeHtml } from './prototype-artifact.ts'
 import { Workspace } from './workspace.ts'
 import { ProjectWorkspace } from './project.ts'
 import { ProjectDelivery } from './project-delivery.ts'
-import { PublicProjects, publicProjectTarget } from './public-project.ts'
+import { FirestorePublications, PublicProjects, publicProjectTarget, verifyPublicRelease } from './public-project.ts'
 import { FirebaseHosting } from './firebase-hosting.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { Images, imageId, imagePrompt } from './images.ts'
@@ -47,12 +47,15 @@ const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WOR
   projectObjects)
 const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
   ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
-const publicProjects = new PublicProjects(store,
-  publicProjectTarget(process.env.NEXO_ENABLE_PUBLIC_RELEASE, process.env.NEXO_FIREBASE_SITE, process.env.NEXO_PUBLIC_PROJECT),
+const publicProjects = new PublicProjects(new FirestorePublications(project),
+  publicProjectTarget(process.env.NEXO_ENABLE_PUBLIC_RELEASE, process.env.NEXO_FIREBASE_SITE),
   async mission => {
     if (!projectDelivery) throw new Problem(404, 'No hay una versión privada verificada.')
     return projectDelivery.releasedHtml(mission)
-  }, site => new FirebaseHosting(site))
+  }, site => new FirebaseHosting(site), (destination, revision) => verifyPublicRelease(destination, revision, async (html, checks) => {
+    const report = await browser.inspectProject(html, checks)
+    return report.ok && !report.errors && !report.denied && report.passed === checks.length
+  }))
 const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
@@ -141,11 +144,19 @@ app.get('/v1/projects/:id/release', async (req, res) => {
 })
 app.get('/v1/projects/:id/publication', async (req, res) => {
   await requireOwner(req, res)
-  res.json(await publicProjects.status(id.parse(req.params.id)))
+  res.json(await publicProjects.status(await store.read(id.parse(req.params.id))))
 })
 app.post('/v1/projects/:id/publication', async (req, res) => {
   await requireOwner(req, res)
-  res.json(await publicProjects.approve(id.parse(req.params.id), req.body))
+  res.status(202).json(await publicProjects.request(id.parse(req.params.id), req.body))
+})
+app.get('/v1/publication/attention', async (req, res) => {
+  await requireOwner(req, res)
+  res.json(await publicProjects.attention())
+})
+app.post('/v1/projects/:id/publication/decision', async (req, res) => {
+  await requireOwner(req, res)
+  res.json(await publicProjects.decide(id.parse(req.params.id), req.body))
 })
 app.post('/v1/projects/:id/revisions', async (req, res) => {
   await requireOwner(req, res)

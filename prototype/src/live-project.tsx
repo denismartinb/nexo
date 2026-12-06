@@ -1,16 +1,18 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { LiveProjectProgress } from './live-project-progress'
 import type { ProjectProgress } from './project-progress'
+import { LivePublication, type PublicationCard } from './live-publication'
 
 type Preview = { digest: string; sha256: string; passed: number }
 type Release = { active: number; generation: string; revisions: { version: number }[] }
 type Build = { digest: string; files: Record<string, string>; logs: string; preview?: Preview; release?: Release }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 
-export function LiveProject({ id, digest, updated, request, editable, revise, progress, state }: {
+export function LiveProject({ id, digest, updated, request, editable, revise, progress, state, attention, onPublication }: {
   id: string; digest?: string; updated: number; request: Request; editable: boolean
   revise: (text: string, generation: string) => Promise<number | undefined>
   progress?: ProjectProgress; state: string
+  attention: PublicationCard | null; onPublication: (card: PublicationCard) => void
 }) {
   const [build, setBuild] = useState<Build>()
   const [file, setFile] = useState('src/App.jsx')
@@ -64,8 +66,9 @@ export function LiveProject({ id, digest, updated, request, editable, revise, pr
     </div>}
     {build?.release && <div className="stack">
       <h3>Despliegue privado v{build.release.active}</h3>
-      <p>Versión activa verificada después del despliegue. No publicada en internet.</p>
+      <p>Versión privada activa verificada después del despliegue.</p>
       <a href={'/v1/' + path + '/release'}>Descargar HTML privado</a>
+      <LivePublication id={id} generation={build.release.generation} request={request} attention={attention} onRequest={onPublication} />
       {build.release.revisions.filter(item => item.version !== build.release?.active).map(item =>
         <button key={item.version} type="button" disabled={changing || !editable}
           onClick={() => void rollback(item.version, build.release!.generation)}>Activar v{item.version}</button>)}
