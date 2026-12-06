@@ -59,7 +59,7 @@ resource "google_firebase_hosting_site" "nexo" {
 resource "google_project_iam_custom_role" "firebase_publisher" {
   count       = var.nexo_provision_firebase_hosting ? 1 : 0
   project     = local.project
-  role_id     = "nexoFirebasePublisher"
+  role_id     = "nexoHostingPublisher"
   title       = "Publicador de Firebase Hosting de Nexo"
   permissions = ["firebasehosting.sites.get", "firebasehosting.sites.update"]
 }
