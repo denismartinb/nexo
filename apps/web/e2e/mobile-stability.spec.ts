@@ -193,7 +193,7 @@ test('la entrega terminada permanece antes de la réplica de cuatro líneas y no
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
   const message = article.getByText(question, { exact: true })
   await expect(message).toBeVisible()
-  const earlier = (await article.getByRole('button', { name: 'Abrir lienzo' }).boundingBox())!, later = (await message.boundingBox())!
+  const earlier = (await article.getByRole('button', { name: 'Abrir documento', exact: true }).boundingBox())!, later = (await message.boundingBox())!
   const viewport = (await page.getByLabel('Chat de esta misión', { exact: true }).boundingBox())!
   expect(earlier.y + earlier.height).toBeLessThanOrEqual(later.y)
   expect(later.y).toBeGreaterThanOrEqual(viewport.y)
