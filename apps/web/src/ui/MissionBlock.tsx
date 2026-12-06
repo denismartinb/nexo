@@ -5,6 +5,7 @@ import { RichResponse } from '../rich-response'
 import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
 import { copy } from '../copy/es'
 import { ParticleOrb, type ParticleZState } from './ParticleZ'
+import { ApprovalCard } from './ApprovalCard'
 import s from './Thread.module.css'
 
 export type ResultKind = 'document' | 'web' | 'browser'
@@ -64,9 +65,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       <AgentsPanel mission={mission} />
       <ResultCard mission={mission} open={actions.openResult} />
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
-      {pending.map(decision => <section className={s.approval} key={decision.id} aria-label="Decisión pendiente"><strong>{decision.question ?? decision.actionSummary ?? '¿Damos el siguiente paso?'}</strong>
-        {decision.actionSummary && decision.question && <p>{decision.actionSummary}</p>}<div><button onClick={() => actions.resolve(decision, 'reject')} disabled={actions.busy}>{copy.reject}</button>
-          <button className={s.primary} onClick={() => actions.resolve(decision, 'approve')} disabled={actions.busy}>{copy.approve}</button></div></section>)}
+      {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
       {mission.block && <section className={s.approval}><p>{mission.block.message}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
       {mission.state === 'failed' && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
