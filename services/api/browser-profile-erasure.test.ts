@@ -19,11 +19,12 @@ const bucket = 'nexo-agente-browser-test'
 const ring = 'projects/test/locations/europe-west1/keyRings/nexo-agente-browser'
 const versions = 'https://cloudkms.googleapis.com/v1/' + ring + '/cryptoKeys/browser-' + digest + '/cryptoKeyVersions'
 const object = 'users/' + digest + '/browser/profile-v1.enc'
+const frames = 'users/' + digest + '/browser/frames/'
 const requester = (request: (opts: { url: string; method?: string }) => Promise<unknown>) =>
   ({ request }) as unknown as GoogleAuth
 const missing = { response: { status: 404 } }
 
-test('el borrado destruye todas las versiones KMS del UID y elimina solo el perfil GCS exacto', async () => {
+test('el borrado destruye las versiones KMS y elimina solo el perfil exacto y las capturas del UID', async () => {
   const kmsCalls: string[] = []
   const kms = requester(async ({ url, method }) => {
     kmsCalls.push(url)
@@ -33,32 +34,44 @@ test('el borrado destruye todas las versiones KMS del UID y elimina solo el perf
       ? { cryptoKeyVersions: [v(1, 'DESTROYED'), v(2, 'DISABLED')] }
       : { cryptoKeyVersions: [v(3, 'DESTROY_SCHEDULED'), v(4, 'ENABLED')], nextPageToken: 'next' } }
   })
-  const removed: string[] = []
+  const removed: [string, string][] = []
+  const frame = frames + 'session/capture.jpg'
   const storage = requester(async ({ url, method }) => {
     const target = new URL(url)
     assert.ok(target.pathname.startsWith('/storage/v1/b/' + bucket + '/o'))
     if (method === 'DELETE') {
-      assert.ok(target.pathname.endsWith('/' + encodeURIComponent(object)))
+      const name = decodeURIComponent(target.pathname.split('/').at(-1)!)
       assert.equal(target.searchParams.get('ifGenerationMatch'), target.searchParams.get('generation'))
-      removed.push(target.searchParams.get('generation')!)
+      removed.push([name, target.searchParams.get('generation')!])
       if (removed.length === 2) throw missing
       return {}
     }
     assert.equal(target.searchParams.get('versions'), 'true')
+    if (target.searchParams.get('prefix') === frames) {
+      if (target.searchParams.get('pageToken') === 'frames-next')
+        return { data: { items: [{ name: frame, generation: '3' }] } }
+      return { data: { items: [{ name: frame, generation: '5' },
+        { name: frames.replace(digest, 'b'.repeat(64)) + 'session/capture.jpg', generation: '4' },
+        { name: frames.replace('frames/', 'frames-backup/') + 'session/capture.jpg', generation: '6' }],
+        nextPageToken: 'frames-next' } }
+    }
     assert.equal(target.searchParams.get('prefix'), object)
     return { data: { items: [{ name: object, generation: '2' }, { name: object, generation: '1' },
       { name: object + '.backup', generation: '7' }] } }
   })
   await eraseBrowserProfile(uid, bucket, ring, kms, new GcsSiteObjects(bucket, storage))
   assert.deepEqual(kmsCalls, [versions, versions + '/4:destroy', versions + '?pageToken=next', versions + '/2:destroy'])
-  assert.deepEqual(removed, ['2', '1'])
+  assert.deepEqual(removed, [[object, '2'], [object, '1'], [frame, '5'], [frame, '3']])
 })
 
 test('el borrado del perfil es idempotente si no hay recursos y reintentable si no tiene permisos', async () => {
   const notFound = requester(async () => { throw missing })
   await eraseBrowserProfile(uid, bucket, ring, notFound, new GcsSiteObjects(bucket, notFound))
   await assert.rejects(eraseBrowserProfile(uid, bucket, ring, requester(async () => { throw { response: { status: 403 } } }),
-    { eraseObject: async () => assert.fail('No debe proseguir con un fallo KMS') }), { status: 503 })
+    { eraseObject: async () => assert.fail('No debe proseguir con un fallo KMS'),
+      erasePrefix: async () => assert.fail('No debe proseguir con un fallo KMS') }), { status: 503 })
+  await assert.rejects(eraseBrowserProfile(uid, bucket, ring, notFound,
+    { eraseObject: async () => {}, erasePrefix: async () => { throw { response: { status: 403 } } } }), { status: 503 })
 })
 
 test('el export de cuentas no consulta el perfil privado aunque esté configurado', async t => {
