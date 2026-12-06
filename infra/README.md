@@ -1,4 +1,28 @@
-# Nexo · Fase 0 en Google Cloud
+# Nexo Agente · operación en Google Cloud
+
+## F5 · entornos aislados y entregas
+
+Los roots activos son `terraform/envs/dev` y `terraform/envs/prod`, cada uno con un root `cluster/` separado. Usa proyectos distintos para dev y prod. Configura `project`, `region`, `domain` (dominio canónico mostrado en Monitoring; su DNS y acceso se administran aparte), `owner_emails`, `alert_emails` y `nexo_api_image` por entorno. La imagen privada tiene la forma `REGION-docker.pkg.dev/PROYECTO/nexo-agente/nexo-api@sha256:DIGEST`. Las variables opcionales de navegador, runner y workspace requieren sus imágenes por digest y, para servicios HTTPS privados, sus secretos TLS ya instalados en Kubernetes.
+
+El backend GCS se configura con `terraform init -backend-config="bucket=BUCKET_DE_ESTADO"` desde cada root. El bucket de estado, con versionado, IAM uniforme y acceso público bloqueado, se prepara fuera de este stack. Usa el prefijo que fija cada root. **No reutilices ni migres el estado de Fase 0**: este Terraform declara una VPC, GKE, Firestore y servicios de Nexo Agente aislados. Si ya existe algún recurso `nexo-agente` que se quiera conservar, revisa primero sus dependencias y planifica su importación explícita al root correspondiente; no ejecutes un apply hasta descartar sustituciones y verificar que ningún recurso de `nexo-api` se ve afectado. Crea el repositorio de imágenes antes de aprovisionar Cloud Run por primera vez.
+
+El root de clúster recibe `TF_VAR_cluster_dns_endpoint` y `TF_VAR_api_service_account_unique_id` de las salidas de la plataforma, más proyecto y región. Autentica Kubernetes con `KUBE_TOKEN` temporal. Cada servicio fijo de GKE comprueba salud y bloquea el desalojo voluntario del único pod; el presupuesto no garantiza disponibilidad durante reinicios, actualizaciones o fallos de nodo. El smoke efímero acepta un endpoint DNS GKE e imagen de Nexo Agente por digest: `node infra/terraform/cluster/smoke-workspace.mjs`.
+
+El output `internal_status_url` es el acceso privado al índice de estado; desde ahí se abren el panel en vivo, incidentes y evaluaciones. Los operadores necesitan `roles/monitoring.viewer` concedido por la administración del entorno para consultar el panel. Configura `daily_cost_limit_usd` por entorno, confirma la suscripción de guardia y usa los [runbooks](../docs/runbooks/) enlazados por las cuatro alertas. El [contrato de observabilidad](observabilidad.md) identifica qué señales requieren instrumentación de runtime.
+
+### Datos
+
+Firestore usa una base independiente con PITR y protección contra borrado. Ante restauración, identifica la marca UTC sana, clona la base a otro ID y comprueba consultas, índices y recuentos antes de decidir un retorno con el propietario de datos; no sobrescribas la base activa durante el diagnóstico. Prueba este procedimiento con datos sintéticos en un entorno autorizado antes de asumir un RTO/RPO.
+
+Las capturas de navegador tienen un bucket privado dedicado (`browser_captures_bucket` / `NEXO_BROWSER_CAPTURE_BUCKET`), sin versionado ni retención de borrado recuperable y con caducidad a los 30 días. El productor debe usar este bucket para guardar nuevas capturas persistidas; hoy las capturas de revisión del workspace se escriben allí donde ya se guardaban, con sufijo `.jpeg.b64` y caducidad de 30 días. Los demás objetos no actuales de los buckets con versionado caducan a los 90 días desde que dejaron de ser actuales. Cloud Storage aplica las reglas de forma asíncrona.
+
+### GitHub Actions y promoción
+
+Configura los GitHub Environments `dev` y `prod` con restricciones a `main` y protección/aprobación para prod. Usa `GCP_PROJECT`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER` y `GCP_DEPLOY_SERVICE_ACCOUNT` según los outputs de cada root. En dev configura además `GCP_EVAL_SERVICE_ACCOUNT` e `IAP_OAUTH_CLIENT_ID`; habilita ese cliente para acceso programático al IAP de **Nexo Agente**, sin cambiar el servicio anterior. No agregues claves a GitHub.
+
+Publica exactamente el mismo digest en los repositorios de dev y prod. El workflow manual cambia solo la revisión de `nexo-agente` y `nexo-agente-callbacks` existentes; no aplica Terraform ni crea servicios. Mantén `nexo_api_image` con el digest aprobado antes del siguiente plan Terraform para no revertirlo. Las rutas se actualizan por servicio: si solo una cambia, usa el [runbook de fallos de misión](../docs/runbooks/mission-failure-rate.md) para volver a la pareja anterior. Consulta [evaluaciones y puerta de promoción](../evals/README.md) para configurar la línea base.
+
+## Referencia histórica · Fase 0 (no aplicar a los roots F5)
 
 Proyecto compartido `mov-dev19`; región `europe-west1` (Bélgica). Los stacks crean recursos de Nexo y usan IAM aditivo; no deben importar ni modificar recursos de Movistar Studio.
 

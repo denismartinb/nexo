@@ -19,7 +19,7 @@ variable "nexo_agente_approval_key_version" {
 }
 
 resource "google_service_account" "callbacks" {
-  account_id   = "nexo-callbacks"
+  account_id   = "nexo-agente-callbacks"
   display_name = "Nexo · ejecución interna de callbacks"
 }
 
@@ -29,7 +29,7 @@ resource "google_project_iam_member" "callbacks_firestore" {
   member  = google_service_account.callbacks.member
   condition {
     title      = "nexo_named_database_only"
-    expression = "resource.name == 'projects/${local.project}/databases/nexo'"
+    expression = "resource.name == 'projects/${local.project}/databases/${module.data.database}'"
   }
 }
 
@@ -82,6 +82,15 @@ resource "google_secret_manager_secret_iam_member" "callbacks_approval_key" {
   secret_id = google_secret_manager_secret.agente_security["approvals-hmac"].id
   role      = "roles/secretmanager.secretAccessor"
   member    = google_service_account.callbacks.member
+}
+
+locals {
+  approval_env = {
+    NEXO_APPROVAL_HMAC_KEY = {
+      secret  = google_secret_manager_secret.agente_security["approvals-hmac"].secret_id
+      version = var.nexo_agente_approval_key_version
+    }
+  }
 }
 
 resource "google_secret_manager_secret_iam_member" "agente_web_keys" {

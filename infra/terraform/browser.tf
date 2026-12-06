@@ -8,7 +8,7 @@ variable "nexo_browser_endpoint" {
 
 resource "google_compute_address" "browser_worker" {
   count        = var.nexo_browser_endpoint == null ? 0 : 1
-  name         = "nexo-browser-private"
+  name         = "nexo-agente-browser-private"
   address      = var.nexo_browser_endpoint.private_ip
   address_type = "INTERNAL"
   purpose      = "SHARED_LOADBALANCER_VIP"
