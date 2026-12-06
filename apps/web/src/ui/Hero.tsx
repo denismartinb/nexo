@@ -47,7 +47,7 @@ export function Hero(props: HeroProps) {
       {shortName ? <h1><span>Hola, <span className={s.name} title={firstName}>{shortName}</span></span>{' '}<span>¿Qué necesitas?</span></h1>
         : <h1 className={s.greeting}>{greeting}. <span className={s.desktopGreeting}>Pide una web, una gestión, un diseño o un dato. Del resto se encarga tu equipo.</span><span className={s.mobileGreeting}>¿Qué te resuelvo?</span></h1>}</div>
     <div className={s.counters}>
-      <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas activas</small></button>
+      <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas con subagentes</small></button>
       <button className={s.waiting} onClick={props.onApproval} disabled={props.loading || !props.onApproval}><span>{copy.approval}{props.pending > 0 && <i aria-hidden="true" />}</span><strong>{props.loading ? '…' : props.pending}</strong><small>decisiones</small></button>
     </div>
     {flash && <div className={s.flash} aria-hidden="true" onAnimationEnd={() => setFlash(false)} />}

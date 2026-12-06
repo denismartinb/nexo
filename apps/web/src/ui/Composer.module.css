@@ -10,7 +10,7 @@
 .composer button:disabled { opacity:var(--br-disabled); cursor:default; }
 .composer svg { display:none; width:var(--br-18); height:var(--br-18); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 @media (min-width:768px) {
-  .chat textarea:placeholder-shown + button:disabled[aria-busy=false] { opacity:1; }
+  .composer textarea:placeholder-shown + button:disabled[aria-busy=false] { opacity:1; }
 }
 @media (max-width:767px) {
   .composer { gap:var(--br-8); border:var(--br-frost-border); box-shadow:var(--nx-shadow-composer-home-mobile); padding:var(--br-composer-mobile-pad); }

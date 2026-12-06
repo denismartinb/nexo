@@ -27,8 +27,8 @@
 .name { max-width:20ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-left:.25em; }
 .counters { position:absolute; right:var(--br-28); bottom:var(--br-60); display:flex; gap:var(--br-10); z-index:var(--nx-z-hero-ui); }
 .counters button { width:var(--br-150); padding:var(--br-hero-counter-pad); display:flex; flex-direction:column; gap:var(--br-6); align-items:flex-start; text-align:left; border:0; border-radius:var(--nx-radius-18); background:var(--nx-surface); }
-.counters button>span { display:flex; width:100%; align-items:center; justify-content:space-between; font-size:var(--br-12); font-weight:500; }
-.counters strong { font-family:var(--nx-font-display),var(--nx-font-ui); font-weight:600; font-size:var(--br-hero-counter-count); line-height:1; }
+.counters button>span { display:flex; width:100%; align-items:center; justify-content:space-between; font-size:var(--br-11); font-weight:600; }
+.counters strong { font-family:var(--nx-font-display),var(--nx-font-ui); font-weight:600; font-size:var(--br-hero-counter-count); line-height:1; letter-spacing:-.04em; }
 .counters small { font-size:var(--br-11); color:var(--nx-muted); }
 .counters .waiting { background:var(--br-dark-glass); color:var(--nx-ink-inverse-soft); backdrop-filter:var(--nx-blur-chip-dark); }
 .waiting i { width:var(--br-8); height:var(--br-8); border-radius:var(--br-circle); background:var(--nx-accent); }
