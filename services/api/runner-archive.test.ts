@@ -8,16 +8,49 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { gunzipSync } from 'node:zlib'
+import { crc32, deflateSync, gunzipSync } from 'node:zlib'
 import { body, startBroker } from '../runner/broker.ts'
 import { HttpRunnerObjects } from '../runner/objects.ts'
 import { RunnerHttp } from '../runner/remote.ts'
 import { artifactChunkSize, artifactDigest, maxRunnerObject } from '../runner/transfer.ts'
 import { GoogleAuth } from 'google-auth-library'
+import { validScreenshot } from '../projects/screenshot.mjs'
 import { verifiedArchive } from './runner-delivery.ts'
 import { readArtifactArchive } from './runner-archive.ts'
 
 const exec = promisify(execFile)
+const signature = Buffer.from('89504e470d0a1a0a', 'hex')
+
+function pngChunk(type: string, data: Buffer) {
+  const chunk = Buffer.alloc(data.length + 12)
+  chunk.writeUInt32BE(data.length)
+  chunk.write(type, 4)
+  data.copy(chunk, 8)
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+  return chunk
+}
+
+function screenshot(width = 1, height = 1, pixels = Buffer.alloc(4)) {
+  const header = Buffer.from('00000000000000000802000000', 'hex')
+  header.writeUInt32BE(width)
+  header.writeUInt32BE(height, 4)
+  const data = deflateSync(pixels)
+  return Buffer.concat([signature, pngChunk('IHDR', header), pngChunk('IDAT', data.subarray(0, 4)),
+    pngChunk('IDAT', data.subarray(4)), pngChunk('IEND', Buffer.alloc(0))])
+}
+
+test('valida CRC, filas, dimensiones y límites de captura PNG', () => {
+  const valid = screenshot()
+  assert.equal(validScreenshot(valid), true)
+  const corrupt = Buffer.from(valid)
+  corrupt[29] ^= 1
+  for (const invalid of [signature, valid.subarray(0, -1), corrupt, Buffer.concat([valid, Buffer.of(0)]),
+    screenshot(0), screenshot(16_385), screenshot(4096, 4096), screenshot(1, 1, Buffer.alloc(3)),
+    screenshot(1, 1, Buffer.of(5, 0, 0, 0)), screenshot(1, 1, Buffer.alloc(1_000_000)),
+    Buffer.concat([valid, Buffer.alloc(16 * 1024 * 1024)])]) {
+    assert.equal(validScreenshot(invalid), false)
+  }
+})
 
 test('rechaza gzip inválido y un archivo comprimido por encima del límite', async () => {
   await assert.rejects(readArtifactArchive(Buffer.from([0x1f, 0x8b])), { status: 400 })
@@ -30,7 +63,7 @@ test('callbacks aceptan un USTAR atestado y rechazan archivos alterados y enlace
   const files = new Map([
     ['dist/index.html', Buffer.from('<html lang="es">Contenido</html>')],
     ['source/index.html', Buffer.from('<html lang="es">Fuente</html>')],
-    ['screenshot.png', Buffer.from('89504e470d0a1a0a', 'hex')],
+    ['screenshot.png', screenshot()],
   ])
   await mkdir(join(dir, 'dist'))
   await mkdir(join(dir, 'source'))
@@ -46,6 +79,11 @@ test('callbacks aceptan un USTAR atestado y rechazan archivos alterados y enlace
   await writeFile(join(dir, 'dist/index.html'), files.get('dist/index.html')!)
   await symlink('../source/index.html', join(dir, 'dist/link.html'))
   await assert.rejects(verifiedArchive(await pack()), { status: 400, message: 'El archivo del entregable no es válido.' })
+  await rm(join(dir, 'dist/link.html'))
+  files.set('screenshot.png', signature)
+  await writeFile(join(dir, 'screenshot.png'), signature)
+  await writeFile(join(dir, 'nexo-attestation.json'), JSON.stringify({ ...attestation, sha256: artifactDigest(files) }))
+  await assert.rejects(verifiedArchive(await pack()), { status: 400, message: 'La entrega no coincide con su atestación.' })
 })
 
 test('recibe los binarios y metadatos internos de los cuatro formatos sin confundirlos con los exportables', async t => {

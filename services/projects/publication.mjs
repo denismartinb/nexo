@@ -4,6 +4,8 @@ const hostName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
 const approvalId = /^[0-9a-f-]{36}$/
 const siteKey = slug => 'nexo_sites_v1/' + slug
 const receiptKey = (project, id) => project + '/publicationRequests/' + id
+const wasRemoved = (receipt, site) => receipt.removed === true ||
+  (site?.release === receipt.id && (!site.prefix || site.withdrawn))
 
 export class Publications {
   constructor({ projects, publicObjects, sitesDomain, ask, purge, now = Date.now }) {
@@ -20,7 +22,7 @@ export class Publications {
     requireValue(action === 'publish' || action === 'rollback', 400, 'Acción no válida.')
     const key = projectKey(uid, id)
     const [project, build] = await Promise.all([this.db.get(key), this.projects.version(uid, id, version)])
-    requireValue(project && build.verified && build.screenshot, 409, 'La versión no tiene una captura verificada.')
+    requireValue(project && build.deliveryIntegrityChecked && build.screenshot, 409, 'Falta comprobar la integridad de la entrega y su captura PNG.')
     if (action === 'rollback') requireValue(project.public && project.public.version !== version, 409, 'Elige otra versión para volver atrás.')
     const name = slug ?? project.public?.slug
     requireValue(validSlug(name), 400, 'Elige un nombre de sitio válido.')
@@ -43,7 +45,9 @@ export class Publications {
     return this.db.transaction(async tx => {
       const receipt = await tx.get(key)
       requireValue(receipt?.uid === uid && receipt.version === version && receipt.digest === digest &&
-        (receipt.state === 'published' || receipt.expiresAt > this.now()), 409, 'No hay autorización para esta huella.')
+        receipt.expiresAt > this.now(), 409, 'No hay autorización para esta huella.')
+      if (receipt.state === 'published') requireValue(!wasRemoved(receipt, await tx.get(siteKey(receipt.slug))),
+        409, 'Esta publicación se retiró.')
       if (receipt.state === 'requested') tx.set(key, { ...receipt, state: 'approved', approvedBy: uid, approvedAt: this.now() })
     })
   }
@@ -53,16 +57,22 @@ export class Publications {
     requireValue(typeof requestId === 'string' && approvalId.test(requestId), 400, 'Aprobación no válida.')
     const key = projectKey(uid, id)
     const receiptPath = receiptKey(key, requestId)
-    const receipt = await this.db.get(receiptPath)
-    requireValue(receipt?.approvedBy === uid && receipt.version === version && receipt.digest === digest && receipt.action === action &&
-      (receipt.state === 'published' || receipt.state === 'approved' && receipt.expiresAt > this.now()),
-    409, 'Esta versión y huella no tienen una aprobación explícita.')
+    const receipt = await this.db.transaction(async tx => {
+      const current = await tx.get(receiptPath)
+      requireValue(current?.approvedBy === uid && current.version === version && current.digest === digest && current.action === action &&
+        (current.state === 'published' || current.state === 'approved') && current.expiresAt > this.now(),
+      409, 'Esta versión y huella no tienen una aprobación explícita.')
+      if (current.state === 'published') requireValue(!wasRemoved(current, await tx.get(siteKey(current.slug))),
+        409, 'Esta publicación se retiró.')
+      return current
+    })
     if (receipt.state === 'published') {
       await this.cleanup(receipt)
       return receipt.public
     }
     const build = await this.projects.version(uid, id, version)
     requireValue(build.digest === digest, 409, 'La huella aprobada no coincide con la versión.')
+    requireValue(build.deliveryIntegrityChecked && build.screenshot, 409, 'Falta comprobar la integridad de la entrega y su captura PNG.')
     const { slug, url } = receipt
     const prefix = slug + '/' + requestId + '/'
     for (const [name, sha] of Object.entries(build.files)) {
@@ -70,7 +80,10 @@ export class Publications {
     }
     const result = await this.db.transaction(async tx => {
       const [current, project, site] = await Promise.all([tx.get(receiptPath), tx.get(key), tx.get(siteKey(slug))])
-      if (current.state === 'published') return current
+      if (current.state === 'published') {
+        requireValue(current.expiresAt > this.now() && !wasRemoved(current, site), 409, 'Esta publicación se retiró o la aprobación venció.')
+        return current
+      }
       requireValue(current.state === 'approved' && current.expiresAt > this.now() &&
         (project.public?.release ?? null) === receipt.previous, 409, 'El sitio cambió; solicita una nueva aprobación.')
       requireValue(!site || (site.project === key && !site.withdrawn), 409, 'El sitio no está disponible.')
@@ -107,6 +120,8 @@ export class Publications {
       requireValue(project && slug, 404, 'No hay sitio publicado.')
       const current = await tx.get(siteKey(slug))
       requireValue(current?.project === key, 404, 'No hay sitio publicado.')
+      const activeReceipt = current.release ? await tx.get(receiptKey(key, current.release)) : null
+      if (activeReceipt) tx.set(receiptKey(key, current.release), { ...activeReceipt, removed: true })
       if (project.public?.slug === slug) tx.set(key, { ...project, public: null })
       const removed = { slug, cleanupPrefix: current.prefix ?? current.removedPrefix ?? null }
       tx.set(siteKey(slug), { ...current, prefix: null, withdrawn: current.withdrawn || withdraw, removedPrefix: removed.cleanupPrefix })

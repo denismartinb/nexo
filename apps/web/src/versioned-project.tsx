@@ -107,6 +107,7 @@ export function VersionedProject({ id, updated }: { id: string; updated: number 
         {pending && <div className="stack" aria-label="Confirmar publicación">
           <p>¿Publicar la versión {pending.version} en {pending.url}?</p>
           <img src={pending.screenshotHref} className="nx-project-frame" alt="Captura de la versión que se publicará" />
+          <p>Nexo comprobó la integridad de los archivos y que la captura es un PNG válido. La captura no acredita una revisión independiente de calidad.</p>
           <p>SHA-256: <code>{pending.digest}</code></p>
           <div className="inline">
             <button type="button" disabled={busy} onClick={() => void run(async () => {

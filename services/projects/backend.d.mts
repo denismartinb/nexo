@@ -6,5 +6,5 @@ export function isProjectError(error: unknown): error is Error & { status: numbe
 export function projectStorage(env: NodeJS.ProcessEnv, firestore: Firestore): {
   write(name: string, bytes: Buffer): Promise<void>
   read(name: string): Promise<Buffer | undefined>
-  ingest(input: { uid: string; projectId: string; missionId: string; launchSeq: number; artifactId: string; uri: string; title: string }): Promise<Artifact>
+  ingest(input: { uid: string; projectId: string; missionId: string; launchSeq: number; artifactId: string; uri: string; title: string; manifestDigest: string }): Promise<Artifact>
 }

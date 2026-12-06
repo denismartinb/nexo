@@ -9,10 +9,11 @@ import { Projects, RunnerUploads } from '../projects/projects.mjs'
 import { Publications, SiteForms, verifyCaptcha } from '../projects/publication.mjs'
 import { publicationAsk, restoreProject, uploadProject, verifyAndUploadProject } from '../projects/runner.ts'
 import { LocalRunnerWorkspace } from '../runner/workspace.ts'
+import { artifactDigest } from '../runner/transfer.ts'
 
 const appOrigin = 'https://app.example.net'
 const previewOrigin = 'https://private.example.org'
-const png = Buffer.from('89504e470d0a1a0a', 'hex')
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC', 'base64')
 
 class TestDb {
   data = new Map()
@@ -53,7 +54,7 @@ async function fixture(sitesDomain = 'sites.example.org') {
   const events = firestoreProjectEvents(db, now)
   const projects = new Projects({ db, objects, uploads: new RunnerUploads({ objects: raw,
     allowedPrefix: ({ uid, missionId }) => `uploads/${uid}/${missionId}/` }), now,
-    appendArtifact: events.appendArtifact, verifiedBuild: ({ artifactId }) => artifactId !== 'unverified' })
+    appendArtifact: events.appendArtifact, digestDelivery: artifactDigest })
   const purges = []
   const publications = new Publications({ projects, publicObjects, sitesDomain,
     ask: publicationAsk(events.appendAttention), purge: slug => { purges.push(slug) }, now })
@@ -74,18 +75,20 @@ async function fixture(sitesDomain = 'sites.example.org') {
   const scope = { uid: 'ana', projectId: 'estudio', missionId: 'm1' }
   for (const mission of ['m1', 'm2']) await db.transaction(tx => tx.set('users/ana/missions/' + mission, { eventSeq: 0 }))
   await projects.create('ana', { id: 'estudio', title: 'Estudio' })
-  const upload = async (missionId, artifactId, html, launchSeq) => {
+  const upload = async (missionId, artifactId, html, launchSeq, manifest = 'matching') => {
     const prefix = `uploads/ana/${missionId}/${artifactId}`
-    await raw.put(prefix + '/dist/index.html', Buffer.from(html))
-    await raw.put(prefix + '/dist/assets/main.js', Buffer.from('document.body.textContent += "!"'))
-    await raw.put(prefix + '/source/src/main.js', Buffer.from(html))
-    await raw.put(prefix + '/screenshot.png', png)
+    const files = new Map([
+      ['dist/index.html', Buffer.from(html)], ['dist/assets/main.js', Buffer.from('document.body.textContent += "!"')],
+      ['source/src/main.js', Buffer.from(html)], ['screenshot.png', png],
+    ])
+    for (const [name, bytes] of files) await raw.put(prefix + '/' + name, bytes)
     const workspace = { async uploadArtifact(dir, meta) {
       assert.equal(dir, 'delivery')
       assert.deepEqual(meta, { kind: 'web', title: 'Estudio' })
       return { uri: 'gs://runner-uploads/' + prefix, artifactId }
     } }
-    return uploadProject(workspace, projects, { ...scope, missionId, launchSeq }, 'delivery', 'Estudio')
+    return uploadProject(workspace, projects, { ...scope, missionId, launchSeq,
+      manifestDigest: manifest === 'matching' ? artifactDigest(files) : manifest ?? undefined }, 'delivery', 'Estudio')
   }
   return { db, projects, publications, objects, publicObjects, purges, request, preview, siteRequest, upload, scope,
     notifications, advance: ms => { at += ms } }
@@ -238,6 +241,47 @@ test('publication requires explicit matching approval, rolls back, stores forms 
   assert.match(await withdrawn.text(), /Sitio retirado/)
   assert.equal(f.publicObjects.data.size, 0)
   assert.deepEqual(f.purges, ['estudio', 'estudio', 'estudio'])
+})
+
+test('publicación exige comprobación de integridad del host, no el indicador antiguo', async () => {
+  const f = await fixture()
+  await assert.rejects(f.upload('m1', 'mismatch', 'Build', undefined, '0'.repeat(64)),
+    { status: 409, message: 'La salida no coincide con el manifiesto de entrega.' })
+  await f.upload('m1', 'legacy', 'Build', undefined, null)
+  const key = 'users/ana/projects/estudio/versions/1'
+  const build = await f.db.get(key)
+  await f.db.transaction(tx => tx.set(key, { ...build, verified: true }))
+  const propose = () => f.publications.propose({ uid: 'ana', id: 'estudio', version: 1, slug: 'estudio' })
+  await assert.rejects(propose(), { status: 409 })
+  await f.upload('m1', 'legacy', 'Build')
+  assert.equal((await f.projects.version('ana', 'estudio', 1)).deliveryIntegrityChecked, true)
+  assert.equal((await propose()).digest, build.digest)
+})
+
+test('repetir publicación es idempotente solo mientras el recibo no venza ni se retire', async () => {
+  const f = await fixture()
+  const post = (action, body = {}) => f.request('/v1/projects/estudio/' + action, { method: 'POST', body })
+  const propose = async () => {
+    const { approvalId, version, digest } = await (await post('publish', { version: 1, slug: 'estudio' })).json()
+    const consent = { approvalId, version, digest }
+    assert.equal((await post('approve', consent)).status, 204)
+    return consent
+  }
+  await f.upload('m1', 'build1', 'Publicación')
+  const first = await propose()
+  const published = await (await post('publish', first)).json()
+  assert.deepEqual(await (await post('publish', first)).json(), published)
+  assert.equal((await post('unpublish')).status, 204)
+  assert.equal((await post('publish', first)).status, 409)
+  assert.equal((await post('approve', first)).status, 409)
+  assert.equal((await f.publications.site('estudio')).prefix, null)
+  const second = await propose()
+  assert.equal((await post('publish', second)).status, 200)
+  assert.equal((await post('publish', first)).status, 409)
+  f.advance(24 * 60 * 60 * 1000)
+  assert.equal((await post('publish', second)).status, 409)
+  assert.equal((await post('approve', second)).status, 409)
+  assert.equal((await f.publications.site('estudio')).release, second.approvalId)
 })
 
 test('captcha fails closed for a valid token issued to another action or site', async () => {
