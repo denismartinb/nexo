@@ -239,7 +239,7 @@ function LiveSidebar({ page, navigate, startNew, items, claude, attentionCount, 
       <a href="#mision" aria-current={page === 'mision' ? 'page' : undefined} onClick={() => navigate('mision')}><List size={18} /><span>Misiones</span></a>
       <a href="#atencion" aria-current={page === 'atencion' ? 'page' : undefined} onClick={() => navigate('atencion')}><TriangleAlert size={18} /><span>Atención</span>{attentionCount > 0 && <small>{attentionCount}</small>}</a>
       <details className={'nx-mobile-more' + (['automatizaciones', 'actividad', 'ajustes'].includes(page) ? ' is-current' : '')}><summary><Ellipsis size={18} /><span>Más</span></summary>
-        <div><a href="#automatizaciones" onClick={() => navigate('automatizaciones')}>Automatizaciones</a>
+        <div onClick={event => event.currentTarget.closest('details')?.removeAttribute('open')}><a href="#automatizaciones" onClick={() => navigate('automatizaciones')}>Automatizaciones</a>
           <a href="#actividad" onClick={() => navigate('actividad')}>Actividad</a><a href="#ajustes" onClick={() => navigate('ajustes')}>Ajustes</a></div>
       </details>
     </nav>
