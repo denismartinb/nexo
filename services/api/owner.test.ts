@@ -54,6 +54,9 @@ test('IAP borra solo los datos Nexo del UID verificado, con confirmación y orig
   })
   const preferences = async (token: string) => (await request('preferences', token)).json()
   try {
+    const health = await fetch(base + '/v1/health', { headers: { 'X-Goog-IAP-JWT-Assertion': 'owner' } })
+    assert.equal((await health.json()).canEraseIapData, true)
+    assert.equal((await request('export', 'owner')).status, 404)
     assert.equal((await request('preferences', 'owner', { memory: 'propia' }, base, 'PATCH')).status, 200)
     assert.equal((await request('preferences', 'other', { memory: 'ajena' }, base, 'PATCH')).status, 200)
     assert.equal((await request('delete', undefined, confirmed)).status, 403)

@@ -64,6 +64,26 @@ test('F2: crea y edita una rutina de horario desde Tu día', async ({ page }) =>
   await expect(page).toHaveURL('/')
 })
 
+test('F2: Ajustes IAP permite borrar datos de Nexo sin ofrecer exportación', async ({ page }) => {
+  await page.route('**/v1/health', route => route.fulfill({ json: { service: 'nexo', ownerAccess: true, canEraseIapData: true } }))
+  await page.route('**/v1/me/delete', route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ confirm: 'BORRAR' })
+    return route.fulfill({ json: { deleted: true } })
+  })
+  await page.goto('/chat?ajustes=1')
+  await page.getByRole('button', { name: 'Borrar mis datos de Nexo' }).click()
+  await expect(page.getByRole('link', { name: 'Exportar mis datos' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toHaveCount(0)
+  await expect(page.getByText('Esto no borra tu cuenta de Google.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Eliminar definitivamente' })).toBeDisabled()
+  await page.getByRole('textbox', { name: /Escribe BORRAR/ }).fill('BORRAR')
+  const response = page.waitForResponse('**/v1/me/delete')
+  await page.getByRole('button', { name: 'Eliminar definitivamente' }).click()
+  expect((await response).ok()).toBe(true)
+  await expect(page).toHaveURL('/')
+})
+
 test('F2 y F5: Ajustes usa Google y pide confirmación para borrar', async ({ page }) => {
   let connected = false
   await page.route('**/v1/health', route => route.fulfill({ json: { service: 'nexo', ownerAccess: true, identity: true } }))
