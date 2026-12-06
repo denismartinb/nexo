@@ -11,6 +11,14 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
   await page.goto('/')
   await expect(page.getByText('Último dato: 14').filter({ visible: true })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toBeVisible()
+  if (test.info().project.name === 'mobile') {
+    const chart = page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })
+    await expect(chart).toHaveCSS('height', '44px')
+    await expect(chart.locator('rect').last()).toHaveAttribute('height', '44')
+    const card = page.getByRole('article').filter({ has: chart })
+    await expect(card).toHaveCSS('width', '200px')
+    await expect.poll(async () => (await card.boundingBox())?.x).toBe(18)
+  }
   await expect(page.getByText('Sube respecto a la observación anterior.').filter({ visible: true })).toBeVisible()
   rules = []
   await page.reload()

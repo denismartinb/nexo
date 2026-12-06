@@ -4,7 +4,7 @@ import s from './DaySection.module.css'
 const number = new Intl.NumberFormat('es-ES', { maximumSignificantDigits: 12 })
 const date = new Intl.DateTimeFormat('es-ES', { dateStyle: 'short', timeStyle: 'short' })
 
-export function TopicObservation({ observations, html }: { observations?: Observation[]; html: boolean }) {
+export function TopicObservation({ observations, html, compact = false }: { observations?: Observation[]; html: boolean; compact?: boolean }) {
   const latest = observations?.at(-1)
   if (!latest || !observations) return <p>Todavía no hay datos observados.</p>
   const values = observations.map(item => item.value)
@@ -14,7 +14,8 @@ export function TopicObservation({ observations, html }: { observations?: Observ
   const scale = Math.max(1, ...series.map(Math.abs))
   const normalized = series.map(value => value / scale)
   const low = Math.min(...normalized), high = Math.max(...normalized)
-  const barWidth = 120 / normalized.length
+  const proportional = compact && low >= 0 && high > 0
+  const barWidth = (compact ? 172 : 120) / normalized.length
   const before = observations.at(-2)
   const label = typeof latest.value === 'number' ? number.format(latest.value)
     : typeof latest.value === 'boolean' ? html ? latest.value ? 'Texto encontrado' : 'Texto no encontrado' : latest.value ? 'Sí' : 'No' : latest.value
@@ -22,10 +23,14 @@ export function TopicObservation({ observations, html }: { observations?: Observ
     : typeof latest.value === 'number' && typeof before.value === 'number' ? latest.value > before.value ? 'Sube' : 'Baja' : 'Cambio detectado')
   return <div className={s.observation}>
     <p><strong>Último dato: {label}</strong> · <time dateTime={new Date(latest.at).toISOString()}>{date.format(latest.at)}</time></p>
-    {series.length >= 2 && <svg viewBox="0 0 120 40" preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones">
+    {series.length >= 2 && <svg viewBox={compact ? '0 0 172 44' : '0 0 120 40'} preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones">
       {normalized.map((value, i) => {
+        if (proportional) {
+          const height = Math.round(value / high * 100) * .44
+          return <rect key={i} x={i * barWidth} y={44 - height} width={Math.max(.5, barWidth - 3)} height={height} rx={2} fill="currentColor" />
+        }
         const height = high === low ? 20 : 8 + (value - low) * 32 / (high - low)
-        return <rect key={i} x={i * barWidth} y={40 - height} width={Math.max(.5, barWidth - 2)} height={height} rx={1.5} fill="currentColor" />
+        return <rect key={i} x={i * barWidth} y={(compact ? 44 : 40) - height} width={Math.max(.5, barWidth - 2)} height={height} rx={1.5} fill="currentColor" />
       })}
     </svg>}
     {trend && <p>{trend} respecto a la observación anterior.</p>}
