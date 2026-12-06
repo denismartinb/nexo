@@ -35,7 +35,7 @@
   --br-torch-offset:-260px;
   --br-dark-glass:var(--nx-chip-dark);
   --br-mobile-home-day-pad:20px 18px 110px; --br-home-day-pad:26px 24px 30px;
-  --br-day-title:26px; --br-card-pad:20px; --br-card-title:22px;
+  --br-day-title:26px; --br-card-pad:20px; --br-card-title:22px; --br-topic-chart-height:70px;
   --br-chip-pad:0 14px; --br-tag-pad:5px 10px;
   --br-nav-bottom:22px; --br-nav-pad:5px; --br-nav-minheight:44px;
   --br-chat-header-margin:12px 12px 0; --br-chat-header-pad:10px 24px;

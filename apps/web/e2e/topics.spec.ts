@@ -10,7 +10,6 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
   await page.route('**/v1/automations', route => route.fulfill({ json: rules }))
   await page.goto('/')
   const mobile = test.info().project.name === 'mobile'
-  if (!mobile) await expect(page.getByText('Último dato: 14').filter({ visible: true })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toBeVisible()
   if (mobile) {
     const chart = page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })
@@ -19,13 +18,17 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
     const card = page.getByRole('article').filter({ has: chart })
     await expect(card).toHaveCSS('width', '200px')
     await expect.poll(async () => (await card.boundingBox())?.x).toBe(18)
-    await expect(card.getByText('Último dato: 14')).toHaveCount(0)
-    await expect(card.getByRole('switch')).toHaveCount(0)
-    await card.getByRole('button', { name: 'Ventas' }).click()
-    const detail = page.getByRole('region', { name: 'Detalle del tema' })
-    await expect(detail.getByText('Último dato: 14')).toBeVisible()
-    await expect(detail.getByRole('switch', { name: 'Ventas' })).toBeChecked()
+  } else {
+    await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toHaveCSS('height', '70px')
   }
+  const topic = page.getByRole('button', { name: 'Ventas', exact: true })
+  const card = page.getByRole('article').filter({ has: topic })
+  await expect(card.getByText('Último dato: 14')).toHaveCount(0)
+  await expect(card.getByRole('switch')).toHaveCount(0)
+  await topic.click()
+  const detail = page.getByRole('region', { name: 'Detalle del tema' })
+  await expect(detail.getByText('Último dato: 14')).toBeVisible()
+  await expect(detail.getByRole('switch', { name: 'Ventas' })).toBeChecked()
   await expect(page.getByText('Sube respecto a la observación anterior.').filter({ visible: true })).toBeVisible()
   rules = []
   await page.goto('/')

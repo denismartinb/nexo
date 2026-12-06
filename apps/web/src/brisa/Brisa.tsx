@@ -155,7 +155,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
       {firstUse && !loading && !working && !missions.length && <div className={s.firstSteps}><button className="button secondary" onClick={() => openChat()}>Ver primeros pasos</button></div>}
       {error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {notice}
-      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} open={openChat}
+      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} open={openChat}
         openRoutine={openRoutine} createRoutine={createRoutine} routinePanel={routinePanel} toggle={actions.toggle} busy={actions.busy} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />

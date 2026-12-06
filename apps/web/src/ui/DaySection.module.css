@@ -9,9 +9,15 @@
 .card { flex:0 0 var(--br-250); height:var(--br-300); padding:var(--br-card-pad); border-radius:var(--nx-radius-26); background:var(--nx-surface); display:flex; flex-direction:column; gap:var(--br-10); scroll-snap-align:start; box-shadow:var(--nx-shadow-card-line); transition:transform var(--nx-dur-slidein) var(--nx-ease-out),box-shadow var(--nx-dur-slidein),background-color 200ms,color 200ms,border-color 200ms; }
 .card:hover { transform:translateY(calc(-1 * var(--br-6))); box-shadow:var(--nx-shadow-card-hover); }
 @media (min-width:768px) {
+  .day>header h2 { margin-right:auto; }
+  .day .card h3 { font-size:var(--br-24); line-height:1.05; }
+  .day .ruleLink { min-height:0; }
+  .topicCard .observation { margin-top:auto; }
+  .topicCard .observation svg { height:var(--br-topic-chart-height); max-height:none; }
   .featuredTopic,.darkRoutine { background:var(--nx-design-dark); color:var(--nx-design-light); }
   .darkRoutine { background:var(--nx-card-routine-dark); }
-  .featuredTopic p,.darkRoutine p,.featuredTopic .observation svg { color:inherit; }
+  .day .featuredTopic p,.day .darkRoutine p { color:inherit; opacity:.75; }
+  .featuredTopic .observation svg { color:var(--nx-accent); }
   .featuredTopic .tag,.darkRoutine .tag { background:var(--nx-tag-on-dark-14); }
   .featuredTopic .switchRow button,.darkRoutine .switchRow button { background:var(--nx-tag-on-dark-22); }
   .featuredTopic .switchRow [aria-checked=true],.darkRoutine .switchRow [aria-checked=true] { background:var(--nx-design-light); }

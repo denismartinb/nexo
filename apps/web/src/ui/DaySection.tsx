@@ -1,15 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
-import type { Agenda, Rule } from '../live-automations'
+import type { Rule } from '../live-automations'
 import { activeNodes } from '../mission-utils'
 import { approvalDetails } from '../brisa/approval'
 import { missionBlockMessage } from '../brisa/mission-message'
 import { TopicObservation } from './TopicObservation'
 import s from './DaySection.module.css'
 
-export function DaySection({ missions, rules, recent, open, openRoutine, createRoutine, routinePanel, toggle, busy }: {
-  missions: Mission[]; rules: Rule[]; recent: Agenda['recent']; open: (id?: string) => void;
+export function DaySection({ missions, rules, open, openRoutine, createRoutine, routinePanel, toggle, busy }: {
+  missions: Mission[]; rules: Rule[]; open: (id?: string) => void;
   openRoutine: (id: string) => void; createRoutine?: () => void; toggle: (id: string, active: boolean) => void; busy: boolean;
   routinePanel?: ReactNode;
 }) {
@@ -27,20 +27,19 @@ export function DaySection({ missions, rules, recent, open, openRoutine, createR
     filter === 'En curso' ? copy.emptyCurrent : copy.emptyDay
   const description = (rule: Rule) => rule.action.kind === 'mission' ? rule.action.goal : rule.action.text
   const displayTime = (at: number) => new Date(at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
-  function routineCard(rule: Rule, topic = false, compact = false) {
-    const run = topic ? recent.find(item => item.ruleId === rule.id) : undefined
-    return <article className={`${s.card} ${topic ? rule === watches[0] ? s.featuredTopic : '' : rule === routines[0] ? s.darkRoutine : ''}`} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : rule.nextAt === null ? 'Rutina' : 'Rutina · ' + displayTime(rule.nextAt)}</span>
+  function routineCard(rule: Rule, topic = false, mobile = false) {
+    const schedule = rule.humanSchedule ?? (rule.nextAt === null ? undefined : displayTime(rule.nextAt))
+    return <article className={`${s.card} ${topic ? s.topicCard : ''} ${topic ? rule === watches[0] ? s.featuredTopic : '' : rule === routines[0] ? s.darkRoutine : ''}`} key={rule.id}><span className={s.tag}>{topic ? 'Tema' : schedule ? 'Rutina · ' + schedule : 'Rutina'}</span>
       <h3><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button></h3>
       <p className={s.ruleDescription}>{description(rule)}</p>
-      {rule.trigger.kind === 'monitor' && <TopicObservation observations={rule.observations} html={rule.trigger.format === 'html'} compact={compact} />}
-      {!compact && run && <p>{run.notice ?? copy.routineRun[run.state]} · <time dateTime={new Date(run.at).toISOString()}>{displayTime(run.at)}</time></p>}
-      {!compact && <div className={s.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
+      {rule.trigger.kind === 'monitor' && <TopicObservation observations={rule.observations} html={rule.trigger.format === 'html'} chart={mobile ? 'mobile' : 'desktop'} />}
+      {!topic && <div className={s.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
         <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>}
     </article>
   }
   const addRoutine = createRoutine && <button className="button secondary" onClick={createRoutine}>Crear rutina</button>
   return <section className={s.day} aria-labelledby="day-title"><header><h2 id="day-title">{copy.day}</h2>
-    <div className={s.filters} aria-label="Filtrar tu día">{copy.filters.map(item => <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>)}</div>{addRoutine}</header>
+    {addRoutine}<div className={s.filters} aria-label="Filtrar tu día">{copy.filters.map(item => <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>)}</div></header>
     {filter === 'Temas' && <p>Datos y páginas que me pediste vigilar.</p>}
     {routinePanel}
     <div className={s.desktop}>{empty ? <p className={s.empty}>{emptyText}</p> : <div className={s.cards}>

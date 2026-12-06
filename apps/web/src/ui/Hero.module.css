@@ -2,7 +2,7 @@
 .header { position:relative; padding:var(--br-hero-header-pad); display:flex; align-items:center; justify-content:space-between; z-index:var(--nx-z-hero-ui); }
 .brand { display:flex; align-items:center; gap:var(--br-10); border:0; background:transparent; font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-18); font-weight:600; padding:0; min-height:var(--br-42); }
 .brand span { width:var(--br-12); height:var(--br-12); border-radius:var(--br-circle); background:var(--nx-ink); box-shadow:var(--nx-shadow-logo-dot); }
-.navigation { display:flex; gap:var(--br-22); }
+.navigation { display:flex; gap:var(--br-22); margin-left:auto; margin-right:var(--br-22); }
 .navigation button { min-height:var(--br-40); border:0; background:transparent; padding:0; font-weight:500; }
 .navigation [aria-current] { text-decoration:underline; text-underline-offset:var(--br-6); }
 .right { display:flex; align-items:center; gap:var(--br-18); }
