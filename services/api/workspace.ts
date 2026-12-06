@@ -11,8 +11,12 @@ export const workspaceFiles = z.record(workspacePath, z.string().trim().min(1).m
   Object.hasOwn(files, 'src/App.jsx') && Object.hasOwn(files, 'test/app.test.js') && Object.keys(files).length <= 12 &&
   Buffer.byteLength(JSON.stringify(files)) <= 24_000)
 export type WorkspaceFiles = z.infer<typeof workspaceFiles>
+const testFailureSchema = z.object({
+  name: z.string().max(200), expected: z.string().max(300).nullable(), actual: z.string().max(300).nullable(), stack: z.string().max(500),
+}).strict()
+export type TestFailure = z.infer<typeof testFailureSchema>
 const result = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(false), logs: z.string().max(4000) }).strict(),
+  z.object({ ok: z.literal(false), logs: z.string().max(4000), failures: z.array(testFailureSchema).max(24).optional() }).strict(),
   z.object({ ok: z.literal(true), html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict(),
 ])
 const knownStages = ['Archivos escritos. Compilando React sin red.', 'Compilación lista. Ejecutando las pruebas unitarias.']

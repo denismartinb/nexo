@@ -5,3 +5,4 @@
 !services/
 !services/workspace/
 !services/workspace/runner.mjs
+!services/workspace/test-reporter.mjs

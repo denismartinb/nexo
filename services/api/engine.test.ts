@@ -7,7 +7,7 @@ import type { Model } from './model.ts'
 import { completeVertexText, normalizeModelPlan } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
-import { ProjectWorkspace } from './project.ts'
+import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
 import type { Store } from './store.ts'
 
 const node = (id: string, dependsOn: string[] = []): Node => ({
@@ -99,8 +99,13 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   const files = { 'src/App.jsx': 'export default App', 'test/app.test.js': 'import "node:test"' }
   const repairs: (string | undefined)[] = []
   model.projectManifest = async () => { repairs.push(undefined); return Object.keys(files).map(path => ({ path, purpose: path })) }
-  model.projectFile = async ({ file }) => ({ done: true, code: files[file.path as keyof typeof files] })
-  model.projectRepair = async (_manifest, repair) => { repairs.push(repair); return ['src/App.jsx'] }
+  model.projectFile = async ({ file, repair }) => ({
+    done: true, code: repair ? 'export default () => "Cafetería"' : files[file.path as keyof typeof files],
+  })
+  model.projectRepair = async ({ diagnostic }) => {
+    repairs.push(diagnostic)
+    return { cause: 'integration', instruction: 'Renderizar el título', paths: ['src/App.jsx'] }
+  }
   model.projectRelease = async () => ({ private: true })
   model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
   model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
@@ -133,6 +138,49 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   assert.equal(inspected.length, 4)
   assert.equal(inspected[2], inspected[3])
   assert.equal(await delivery.releasedHtml(complete), inspected[3])
+})
+
+test('los fallos de tests no consumen el presupuesto genérico y solo paran al agotar el de reparación', async () => {
+  const { store, model, clock, advance } = fixture()
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: 'not ok 1 - validarEmail' }) },
+    { put: async () => '1', read: async () => '' })
+  workspace.build = async mission => {
+    if (mission.projectRepairState) mission.projectRepairState.attempts++
+    mission.projectRepair = 'not ok 1 - validarEmail'
+    throw new ProjectRepairPending('Falló validarEmail.')
+  }
+  const engine = new Engine(store, model, clock, undefined, workspace)
+  const { id } = await engine.create('prueba-presupuesto', { goal: 'Crea una web de cafetería', project: 'web' })
+  for (let i = 0; i < 10; i++) { await engine.work(id); advance(20_000) }
+  const active = (await store.read(id))!
+  assert.equal(active.state, 'running')
+  assert.equal(active.block, undefined)
+  assert.ok(active.projectRepairState!.attempts > 6)
+  advance(35 * 60_000)
+  await engine.work(id)
+  const stopped = (await store.read(id))!
+  assert.equal(stopped.state, 'waiting')
+  assert.match(stopped.block!.message, /35 minutos de reparación.*validarEmail/)
+})
+
+test('el selector opcional solo sustituye el modelo del paso de código', async () => {
+  const { store, model, clock } = fixture()
+  const code = { ...model }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: '' }) },
+    { put: async () => '1', read: async () => '' })
+  const roles: string[] = []
+  model.run = async () => { roles.push('diseño'); return 'Diseño' }
+  model.verify = async () => { roles.push('verificación'); return { ok: true, reason: 'Cumple' } }
+  workspace.build = async (_mission, selected) => {
+    assert.equal(selected, code)
+    roles.push('código')
+    return 'Compilación verificada'
+  }
+  const engine = new Engine(store, model, clock, undefined, workspace, undefined, () => ({ model: code, provider: 'claude' }))
+  const { id } = await engine.create('seleccion-por-paso', { goal: 'Crea una web', project: 'web' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  assert.deepEqual(roles, ['diseño', 'código', 'verificación'])
+  assert.equal((await store.read(id))?.state, 'completed')
 })
 
 test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {

@@ -56,6 +56,13 @@ variable "nexo_workspace_image" {
   }
 }
 
+locals {
+  workspace_api_principals = [
+    "nexo-api@mov-dev19.iam.gserviceaccount.com",
+    "114618150459490981558",
+  ]
+}
+
 resource "kubernetes_manifest" "workspace_job_policy" {
   count = var.nexo_workspace_image == null ? 0 : 1
   manifest = {
@@ -72,7 +79,7 @@ resource "kubernetes_manifest" "workspace_job_policy" {
       }
       matchConditions = [{
         name       = "nexo-api"
-        expression = "request.userInfo.username == 'nexo-api@mov-dev19.iam.gserviceaccount.com'"
+        expression = "request.userInfo.username in ${jsonencode(local.workspace_api_principals)}"
       }]
       variables = [
         { name = "pod", expression = "object.spec.template.spec" },
@@ -132,10 +139,13 @@ resource "kubernetes_role_binding_v1" "workspace_api" {
     kind      = "Role"
     name      = kubernetes_role_v1.workspace_api[0].metadata[0].name
   }
-  subject {
-    api_group = "rbac.authorization.k8s.io"
-    kind      = "User"
-    name      = "nexo-api@mov-dev19.iam.gserviceaccount.com"
+  dynamic "subject" {
+    for_each = local.workspace_api_principals
+    content {
+      api_group = "rbac.authorization.k8s.io"
+      kind      = "User"
+      name      = subject.value
+    }
   }
   depends_on = [kubernetes_manifest.workspace_job_policy_binding, kubernetes_network_policy_v1.workspace]
 }

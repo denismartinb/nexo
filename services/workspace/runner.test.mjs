@@ -31,5 +31,23 @@ test('no entrega una vista si un test falla y rechaza rutas fuera del proyecto',
   assert.equal(failed.ok, false)
   assert.equal(failed.html, undefined)
   assert.match(failed.logs, /not ok/)
+  assert.deepEqual(failed.failures.map(({ name, expected, actual }) => ({ name, expected, actual })),
+    [{ name: 'reserva', expected: '4', actual: '5' }])
+  assert.match(failed.failures[0].stack, /AssertionError/)
   await assert.rejects(build({ ...files, 'src/../escape.js': 'export default true' }), /Árbol de proyecto no válido/)
+})
+
+test('conserva fallos tardíos aunque el prefijo de TAP visible no los incluya', async () => {
+  const passed = Array.from({ length: 30 }, (_, i) => `test('caso correcto ${i}', () => assert.ok(true))`).join('\n')
+  const suite = `import test from 'node:test'; import assert from 'node:assert/strict';
+${passed}
+test('fecha válida', () => assert.equal(false, true))
+test('otro fallo', () => { throw Error('fallo sin aserción') })`
+  const failed = await build({ ...files, 'test/app.test.js': suite })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.logs.includes('fallo sin aserción'), false)
+  assert.deepEqual(failed.failures.map(({ name, expected, actual }) => ({ name, expected, actual })), [
+    { name: 'fecha válida', expected: 'true', actual: 'false' },
+    { name: 'otro fallo', expected: null, actual: null },
+  ])
 })

@@ -21,7 +21,10 @@ const revision = z.object({
 })
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
+const projectRepairAttempts = 18
+const projectRepairTime = 35 * 60_000
 const leaseDuration = 90_000
+type CodeModel = { model: Model; provider: NonNullable<Mission['execution']>['provider'] }
 function halt(m: Mission, block: Block) {
   if (m.block) return
   m.block = block
@@ -47,14 +50,16 @@ export class Engine {
   private visit?: (m: Mission) => Promise<string>
   private projectWorkspace?: ProjectWorkspace
   private projectDelivery?: ProjectDelivery
+  private selectCodeModel?: (m: Mission) => CodeModel
   constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission) => Promise<string>,
-    projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery) {
+    projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery, selectCodeModel?: (m: Mission) => CodeModel) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
     this.visit = visit
     this.projectWorkspace = projectWorkspace
     this.projectDelivery = projectDelivery
+    this.selectCodeModel = selectCodeModel
   }
 
   async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
@@ -147,9 +152,9 @@ export class Engine {
     const heartbeat = setInterval(renew, 5000)
     const progress = (stepId: string) => (delta: string) => { previews[stepId] = ((previews[stepId] ?? '') + delta).slice(0, 3200) }
     let defer = 0
-    const recover = (error: unknown, node?: Node) => {
+    const recover = (error: unknown, node?: Node, provider = m.execution?.provider) => {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
-      const claude = m.execution?.provider === 'claude' && node?.tool !== 'browser'
+      const claude = provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
       const reason = error instanceof OutputLimit || error instanceof ModelFormatError || error instanceof ProjectProblem ? error.message
         : error instanceof z.ZodError ? 'La respuesta no cumple el formato esperado.'
@@ -162,7 +167,31 @@ export class Engine {
         return
       }
       if (claude && (status === 409 || status === 429)) {
-        halt(m, { kind: status === 429 ? 'quota' : 'access', message: reason, ...stepId })
+        halt(m, { kind: status === 429 ? 'quota' : 'access', message: node?.tool === 'workspace' && status === 429 && error instanceof Problem ? error.message : reason, ...stepId })
+        return
+      }
+      const previewFailure = node?.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build
+      if (previewFailure || node?.tool === 'workspace' && m.projectRepair) {
+        const repair = m.projectRepairState ??= { attempts: 0, startedAt: this.clock(), hashes: [], repeated: false, failure: 'build' }
+        const expired = this.clock() - repair.startedAt >= projectRepairTime
+        if (expired || repair.attempts >= projectRepairAttempts) {
+          const budget = expired ? '35 minutos de reparación' : projectRepairAttempts + ' intentos automáticos de reparación'
+          halt(m, { kind: 'recovery', message: 'Se agotó el presupuesto de ' + budget + ' sin superar la validación. Último fallo: ' + reason, ...stepId })
+          return
+        }
+        const attempt = repair.attempts + 1
+        defer = Math.max(defer, Math.min(15_000, 3_000 * attempt))
+        m.retrying = { attempt, at: this.clock() + defer, message: reason, ...stepId }
+        if (step) step.retries = repair.attempts
+        if (previewFailure) {
+          m.projectRepair = reason
+          repair.failure = 'preview'
+          m.steps.build = { state: 'queued', error: reason }
+          delete m.projectBuild
+          delete m.projectPreview
+          this.publish(m, latest(m)!.nodes, 'Corregir React tras la prueba del navegador: ' + reason)
+        }
+        event(m, 'step.retrying', node!.id)
         return
       }
       const count = m.recoveries ?? 0
@@ -175,13 +204,7 @@ export class Engine {
       m.retrying = { attempt: count + 1, at: this.clock() + defer, message: reason, ...stepId }
       if (step && node) {
         step.retries = (step.retries ?? 0) + 1
-        if (node.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build) {
-          m.projectRepair = reason
-          m.steps.build = { state: 'queued', error: reason, retries: step.retries }
-          delete m.projectBuild
-          delete m.projectPreview
-          this.publish(m, latest(m)!.nodes, 'Corregir React tras la prueba del navegador: ' + reason)
-        } else if (step.retries === 2 && !['browser', 'authorize', 'project-preview', 'project-release'].includes(node.tool)) {
+        if (step.retries === 2 && !['browser', 'authorize', 'project-preview', 'project-release'].includes(node.tool)) {
           const revised = latest(m)!.nodes.map(item => item.id === node.id ? {
             ...item, instruction: item.instruction.slice(0, 460) +
               ' Enfoque alternativo: resuelve primero el núcleo con los datos disponibles y entrega una síntesis breve. Explicita las limitaciones.',
@@ -238,7 +261,9 @@ export class Engine {
         const inputs = stepInputs(m, node)
         const safeNode = retries && m.steps[node.id].error ? { ...node, instruction: node.instruction.slice(0, 460) +
           ' Intento anterior: ' + m.steps[node.id].error + ' Limita la respuesta al entregable esencial.' } : node
+        let code: CodeModel | undefined
         try {
+          if (node.tool === 'workspace') code = this.selectCodeModel?.(m)
           if (node.tool === 'expand') {
             const { reason, node: extra } = revision.parse(await model.expand(m.goal, safeNode, inputs))
             const extraId = 'step-' + randomUUID()
@@ -251,7 +276,7 @@ export class Engine {
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
                 : node.tool === 'workspace'
-                  ? await (this.projectWorkspace?.build(m, model, inputs, progress(node.id)) ??
+                  ? await (this.projectWorkspace?.build(m, code?.model ?? model, inputs, progress(node.id)) ??
                     Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
                   : node.tool === 'project-preview'
                     ? await (this.projectDelivery?.check(m, model) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
@@ -262,10 +287,13 @@ export class Engine {
                       : await model.run(m.goal, safeNode, inputs, progress(node.id))
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
+            if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
+              delete m.projectRepairState
+            }
           }
           event(m, 'step.completed', node.id)
         } catch (error) {
-          recover(error, node)
+          recover(error, node, code?.provider)
         }
       }))
       const plan = latest(m)!
@@ -365,6 +393,11 @@ export class Engine {
       }
       m.attempts = 0
       m.recoveries = 0
+      if (m.projectRepairState) {
+        m.projectRepairState.attempts = 0
+        m.projectRepairState.startedAt = this.clock()
+        m.projectRepairState.repeated = true
+      }
       delete m.block
       delete m.lease
       delete m.activity

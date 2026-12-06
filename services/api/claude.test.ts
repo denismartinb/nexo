@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SubscriptionModel } from './claude.ts'
+import { CodeSubscriptionModel, SubscriptionModel } from './claude.ts'
 import { Problem, type Mission } from './mission.ts'
 
 test('solo activa el respaldo Claude→Gemini si la misión lo autoriza y el presupuesto reserva saldo', async () => {
@@ -22,4 +22,31 @@ test('solo activa el respaldo Claude→Gemini si la misión lo autoriza y el pre
   await assert.rejects(new SubscriptionModel(api, vertex, budget, mission).reply('objetivo', 'pregunta', []))
   assert.equal(calls, 1)
   assert.equal(budgetRequests, 2)
+})
+
+test('código usa Claude Pro y solo cambia a Gemini 2.5 Pro ante cuota, registrando el modelo', async () => {
+  let status = 0
+  let fallback = 0
+  const claude = { ask: async () => {
+    if (status) throw new Problem(status, 'Claude no disponible')
+    return '[]'
+  } }
+  const gemini = { ask: async () => { fallback++; return '[]' } }
+  const mission = { events: [] } as unknown as Mission
+  const model = new CodeSubscriptionModel(claude, gemini, mission)
+  const generate = () => model.projectManifest('web', [], new AbortController().signal)
+  assert.deepEqual(await generate(), [])
+  for (const error of [409, 502, 503, 504]) {
+    status = error
+    await assert.rejects(generate(), { status: error })
+  }
+  assert.equal(fallback, 0)
+  status = 429
+  assert.deepEqual(await generate(), [])
+  assert.equal(fallback, 1)
+  assert.deepEqual(mission.events.map(({ type, detail }) => [type, detail]), [
+    ['step.model', 'build: Claude Pro'],
+    ['step.model_fallback', 'build: Claude Pro → Gemini 2.5 Pro (cuota)'],
+    ['step.model', 'build: Gemini 2.5 Pro'],
+  ])
 })
