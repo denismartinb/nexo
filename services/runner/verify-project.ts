@@ -88,7 +88,7 @@ export async function verifyProject(
     if (!problems.length && template === 'web') {
       await step('Tipos', 'npm run typecheck')
       await step('Lint', 'npm run lint')
-      const tests = await step('Pruebas', 'npm test')
+      const tests = await step('Pruebas', 'npm test -- --test-reporter=tap')
       if (tests?.code === 0 && !/^# pass [1-9]\d*$/m.test(tests.stdout)) problems.push('Pruebas: no pasó ninguna prueba.')
     }
     if (!problems.length) {

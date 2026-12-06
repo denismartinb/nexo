@@ -14,7 +14,7 @@ function workspace(callback?: (cmd: string) => Partial<Awaited<ReturnType<Runner
       const stdout = cmd.startsWith('node /opt/nexo/') ? JSON.stringify({
         screenshots: { desktop: '.nexo-audit/desktop.png', mobile: '.nexo-audit/mobile.png' },
         problems: [], performance: 80, accessibility: 90,
-      }) : cmd === 'npm test' ? '# pass 1\n' : ''
+      }) : cmd === 'npm test -- --test-reporter=tap' ? '# pass 1\n' : ''
       return { code: 0, stdout, stderr: '', timedOut: false, ...callback?.(cmd) }
     },
     async readFile() { throw new Error('No se esperaba una lectura') },
@@ -40,7 +40,7 @@ test('ejecuta todos los controles antes de subir el build y carga la guía de di
     revise: async () => assert.fail('No hay problemas que corregir'),
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(commands.slice(1, 5), ['npm run typecheck', 'npm run lint', 'npm test', 'npm run build'])
+  assert.deepEqual(commands.slice(1, 5), ['npm run typecheck', 'npm run lint', 'npm test -- --test-reporter=tap', 'npm run build'])
   assert.match(commands[0], /50000000/)
   assert.deepEqual(uploads, [['project/dist', { kind: 'web', title: 'Arquitectura' }]])
   assert.match(await designPrompt(), /1440.*390/)
