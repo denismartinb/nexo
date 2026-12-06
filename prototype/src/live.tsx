@@ -11,6 +11,7 @@ import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveProject } from './live-project'
 import { mergeSnapshot } from './live-sync'
+import { attentionCardTitle, sumAttentionCount } from './live-attention'
 import { extractHtmlDocument, removeHtmlDocumentFence } from './web-preview'
 import { HtmlPreview } from './web-preview-view'
 
@@ -168,6 +169,16 @@ function statusClass(state: string) {
   if (state === 'waiting' || state === 'blocked') return 'is-waiting'
   if (state === 'done' || state === 'completed') return 'is-done'
   return 'is-failed'
+}
+
+function AttentionDescription({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  return <div className="nx-attention-description">
+    <p className={expanded ? 'is-expanded' : undefined}>{text}</p>
+    {text.length > 160 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      {expanded ? 'Ver menos' : 'Ver más'}
+    </button>}
+  </div>
 }
 
 export function Connected({ demo }: { demo: ReactNode }) {
@@ -440,7 +451,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     void perform(async () => { await post('agenda/' + id + '/email', { choice }) })
   }
   const pending = items.filter(item => item.pending > 0 || item.blocked)
-  const attentionCount = items.reduce((total, item) => total + item.pending, 0) + agenda.pendingEmail.length
+  const attentionCount = sumAttentionCount(items, agenda.pendingEmail.length)
   const activeItems = items.filter(item => running(item.state))
   const availableModels = models?.models.filter(model => model.available) ?? []
   const modelPlaceholder = ownerAuthRequired ? 'Identidad requerida' : models ? 'No hay modelos disponibles' : 'Cargando modelos…'
@@ -664,9 +675,9 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
       <div className="nx-attention-grid">{pending.flatMap(item => {
         const detail = attentionDetails[item.id]
         if (detail?.block) return [<article className="nx-attention-card" key={item.id}>
-          <span className="nx-attention-kind">Bloqueo</span><h2>{missionTitle(item.goal)}</h2><p>{detail.block.message}</p>
+          <span className="nx-attention-kind">Bloqueo</span><h2>{missionTitle(item.goal)}</h2><AttentionDescription text={detail.block.message} />
           <small className="nx-attention-meta">Misión bloqueada · Requiere revisión</small>
-          <div><button className="button primary" disabled={busy} onClick={() => void perform(async () => {
+          <div className="nx-attention-actions"><button className="button primary" disabled={busy} onClick={() => void perform(async () => {
             const next = await post<Mission>('missions/' + item.id + '/retry', {})
             setAttentionDetails(current => ({ ...current, [item.id]: next }))
             setItems(current => current.map(value => value.id === item.id ? { ...value, state: next.state, blocked: !!next.block } : value))
@@ -675,17 +686,19 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
         const decisions = detail?.decisions.filter(decision => !decision.choice) ?? []
         if (!decisions.length) return [<article className="nx-attention-card" key={item.id} role="status">
           <span className="nx-attention-kind">Decisión</span><h2>{missionTitle(item.goal)}</h2><p>Abriendo los detalles de la decisión…</p>
-          <div><button className="button primary" onClick={() => void openMission(item.id)}>Revisar misión</button><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
+          <div className="nx-attention-actions"><button className="button primary" onClick={() => void openMission(item.id)}>Revisar misión</button><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button></div>
         </article>]
         return decisions.map(decision => {
           const node = detail?.plan.at(-1)?.nodes.find(value => value.id === decision.stepId)
           const goal = item.goal.toLocaleLowerCase('es')
           const kind = goal.includes('bloqueo') ? 'Bloqueo' : goal.includes('aprueba') ? 'Aprobación' : 'Decisión'
+          const question = decision.question?.trim() || decision.actionSummary?.trim() ||
+            detail?.chat.find(message => message.role === 'user')?.text || item.goal
           return <article className="nx-attention-card" key={decision.id}>
-            <span className={'nx-attention-kind is-' + kind.toLocaleLowerCase('es')}>{kind}</span><h2>{decision.question?.trim() || decision.actionSummary?.trim() || detail?.chat.find(message => message.role === 'user')?.text || item.goal}</h2>
-            <p>{node?.instruction ?? 'Nexo espera una decisión para continuar.'}</p>
+            <span className={'nx-attention-kind is-' + kind.toLocaleLowerCase('es')}>{kind}</span><h2>{attentionCardTitle(node?.title, question)}</h2>
+            <AttentionDescription text={node?.instruction ?? 'Nexo espera una decisión para continuar.'} />
             <small className="nx-attention-meta">{node ? `Paso · ${node.title} · ` : ''}Misión · {missionTitle(item.goal)}</small>
-            <div><button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button>
+            <div className="nx-attention-actions"><button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button>
               <button className="button secondary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'reject')}>Rechazar</button></div>
           </article>
         })

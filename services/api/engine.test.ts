@@ -81,6 +81,7 @@ test('step.retrying incluye diagnóstico redactado y clase/mensaje del error', a
     assert.equal(log.error_class, 'ModelFormatError')
     assert.equal(log.stop_reason, 'max_tokens')
     assert.match(log.text_preview, /Bearer \[REDACTED\]/)
+    assert.equal(mission.retrying?.at, clock() + 5000)
   } finally {
     console.warn = originalWarn
   }
@@ -131,7 +132,36 @@ test('step.retrying no atribuye el diagnóstico de otra llamada a un timeout con
   assert.doesNotMatch(retry?.detail ?? '', /salida exitosa de otro paso/)
 })
 
-test('plan.retrying conserva el diagnóstico del modelo cuando falla la validación de revisión', async () => {
+test('persiste una corrección enviada mientras la misión sigue ejecutando un paso', async () => {
+  const { store, model, clock } = fixture()
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  model.plan = async () => [node('writing')]
+  model.run = async () => {
+    started.resolve()
+    await release.promise
+    return 'Resultado actualizado'
+  }
+  model.reply = async (_, question) => 'Corrección aplicada: ' + question
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('running-mission-correction', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  const work = engine.work(id)
+  await started.promise
+  assert.equal((await store.read(id))?.state, 'running')
+
+  const updated = await engine.chat(id, 'Añade un resumen ejecutivo.')
+  assert.deepEqual(updated.chat.slice(-2), [
+    { role: 'user', text: 'Añade un resumen ejecutivo.' },
+    { role: 'assistant', text: 'Corrección aplicada: Añade un resumen ejecutivo.' },
+  ])
+
+  release.resolve()
+  await work
+  assert.deepEqual((await store.read(id))?.chat.slice(-2), updated.chat.slice(-2))
+})
+
+test('step.retrying atribuye al review su diagnóstico cuando falla la validación', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => [node('one')]
   model.run = async () => 'Entrega final'
@@ -143,8 +173,10 @@ test('plan.retrying conserva el diagnóstico del modelo cuando falla la validaci
   await engine.work(id)
   await engine.work(id)
   const mission = (await store.read(id))!
-  const retry = mission.events.find(event => event.type === 'plan.retrying')
+  const retry = mission.events.find(event => event.type === 'step.retrying')
+  assert.equal(mission.events.some(event => event.type === 'plan.retrying'), false)
   assert.match(retry?.detail ?? '', /error_class=ZodError/)
+  assert.match(retry?.detail ?? '', /kind=review/)
   assert.match(retry?.detail ?? '', /stop_reason=end_turn/)
   assert.match(retry?.detail ?? '', /text_preview=\{"ok":"sí"\}/)
 })

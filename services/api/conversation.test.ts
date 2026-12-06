@@ -3,7 +3,9 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { readClaudeStream } from './claude.ts'
 import { conversationOutput } from './conversation.ts'
-import { AnthropicVertex, anthropicText, ModelFormatError, parseModelJson, VertexQuotaError } from './model.ts'
+import {
+  anthropicText, anthropicVertexTimeoutMs, AnthropicVertex, ModelFormatError, parseModelJson, reviewVerdictSchema, VertexQuotaError,
+} from './model.ts'
 
 test('emite la respuesta de chat sin mostrar el marcador ni esperar al resultado', () => {
   const deltas: string[] = []
@@ -68,6 +70,14 @@ test('extrae el primer JSON balanceado de los bloques de texto Anthropic', () =>
   assert.deepEqual(parseModelJson(text), plan)
 })
 
+test('el veredicto acepta el payload ok/reason, claves extra y reason opcional', () => {
+  const payload = '{"ok":true,"reason":"Cumple el objetivo."}'
+  assert.deepEqual(reviewVerdictSchema.parse(parseModelJson(payload)), { ok: true, reason: 'Cumple el objetivo.' })
+  assert.deepEqual(reviewVerdictSchema.parse({ ok: true, source: 'review' }), {
+    ok: true, reason: 'Sin observaciones adicionales.', source: 'review',
+  })
+})
+
 test('la cuota agotada de Vertex se clasifica como error 429 reintentable', () => {
   const error = new VertexQuotaError()
   assert.equal(error.status, 429)
@@ -75,10 +85,10 @@ test('la cuota agotada de Vertex se clasifica como error 429 reintentable', () =
 })
 
 test('AnthropicVertex usa global por defecto y limita el esfuerzo en JSON', async () => {
-  let request: { url: string; data: Record<string, any> } | undefined
+  let request: { url: string; data: Record<string, any>; timeout: number } | undefined
   const auth = {
     getClient: async () => ({
-      request: async (options: { url: string; data: Record<string, any> }) => {
+      request: async (options: { url: string; data: Record<string, any>; timeout: number }) => {
         request = options
         return { data: { content: [{ type: 'text', text: '{"ok":true}' }], stop_reason: 'end_turn' } }
       },
@@ -89,13 +99,14 @@ test('AnthropicVertex usa global por defecto y limita el esfuerzo en JSON', asyn
   assert.match(request!.url, /^https:\/\/aiplatform\.googleapis\.com\/v1\/projects\/test\/locations\/global\//)
   assert.equal(request!.data.max_tokens, 8192)
   assert.deepEqual(request!.data.output_config, { effort: 'low' })
+  assert.equal(request!.timeout, anthropicVertexTimeoutMs(true))
 })
 
 test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium', async () => {
-  let request: { url: string; data: Record<string, any> } | undefined
+  let request: { url: string; data: Record<string, any>; timeout: number } | undefined
   const auth = {
     getClient: async () => ({
-      request: async (options: { url: string; data: Record<string, any> }) => {
+      request: async (options: { url: string; data: Record<string, any>; timeout: number }) => {
         request = options
         return {
           data: {
@@ -119,6 +130,7 @@ test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium'
     console.log = originalLog
   }
   assert.equal(request!.data.max_tokens, 5000)
+  assert.equal(request!.timeout, anthropicVertexTimeoutMs(false))
   assert.deepEqual(request!.data.output_config, { effort: 'medium' })
   const log = JSON.parse(logs[0]!)
   assert.equal(log.event, 'anthropic_vertex.model_call')
@@ -130,6 +142,27 @@ test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium'
   assert.equal(log.input_tokens, 321)
   assert.equal(log.output_tokens, 54)
   assert.equal(log.effort, 'medium')
+})
+
+test('el timeout de chat es amplio y ambos timeouts se pueden configurar por entorno', async () => {
+  assert.equal(anthropicVertexTimeoutMs(false, {}), 180_000)
+  assert.equal(anthropicVertexTimeoutMs(true, {}), 90_000)
+  assert.equal(anthropicVertexTimeoutMs(false, { NEXO_ANTHROPIC_VERTEX_STEP_TIMEOUT_MS: '210000' }), 210_000)
+  assert.equal(anthropicVertexTimeoutMs(true, { NEXO_ANTHROPIC_VERTEX_JSON_TIMEOUT_MS: '120000' }), 120_000)
+
+  let timeout = 0
+  const auth = {
+    getClient: async () => ({
+      request: async (options: { timeout: number }) => {
+        timeout = options.timeout
+        return { data: { content: [{ type: 'text', text: 'Corrección recibida.' }], stop_reason: 'end_turn' } }
+      },
+    }),
+  } as any
+  const response = await new AnthropicVertex({ project: 'test', model: 'claude-opus-5-5', auth })
+    .reply('Prepara un brief', 'Añade un resumen ejecutivo.', [], { missionId: 'mission-chat', kind: 'step' })
+  assert.equal(response, 'Corrección recibida.')
+  assert.equal(timeout, 180_000)
 })
 
 test('genera un borrador interactivo por bloques completos sin interpretar el código del modelo', () => {

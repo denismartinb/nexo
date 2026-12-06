@@ -9,7 +9,7 @@ import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import {
-  modelResponseDiagnostic, ModelFormatError, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
+  modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
 } from './model.ts'
 
 const revision = z.object({
@@ -154,7 +154,7 @@ export class Engine {
     const heartbeat = setInterval(renew, 5000)
     const progress = (stepId: string) => (delta: string) => { previews[stepId] = ((previews[stepId] ?? '') + delta).slice(0, 3200) }
     let defer = 0
-    const recover = (error: unknown, node?: Node, provider = m.execution?.provider) => {
+    const recover = (error: unknown, node?: Node, provider = m.execution?.provider, retryKind?: 'plan' | 'step' | 'review') => {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
       const claude = provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
@@ -166,6 +166,7 @@ export class Engine {
       const step = node && m.steps[node.id]
       const stepId = node ? { stepId: node.id } : {}
       const retryDetail = (eventType: 'plan.retrying' | 'step.retrying') => {
+        const kind = retryKind ?? (node ? node.tool === 'review' ? 'review' : 'step' : 'plan')
         const diagnostic = modelResponseDiagnostic(error) ??
           (error instanceof ModelFormatError || error instanceof z.ZodError ? model.lastResponseDiagnostic?.() : undefined)
         const errorClass = error instanceof Error ? error.constructor.name : typeof error
@@ -176,13 +177,14 @@ export class Engine {
         console.warn(JSON.stringify({
           event: eventType,
           mission_id: m.id,
+          kind,
           ...(node ? { step_id: node.id } : {}),
           error_class: errorClass,
           error_message: errorMessage,
           stop_reason: diagnostic?.stop_reason ?? null,
           text_preview: textPreview,
         }))
-        return `${node ? `step_id=${node.id} · ` : ''}error_class=${errorClass} · error_message=${errorMessage} · ` +
+        return `kind=${kind} · ${node ? `step_id=${node.id} · ` : ''}error_class=${errorClass} · error_message=${errorMessage} · ` +
           `stop_reason=${diagnostic?.stop_reason ?? 'unknown'} · text_preview=${textPreview}`
       }
       if (step) step.error = reason
@@ -235,6 +237,8 @@ export class Engine {
           } : item)
           this.publish(m, checkedPlan(revised), 'Enfoque alternativo para «' + node.title + '»: ' + reason)
         }
+        event(m, 'step.retrying', retryDetail('step.retrying'))
+      } else if (retryKind === 'review') {
         event(m, 'step.retrying', retryDetail('step.retrying'))
       } else {
         event(m, 'plan.retrying', retryDetail('plan.retrying'))
@@ -335,7 +339,7 @@ export class Engine {
           const verdict = plan.nodes.some(node => node.tool === 'project-preview') && m.projectPreview?.digest === m.projectBuild?.digest &&
             !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
-            : result ? z.object({ ok: z.boolean(), reason: z.string().trim().min(1).max(400) }).parse(
+            : result ? reviewVerdictSchema.parse(
             await model.verify(m.goal, result, { missionId: m.id, kind: 'review' }),
           ) : { ok: false, reason: 'El plan no produjo un entregable.' }
           if (verdict.ok) {
@@ -350,7 +354,7 @@ export class Engine {
               instruction: 'Entrega un resultado completo que corrija esta carencia: ' + verdict.reason,
               tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
           }
-        } catch (error) { recover(error) }
+        } catch (error) { recover(error, undefined, undefined, 'review') }
       }
     }
     await this.finish(m, owner, eventCount, defer)

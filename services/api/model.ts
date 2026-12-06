@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline'
 import { nodeSchema, OutputLimit, Problem, type Node } from './mission.ts'
 import { repairDiagnosis, repairResponseSchema } from './project-repair-schema.ts'
 import type { TestFailure } from './workspace.ts'
+import { z } from 'zod'
 
 export type ProjectFile = { path: string; purpose: string }
 export type RepairStrategy = 'patch' | 'rewrite' | 'replan'
@@ -20,6 +21,17 @@ export type ProjectSplitRequest = { manifest: ProjectFile[]; file: ProjectFile; 
 export type ModelCallKind = 'plan' | 'step' | 'review'
 export type ModelCallContext = { missionId?: string; kind?: ModelCallKind }
 export type ModelResponseDiagnostic = { stop_reason?: string; text_preview: string }
+
+export const reviewVerdictSchema = z.object({
+  ok: z.boolean(),
+  reason: z.string().trim().transform(reason => reason.slice(0, 400)).optional().default('Sin observaciones adicionales.'),
+}).passthrough()
+
+export function anthropicVertexTimeoutMs(json: boolean, env: NodeJS.ProcessEnv = process.env) {
+  const value = Number(env[json ? 'NEXO_ANTHROPIC_VERTEX_JSON_TIMEOUT_MS' : 'NEXO_ANTHROPIC_VERTEX_STEP_TIMEOUT_MS'])
+  const fallback = json ? 90_000 : 180_000
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback
+}
 
 export interface Model {
   plan(goal: string, context?: ModelCallContext): Promise<unknown>
@@ -320,7 +332,7 @@ export class AnthropicVertex extends PromptModel {
       }>({
         url: this.url,
         method: 'POST',
-        timeout: 30_000,
+        timeout: anthropicVertexTimeoutMs(json),
         retry: false,
         signal,
         data: {
