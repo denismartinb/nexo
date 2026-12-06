@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { WorkerError } from './session.mjs'
+import { isRunnerUserId } from './runner-user-id.mjs'
 
 const tokenUrl = 'https://platform.claude.com/v1/oauth/token'
 const messagesUrl = 'https://api.anthropic.com/v1/messages'
@@ -53,6 +54,7 @@ async function* redactCredentials(source, tokens) {
 }
 
 export function createMessagesRelay({ profile, ownerUid, request = fetch, now = Date.now }) {
+  if (!isRunnerUserId(ownerUid)) throw Error('Configuración del relay inválida.')
   const path = join(profile, '.claude', '.credentials.json')
   let profileQueue = Promise.resolve()
   async function readOrRefresh(rejected) {

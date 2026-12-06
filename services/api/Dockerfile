@@ -14,6 +14,7 @@ COPY --chown=node:node services/api/package.json services/api/package-lock.json 
 RUN npm ci --omit=dev
 COPY --chown=node:node services/api/*.ts ./
 COPY --chown=node:node services/api/routes/ ./routes/
+COPY --chown=node:node services/claude-worker/runner-user-id.mjs /app/services/claude-worker/runner-user-id.mjs
 COPY --from=web /app/apps/web/dist/ ./web/
 USER node
 EXPOSE 8080

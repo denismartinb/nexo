@@ -45,6 +45,14 @@ test('persiste Claude personal solo para el dueño y no envía configuración de
   assert.ok(env.every(e => !e.name.includes('CLAUDE') && !e.name.includes('OAUTH') && e.value !== 'worker-id'))
 })
 
+test('la configuración del relay admite un UID IAP sintético sin admitir rutas ni valores fuera de límite', () => {
+  const ownerUid = 'accounts.google.com:100000000000000000001'
+  assert.equal(loadConfig({ ...config.env, NEXO_CLAUDE_OWNER_UID: ownerUid }).env.NEXO_CLAUDE_OWNER_UID, ownerUid)
+  for (const invalid of ['', 'owner/path', 'a'.repeat(129), '.', '..']) {
+    assert.throws(() => loadConfig({ ...config.env, NEXO_CLAUDE_OWNER_UID: invalid }), /NEXO_CLAUDE_OWNER_UID/)
+  }
+})
+
 test('misiones antiguas conservan chat y reintento legacy con el runner habilitado', async t => {
   assert.equal(loadConfig({ ...config.env, NEXO_ENGINE: undefined, NEXO_RUNNER_IMAGE: 'image' }).engineMode, 'legacy')
   const context = createServices(config)
@@ -85,7 +93,7 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   await once(server, 'listening')
   t.after(() => { server.closeAllConnections(); server.close() })
   const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/internal/runner/'
-  const userId = 'test-user'
+  const userId = 'accounts.google.com:100000000000000000001'
   const mission = await runner.create(userId, 'objects', input)
   const launch = { userId, missionId: mission.id, seq: 1 }
   const readToken = async () => (await runner.read(userId, mission.id))!.jobToken!

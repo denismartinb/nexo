@@ -13,6 +13,7 @@ const initial = { accessToken: 'mock-original-access', refreshToken: 'mock-origi
   scopes: ['user:inference', 'user:profile'], expiresAt: now + 3_600_000 }
 const accessToken = 'mock-rotated-access'
 const refreshToken = 'mock-rotated-refresh'
+const historicalUid = 'accounts.google.com:100000000000000000001'
 const input = { model: 'claude-opus-5-5', max_tokens: 1024, stream: true, messages: [{ role: 'user', content: 'Hola' }],
   tools: [{ name: 'lookup', input_schema: { type: 'object', properties: { city: { type: 'string' } } } }] }
 const toolStart = 'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_mock","name":"lookup","input":{}}}\n\n'
@@ -40,7 +41,10 @@ function output() {
 test('el relay verifica el UID y transmite herramientas y SSE sin exponer las credenciales', async t => {
   const { root } = await profile(t)
   let requests = 0
-  const relay = createMessagesRelay({ profile: root, ownerUid: 'owner', now: () => now, request: async (url, options) => {
+  for (const ownerUid of ['', 'owner/path', 'a'.repeat(129), '.', '..']) {
+    assert.throws(() => createMessagesRelay({ profile: root, ownerUid }), /Configuración del relay inválida/)
+  }
+  const relay = createMessagesRelay({ profile: root, ownerUid: historicalUid, now: () => now, request: async (url, options) => {
     requests++
     assert.equal(url, messagesUrl)
     assert.equal(options.redirect, 'error')
@@ -53,7 +57,7 @@ test('el relay verifica el UID y transmite herramientas y SSE sin exponer las cr
   const signal = new AbortController().signal
   await assert.rejects(relay('another-uid', () => assert.fail('leído sin autorización'), res, signal), { status: 403 })
   assert.equal(requests, 0)
-  await relay('owner', () => input, res, signal)
+  await relay(historicalUid, () => input, res, signal)
   assert.equal(res.status, 200)
   assert.equal(res.headers['Content-Type'], 'text/event-stream')
   assert.equal(res.headers['x-upstream-private'], undefined)

@@ -2,6 +2,8 @@
 !services/
 !services/api/
 !services/api/monitor.ts
+!services/claude-worker/
+!services/claude-worker/runner-user-id.mjs
 !services/runner/
 !services/runner/**
 services/runner/node_modules/

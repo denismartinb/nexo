@@ -23,3 +23,5 @@
 
 !services/api/routes/
 !services/api/routes/*.ts
+!services/claude-worker/
+!services/claude-worker/runner-user-id.mjs

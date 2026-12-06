@@ -6,6 +6,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { body, startBroker } from './broker.ts'
 
 test('Claude personal transmite SSE y herramientas al relay, solo para el UID autenticado por callbacks', async t => {
+  const ownerUid = 'accounts.google.com:100000000000000000001'
   const received: unknown[] = []
   const upstream = createServer(async (req, res) => {
     if (req.url === '/internal/runner/state') {
@@ -21,8 +22,12 @@ test('Claude personal transmite SSE y herramientas al relay, solo para el UID au
   await once(upstream, 'listening')
   t.after(() => { upstream.closeAllConnections(); upstream.close() })
   const url = new URL('http://127.0.0.1:' + (upstream.address() as { port: number }).port)
-  const broker = await startBroker({ callbacks: url, project: 'mov-dev19', auth: new GoogleAuth(), port: 0, host: '127.0.0.1',
-    claudePersonal: { url, ownerUid: 'synthetic-owner', authenticate: async () => 'fake-internal-id-token' } })
+  const options = { callbacks: url, project: 'mov-dev19', auth: new GoogleAuth(), port: 0, host: '127.0.0.1',
+    claudePersonal: { url, ownerUid, authenticate: async () => 'fake-internal-id-token' } }
+  for (const invalid of ['', 'owner/path', 'a'.repeat(129)]) {
+    await assert.rejects(startBroker({ ...options, claudePersonal: { ...options.claudePersonal, ownerUid: invalid } }), /UID del propietario/)
+  }
+  const broker = await startBroker(options)
   t.after(broker.close)
   const payload = { stream: true, tools: [{ name: 'read', input_schema: { type: 'object' } }], messages: [] }
   const call = (userId: string) => fetch('http://127.0.0.1:' + broker.port + '/internal/model', {
@@ -30,15 +35,16 @@ test('Claude personal transmite SSE y herramientas al relay, solo para el UID au
     body: JSON.stringify({ launch: { userId, missionId: 'mission', seq: 1 }, payload }),
   })
   assert.equal((await call('other-user')).status, 403)
+  for (const invalid of ['', 'owner/path', 'a'.repeat(129)]) assert.equal((await call(invalid)).status, 502)
   assert.equal(received.length, 0)
-  const response = await call('synthetic-owner')
+  const response = await call(ownerUid)
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('content-type'), 'text/event-stream')
   assert.match(await response.text(), /tool_use/)
   const [request] = received as { path: string; headers: Record<string, string>; data: unknown }[]
   assert.equal(request.path, '/v1/messages')
   assert.equal(request.headers.authorization, 'Bearer fake-internal-id-token')
-  assert.equal(request.headers['x-nexo-owner-uid'], 'synthetic-owner')
+  assert.equal(request.headers['x-nexo-owner-uid'], ownerUid)
   assert.equal(request.headers['x-nexo-runner-token'], undefined)
   assert.deepEqual(request.data, { ...payload, model: 'claude-opus-5-5' })
 })

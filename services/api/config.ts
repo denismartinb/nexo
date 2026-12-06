@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { authConfiguration } from './owner.ts'
 
 const optional = z.preprocess(value => value === '' ? undefined : value, z.string().optional())
@@ -32,7 +33,7 @@ const schema = z.object({
   NEXO_FIRESTORE_DATABASE: optional,
   NEXO_CLAUDE_URL: optionalUrl,
   NEXO_CLAUDE_AUDIENCE: optional,
-  NEXO_CLAUDE_OWNER_UID: z.string().regex(/^[\w-]{1,128}$/).optional(),
+  NEXO_CLAUDE_OWNER_UID: z.string().refine(isRunnerUserId).optional(),
   NEXO_CLAUDE_CA_PEM: optional,
   NEXO_ENABLE_CLAUDE_CODES: z.enum(['true', 'false', '1']).default('false'),
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),

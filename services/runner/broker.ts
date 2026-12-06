@@ -5,13 +5,15 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
+import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { searchInput, VertexSearch } from './search.ts'
 import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 
 const endpoints = new Set(['state', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
-const launchInput = z.object({ userId: z.string().regex(/^[\w-]{1,128}$/),
+const userId = z.string().refine(isRunnerUserId)
+const launchInput = z.object({ userId,
   missionId: z.string().regex(/^[\w-]{1,128}$/), seq: z.number().int().positive() }).strict()
 const fail = (res: ServerResponse, code: number) => {
   if (res.headersSent) res.destroy()
@@ -39,6 +41,7 @@ export async function startBroker(options: {
   claudePersonal?: { ownerUid: string; url: URL; authenticate: () => Promise<string> };
 }) {
   const { callbacks, project, auth, authenticate } = options
+  if (options.claudePersonal && !isRunnerUserId(options.claudePersonal.ownerUid)) throw new Error('UID del propietario no válido.')
   const vertex = new Map<string, ReturnType<typeof startVertex>>()
   const search = new VertexSearch(project, auth)
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
@@ -122,7 +125,7 @@ if (import.meta.main) {
   const relayUrl = relayConfig ? new URL(relayConfig) : undefined
   if (relayUrl && (relayUrl.protocol !== 'https:' || relayUrl.username || relayUrl.password ||
     relayUrl.pathname !== '/' || relayUrl.search || relayUrl.hash)) throw new Error('Relay de Claude no válido.')
-  const ownerUid = relayUrl ? z.string().regex(/^[\w-]{1,128}$/).parse(process.env.NEXO_CLAUDE_OWNER_UID) : undefined
+  const ownerUid = relayUrl ? userId.parse(process.env.NEXO_CLAUDE_OWNER_UID) : undefined
   const audience = process.env.NEXO_CLAUDE_RELAY_AUDIENCE || relayUrl?.origin
   const relayClient = audience ? await auth.getIdTokenClient(audience) : undefined
   await startBroker({ callbacks, project, auth, host: local ? '127.0.0.1' : '0.0.0.0', port: Number(process.env.PORT ?? 8443),

@@ -11,6 +11,7 @@ WORKDIR /opt/nexo
 COPY --from=dependencies /opt/nexo/services/runner/node_modules services/runner/node_modules
 COPY services/runner/ services/runner/
 COPY services/api/monitor.ts services/api/monitor.ts
+COPY services/claude-worker/runner-user-id.mjs services/claude-worker/runner-user-id.mjs
 RUN mkdir -p /work && chown node:node /work
 WORKDIR /work
 USER node
