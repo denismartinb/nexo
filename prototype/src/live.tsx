@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowRight, ArrowUp, ChevronDown, ChevronRight, Ellipsis, List, Plus, TriangleAlert } from 'lucide-react'
 import { AppShell, usePage } from './app-shell'
 import { missionTitle } from './mission-title'
@@ -11,7 +11,7 @@ import { LiveBrowser } from './live-browser'
 import { LiveCanvas } from './live-canvas'
 import { LiveProject } from './live-project'
 import { mergeSnapshot } from './live-sync'
-import { attentionCardSummary, attentionCardTitle, sumAttentionCount, type AttentionCardKind } from './live-attention'
+import { attentionCardSummary, attentionCardTitle, missionAttention, sumAttentionCount, type AttentionCardKind } from './live-attention'
 import { extractHtmlDocument, removeHtmlDocumentFence } from './web-preview'
 import { HtmlPreview } from './web-preview-view'
 
@@ -24,7 +24,7 @@ type Item = { id: string; goal: string; state: MissionState; pending: number; bl
 type ModelChoice = { id: string; label: string; provider: 'claude' | 'vertex'; available: boolean; reason?: string }
 type ModelCatalog = { default: string; models: ModelChoice[] }
 type Node = { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
-type Mission = Item & {
+type Mission = Omit<Item, 'pending' | 'blocked'> & {
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
   activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
   retrying?: { attempt: number; at: number; message: string }; result?: string
@@ -158,7 +158,7 @@ function post<T>(path: string, data: unknown, extra?: Record<string, string>) {
 }
 function running(state: MissionState) { return ['queued', 'running', 'waiting'].includes(state) }
 function stepState(node: Node, mission: Mission) { return mission.steps[node.id]?.state ?? 'queued' }
-function missionStatus(item: Item) { return labels[item.state] }
+function missionStatus(item: Pick<Item, 'state'>) { return labels[item.state] }
 function subagentStatus(node: Node, mission: Mission) { return stepLabels[stepState(node, mission)] }
 function activeNodes(mission?: Mission) { return mission?.plan.at(-1)?.nodes ?? [] }
 function currentOutput(node: Node, mission: Mission) {
@@ -181,19 +181,23 @@ function AttentionDescription({ text }: { text: string }) {
   </div>
 }
 
-export function Connected({ demo }: { demo: ReactNode }) {
+export function Connected() {
   const [ownerAccess, setOwnerAccess] = useState<boolean>()
-  const [mode, setMode] = useState<'loading' | 'demo' | 'live'>(() => new URLSearchParams(location.search).has('demo') || location.protocol === 'file:' ? 'demo' : 'loading')
+  const [mode, setMode] = useState<'loading' | 'unavailable' | 'live'>('loading')
   useEffect(() => {
     if (mode !== 'loading') return
     const controller = new AbortController()
     request<{ service: string; ownerAccess?: boolean }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
-      .then(result => { setOwnerAccess(result.ownerAccess); setMode(result.service === 'nexo' ? 'live' : 'demo') })
-      .catch(() => { if (!controller.signal.aborted) setMode('demo') })
+      .then(result => { setOwnerAccess(result.ownerAccess); setMode(result.service === 'nexo' ? 'live' : 'unavailable') })
+      .catch(() => { if (!controller.signal.aborted) setMode('unavailable') })
     return () => controller.abort()
   }, [mode])
   if (mode === 'loading') return <div className="content" role="status">Abriendo Nexo…</div>
-  return mode === 'demo' ? demo : <Live ownerAccess={ownerAccess} />
+  if (mode === 'unavailable') return <main className="content"><section className="surface stack" role="alert">
+    <h1>No podemos conectar con Nexo</h1><p>Comprueba tu conexión y vuelve a intentarlo. No se ha enviado ningún encargo.</p>
+    <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
+  </section></main>
+  return <Live ownerAccess={ownerAccess} />
 }
 
 function LiveSidebar({ page, navigate, startNew, items, claude, attentionCount, automationCount, missionOpen }: {
@@ -274,6 +278,8 @@ function LiveMissionList({ items, selected, mission, child, openMission, openChi
 }
 
 function Live({ ownerAccess }: { ownerAccess?: boolean }) {
+  const missionView = useRef<HTMLElement>(null)
+  const composer = useRef<HTMLFormElement>(null)
   const { page, navigate } = usePage()
   const [items, setItems] = useState<Item[]>([])
   const [attentionDetails, setAttentionDetails] = useState<Record<string, Mission>>({})
@@ -304,6 +310,17 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   const [error, setError] = useState('')
   const [ownerAuthRequired, setOwnerAuthRequired] = useState(ownerAccess === false)
   const attentionIds = items.filter(item => item.pending > 0 || item.blocked).map(item => item.id).join(',')
+
+  useLayoutEffect(() => {
+    const view = missionView.current
+    const form = composer.current
+    if (!view || !form) return
+    const measure = () => view.style.setProperty('--nx-composer-height', `${form.getBoundingClientRect().height}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(form)
+    return () => observer.disconnect()
+  }, [page, mission?.id, child])
 
   useEffect(() => { setRestricted(ownerAccess === false) }, [ownerAccess])
   useEffect(() => {
@@ -361,7 +378,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
       if (!active) return
       setMission(current => mergeSnapshot(current, next))
       setItems(current => current.map(item => item.id === next.id
-        ? { ...item, goal: next.goal, state: next.state, pending: next.pending, blocked: next.blocked, createdAt: next.createdAt }
+        ? { ...item, goal: next.goal, state: next.state, ...missionAttention(next), createdAt: next.createdAt }
         : item))
     }).catch(() => {}) }
     load()
@@ -444,7 +461,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
     void perform(async () => {
       const next = await post<Mission>('decisions/' + decision.id + '/resolve', { version: decision.version, choice })
       setAttentionDetails(current => ({ ...current, [detail.id]: next }))
-      setItems(current => current.map(item => item.id === detail.id ? { ...item, pending: next.pending, blocked: !!next.block } : item))
+      setItems(current => current.map(item => item.id === detail.id ? { ...item, state: next.state, ...missionAttention(next) } : item))
     })
   }
   function resolveEmail(id: string, choice: 'approve' | 'reject') {
@@ -457,6 +474,8 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
   const modelPlaceholder = ownerAuthRequired ? 'Identidad requerida' : models ? 'No hay modelos disponibles' : 'Cargando modelos…'
   const selectedModelInfo = models?.models.find(model => model.id === selectedModel)
   const nodes = activeNodes(mission)
+  const completedNodes = nodes.filter(node => mission?.steps[node.id]?.state === 'done').length
+  const progress = nodes.length ? Math.round(completedNodes / nodes.length * 100) : 0
   const selectedNode = nodes.find(node => node.id === child)
   const output = mission?.result ?? (mission ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined)
   const chatHtml = mission?.chat.slice().reverse().filter(message => message.role === 'assistant')
@@ -547,7 +566,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
         <ArrowRight size={17} aria-hidden="true" />
       </button>) : <p className="nx-empty">Todavía no hay misiones.</p>}
     </section>}
-    {page === 'mision' && selected && <section className="nx-mission-view">
+    {page === 'mision' && selected && <section className="nx-mission-view" ref={missionView}>
       {!mission && <p role="status">Abriendo misión…</p>}
       {mission && selectedNode && <div className="nx-subagent-view">
         <nav aria-label="Ruta de navegación" className="nx-breadcrumb"><button onClick={() => setChild('')}>Misión</button><span aria-hidden="true">›</span><span>Subagente</span></nav>
@@ -584,9 +603,9 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
           <article className="nx-nexo-reply"><span>Nexo</span>
             {outputHtml && <HtmlPreview html={outputHtml} title="Vista previa del resultado web" />}
             <section className="nx-plan" aria-label="Plan de la misión">
-              <header><strong>PLAN V{mission.plan.at(-1)?.version ?? 1} · {nodes.length} DE {nodes.length}</strong>
-                <span>{nodes.length ? Math.round(nodes.filter(node => mission.steps[node.id]?.state === 'done').length / nodes.length * 100) : 100}%</span></header>
-              <div className="nx-plan-progress"><span style={{ width: `${nodes.length ? Math.round(nodes.filter(node => mission.steps[node.id]?.state === 'done').length / nodes.length * 100) : 100}%` }} /></div>
+              <header><strong>{nodes.length ? `PLAN V${mission.plan.at(-1)?.version ?? 1} · ${completedNodes} DE ${nodes.length}` : 'Preparando el plan…'}</strong>
+                {nodes.length > 0 && <span>{progress}%</span>}</header>
+              {nodes.length > 0 && <div className="nx-plan-progress" role="progressbar" aria-label="Progreso de la misión" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></div>}
               <div className="nx-plan-list">{nodes.map(node => <button className="nx-plan-step" key={node.id} onClick={() => openChild(node.id)}>
                 <span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" />
                 <span className="nx-plan-copy"><strong>{node.title}</strong><small>{node.instruction}</small></span>
@@ -613,7 +632,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
             <button className="button secondary compact" onClick={() => setQuestion('Crea una vista web a partir de esta salida.')}>Crear una vista web</button>
           </section>}
         </div>
-        <form className="nx-followup" onSubmit={send}>
+        <form className="nx-followup" onSubmit={send} ref={composer}>
           <label className="sr-only" htmlFor="mission-message">Nuevo encargo o pregunta</label>
           <textarea id="mission-message" rows={1} maxLength={900} placeholder="Nuevo encargo o pregunta…" value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={sendKey} />
           <button className="nx-followup-send" aria-label="Enviar" disabled={busy || !question.trim()}><ArrowUp size={18} /></button>
@@ -685,7 +704,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
             <button className="button primary" disabled={busy} onClick={() => void perform(async () => {
             const next = await post<Mission>('missions/' + item.id + '/retry', {})
             setAttentionDetails(current => ({ ...current, [item.id]: next }))
-            setItems(current => current.map(value => value.id === item.id ? { ...value, state: next.state, blocked: !!next.block } : value))
+            setItems(current => current.map(value => value.id === item.id ? { ...value, state: next.state, ...missionAttention(next) } : value))
           })}>Reanudar</button></div>
         </article>]
         const decisions = detail?.decisions.filter(decision => !decision.choice) ?? []
