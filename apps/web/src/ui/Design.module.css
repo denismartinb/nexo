@@ -20,7 +20,7 @@
 .tools svg { width:var(--br-15); stroke:currentColor; stroke-width:1.8; fill:none; }
 .headerZoom button { width:var(--br-32); height:var(--br-32); }
 .headerZoom output { width:var(--br-44); text-align:center; font:var(--br-11) var(--nx-font-mono),monospace; }
-.poster { display: block; width: 100%; max-width: var(--br-350); height: auto; margin-inline: auto; border-radius: var(--br-6); }
+.poster { display:flex; align-items:flex-end; width:100%; height:100%; padding:var(--br-8); overflow:hidden; white-space:nowrap; font:600 var(--br-10)/1 var(--nx-font-display),var(--nx-font-ui); }
 .properties fieldset { display: grid; min-width: 0; gap: var(--br-8); border: 0; padding: 0; margin: 0; }
 .properties label { display: grid; gap: var(--br-4); }
 .properties input { min-height: var(--br-44); min-width: var(--br-44); }
@@ -55,6 +55,7 @@
   .options { margin-top:var(--br-8); }
 }
 @media (max-width: 767px) {
+  .poster { padding:var(--br-6); font-size:var(--br-8); }
   .editor { min-height:100%; grid-template-rows:minmax(0,1fr); }
   .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--br-350),1fr) auto auto; gap:0; padding-bottom:env(safe-area-inset-bottom,0px); }
   .stage { order:-1; background:var(--nx-ground) var(--nx-canvas-grid-mobile); background-size:var(--br-14) var(--br-14); padding:var(--br-8); border-radius:0; overflow:hidden; }
