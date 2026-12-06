@@ -81,11 +81,17 @@
   .bubble { max-width:84%; padding:var(--br-bubble-mobile-pad); border-radius:var(--nx-radius-bubble-mobile); }
   .agents { padding:var(--br-10) var(--br-12); border-radius:var(--nx-radius-18); gap:var(--br-7); }.agents>header { font-size:var(--br-10); padding:0; }
   .agents>div { flex-direction:column; gap:var(--br-6); }.agents>header { justify-content:flex-start; color:var(--nx-muted); }.agents>header strong::before { content:'· '; }.agent { flex:auto; padding:0; background:transparent; grid-template-columns:var(--br-96) minmax(0,1fr) var(--br-48); gap:var(--br-8); align-items:center; }.agent>div { display:contents; }.agent span { font-size:var(--br-12); }.agent small { grid-area:1/3; text-align:right; }
-  .designResult { display:flex; align-items:center; padding:var(--br-10); gap:var(--br-12); border-radius:var(--nx-radius-20); }
+  .designAgents { box-shadow:var(--nx-shadow-frost-mobile); }
+  .designAgents>header { gap:var(--br-4); letter-spacing:.08em; }
+  .designAgents>header strong { font-weight:inherit; }
+  .designAgents>div { gap:var(--br-7); }
+  .designAgents .agent small { font-size:var(--br-12); }
+  .designResult { display:flex; align-items:center; padding:var(--br-10); gap:var(--br-12); border-radius:var(--nx-radius-20); box-shadow:var(--nx-shadow-frost-mobile); }
   .designResult .resultFooter { padding:0; }
+  .designResult .resultFooter>span { gap:var(--br-2); }
   .designResult .resultFooter strong { font:600 var(--br-14) var(--nx-font-ui); }
   .designResult .resultFooter small:not(.designHint),.designResult .resultFooter b { display:none; }
-  .designResult .resultFooter .designHint { display:block; }
+  .designResult .resultFooter .designHint { display:block; font-size:var(--br-12); }
   .designThumb { width:var(--br-poster-thumb-width); height:var(--br-chat-backdrop-height); flex:none; overflow:hidden; border-radius:var(--nx-radius-8); }
   .resultFooter { padding:var(--br-12); }.resultFooter strong { font-size:var(--br-16); }.resultFooter b { padding:var(--br-8); font-size:var(--br-11); }
 }

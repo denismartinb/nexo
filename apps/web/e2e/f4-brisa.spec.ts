@@ -13,6 +13,10 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   if (test.info().project.name === 'desktop') {
     const agent = article.getByRole('progressbar').first().locator('..').locator('div')
     await expect(agent).toHaveCSS('flex-direction', 'row')
+  } else {
+    const hint = article.getByText('Toca para abrir el lienzo', { exact: true })
+    await expect(hint).toBeVisible()
+    await expect(hint).toHaveCSS('font-size', '12px')
   }
   await article.getByRole('button', { name: 'Abrir diseño' }).click()
   const editor = page.getByRole('region', { name: 'Editor de diseño' })
