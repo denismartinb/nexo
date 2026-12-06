@@ -10,7 +10,7 @@ import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
-const endpoints = new Set(['state', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery'])
+const endpoints = new Set(['state', 'inputs', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
 class BodyTooLarge extends Error {}
