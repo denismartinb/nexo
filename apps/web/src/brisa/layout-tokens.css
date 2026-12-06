@@ -38,6 +38,8 @@
   --br-chip-pad:0 14px; --br-tag-pad:5px 10px;
   --br-nav-bottom:22px; --br-nav-pad:5px; --br-nav-minheight:44px;
   --br-chat-header-margin:12px 12px 0; --br-chat-header-pad:10px 24px;
+  --br-chat-backdrop-height:66px;
+  --br-routine-switch-width:46px;
   --br-chat-main-pad:16px 24px 20px; --br-thread-pad:8px 8px 16px;
   --br-mobile-header-pad:24px 16px 10px; --br-mobile-thread-pad:6px 14px 12px;
   --br-mobile-composer-margin:0 12px 96px;
