@@ -2,22 +2,29 @@ import { once } from '../effects.ts'
 import { decide } from '../policy.ts'
 import type { ToolResult } from '../store.ts'
 import { artifact } from './artifact.ts'
+import { deliverableToolInput } from '../artifacts/service.ts'
 import { askUser } from './ask.ts'
 import { listFiles, readFile, writeFile } from './files.ts'
 import { plan } from './plan.ts'
 import { webSearch } from './search.ts'
 import { shell } from './shell.ts'
 import { status } from './status.ts'
-import type { ToolContext } from './types.ts'
+import { define, json, type ToolContext } from './types.ts'
 import { webFetch } from './web-fetch.ts'
+
+const deliverable = define(deliverableToolInput.shape,
+  'Genera un documento, tabla, gráfico o presentación; para corregir, indica el id del entregable.',
+  ({ kind }) => 'Generando: ' + kind,
+  async (ctx, input) => ctx.deliverable ? json({ artifact: await ctx.deliverable(input) })
+    : { error: true, text: 'La generación de entregables no está habilitada.' })
 
 export const definitions = {
   status_set: status, plan_update: plan, web_search: webSearch, web_fetch: webFetch,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
-  artifact_save: artifact, ask_user: askUser,
+  artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
 }
 export type ToolName = keyof typeof definitions
-const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save'])
+const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate'])
 
 export function toolName(key: string): key is ToolName { return Object.hasOwn(definitions, key) }
 

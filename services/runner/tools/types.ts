@@ -4,12 +4,18 @@ import type { SearchResult } from '../search.ts'
 import type { ProjectTooling } from '../projects.ts'
 import type { RunnerStore, ToolResult } from '../store.ts'
 import type { LocalRunnerWorkspace } from '../workspace.ts'
+import type { DeliverableRef } from '../../../apps/web/src/deliverable-contract.ts'
+import type { deliverableToolInput } from '../artifacts/service.ts'
+
+export type DeliverableTool = (input: z.infer<typeof deliverableToolInput>, signal: AbortSignal, remainingCents: number,
+  charge: (usage: Usage) => void) => Promise<DeliverableRef>
 
 export type AttentionRequest = Pick<AttentionItem, 'kind' | 'title' | 'options' | 'action' | 'preview'>
 export type ToolContext = {
   store: RunnerStore
   workspace: LocalRunnerWorkspace
   project?: ProjectTooling
+  deliverable?: (input: z.infer<typeof deliverableToolInput>) => Promise<DeliverableRef>
   missionId: string
   search(query: string): Promise<SearchResult>
   fetchPage?(url: string, signal: AbortSignal): Promise<unknown>

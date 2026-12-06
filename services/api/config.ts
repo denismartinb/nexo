@@ -18,6 +18,13 @@ const schema = z.object({
   NEXO_RUNNER_STORE_URL: optionalUrl,
   NEXO_RUNNER_PROXY_CA: optional,
   NEXO_RUNNER_ARTIFACT_BUCKET: optional,
+  NEXO_APP_ORIGIN: optionalUrl,
+  NEXO_PREVIEW_ORIGIN: optionalUrl,
+  NEXO_PREVIEW_SIGNING_KEY: optional,
+  NEXO_PROJECT_BUILDS_BUCKET: optional,
+  NEXO_SITES_DOMAIN: optional,
+  NEXO_SITES_BUCKET: optional,
+  NEXO_SITES_URL_MAP: optional,
   NPM_REGISTRY: optionalUrl,
   NEXO_RUNNER_MISSION_BUDGET_CENTS: count('500', 1),
   NEXO_RUNNER_DAILY_BUDGET_CENTS: count('2500', 1),
@@ -61,6 +68,10 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
+  if (env.NEXO_ENTRYPOINT === 'web' && env.NEXO_PROJECT_BUILDS_BUCKET &&
+    (!env.NEXO_COLLECTION_PREFIX.startsWith('agente_') || !env.NEXO_APP_ORIGIN || !env.NEXO_PREVIEW_ORIGIN ||
+      !env.NEXO_PREVIEW_SIGNING_KEY || !env.NEXO_RUNNER_ARTIFACT_BUCKET))
+    throw new Error('Los proyectos requieren la configuración aislada de nexo-agente.')
   return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
     memoryMode, scriptedMode, engineMode: env.NEXO_ENGINE ?? (env.NEXO_RUNNER_IMAGE ? 'runner' : 'legacy'),
     localMode: memoryMode && scriptedMode, localAccess: authConfig.local }

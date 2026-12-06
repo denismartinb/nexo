@@ -1,7 +1,6 @@
 import { GoogleAuth } from 'google-auth-library'
 import { Problem } from './mission.ts'
-
-export const maxRunnerObject = 24 * 1024 * 1024
+export { maxRunnerObject } from '../runner/transfer.ts'
 
 export class RunnerObjects {
   private readonly memory = new Map<string, Buffer>()

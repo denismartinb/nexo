@@ -51,6 +51,8 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   await runner.control(userId, mission.id, 'resume')
   const resumed = await readToken()
   assert.equal((await call(object(2), undefined, token)).status, 403)
+  const staleDelivery = object(1).replace('kind=sessions', 'kind=artifacts') + '&delivery=1'
+  assert.equal((await call(staleDelivery, archive, resumed, 'application/gzip')).status, 409)
   assert.deepEqual(new Uint8Array(await (await call(object(2), undefined, resumed)).arrayBuffer()), archive)
   assert.deepEqual(await (await effect({ id: 'save' }, resumed, 2)).json(), { state: 'pending' })
   assert.deepEqual(await (await effect({ id: 'save', result: { text: 'Guardado' } }, resumed, 2)).json(), { state: 'done', result: { text: 'Guardado' } })

@@ -78,6 +78,7 @@ async function fixture(baseURL: string) {
       push({ type: 'mission.summary', mission: { ...missions[0], id: 'new-mission', title: body!.goal!, state: 'queued' } })
     } else if (path === '/v1/missions') json({ missions, nextCursor: null })
     else if (path === '/v1/missions/new-mission') json({ ...missions[0], id: 'new-mission', title: 'Un encargo nuevo', state: 'queued', events: [] })
+    else if (id && path === '/v1/missions/' + id + '/artifacts') json([])
     else if (path === '/v1/missions/' + id) json({ ...missions.find(mission => mission.id === id), events: events.filter(event => event.missionId === id) })
     else if (path === '/v1/attention?state=open') json(open ? [item] : [])
     else if (path === '/v1/attention/' + item.id + '/resolve') {
@@ -115,7 +116,9 @@ test('tres misiones activas comparten un SSE sin peticiones periódicas y recibe
     await expect(page.getByText('Trabajando en 3 tareas', { exact: true }).first()).toBeAttached()
     await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Chats', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Chats de tus misiones' }).getByRole('button', { name: /En curso/ })).toHaveCount(3)
+    const artifacts = page.waitForResponse(res => res.url() === api.url + '/v1/missions/mission-1/artifacts' && res.ok())
     await page.getByRole('button', { name: /Comparar opciones/ }).click()
+    await artifacts
     await expect(page.getByRole('article', { name: missions[0].title })).toBeVisible()
     await expect.poll(() => api.connected).toBe(1)
     const connections = api.connections

@@ -1,10 +1,11 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
 import type { AttentionItem } from '@nexo/contracts'
 import type { Mission } from '../mission-types'
 import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
 import { richBlocks } from '../rich-content'
 import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
+import { artifactRevision, latestWebArtifact } from '../project-artifact'
 import { copy } from '../copy/es'
 import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
@@ -12,7 +13,9 @@ import { approvalDetails } from '../brisa/approval'
 import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
-export type ResultKind = 'document' | 'web' | 'browser'
+const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
+
+export type ResultKind = 'document' | 'web' | 'browser' | `artifact/${string}`
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (id: AttentionItem['id'], choice: string, edit?: string, remember?: boolean) => void;
@@ -45,11 +48,13 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
   const [failedImage, setFailedImage] = useState(false)
   const preview = useMemo(() => richBlocks(text.slice(0, 3000)).flatMap(block => block.kind === 'heading' || block.kind === 'paragraph' ? [block.text] : block.kind === 'list' ? block.items : [])
     .join(' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|`/g, '').slice(0, 180), [text])
-  const hasPreview = !!html || !!mission.projectBuild
+  const artifact = latestWebArtifact(mission.events)
+  const hasPreview = !!artifact || !!html || !!mission.projectBuild
   if (!text && !hasPreview) return null
   return <article className={s.result}>
     {hasPreview ? <><div className={s.url}><span aria-hidden="true" />Vista previa · privada</div><div className={s.thumbnail}>
-      {mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
+      {artifact ? <p>{artifact.artifact.title} · v{artifact.artifact.version}</p>
+        : mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
         : html ? <iframe srcDoc={sandboxedDocument(html)} sandbox="allow-scripts" title="Vista previa privada" aria-hidden="true" inert tabIndex={-1} referrerPolicy="no-referrer" />
           : <p>Abre el lienzo para ver los detalles.</p>}</div></>
       : <div className={s.documentPreview} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg><span>{preview || 'Abre el documento para ver el contenido.'}</span></div>}
@@ -76,6 +81,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {thinking && <p className={s.thinking} role="status">{mission.f1?.statusPhrase ?? mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
+      <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)}
+        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense>
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
       {pending.map(decision => {
         const { node } = approvalDetails(mission, decision)
