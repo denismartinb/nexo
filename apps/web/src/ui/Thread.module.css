@@ -73,12 +73,13 @@
   .mission,.blocks { gap:var(--br-10); }.assistant { gap:0; }.avatar { display:none; }
   .bubble { max-width:84%; padding:var(--br-bubble-mobile-pad); border-radius:var(--nx-radius-bubble-mobile); }
   .agents { padding:var(--br-10) var(--br-12); border-radius:var(--nx-radius-18); gap:var(--br-7); }.agents>header { font-size:var(--br-10); padding:0; }
-  .agents>div { flex-direction:column; gap:var(--br-6); }.agents>header { justify-content:flex-start; }.agent { flex:auto; padding:0; background:transparent; grid-template-columns:var(--br-96) minmax(0,1fr) var(--br-48); gap:var(--br-8); align-items:center; }.agent>div { display:contents; }.agent span { font-size:var(--br-12); }.agent small { grid-area:1/3; text-align:right; }
-  .designResult { display:flex; align-items:center; padding:var(--br-10); gap:var(--br-12); }
+  .agents>div { flex-direction:column; gap:var(--br-6); }.agents>header { justify-content:flex-start; color:var(--nx-muted); }.agents>header strong::before { content:'· '; }.agent { flex:auto; padding:0; background:transparent; grid-template-columns:var(--br-96) minmax(0,1fr) var(--br-48); gap:var(--br-8); align-items:center; }.agent>div { display:contents; }.agent span { font-size:var(--br-12); }.agent small { grid-area:1/3; text-align:right; }
+  .designResult { display:flex; align-items:center; padding:var(--br-10); gap:var(--br-12); border-radius:var(--nx-radius-20); }
   .designResult .resultFooter { padding:0; }
   .designResult .resultFooter strong { font:600 var(--br-14) var(--nx-font-ui); }
   .designResult .resultFooter small:not(.designHint),.designResult .resultFooter b { display:none; }
   .designResult .resultFooter .designHint { display:block; }
-  .designThumb { width:var(--br-poster-thumb-width); flex:none; }
+  .designThumb { width:var(--br-poster-thumb-width); height:var(--br-chat-backdrop-height); flex:none; overflow:hidden; border-radius:var(--nx-radius-8); }
+  .designThumb canvas { height:100%; object-fit:cover; }
   .resultFooter { padding:var(--br-12); }.resultFooter strong { font-size:var(--br-16); }.resultFooter b { padding:var(--br-8); font-size:var(--br-11); }
 }

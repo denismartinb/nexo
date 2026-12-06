@@ -101,7 +101,11 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   const article = await openMission(page, mission)
   const mobile = info.project.name === 'mobile'
   if (!mobile) await geometry(page.locator('header').filter({ has: page.getByRole('heading', { name: mission.goal, exact: true }) }), [12, 12, 1416, 64], '20px')
-  else await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
+  else {
+    await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
+    await expect(page.getByRole('button', { name: 'Cuenta y ajustes' })).toContainText('Nexo')
+    await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+  }
   await article.getByRole('button', { name: 'Abrir documento' }).click()
   const panel = page.getByRole(mobile ? 'dialog' : 'region', { name: mission.goal, exact: true })
   await geometry(panel, mobile ? [0, 34, 390, 810] : [540, 92, 876, 788], mobile ? undefined : '28px')
