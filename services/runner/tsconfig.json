@@ -4,5 +4,6 @@
     "noEmit": true, "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true, "skipLibCheck": true
   },
-  "include": ["**/*.ts"]
+  "include": ["**/*.ts"],
+  "exclude": ["templates", "node_modules"]
 }

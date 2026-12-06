@@ -39,6 +39,22 @@ test('termina los procesos del comando al agotar el tiempo', async t => {
   assert.deepEqual(result, { code: 124, stdout: 'inicio', stderr: '', timedOut: true })
 })
 
+test('usa dos minutos por defecto y admite un plazo explícito de hasta diez minutos', async t => {
+  const { root } = await fixture(t)
+  const workspace = new LocalRunnerWorkspace({ root })
+  const timer = t.mock.method(globalThis, 'setTimeout')
+  for (const [opts, expected] of [
+    [{}, 120_000],
+    [{ timeoutMs: 360_000 }, 360_000],
+    [{ timeoutMs: 600_000 }, 600_000],
+    [{ timeoutMs: 600_001 }, 600_000],
+  ] as const) {
+    timer.mock.resetCalls()
+    assert.equal((await workspace.exec('exit 0', opts)).code, 0)
+    assert(timer.mock.calls.some(call => call.arguments[1] === expected))
+  }
+})
+
 test('rechaza rutas absolutas, escapes y enlaces simbólicos', async t => {
   const { parent, root } = await fixture(t)
   const workspace = new LocalRunnerWorkspace({ root })

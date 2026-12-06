@@ -9,7 +9,8 @@ export interface RunnerWorkspace {
   uploadArtifact(dir: string, meta: { kind: 'web' | 'file' | 'document' | 'table' | 'chart'; title: string }): Promise<{ uri: string; artifactId: string }>
 }
 
-const maxTimeoutMs = 120_000
+const defaultTimeoutMs = 120_000
+const maxTimeoutMs = 600_000
 const maxOutputBytes = 1024 * 1024
 
 function capture() {
@@ -63,7 +64,7 @@ export class LocalRunnerWorkspace implements RunnerWorkspace {
     return current
   }
 
-  async exec(cmd: string, { cwd = '.', timeoutMs = maxTimeoutMs, env }: Parameters<RunnerWorkspace['exec']>[1] = {}) {
+  async exec(cmd: string, { cwd = '.', timeoutMs = defaultTimeoutMs, env }: Parameters<RunnerWorkspace['exec']>[1] = {}) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Tiempo de ejecución no válido.')
     const dir = await this.resolve(cwd, 'directory')
     return new Promise<Awaited<ReturnType<RunnerWorkspace['exec']>>>((resolve, reject) => {
