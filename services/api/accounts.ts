@@ -36,9 +36,12 @@ export class Accounts {
   private storage: StorageQuota
   private audit: Audit
   private f2?: F2AccountData
-  constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, audit: Audit, memory?: Memory) {
+  private readonly disconnectClaude?: () => Promise<void>
+  constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, audit: Audit, memory?: Memory,
+    disconnectClaude?: () => Promise<void>) {
     this.config = config; this.settings = settings; this.usage = usage; this.storage = storage; this.memory = memory
     this.audit = audit
+    this.disconnectClaude = disconnectClaude
     if (!config.memoryMode) {
       this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
       this.f2 = new F2AccountData(this.db, config.env.NEXO_COLLECTION_PREFIX, config.project)
@@ -92,6 +95,7 @@ export class Accounts {
         const mission = doc.data() as Mission
         return !terminal(mission) && mission.lease && mission.lease.until > Date.now()
       })) throw new Problem(409, 'Hay un encargo terminando. Vuelve a intentar borrar la cuenta cuando se detenga.')
+      await this.eraseClaude(uid)
       const { NEXO_BROWSER_BUCKET: browserBucket, NEXO_BROWSER_KMS_RING: browserRing } = this.config.env
       if (browserBucket && browserRing) await eraseBrowserProfile(uid, browserBucket, browserRing)
       await this.f2!.erase(uid)
@@ -109,6 +113,7 @@ export class Accounts {
       }
       return
     }
+    await this.eraseClaude(uid)
     if (this.config.identityMode) this.deleted.add(uid)
     await this.audit.eraseUser(uid, this.config.identityMode)
     if (this.memory) {
@@ -119,6 +124,19 @@ export class Accounts {
     this.settings.eraseMemory(uid)
     this.usage.eraseMemory(uid)
     this.storage.eraseMemory(uid)
+  }
+  private async eraseClaude(uid: string) {
+    const env = this.config.env
+    if (this.config.identityMode || !env.NEXO_CLAUDE_URL ||
+        new URL(env.NEXO_CLAUDE_URL).origin !== 'https://claude.nexo-agente.internal:8443') return
+    const unavailable = () => new Problem(503, 'No se pudieron eliminar las credenciales de Claude. Vuelve a intentarlo.')
+    if (!env.NEXO_CLAUDE_OWNER_UID) throw unavailable()
+    if (uid !== env.NEXO_CLAUDE_OWNER_UID) return
+    if (!this.disconnectClaude || env.NEXO_CLAUDE_AUDIENCE !== 'nexo-agente-claude-worker') throw unavailable()
+    try { await this.disconnectClaude() }
+    catch (error) {
+      if (!(error instanceof Problem) || error.status !== 404) throw unavailable()
+    }
   }
   private requirePublic(uid: string) {
     if (!metered(uid)) throw new Problem(403, 'Esta operación está disponible para las cuentas públicas.')

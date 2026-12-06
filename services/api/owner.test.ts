@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { createApp } from './app.ts'
 import { ClaudeWorker } from './claude.ts'
 import { loadConfig } from './config.ts'
+import { Problem } from './mission.ts'
 import { authConfiguration, localOwnerEnabled, Owner } from './owner.ts'
 import { createServices } from './services.ts'
 const ownerEmail = 'owner@example.org'
@@ -85,6 +86,60 @@ test('el payload inválido se rechaza antes de contactar al worker y no se devue
   const worker = new ClaudeWorker(undefined, undefined, true)
   await assert.rejects(worker.submit({ attempt: '4e2c878b-4ebe-4b2f-83a4-b27338f6cf1a', code: 'invalid sentinel!' }),
     { status: 400, message: 'Código no válido.' })
+})
+
+test('el borrado IAP limpia solo el perfil Claude dedicado del titular y permite reintentar', async t => {
+  const ownerUid = 'accounts.google.com:123456789012345678901'
+  const otherEmail = 'other@example.org'
+  const dedicated = { NEXO_CLAUDE_URL: 'https://claude.nexo-agente.internal:8443',
+    NEXO_CLAUDE_AUDIENCE: 'nexo-agente-claude-worker', NEXO_CLAUDE_OWNER_UID: ownerUid }
+  const cases = [
+    { name: 'titular', calls: 1, status: 200 },
+    { name: 'otro UID IAP', caller: 'other', calls: 0, status: 200 },
+    { name: 'worker compartido', env: { NEXO_CLAUDE_URL: 'https://claude.shared.example.org:8443',
+      NEXO_CLAUDE_AUDIENCE: 'nexo-claude-worker' }, calls: 0, status: 200 },
+    { name: 'sin worker', env: { NEXO_CLAUDE_URL: '' }, calls: 0, status: 200 },
+    { name: 'sin UID configurado', env: { NEXO_CLAUDE_OWNER_UID: undefined }, calls: 0, status: 503 },
+    { name: 'audiencia discordante', env: { NEXO_CLAUDE_AUDIENCE: 'nexo-claude-worker' }, calls: 0, status: 503 },
+    { name: 'perfil no encontrado', failure: new Problem(404, 'No existe'), calls: 1, status: 200 },
+    { name: 'worker ocupado', failure: new Problem(409, 'Ocupado'), calls: 1, status: 503 },
+    { name: 'error de conexión', failure: new Error('No disponible'), calls: 1, status: 503 },
+  ]
+  for (const scenario of cases) await t.test(scenario.name, async t => {
+    const config = loadConfig({
+      NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENTRYPOINT: 'web', NEXO_AUTH_MODE: 'iap',
+      NEXO_OWNER_IAP_AUDIENCE: 'test', NEXO_ALLOWED_EMAILS: [ownerEmail, otherEmail].join(','),
+      ...dedicated, ...scenario.env,
+    })
+    const context = createServices(config)
+    context.owner = new Owner('test', async token => token === 'owner' ? { email: ownerEmail, sub: ownerUid }
+      : token === 'other' ? { email: otherEmail, sub: 'iap.other:456' } : undefined, [ownerEmail, otherEmail])
+    const disconnect = t.mock.method(context.claude, 'disconnect', async () => {
+      if (scenario.failure) throw scenario.failure
+      return { state: 'disconnected', canSubmit: false, available: true }
+    })
+    const server = createApp(config, undefined, context).listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+    t.after(async () => {
+      server.closeAllConnections()
+      await new Promise<void>(resolve => server.close(() => resolve()))
+    })
+    const headers = { 'Content-Type': 'application/json', Origin: base, 'X-Goog-IAP-JWT-Assertion': scenario.caller ?? 'owner' }
+    const preferences = base + '/v1/me/preferences'
+    assert.equal((await fetch(preferences, { method: 'PATCH', headers, body: JSON.stringify({ memory: 'propia' }) })).status, 200)
+    const erase = () => fetch(base + '/v1/me/delete', { method: 'POST', headers, body: JSON.stringify({ confirm: 'BORRAR' }) })
+    const response = await erase()
+    assert.equal(response.status, scenario.status)
+    assert.equal(disconnect.mock.callCount(), scenario.calls)
+    assert.deepEqual(await (await fetch(preferences, { headers })).json(), { memory: scenario.status === 200 ? '' : 'propia' })
+    if (scenario.failure && scenario.status === 503) {
+      disconnect.mock.mockImplementation(async () => ({ state: 'disconnected', canSubmit: false, available: true }))
+      assert.equal((await erase()).status, 200)
+      assert.equal(disconnect.mock.callCount(), 2)
+      assert.deepEqual(await (await fetch(preferences, { headers })).json(), { memory: '' })
+    }
+  })
 })
 
 test('el arranque exige autenticación explícita y una lista de admisión', () => {
