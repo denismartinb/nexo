@@ -1,3 +1,11 @@
+# Pruebas de extremo a extremo
+
+Con Node 24, ejecuta `npm ci`, `npx playwright install chromium` y `npm run test:e2e` en esta carpeta. Playwright construye la web e inicia una API nueva con memoria y proveedor determinista, sin credenciales de nube. El puerto 8080 debe estar libre; nunca reutiliza un servidor de una revisión anterior.
+
+La suite comprueba creación y entrega, aprobar/rechazar, corrección por chat, rutinas, recuperación de conexión y las regresiones de atención/progreso/compositor. Ejecuta cada caso a 1440×900 y 390×844, con axe sin hallazgos graves en las pantallas principales. Los errores conservan traza y captura en `test-results/` y el informe queda en `playwright-report/`.
+
+`npm run screenshots` regenera `../screenshots/` desde esa misma aplicación conectada a la API real local; solo el proveedor es determinista. Las capturas son evidencia regenerable y no se versionan. No se carga la demo visual.
+
 # Nexo · Web y demo aislada
 
 ## Aplicación real
