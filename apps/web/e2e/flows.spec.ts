@@ -1,5 +1,5 @@
-import { test, expect } from '@playwright/test'
-import { createMission, openMission, waitForState, accessible } from './helpers'
+import { base as test, test as f1, expect } from './f1-fixture'
+import { openMission, accessible } from './helpers'
 
 test('la tarea en una web usa el operador real, no una respuesta de texto simulada', async ({ page }) => {
   await page.goto('/')
@@ -10,7 +10,7 @@ test('la tarea en una web usa el operador real, no una respuesta de texto simula
   await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Comprueba https://example.com')
 })
 
-test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ page, request }, info) => {
+f1('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ page, request }, info) => {
   const goal = 'Prepara un informe de lectura ' + crypto.randomUUID().slice(0, 8)
   await page.goto('/')
   await accessible(page)
@@ -38,7 +38,9 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
     await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).not.toBeVisible()
   }
   const id = new URL(page.url()).searchParams.get('m')!
-  await expect.poll(async () => (await (await request.get('/v1/missions/' + id)).json()).chat.at(-1)?.role).toBe('assistant')
+  await expect(article).toContainText('He incorporado la corrección.')
+  const detail = await (await request.get('/v1/missions/' + id)).json()
+  expect(detail.events.at(-1)).toMatchObject({ type: 'message.completed', role: 'assistant' })
   await page.reload()
   await expect(article).toContainText(correction)
   await page.getByRole('button', { name: 'Inicio', exact: true }).click()
@@ -47,9 +49,9 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
   await expect(article).toContainText(correction)
 })
 
-for (const choice of ['approve', 'reject'] as const) test(`una decisión explícita ${choice === 'approve' ? 'continúa' : 'detiene'} la acción`, async ({ page, request }) => {
-  const created = await createMission(request, 'Aprueba el informe ' + choice + ' ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, created.id, 'waiting')
+for (const choice of ['approve', 'reject'] as const) f1(`una decisión explícita ${choice === 'approve' ? 'continúa' : 'detiene'} la acción`, async ({ page, api }) => {
+  const created = api.seed('Aprueba el informe ' + choice, 'waiting_user')
+  const item = [...api.items.values()][0]
   const article = await openMission(page, created)
   const action = article.getByRole('button', { name: choice === 'approve' ? 'Aprobar' : 'Todavía no', exact: true })
   await expect(action).toBeVisible()
@@ -60,16 +62,21 @@ for (const choice of ['approve', 'reject'] as const) test(`una decisión explíc
   await expect(approval).toContainText('No envía ni publica nada.')
   await expect(action).toBeEnabled()
   await accessible(page)
-  await action.click()
-  await waitForState(request, created.id, choice === 'approve' ? 'completed' : 'failed')
-  const detail = await (await request.get('/v1/missions/' + created.id)).json()
-  expect(detail.decisions[0].choice).toBe(choice)
-  expect(detail.steps.entrega.state).toBe(choice === 'approve' ? 'done' : 'rejected')
+  const [resolution] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/v1/attention/' + item.id + '/resolve')),
+    action.click(),
+  ])
+  expect(resolution.ok()).toBe(true)
+  expect(resolution.request().postDataJSON()).toEqual({ choice })
+  expect(api.items.get(item.id)?.resolution?.choice).toBe(choice)
+  expect(created.state).toBe(choice === 'approve' ? 'completed' : 'failed')
+  expect(created.events.findLast(event => event.type === 'plan.updated')?.steps[1].state).toBe(choice === 'approve' ? 'done' : 'skipped')
+  await expect(approval).toHaveCount(0)
   await expect(article).toContainText(choice === 'approve' ? 'Autorizado' : 'Ese paso no se hará')
   if (choice === 'reject') {
     await expect(article).not.toContainText('No he podido terminar este encargo')
     await expect(article.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0)
-  }
+  } else await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toBeVisible()
 })
 
 test('Tu día muestra una rutina real y permite pausarla y reactivarla', async ({ page, request }) => {

@@ -156,6 +156,7 @@ export function registerBrowser(app: Express, context: ApiContext) {
   })
 
   app.post('/v1/browser/:id/action', async (req, res) => {
+    if (context.runner) throw new Problem(409, 'Esta misión antigua es de solo lectura.')
     await requireOwner(req, res)
     const key = id.parse(req.params.id)
     const mission = await store.read(key)

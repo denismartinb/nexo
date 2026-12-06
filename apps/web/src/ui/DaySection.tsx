@@ -41,10 +41,10 @@ export function DaySection({ missions, rules, recent, open, openRoutine, toggle,
     <div className={s.filters} aria-label="Filtrar tu día">{copy.filters.map(item => <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>)}</div></header>
     <div className={s.desktop}>{empty ? <p className={s.empty}>{emptyText}</p> : <div className={s.cards}>
       {showMissions && current.map(mission => {
-        const waiting = mission.decisions.some(decision => !decision.choice) || !!mission.block
+        const waiting = !!mission.f1?.attentionCount || mission.decisions.some(decision => !decision.choice) || !!mission.block
         const nodes = activeNodes(mission)
         const decision = mission.decisions.find(decision => !decision.choice)
-        const description = (decision && approvalDetails(mission, decision).node?.instruction) ?? missionBlockMessage(mission.block) ?? mission.plan.at(-1)?.reason ?? copy.thinking
+        const description = mission.f1?.attention[0]?.title ?? mission.f1?.statusPhrase ?? (decision && approvalDetails(mission, decision).node?.instruction) ?? missionBlockMessage(mission.block) ?? mission.plan.at(-1)?.reason ?? copy.thinking
         return <article className={s.card} key={mission.id}><span className={`${s.tag} ${waiting ? s.waiting : s.active}`}>{waiting ? copy.approval : copy.working}</span>
           <h3>{mission.goal}</h3><p>{description}</p><div className={s.progress}>{nodes.slice(0, 3).map(node =>
             <div key={node.id}><span>{node.title}</span><progress aria-label={node.title} max={1} value={mission.steps[node.id]?.state === 'done' ? 1 : 0} /></div>)}</div>
@@ -53,7 +53,7 @@ export function DaySection({ missions, rules, recent, open, openRoutine, toggle,
       {showTopics && watches.map(rule => routineCard(rule, true))}{showRoutines && routines.map(rule => routineCard(rule))}
     </div>}</div>
     <div className={s.mobileDay}><section className={s.mobileCurrent}><h2>{copy.working}</h2>{!current.length ? <p>{copy.emptyDay}</p> : current.map(mission =>
-      <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>{mission.decisions.some(decision => !decision.choice) || mission.block ? copy.approval : copy.working} ↗</small></button>)}</section>
+      <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>{mission.f1?.attentionCount || mission.decisions.some(decision => !decision.choice) || mission.block ? copy.approval : copy.working} ↗</small></button>)}</section>
       {!!watches.length && <><h2>Tus temas</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true))}</div></>}
       {!!routines.length && <section className={s.mobileRoutines}><h2>{copy.routines}</h2>{routines.map(rule => <div className={s.mobileRoutine} key={rule.id}>
         <span><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button><small>{rule.active ? rule.humanSchedule ?? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}</section>}

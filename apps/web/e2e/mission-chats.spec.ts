@@ -1,11 +1,9 @@
-import { test, expect } from '@playwright/test'
-import { accessible, createMission, openMission, waitForState } from './helpers'
+import { test, expect } from './f1-fixture'
+import { accessible, openMission } from './helpers'
 
-test('responde solo a la misión abierta, aunque otra más reciente necesite aprobación', async ({ page, request }) => {
-  const a = await createMission(request, 'Informe de lectura ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, a.id, 'completed')
-  const b = await createMission(request, 'Aprueba la comparación ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, b.id, 'waiting')
+test('responde solo a la misión abierta, aunque otra más reciente necesite aprobación', async ({ page, api }) => {
+  const a = api.seed('Informe de lectura')
+  const b = api.seed('Aprueba la comparación', 'waiting_user')
   const article = await openMission(page, a)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(a.goal)
   await expect(page.getByRole('article', { name: b.goal, exact: true })).toHaveCount(0)
@@ -16,20 +14,20 @@ test('responde solo a la misión abierta, aunque otra más reciente necesite apr
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
   await expect(article).toContainText(correction)
   await expect(page).toHaveURL('/chat?m=' + a.id)
-  const other = await (await request.get('/v1/missions/' + b.id)).json()
-  expect(other.chat.some((message: { text: string }) => message.text === correction)).toBe(false)
-  expect(other.decisions.every((decision: { choice?: string }) => !decision.choice)).toBe(true)
+  expect(api.requests.filter(request => request.method === 'POST')).toEqual([
+    { method: 'POST', path: '/v1/missions/' + a.id + '/messages', body: { text: correction } },
+  ])
+  expect(b.events.some(event => event.type === 'message.completed' && event.text === correction)).toBe(false)
+  expect([...api.items.values()].every(item => item.state === 'open')).toBe(true)
   await accessible(page)
   await page.reload()
   await expect(article).toContainText(correction)
   await expect(page.getByRole('article', { name: b.goal, exact: true })).toHaveCount(0)
 })
 
-test('los chats conservan borradores distintos y no aceptan el lienzo de otra misión', async ({ page, request }) => {
-  const a = await createMission(request, 'Lectura personal ' + crypto.randomUUID().slice(0, 8))
-  const b = await createMission(request, 'Viaje personal ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, a.id, 'completed')
-  await waitForState(request, b.id, 'completed')
+test('los chats conservan borradores distintos y no aceptan el lienzo de otra misión', async ({ page, api }) => {
+  const a = api.seed('Lectura personal')
+  const b = api.seed('Viaje personal')
   await openMission(page, a)
   const input = page.getByLabel('Pide lo que quieras', { exact: true })
   await input.fill('Borrador de lectura sin enviar')
