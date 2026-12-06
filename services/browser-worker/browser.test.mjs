@@ -55,3 +55,13 @@ test('Chromium separa sesiones; la toma de control bloquea al agente y ningún P
     assert.equal(network.filter(([, method]) => method === 'POST').length, 1)
   } finally { await Promise.all(['first', 'second'].map(id => sessions.close(id))) }
 })
+
+test('*.dominio autoriza los subdominios sin autorizar dominios parecidos', () => {
+  const hosts = new Set(['movistar.es', '*.movistar.es'])
+  assert.equal(allowed('https://movistar.es/', hosts).hostname, 'movistar.es')
+  assert.equal(allowed('https://www.movistar.es/fibra', hosts).hostname, 'www.movistar.es')
+  for (const url of ['https://notmovistar.es/', 'https://movistar.es.evil.com/', 'https://www.telefonica.com/']) {
+    assert.throws(() => allowed(url, hosts), { status: 403 })
+  }
+  assert.throws(() => allowed('https://www.example.com/', new Set(['example.com'])), { status: 403 })
+})

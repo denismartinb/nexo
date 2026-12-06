@@ -13,11 +13,17 @@ for (const [net, mask] of [
   ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
 ]) deny.addSubnet(net, mask)
 
+export function hostAllowed(hostname, hosts) {
+  if (hosts.has(hostname)) return true
+  for (const entry of hosts) if (entry.startsWith('*.') && hostname.endsWith(entry.slice(1))) return true
+  return false
+}
+
 export function allowed(value, hosts) {
   let url
   try { url = new URL(value) } catch { throw new Rejected(400, 'URL no válida.') }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || isIP(url.hostname) ||
-      !hosts.has(url.hostname) || url.href.length > 800) throw new Rejected(403, 'Destino fuera de la lista permitida.')
+      !hostAllowed(url.hostname, hosts) || url.href.length > 800) throw new Rejected(403, 'Destino fuera de la lista permitida.')
   return url
 }
 
