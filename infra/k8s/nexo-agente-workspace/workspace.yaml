@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nexo-agente-workspace
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nexo-agente-workspace-runner
+  namespace: nexo-agente-workspace
+automountServiceAccountToken: false
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nexo-agente-workspace-deny
+  namespace: nexo-agente-workspace
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: nexo-agente-workspace-budget
+  namespace: nexo-agente-workspace
+spec:
+  hard:
+    pods: "4"
+    count/jobs.batch: "8"
+    requests.cpu: "4"
+    requests.memory: 8Gi
+    requests.ephemeral-storage: 8Gi
+    limits.cpu: "8"
+    limits.memory: 12Gi
+    limits.ephemeral-storage: 8Gi
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: nexo-agente-workspace-jobs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: nexo-agente-workspace}
+    resourceRules:
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [jobs]
+        scope: Namespaced
+  variables:
+    - {name: pod, expression: object.spec.template.spec}
+    - {name: runner, expression: "variables.pod.containers[0]"}
+  validations:
+    - expression: >-
+        request.userInfo.username in
+        ['nexo-agente-api@mov-dev19.iam.gserviceaccount.com', '116354558946166495315',
+         'nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com', '105061234596050988114']
+      message: Identidad ajena al workspace de Nexo Agente.
+    - expression: >-
+        variables.pod.runtimeClassName == 'gvisor' &&
+        variables.pod.serviceAccountName == 'nexo-agente-workspace-runner' &&
+        variables.pod.automountServiceAccountToken == false && variables.pod.restartPolicy == 'Never'
+      message: El workspace requiere su sandbox y no monta tokens.
+    - expression: >-
+        variables.pod.containers.size() == 1 && !has(variables.pod.initContainers) &&
+        !has(variables.pod.ephemeralContainers) && !has(variables.runner.command) &&
+        !has(variables.runner.args) &&
+        variables.runner.image == 'europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-workspace@sha256:b266a0277ce8d43c1c0a39711b31b32900a38f574c5da33fb4fea9dd750b9094'
+      message: Solo se permite el runner fijado por digest sin sobreescribir su ejecución.
+    - expression: >-
+        variables.pod.volumes.size() == 1 &&
+        variables.pod.volumes.all(v, v.name == 'workspace' && has(v.emptyDir)) &&
+        !has(variables.pod.imagePullSecrets) && !has(variables.runner.envFrom) &&
+        variables.runner.env.filter(e, e.name == 'NEXO_PROJECT_INPUT').size() == 1 &&
+        variables.runner.env.all(e, !has(e.valueFrom) &&
+          e.name in ['NEXO_PROJECT_INPUT', 'NEXO_TRACE_PROJECT', 'NEXO_TRACE_PARENT',
+                     'NEXO_TRACE_MISSION', 'NEXO_TRACE_UID', 'NEXO_TRACE_SEQ'])
+      message: El runner solo recibe archivos de trabajo, metadatos de trazas y volumen efímero.
+    - expression: >-
+        variables.runner.securityContext.readOnlyRootFilesystem == true &&
+        variables.runner.securityContext.allowPrivilegeEscalation == false &&
+        object.spec.activeDeadlineSeconds <= 180 && object.spec.ttlSecondsAfterFinished <= 120 &&
+        object.spec.backoffLimit == 0
+      message: El workspace debe ser efímero y de raíz protegida.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: nexo-agente-workspace-jobs
+spec:
+  policyName: nexo-agente-workspace-jobs
+  validationActions: [Deny]
