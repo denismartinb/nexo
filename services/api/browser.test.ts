@@ -13,7 +13,7 @@ test('el operador entrega una captura al modelo y pausa al preparar el formulari
       assert.deepEqual(action, { kind: 'prepare', index: 0, revision: 1 })
       return { ...observation, phase: 'approval', revision: 2 }
     },
-  }, { ask: async (_system, input, json, jpeg) => {
+  }, { prompt: async (_system, input, json, jpeg) => {
     assert.equal(jpeg, 'abc')
     assert.equal(json, true)
     assert.equal((input as { observation: { title: string } }).observation.title, 'Example')
@@ -25,5 +25,5 @@ test('el modelo no puede aprobar ni enviar', async () => {
   await assert.rejects(operate({
     open: async () => observation,
     action: async () => assert.fail('No debe llegar al worker'),
-  }, { ask: async () => '{"kind":"decision","choice":"approve"}' }, 'test', observation.url, 'Aprobar'))
+  }, { prompt: async () => '{"kind":"decision","choice":"approve"}' }, 'test', observation.url, 'Aprobar'))
 })

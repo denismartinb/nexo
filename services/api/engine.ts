@@ -57,9 +57,9 @@ export class Engine {
     this.projectDelivery = projectDelivery
   }
 
-  async create(key: string, input: { goal: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
+  async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
     const id = hash(key)
-    const signature = hash(JSON.stringify([input.goal, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
+    const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
       ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : []), ...(input.project ? [{ project: input.project }] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
@@ -74,6 +74,7 @@ export class Engine {
       const now = this.clock()
       const m: Mission = {
         id, goal: input.goal, requestHash: signature, ...(input.recipe ? { recipe: input.recipe } : {}),
+        ...(input.model ? { model: input.model } : {}),
         ...(input.execution ? { execution: input.execution } : {}),
         ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),
         ...(input.threadId ? { threadId: input.threadId } : {}),

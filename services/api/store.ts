@@ -8,6 +8,20 @@ export interface Store {
   change<T>(id: string, update: (current: Mission | undefined) => { value: T; mission?: Mission }): Promise<T>
 }
 
+export class MemoryStore implements Store {
+  private items = new Map<string, Mission>()
+  async read(id: string) { return structuredClone(this.items.get(id)) }
+  async list() { return structuredClone([...this.items.values()].sort((a, b) => b.createdAt - a.createdAt)) }
+  async due(at: number) {
+    return [...this.items.values()].filter(mission => mission.nextRunAt !== null && mission.nextRunAt <= at).map(mission => mission.id)
+  }
+  async change<T>(id: string, update: (mission?: Mission) => { value: T; mission?: Mission }) {
+    const { value, mission } = update(structuredClone(this.items.get(id)))
+    if (mission) this.items.set(id, structuredClone(mission))
+    return value
+  }
+}
+
 export class FirestoreStore implements Store {
   private collection
   constructor(projectId: string, client = new Firestore({ projectId, databaseId: 'nexo' })) {

@@ -36,10 +36,10 @@ export function LiveClaude({ status, setStatus, post }: {
     void perform(async () => { await post('claude/code', { attempt, code }) })
   }
   return <section className="surface stack">
-    <div className="card-top"><h2>Claude Pro</h2><span className="badge" role="status">{states[status.state]}</span></div>
-    <p>Conecta tu suscripción personal si quieres usar Claude en una misión. Gemini sigue siendo el predeterminado.</p>
+    <div className="card-top"><h2>Cuenta de Claude</h2><span className="badge" role="status">{states[status.state]}</span></div>
+    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini es el modelo predeterminado mientras no haya una cuenta conectada.</p>
     {error && <p role="alert">{error}</p>}
-    {!status.available && <p>{status.restricted ? 'Claude Pro requiere acceso de propietario.' : 'El worker Claude no está habilitado en esta instalación.'}</p>}
+    {!status.available && <p>{status.restricted ? 'Claude requiere acceso de propietario.' : 'El worker oficial de Claude no está habilitado en esta instalación.'}</p>}
     {status.available && !status.canSubmit && <p>Vista previa: puedes generar el enlace oficial, pero no se aceptan códigos reales.</p>}
     {status.available && ['disconnected', 'expired'].includes(status.state) && <button className="button primary" disabled={busy}
       onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/start', {})))}>Iniciar sesión con Claude</button>}

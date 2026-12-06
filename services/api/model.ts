@@ -14,6 +14,7 @@ export interface Model {
   expand(goal: string, node: Node, inputs: string[]): Promise<unknown>
   reply(goal: string, question: string, context: string[]): Promise<string>
   verify(goal: string, result: string): Promise<unknown>
+  prompt?(instruction: string, input: unknown, json?: boolean, media?: string | ((delta: string) => void), signal?: AbortSignal): Promise<string>
   projectManifest?(goal: string, design: string[], signal: AbortSignal): Promise<unknown>
   projectFile?(request: ProjectFileRequest, signal: AbortSignal): Promise<unknown>
   projectRepair?(manifest: ProjectFile[], diagnostic: string, signal: AbortSignal): Promise<unknown>
@@ -44,6 +45,9 @@ export function normalizeModelPlan(value: unknown): unknown {
 
 export abstract class PromptModel implements Model {
   protected abstract ask(instruction: string, input: unknown, json?: boolean, progress?: (delta: string) => void, signal?: AbortSignal): Promise<string>
+  prompt(instruction: string, input: unknown, json = false, media?: string | ((delta: string) => void), signal?: AbortSignal) {
+    return this.ask(instruction, input, json, media as ((delta: string) => void) | undefined, signal)
+  }
   async plan(goal: string) {
     return normalizeModelPlan(parseModelJson(await this.ask('Diseña entre 2 y 6 pasos ejecutables. Paraleliza los independientes. El último paso debe devolver el entregable completo, no solo comentarios de revisión. ' + shape + ' ' + tools, { goal }, true)))
   }
@@ -94,10 +98,16 @@ export function completeVertexText(candidate?: { finishReason?: string; content?
 export class Vertex extends PromptModel {
   private auth: GoogleAuth
   private url: string
-  constructor(project: string, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })) {
+  readonly model: string
+  readonly location: string
+  constructor(project: string, modelOrAuth: string | GoogleAuth = 'gemini-2.5-flash', location = 'europe-west1',
+    auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })) {
     super()
-    this.auth = auth
-    this.url = `https://europe-west1-aiplatform.googleapis.com/v1/projects/${project}/locations/europe-west1/publishers/google/models/gemini-2.5-flash:generateContent`
+    this.model = typeof modelOrAuth === 'string' ? modelOrAuth : 'gemini-2.5-flash'
+    this.location = location
+    this.auth = typeof modelOrAuth === 'string' ? auth : modelOrAuth
+    const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
+    this.url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${this.model}:generateContent`
   }
   async ask(instruction: string, input: unknown, json = false, media?: string | ((delta: string) => void), signal?: AbortSignal) {
     const jpeg = typeof media === 'string' ? media : undefined
@@ -112,7 +122,8 @@ export class Vertex extends PromptModel {
         systemInstruction: { parts: [{ text: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : [])] }],
         generationConfig: {
-          maxOutputTokens: json ? 4000 : 5000, temperature: 0.2, thinkingConfig: { thinkingBudget: 0 },
+          maxOutputTokens: json ? 4000 : 5000, temperature: 0.2,
+          ...(this.model === 'gemini-2.5-pro' ? {} : { thinkingConfig: { thinkingBudget: 0 } }),
           ...(json ? { responseMimeType: 'application/json' } : {}),
         },
       },
@@ -150,5 +161,83 @@ export class Vertex extends PromptModel {
     }
     return { text: completeVertexText({ finishReason: reason, content: { parts: [{ text }] } }),
       sources: [...sources].map(([url, title]) => ({ url, title })) }
+  }
+}
+
+type Media = string | ((delta: string) => void)
+type ModelOptions = { project: string; model: string; location: string; auth?: GoogleAuth }
+
+export class AnthropicVertex extends PromptModel {
+  private auth: GoogleAuth
+  private url: string
+  constructor({ project, model, location, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }: ModelOptions) {
+    super()
+    this.auth = auth
+    const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
+    this.url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/anthropic/models/${model}:rawPredict`
+  }
+  async ask(instruction: string, input: unknown, json = false, media?: Media, signal?: AbortSignal) {
+    const client = await this.auth.getClient()
+    const text = JSON.stringify(input)
+    const userContent = typeof media === 'string' ? [
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: media } },
+      { type: 'text', text },
+    ] : text
+    const { data } = await client.request<{ content?: { type?: string; text?: string }[]; stop_reason?: string }>({
+      url: this.url,
+      method: 'POST',
+      timeout: 30_000,
+      retry: false,
+      signal,
+      data: {
+        anthropic_version: 'vertex-2023-10-16',
+        max_tokens: json ? 4000 : 5000,
+        system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
+          (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
+        messages: [{ role: 'user', content: userContent }],
+      },
+    })
+    if (data.stop_reason === 'max_tokens') throw new OutputLimit()
+    const response = data.content?.filter(part => part.type === 'text').map(part => part.text ?? '').join('').trim()
+    if (!response) throw new Error('Vertex AI no devolvió contenido de Anthropic.')
+    return response
+  }
+}
+
+export class OpenAIOnVertex extends PromptModel {
+  private auth: GoogleAuth
+  private url: string
+  private model: string
+  constructor({ project, model, location, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }: ModelOptions) {
+    super()
+    this.auth = auth
+    this.model = model
+    const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
+    this.url = `https://${host}/v1beta1/projects/${project}/locations/${location}/endpoints/openapi/chat/completions`
+  }
+  async ask(instruction: string, input: unknown, json = false, _media?: Media, signal?: AbortSignal) {
+    const client = await this.auth.getClient()
+    const { data } = await client.request<{ choices?: { finish_reason?: string; message?: { content?: string } }[] }>({
+      url: this.url,
+      method: 'POST',
+      timeout: 30_000,
+      retry: false,
+      signal,
+      data: {
+        model: `openai/${this.model}`,
+        messages: [
+          { role: 'system', content: instruction + (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : '') },
+          { role: 'user', content: JSON.stringify(input) },
+        ],
+        max_tokens: json ? 4000 : 5000,
+        temperature: 0.2,
+        ...(json ? { response_format: { type: 'json_object' } } : {}),
+      },
+    })
+    const choice = data.choices?.[0]
+    if (choice?.finish_reason === 'length') throw new OutputLimit()
+    const text = choice?.message?.content?.trim()
+    if (!text) throw new Error('Vertex AI no devolvió contenido del modelo OpenAI.')
+    return text
   }
 }

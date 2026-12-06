@@ -19,6 +19,27 @@ export interface AutomationStore {
   change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>): Promise<T>
 }
 
+export class MemoryAutomations implements AutomationStore {
+  private rules = new Map<string, Rule>()
+  private runs = new Map<string, Occurrence>()
+  async list() { return structuredClone([...this.rules.values()].sort((a, b) => b.createdAt - a.createdAt)) }
+  async upcoming(at: number) {
+    return structuredClone([...this.rules.values()].filter(rule => rule.nextAt !== null && rule.nextAt <= at))
+  }
+  async history() { return structuredClone([...this.runs.values()].sort((a, b) => b.at - a.at).slice(0, 40)) }
+  async pendingEmail() {
+    return structuredClone([...this.runs.values()].filter(run => run.delivery?.state === 'pending').slice(0, 40))
+  }
+  async read(id: string) { return structuredClone(this.rules.get(id)) }
+  async change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>) {
+    const { value, rule, run } = update(structuredClone(this.rules.get(id)), structuredClone(this.runs.get(key)))
+    if (rule === null) this.rules.delete(id)
+    else if (rule) this.rules.set(id, structuredClone(rule))
+    if (run) this.runs.set(key, structuredClone(run))
+    return structuredClone(value)
+  }
+}
+
 export class FirestoreAutomations implements AutomationStore {
   private db
   private rules

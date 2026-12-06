@@ -51,16 +51,16 @@ export function HomeAgenda({ pending, scheduled, missions, children }: { pending
   </section>
 }
 
-export function AppShell({ page, navigate, pending, children, tools, primaryTools, startNew, demo = false }: { page: Page; navigate(page: Page): void;
+export function AppShell({ page, navigate, pending, children, tools, primaryTools, startNew, liveSidebar, demo = false }: { page: Page; navigate(page: Page): void;
   startNew?(): void;
-  pending: number; children: ReactNode; tools?: ReactNode; primaryTools?: ReactNode; demo?: boolean }) {
+  pending: number; children: ReactNode; tools?: ReactNode; primaryTools?: ReactNode; liveSidebar?: ReactNode; demo?: boolean }) {
   const reduce = useReducedMotion()
   const [menu, setMenu] = useState(false)
   useEffect(() => { setMenu(false) }, [page])
   function go(destination: Page) { setMenu(false); navigate(destination) }
   const mode = demo ? 'Demo local' : 'Conectado'
-  return <div className="app">
-    <aside className={'sidebar ' + (menu ? 'open' : '')}>
+  return <div className={'app ' + (liveSidebar ? 'app-live' : '')}>
+    {liveSidebar ? <aside className="sidebar live-sidebar">{liveSidebar}</aside> : <aside className={'sidebar ' + (menu ? 'open' : '')}>
       <a className="brand" aria-label="Nexo · Inicio" href="#inicio" onClick={() => go('inicio')}><Glyph name="nexo" /></a>
       <LayoutGroup><nav aria-label="Menú principal">{pages.map(item =>
         <a href={'#' + item.id} key={item.id} onClick={() => go(item.id)} aria-label={item.name} aria-current={item.id === page ? 'page' : undefined} className="nav-item">
@@ -69,11 +69,11 @@ export function AppShell({ page, navigate, pending, children, tools, primaryTool
           {item.id === 'atencion' && pending > 0 && <small aria-hidden="true"><Count value={pending} /></small>}
         </a>)}</nav></LayoutGroup>
       <div className="sidebar-foot" title={mode}><span className="sim-dot" /><span className="sr-only">{mode}</span></div>
-    </aside>
+    </aside>}
     <div className="shell">
       <header className="topbar">
-        <div><button className="icon-btn mobile-menu" aria-label={menu ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={19} /> : <Menu size={19} />}</button><span className="crumb">Espacio</span><strong>Principal</strong>{primaryTools}</div>
-        <div>{tools}<button className="button secondary compact top-new" onClick={() => { startNew?.(); go('inicio'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }}><Plus size={16} /> {demo ? 'Nueva misión' : 'Nueva conversación'}</button></div>
+        <div><button className="icon-btn mobile-menu" hidden={!!liveSidebar} aria-label={menu ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={19} /> : <Menu size={19} />}</button><span className="crumb">Espacio</span><strong>Principal</strong>{primaryTools}</div>
+        <div>{tools}<button className="button secondary compact top-new" onClick={() => { startNew?.(); go('inicio'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }}><Plus size={16} /> Nueva misión</button></div>
       </header>
       <motion.main key={page} initial={reduce ? false : { opacity: 0, y: 10, filter: 'blur(4px)' }} animate={reduce ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: .30, ease: [0.22, 1, 0.36, 1] }} className={'content ' + (page === 'inicio' ? 'content-home' : '')} aria-label={pages.find(item => item.id === page)?.name}>
         {children}
