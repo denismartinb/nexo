@@ -48,6 +48,7 @@ svg { flex:none; }
 .error { background:var(--nx-gate-bg); color:var(--nx-accent-ink); }
 
 .nx-generated { color-scheme:light; background:var(--nx-surface); color:var(--nx-ink); }
+.nx-document { min-width:0; padding:var(--br-22); border-radius:var(--nx-radius-6); overflow:hidden; }
 ::selection { background:var(--nx-accent-bg); color:var(--nx-accent-ink); }
 html { background:var(--nx-ground); scrollbar-color:var(--nx-muted) var(--nx-inset); }
 input:autofill,textarea:autofill { background:var(--nx-inset); color:var(--nx-ink); }
