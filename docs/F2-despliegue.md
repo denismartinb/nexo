@@ -146,17 +146,17 @@ Pods. No se aplicó WIF, RBAC, red ni DNS ni se desplegó ningún servicio.
 | Ámbito | Verificado | Pendiente mínimo |
 |---|---|---|
 | IP y DNS | Permisos de proyecto `compute.addresses.createInternal`, `compute.subnetworks.use`, `dns.managedZones.create`, `dns.networks.bindPrivateDNSZone`, `dns.changes.create`, `dns.resourceRecordSets.create/update`. La lista de zonas privadas no contiene `nexo-agente.internal.`. | No se detectó un bloqueo IAM para reservar las IP y crear la zona/registros. Aún hay que verificar el CIDR de salida y el camino privado; un permiso de uso de subred no confirma que exista el rango dedicado. |
-| Kubernetes | SSAR también autoriza crear ValidatingAdmissionPolicy y Binding, pero deniega crear o hacer patch de Role y RoleBinding en `nexo-agente-browser`. | El titular ejecuta el bloque revisado de RBAC. Incluye admisión específica para impedir que el permiso de crear Jobs se use para montar secretos o adoptar otras identidades. |
+| Kubernetes | El SSAR del operador autoriza `create/get/patch` de ValidatingAdmissionPolicy y Binding, pero deniega crear Role y RoleBinding en `nexo-agente-browser`. | El operador instala la admisión de Jobs. Después, el titular aplica solo el Role y el RoleBinding acotados. |
 | WIF | El pool dedicado y el proveedor no existen y el operador no tiene permiso para crearlos. La SA de sesión ya existe sin claves de usuario. Sobre **esa SA**, el operador confirmó `iam.serviceAccounts.getIamPolicy` y `iam.serviceAccounts.setIamPolicy`; no aplicó el binding WIF. | El titular crea pool y proveedor. Tras autorización, el operador aplica el binding acotado sobre la SA de sesión, no sobre el proyecto. |
 | GCS | El bucket se creó con UBLA, PAP `enforced` y lifecycle de borrado de `.jpg` tras un día, todo en el INSERT. Sobre el bucket, el operador tiene `storage.buckets.update/getIamPolicy/setIamPolicy` y ya aplicó y releyó `roles/storage.objectUser` solo para la SA de sesión. | **Nada para el titular.** No volver a ejecutar las creaciones del bootstrap F2: el bucket y el llavero ya existen. |
 | KMS | El llavero existe y su lista de CryptoKeys está vacía. Sobre el llavero se confirmó `cloudkms.keyRings.getIamPolicy` y `cloudkms.cryptoKeys.create`, pero no `cloudkms.keyRings.setIamPolicy` ni `cloudkms.cryptoKeys.setIamPolicy`. Tampoco se concede `iam.roles.create` y el rol de creación aún no existe. | El titular crea el rol personalizado de un permiso y aplica ambos bindings en el llavero. No se necesita IAM por clave ni un binding de proyecto. |
 
-El bloque del titular usa `owner-rbac.yaml` renderizado con el mismo digest
-que el ConfigMap del broker. Mantener su orden: política de admisión, binding
-de admisión, Role y RoleBinding. Agregar ese archivo al mismo bloque de
-aplicación que el RBAC de `nexo-agente-workspace` de F5, sin combinar
-identidades ni namespaces. El Role solo permite `create jobs.batch` y
-`list pods`: el controlador de Jobs crea los Pods, no el broker.
+El operador aplica primero `admission.yaml` (política y binding), que fija
+el digest de los Jobs y limita su identidad. Una vez verificada la admisión,
+el titular aplica `owner-rbac.yaml` junto al RBAC de
+`nexo-agente-workspace` de F5, sin combinar identidades ni namespaces.
+El Role solo permite `create jobs.batch` y `list pods`: el controlador
+de Jobs crea los Pods, no el broker.
 
 Antes de arrancarlo, revisar que la política no tenga advertencias de
 tipado y comprobar como la KSA del broker, mediante dry-run autorizado,
@@ -242,19 +242,18 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    HTTPS sin metadata.
 4. El ConfigMap `nexo-agente-browser-config` lleva `NEXO_BROWSER_BUCKET=nexo-agente-browser-mov-dev19`,
    `NEXO_BROWSER_KMS_RING` como arriba, `NEXO_BROWSER_WIF_AUDIENCE=nexo-agente-browser-sts`,
-   `NEXO_BROWSER_IMAGE` con digest, `NEXO_BROWSER_CALLER` con la SA web y
+   `NEXO_BROWSER_CALLER` con la SA web y
    `NEXO_BROWSER_CALLBACKS_CALLER` con la SA de callbacks. El cliente
    emite OIDC con audiencia fija `nexo-agente-browser-worker`.
    Usar los Secrets TLS ya creados `nexo-agente-browser-tls` (SAN `browser.nexo-agente.internal`)
    y `nexo-agente-browser-legacy-tls` (SAN `browser-legacy.nexo-agente.internal`),
    ambos con `tls.crt` y `tls.key`. Sincronizar la versión del HMAC de web
    como Secret `nexo-agente-browser-hmac`, clave `value`, sin registrarla.
-5. Renderizar `broker.yaml`, `legacy.yaml`, `network.yaml` y `owner-rbac.yaml` sustituyendo
-   `NEXO_AGENTE_BROWSER_IMAGE_TO_SET` por
-   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-agente-browser@sha256:<digest>`.
-   Los valores de red ya están fijados en los manifiestos. Tras revisión, instalar
-   primero namespace, ServiceAccounts y NetworkPolicy; después el bloque
-   del titular y los Secrets/ConfigMaps; por último Deployments/Services.
+5. Los manifiestos ya fijan la red y el digest oficial. `broker.yaml`
+   fija `NEXO_BROWSER_IMAGE` para las sesiones; no se toma del ConfigMap.
+   Tras autorización, preparar ServiceAccounts y NetworkPolicy, y aplicar
+   por separado la admisión del operador y el RBAC del titular, en ese
+   orden. Completar Secrets/ConfigMaps antes de Deployments/Services.
    El ConfigMap legacy conserva los hosts y el destino POST exacto leídos
    del Deployment vivo `nexo/nexo-browser-worker`; no requieren una nueva
    aprobación. Revisar solo los cambios futuros a esas listas. La preview
@@ -304,11 +303,19 @@ una CA para Claude. Una vez exista, preparar su Secret con SAN
 
 [El Service ILB de Claude](../infra/k8s/nexo-agente-claude/private-service.yaml)
 no se aplicó. Conserva `10.20.0.0/24` del contrato F5 y admite la nueva
-subred `10.23.0.0/24`; no modifica el Service ClusterIP de F5. Antes de
-aplicar, F5 debe comprobar que su NetworkPolicy permite TCP 8443 desde
-`10.23.0.0/24`: si conserva una regla `ipBlock` limitada a
-`10.20.0.0/24`, debe incluir el rango nuevo. Los ILB de browser admiten
-solo la subred dedicada.
+subred `10.23.0.0/24`; no modifica el Service ClusterIP de F5. F5
+confirmó que añadió el nuevo rango al ingress TCP 8443 de su NetworkPolicy;
+comprobar que se aplique esa variante al desplegar. Los ILB de browser
+admiten solo la subred dedicada.
+
+### Digests oficiales de browser y Claude
+
+Cloud Build `c2374c20-9e88-4e70-9abe-95a47a61fbde`, fuente `157e20f`:
+
+- Browser (broker, legacy, preview y Jobs):
+  `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:a08c927d2992dfe74ab99e778995f4f2ad043acb8d883e0609f3bca5a56f446b`.
+- Claude (StatefulSet de F5, no modificado en este delta):
+  `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-claude-worker@sha256:5677fb3e23e074511acf38a5aa49e1c29e218f46f6af16feb7fee8af8ee777e2`.
 
 ## Plan de imágenes y conmutación
 
