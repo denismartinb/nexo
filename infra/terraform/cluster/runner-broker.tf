@@ -14,23 +14,32 @@ variable "nexo_runner_callbacks_url" {
 
 locals {
   runner_broker = var.nexo_runner_image != null && var.nexo_runner_broker_tls_secret != null && var.nexo_runner_callbacks_url != null
-  broker_labels = { app = "nexo-runner-api" }
+  broker_labels = { app = "nexo-agente-broker" }
+}
+
+resource "kubernetes_namespace_v1" "agente" {
+  metadata {
+    name = "nexo-agente-runner"
+    labels = {
+      "pod-security.kubernetes.io/enforce" = "restricted"
+    }
+  }
 }
 
 resource "kubernetes_service_account_v1" "runner_broker" {
   count = local.runner_broker ? 1 : 0
   metadata {
-    name        = "nexo-runner-broker"
-    namespace   = kubernetes_namespace_v1.nexo.metadata[0].name
-    annotations = { "iam.gke.io/gcp-service-account" = "nexo-runner-broker@mov-dev19.iam.gserviceaccount.com" }
+    name        = "nexo-agente-broker"
+    namespace   = kubernetes_namespace_v1.agente.metadata[0].name
+    annotations = { "iam.gke.io/gcp-service-account" = "nexo-agente-broker@mov-dev19.iam.gserviceaccount.com" }
   }
 }
 
 resource "kubernetes_deployment_v1" "runner_broker" {
   count = local.runner_broker ? 1 : 0
   metadata {
-    name      = "nexo-runner-broker"
-    namespace = kubernetes_namespace_v1.nexo.metadata[0].name
+    name      = "nexo-agente-broker"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
   }
   spec {
     replicas = 1
@@ -87,10 +96,10 @@ resource "kubernetes_deployment_v1" "runner_broker" {
 }
 
 resource "kubernetes_service_v1" "runner_broker" {
-  for_each = local.runner_broker ? toset(["nexo-runner-api", "nexo-model-proxy", "nexo-search-proxy"]) : toset([])
+  for_each = local.runner_broker ? toset(["nexo-agente-api", "nexo-agente-model-proxy", "nexo-agente-search-proxy"]) : toset([])
   metadata {
     name      = each.key
-    namespace = kubernetes_namespace_v1.nexo.metadata[0].name
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
   }
   spec {
     selector = local.broker_labels
@@ -104,16 +113,16 @@ resource "kubernetes_service_v1" "runner_broker" {
 resource "kubernetes_network_policy_v1" "runner_broker_ingress" {
   count = local.runner_broker ? 1 : 0
   metadata {
-    name      = "nexo-runner-broker"
-    namespace = kubernetes_namespace_v1.nexo.metadata[0].name
+    name      = "nexo-agente-broker"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
   }
   spec {
     pod_selector { match_labels = local.broker_labels }
     policy_types = ["Ingress"]
     ingress {
       from {
-        namespace_selector { match_labels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.workspace.metadata[0].name } }
-        pod_selector { match_labels = { app = "nexo-runner" } }
+        namespace_selector { match_labels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.agente.metadata[0].name } }
+        pod_selector { match_labels = local.runner_labels }
       }
       ports {
         protocol = "TCP"

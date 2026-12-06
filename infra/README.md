@@ -2,11 +2,13 @@
 
 ## Runner F1
 
-La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo_runner_image` en ambos stacks. En el stack de clúster, configurar `nexo_runner_callbacks_url` con la URI de Cloud Run de callbacks y `nexo_runner_broker_tls_secret` con un Secret TLS existente en el namespace `nexo`. El certificado debe cubrir el nombre DNS usado por el Job. Los servicios `nexo-model-proxy`, `nexo-search-proxy` y `nexo-runner-api` apuntan al mismo broker en el puerto 8443. Configurar `nexo_runner_store_url` como `https://nexo-runner-api.nexo.svc.cluster.local:8443` y `nexo_runner_proxy_ca` con el certificado de la CA si es privada.
+La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo_runner_image` en ambos stacks. El broker y los Jobs se ejecutan en el namespace dedicado `nexo-agente-runner`. En el stack de clúster, configurar `nexo_runner_callbacks_url` con la URI de Cloud Run de callbacks y `nexo_runner_broker_tls_secret` con un Secret TLS de ese namespace. Crear el Secret antes de arrancar el broker; el certificado debe cubrir el nombre DNS usado por el Job. Los servicios `nexo-agente-model-proxy`, `nexo-agente-search-proxy` y `nexo-agente-api` apuntan al mismo broker en el puerto 8443. Configurar `nexo_runner_store_url` como `https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443` y `nexo_runner_proxy_ca` con el certificado de la CA si es privada.
 
-El proxy npm se provisiona por separado; si se usa, configurar `nexo_runner_npm_registry` como `https://nexo-npm-proxy.nexo.svc.cluster.local:8443`. La política permite esos destinos y DNS de clúster. El Job no tiene acceso directo a Internet, metadatos, Cloud Storage ni Firestore.
+El proxy npm se provisiona por separado en ese mismo namespace, con la etiqueta `app=nexo-agente-npm-proxy`; si se usa, configurar `nexo_runner_npm_registry` como `https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443`. La política permite esos destinos y DNS de clúster. El Job no tiene acceso directo a Internet, metadatos, Cloud Storage ni Firestore.
 
-Cada Job solicita y limita 4 GiB de memoria; la cuota compartida permite hasta cuatro pods de ese tamaño. Cloud Tasks despacha a `nexo-callbacks`; el barrido de latidos se habilita cada cinco minutos al seleccionar runner.
+Cada Job solicita y limita 4 GiB de memoria; la cuota dedicada de 17 GiB permite hasta cuatro pods de ese tamaño y deja margen para el broker. La cola `nexo-agente-runner` de Cloud Tasks despacha a `nexo-callbacks`; el barrido `nexo-agente-runner-heartbeat` se habilita cada cinco minutos al seleccionar runner.
+
+El stack configura el motor en callbacks, no en el servicio compartido `nexo-api`. Configurar `NEXO_ENGINE=runner` y la cola dedicada en el host de `nexo-agente` al activar F1.
 
 ## Fase 0
 
