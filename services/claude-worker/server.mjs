@@ -6,15 +6,16 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import { OAuth2Client } from 'google-auth-library'
 import { Session, WorkerError } from './session.mjs'
 import { readModelResult } from './model-result.mjs'
+import { isWorkerCaller, workerCallers } from './callers.mjs'
 
 const cli = process.env.NEXO_CLAUDE_CLI ?? '/opt/nexo/node_modules/.bin/claude'
 const profile = process.env.NEXO_CLAUDE_HOME ?? '/profile'
 const allowCodes = process.env.NEXO_ENABLE_CLAUDE_CODES === 'true'
 const audience = process.env.NEXO_CLAUDE_AUDIENCE
-const caller = process.env.NEXO_CLAUDE_CALLER
+const callers = workerCallers(process.env.NEXO_WORKER_ALLOWED_CALLERS, process.env.NEXO_CLAUDE_CALLER)
 const tlsDir = process.env.NEXO_CLAUDE_TLS_DIR
 const localPreview = process.env.NEXO_LOCAL_PREVIEW === 'true'
-if (!isAbsolute(cli) || !isAbsolute(profile) || (!localPreview && (!audience || !caller || !tlsDir)) || (localPreview && allowCodes)) throw Error('Configuración de worker inválida.')
+if (!isAbsolute(cli) || !isAbsolute(profile) || (!localPreview && (!audience || !callers.size || !tlsDir)) || (localPreview && allowCodes)) throw Error('Configuración de worker inválida.')
 
 const verify = new OAuth2Client()
 const session = new Session({ command: cli, profile, allowCodes })
@@ -70,7 +71,7 @@ async function handle(req, res) {
         const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]
         if (!token) throw Error()
         const payload = (await verify.verifyIdToken({ idToken: token, audience })).getPayload()
-        if (payload?.email !== caller || payload?.email_verified !== true) throw Error()
+        if (!isWorkerCaller(payload, callers)) throw Error()
       } catch { throw new WorkerError(401, 'Identidad no autorizada.') }
     }
     if (req.method === 'GET' && req.url === '/session') return json(res, 200, await session.status())
