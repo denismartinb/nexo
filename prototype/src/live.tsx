@@ -81,8 +81,12 @@ function LiveSidebar({ page, navigate, items, selected, mission, child, openMiss
   items: Item[]; selected: string; mission?: Mission; child: string
   openMission(id: string): void; openChild(id: string): void; startNew(): void; agenda: Agenda
 }) {
-  const active = items.filter(item => running(item.state))
-  const done = items.filter(item => !running(item.state))
+  const openMissionItem = page === 'mision'
+    ? items.find(item => item.id === selected) ?? (mission?.id === selected ? mission : undefined)
+    : undefined
+  const active = items.filter(item => running(item.state) || item.id === openMissionItem?.id)
+  if (openMissionItem && !active.some(item => item.id === openMissionItem.id)) active.unshift(openMissionItem)
+  const done = items.filter(item => !running(item.state) && item.id !== openMissionItem?.id)
   const needs = items.filter(item => item.pending > 0)
   const nodes = activeNodes(mission)
   return <div className="nx-sidebar">
@@ -100,7 +104,7 @@ function LiveSidebar({ page, navigate, items, selected, mission, child, openMiss
       {active.map(item => {
         const expanded = item.id === selected
         return <div className="nx-mission-entry" key={item.id}>
-          <button className="nx-mission-link" aria-expanded={expanded} aria-current={expanded && page === 'mision' && !child ? 'page' : undefined} onClick={() => openMission(item.id)}>
+          <button className="nx-mission-link" aria-expanded={expanded} aria-current={expanded && page === 'mision' ? child ? 'location' : 'page' : undefined} onClick={() => openMission(item.id)}>
             <span className={'nx-dot ' + (item.state === 'running' || item.state === 'queued' ? 'is-active' : '')} aria-hidden="true" />
             <span className="nx-mission-copy"><strong>{item.goal}</strong><small>{missionStatus(item)}</small></span>
             <ChevronDown className={expanded ? 'nx-chevron is-open' : 'nx-chevron'} size={15} aria-hidden="true" />
@@ -114,7 +118,7 @@ function LiveSidebar({ page, navigate, items, selected, mission, child, openMiss
           })}</ul>}
         </div>
       })}
-      {active.length === 0 && <p className="nx-empty">Todavía no hay misiones en curso.</p>}
+      {active.length === 0 && !openMissionItem && <p className="nx-empty">Todavía no hay misiones en curso.</p>}
     </nav>
     <details className="nx-side-section nx-done-group">
       <summary>Hechas <span className="nx-count">{done.length}</span></summary>
@@ -142,11 +146,31 @@ function LiveSidebar({ page, navigate, items, selected, mission, child, openMiss
 
 function SubagentLinks({ mission, select }: { mission: Mission; select(id: string): void }) {
   const nodes = activeNodes(mission)
-  const working = nodes.filter(node => ['queued', 'running'].includes(stepState(node, mission))).length
   if (!nodes.length) return null
+  const counts = nodes.reduce<Record<StepState, number>>((result, node) => {
+    const state = stepState(node, mission)
+    result[state]++
+    return result
+  }, { queued: 0, running: 0, waiting: 0, done: 0, rejected: 0, failed: 0 })
+  const status = counts.running === nodes.length
+    ? `${counts.running} ${counts.running === 1 ? 'subagente' : 'subagentes'} trabajando`
+    : counts.done === nodes.length
+      ? `${counts.done} ${counts.done === 1 ? 'subagente · completado' : 'subagentes · completados'}`
+      : [
+        counts.running && `${counts.running} trabajando`,
+        counts.queued && `${counts.queued} en cola`,
+        counts.waiting && `${counts.waiting} ${counts.waiting === 1 ? 'necesita' : 'necesitan'} atención`,
+        counts.done && `${counts.done} completado${counts.done === 1 ? '' : 's'}`,
+        counts.failed && `${counts.failed} incompleto${counts.failed === 1 ? '' : 's'}`,
+        counts.rejected && `${counts.rejected} rechazado${counts.rejected === 1 ? '' : 's'}`,
+      ].filter(Boolean).join(' · ')
   return <section className="nx-child-card" aria-label="Subagentes de la misión">
-    <div><strong>{working} subagentes trabajando</strong><span>Abre un subagente para ver su instrucción y resultado.</span></div>
-    <div className="nx-child-links">{nodes.map(node => <button key={node.id} onClick={() => select(node.id)}><span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" />{node.title}<ArrowRight size={14} aria-hidden="true" /></button>)}</div>
+    <div><strong>{status}</strong><span>Abre un subagente para ver su instrucción y resultado.</span></div>
+    <div className="nx-child-links">{nodes.map(node => <button key={node.id} onClick={() => select(node.id)}>
+      <span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" />
+      <span className="nx-child-copy"><strong>{node.title}</strong><small>{subagentStatus(node, mission)}</small></span>
+      <ArrowRight size={14} aria-hidden="true" />
+    </button>)}</div>
   </section>
 }
 
@@ -209,7 +233,13 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
   useEffect(() => {
     if (!selected) { setMission(undefined); return }
     let active = true
-    const load = () => { void request<Mission>('missions/' + selected).then(next => { if (active) setMission(current => mergeSnapshot(current, next)) }).catch(() => {}) }
+    const load = () => { void request<Mission>('missions/' + selected).then(next => {
+      if (!active) return
+      setMission(current => mergeSnapshot(current, next))
+      setItems(current => current.map(item => item.id === next.id
+        ? { ...item, goal: next.goal, state: next.state, pending: next.pending, createdAt: next.createdAt }
+        : item))
+    }).catch(() => {}) }
     load()
     const timer = window.setInterval(load, 1200)
     return () => { active = false; window.clearInterval(timer) }
@@ -345,10 +375,6 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
         {output && <section className="nx-result" aria-labelledby="nx-result-title"><span className="eyebrow">ENTREGA</span><h2 id="nx-result-title">Resultado</h2><p className="live-text">{output}</p></section>}
         {mission.projectBuild && !restricted && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />}
         <SubagentLinks mission={mission} select={openChild} />
-        <div className="nx-mobile-subagents" aria-label="Subagentes de la misión">
-          {nodes.map(node => <button key={node.id} className="nx-mobile-agent" onClick={() => openChild(node.id)}><span className={'nx-dot ' + statusClass(stepState(node, mission))} aria-hidden="true" />
-            <span><strong>{node.title}</strong><small>{subagentStatus(node, mission)}</small></span><ArrowRight size={17} aria-hidden="true" /></button>)}
-        </div>
         {mission.browserUrl && !restricted && browserAvailable && <LiveBrowser key={mission.id} id={mission.id} post={post} active={running(mission.state)} />}
         {mission.decisions.filter(decision => !decision.choice).map(decision => {
           const node = nodes.find(item => item.id === decision.stepId)

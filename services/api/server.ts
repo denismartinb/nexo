@@ -24,6 +24,7 @@ import { ClaudeWorker, execution, FallbackBudget, SubscriptionModel } from './cl
 import { Owner } from './owner.ts'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 import { ModelCatalog, vertexModels } from './model-catalog.ts'
+import { modelCatalogRoute } from './models-route.ts'
 import { ScriptedModel } from './scripted-model.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
@@ -145,7 +146,7 @@ app.get('/v1/health', async (req, res) => {
   }
   res.json({ service: 'nexo', version: 1, ownerAccess: ownerAccess || localMode })
 })
-app.get('/v1/models', async (_req, res) => { res.json(await modelCatalog.list()) })
+app.get('/v1/models', modelCatalogRoute(modelCatalog, requireOwner))
 app.use('/v1/canvas', async (req, res, next) => {
   await requireOwner(req, res)
   next()

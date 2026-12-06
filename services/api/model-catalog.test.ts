@@ -3,7 +3,7 @@ import test from 'node:test'
 import { ModelCatalog, type VertexModelConfig } from './model-catalog.ts'
 
 const candidates: VertexModelConfig[] = [
-  { id: 'gemini-2.5-flash', label: 'Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
   { id: 'gemini-2.5-pro', label: 'Pro', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-pro' },
 ]
 
@@ -15,6 +15,7 @@ test('el catálogo cachea probes, marca modelos sin texto como no disponibles y 
   })
   const result = await catalog.list()
   assert.equal(result.default, 'gemini-2.5-flash')
+  assert.equal(result.models.find(model => model.id === 'gemini-2.5-flash')?.label, 'Gemini 2.5 Flash')
   assert.equal(result.models.find(model => model.id === 'gemini-2.5-flash')?.available, true)
   assert.equal(result.models.find(model => model.id === 'gemini-2.5-pro')?.reason, 'HTTP 404')
   await catalog.list()
@@ -30,5 +31,6 @@ test('Claude conectado queda disponible y es el modelo predeterminado', async ()
   })
   const result = await catalog.list()
   assert.equal(result.default, 'claude')
+  assert.equal(result.models.find(model => model.id === 'claude')?.label, 'Claude (tu cuenta)')
   assert.equal((await catalog.resolve('claude')).available, true)
 })

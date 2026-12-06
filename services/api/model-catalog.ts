@@ -8,29 +8,29 @@ export type PublicModel = { id: string; label: string; provider: 'claude' | 'ver
 export type ModelCatalogResponse = { default: string; models: PublicModel[] }
 
 export const vertexModels: VertexModelConfig[] = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash · Europa', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro · Europa', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-pro' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite · Global', publisher: 'google', location: 'global', model: 'gemini-2.5-flash-lite' },
-  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview · Global', publisher: 'google', location: 'global', model: 'gemini-3-flash-preview' },
-  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro Preview · Global', publisher: 'google', location: 'global', model: 'gemini-3.1-pro-preview' },
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite · Global', publisher: 'google', location: 'global', model: 'gemini-3.1-flash-lite' },
-  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash · Global', publisher: 'google', location: 'global', model: 'gemini-3.5-flash' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite · Global', publisher: 'google', location: 'global', model: 'gemini-3.5-flash-lite' },
-  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-haiku-4-5' },
-  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-6' },
-  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-sonnet-4-6' },
-  { id: 'claude-opus-4-7', label: 'Claude Opus 4.7 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-7' },
-  { id: 'claude-sonnet-5', label: 'Claude Sonnet 5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-sonnet-5' },
-  { id: 'claude-opus-4-8', label: 'Claude Opus 4.8 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-8' },
-  { id: 'claude-fable-5', label: 'Claude Fable 5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-fable-5' },
-  { id: 'claude-opus-5', label: 'Claude Opus 5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-opus-5' },
-  { id: 'claude-fable-5-1', label: 'Claude Fable 5.1 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-fable-5-1' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-opus-5-5' },
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-sonnet-5-5' },
-  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-fable-5-2' },
-  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · Vertex AI', publisher: 'anthropic', location: 'global', model: 'claude-haiku-5-5' },
-  { id: 'gpt-oss', label: 'GPT-OSS · Vertex AI MaaS', publisher: 'openai', location: 'us-central1', model: 'gpt-oss' },
-  { id: 'gpt-oss-120b-maas', label: 'GPT-OSS 120B · Vertex AI MaaS', publisher: 'openai', location: 'us-central1', model: 'gpt-oss-120b-maas' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-pro' },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', publisher: 'google', location: 'global', model: 'gemini-2.5-flash-lite' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash (preview)', publisher: 'google', location: 'global', model: 'gemini-3-flash-preview' },
+  { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (preview)', publisher: 'google', location: 'global', model: 'gemini-3.1-pro-preview' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', publisher: 'google', location: 'global', model: 'gemini-3.1-flash-lite' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', publisher: 'google', location: 'global', model: 'gemini-3.5-flash' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', publisher: 'google', location: 'global', model: 'gemini-3.5-flash-lite' },
+  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-haiku-4-5' },
+  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-6' },
+  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-sonnet-4-6' },
+  { id: 'claude-opus-4-7', label: 'Claude Opus 4.7 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-7' },
+  { id: 'claude-sonnet-5', label: 'Claude Sonnet 5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-sonnet-5' },
+  { id: 'claude-opus-4-8', label: 'Claude Opus 4.8 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-8' },
+  { id: 'claude-fable-5', label: 'Claude Fable 5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-fable-5' },
+  { id: 'claude-opus-5', label: 'Claude Opus 5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-opus-5' },
+  { id: 'claude-fable-5-1', label: 'Claude Fable 5.1 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-fable-5-1' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-opus-5-5' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-sonnet-5-5' },
+  { id: 'claude-fable-5-2', label: 'Claude Fable 5.2 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-fable-5-2' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-haiku-5-5' },
+  { id: 'gpt-oss', label: 'GPT-OSS · Vertex', publisher: 'openai', location: 'us-central1', model: 'gpt-oss' },
+  { id: 'gpt-oss-120b-maas', label: 'GPT-OSS 120B · Vertex', publisher: 'openai', location: 'us-central1', model: 'gpt-oss-120b-maas' },
 ]
 
 function host(location: string) { return location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com` }
@@ -109,7 +109,7 @@ export class ModelCatalog {
     const claudeConnected = claudeStatus.state === 'connected' && claudeStatus.canSubmit === true
     const claudeAvailable = claudeConnected || claudeStatus.state === 'quota_exhausted' && claudeStatus.canSubmit === true
     const models: PublicModel[] = [
-      { id: 'claude', label: 'Claude · cuenta conectada', provider: 'claude', available: claudeAvailable,
+      { id: 'claude', label: 'Claude (tu cuenta)', provider: 'claude', available: claudeAvailable,
         ...(!claudeAvailable ? { reason: 'Conecta tu cuenta de Claude Code.' } : {}) },
       ...vertexStatus.map(({ candidate, available, reason }) => ({
         id: candidate.id, label: candidate.label, provider: 'vertex' as const, available, ...(reason ? { reason } : {}),

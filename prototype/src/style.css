@@ -439,9 +439,11 @@ progress::-moz-progress-bar { background: #415770; border-radius: 10px; }
 .nx-child-card > div:first-child { display: grid; gap: 4px; }
 .nx-child-card span { color: #56616d; font-size: 13px; }
 .nx-child-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px; }
-.nx-child-links button, .nx-mobile-agent { min-height: 44px; display: flex; align-items: center; gap: 8px; border: 1px solid #e1e6eb; border-radius: 11px; padding: 8px 10px; background: #fff; text-align: left; color: inherit; }
-.nx-child-links button svg, .nx-mobile-agent svg { margin-left: auto; flex: none; }
-.nx-mobile-subagents { display: none; }
+.nx-child-links button { min-height: 54px; display: flex; align-items: center; gap: 8px; border: 1px solid #e1e6eb; border-radius: 11px; padding: 8px 10px; background: #fff; text-align: left; color: inherit; }
+.nx-child-links button svg { margin-left: auto; flex: none; }
+.nx-child-copy { display: grid; gap: 2px; }
+.nx-child-copy strong { font-size: 13px; }
+.nx-child-copy small { color: #56616d; font-size: 12px; }
 .nx-thread, .nx-plan { display: grid; gap: 12px; }
 .nx-message-list { display: grid; gap: 8px; }
 .nx-chat-message { padding: 12px; }
@@ -498,10 +500,6 @@ progress::-moz-progress-bar { background: #415770; border-radius: 10px; }
   .nx-options { grid-template-columns: 1fr; }
   .nx-home-mission { flex-wrap: wrap; }
   .nx-home-mission strong { flex: 1 1 calc(100% - 35px); }
-  .nx-mobile-subagents { display: grid; gap: 7px; }
-  .nx-mobile-agent { min-height: 52px; }
-  .nx-mobile-agent > span:nth-child(2) { display: grid; gap: 3px; }
-  .nx-mobile-agent small { color: #56616d; }
   .nx-child-links { grid-template-columns: 1fr; }
   .nx-composer { position: sticky; bottom: 8px; z-index: 2; box-shadow: 0 4px 18px #14202e18; }
   .nx-followup { position: sticky; bottom: 8px; z-index: 2; box-shadow: 0 4px 18px #14202e18; }
