@@ -30,6 +30,8 @@ const browserEvidence = (m: Mission) => m.browserUrl && latest(m)?.nodes.some(no
 const projectRepairAttempts = 18
 const projectRepairTime = 35 * 60_000
 const leaseDuration = 90_000
+const decisionReminder = 86_400_000
+const decisionPauseAfter = 14 * decisionReminder
 type CodeModel = { model: Model; provider: NonNullable<Mission['execution']>['provider'] }
 function halt(m: Mission, block: Block) {
   if (m.block) return
@@ -338,15 +340,18 @@ export class Engine {
       }
     } else {
       for (const d of m.decisions.filter(d => !d.choice && d.expiresAt <= now)) {
-        d.choice = 'reject'
-        m.steps[d.stepId] = { state: 'rejected' }
-        event(m, 'decision.expired', d.stepId)
+        d.requestedAt ??= d.expiresAt - decisionReminder
+        d.expiresAt = now + decisionReminder
+        event(m, 'decision.reminded', d.stepId)
+        if (now - d.requestedAt >= decisionPauseAfter) {
+          halt(m, { kind: 'inactivity', message: 'En pausa por falta de respuesta', stepId: d.stepId })
+        }
       }
-      const ready = latest(m)!.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node)).slice(0, 3)
+      const ready = m.block ? [] : latest(m)!.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node)).slice(0, 3)
       await Promise.all(ready.map(async node => {
         if (needsDecision(node) && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve')) {
           m.steps[node.id] = { state: 'waiting' }
-          m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, expiresAt: now + 86_400_000,
+          m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, requestedAt: now, expiresAt: now + decisionReminder,
             ...(node.tool === 'project-release' && m.projectPreview ? { projectSha256: m.projectPreview.sha256 } : {}) })
           event(m, 'decision.requested', node.id)
           await checkpoint()
@@ -472,8 +477,9 @@ export class Engine {
       const now = this.clock()
       const d = m?.decisions.find(decision => decision.stepId === stepId)
       if (!m || !d) throw new Problem(404, 'Decisión inexistente.')
-      if (terminal(m) || d.choice || d.expiresAt <= now || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió, caducó o la misión sigue actualizándose.')
+      if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
       delete m.lease
+      if (m.block?.kind === 'inactivity') delete m.block
       d.choice = choice
       m.steps[stepId] = { state: choice === 'approve' ? 'queued' : 'rejected' }
       event(m, 'decision.resolved', stepId)
