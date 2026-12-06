@@ -58,3 +58,17 @@ test('un mensaje Anthropic truncado por tokens de razonamiento sigue indicando q
   assert.equal((requestData as { max_tokens?: number }).max_tokens, 256)
   assert.equal((requestData as { thinking?: unknown }).thinking, undefined)
 })
+
+test('el probe Anthropic usa host global para modelos Claude configurados en global', async () => {
+  const auth = {
+    getClient: async () => ({
+      request: async ({ url }: { url: string }) => {
+        assert.match(url, /^https:\/\/aiplatform\.googleapis\.com\/v1\/projects\/test\/locations\/global\//)
+        return { status: 200, data: { type: 'message', role: 'assistant', model: 'claude-haiku-5-5', content: [], stop_reason: 'end_turn' } }
+      },
+    }),
+  } as unknown as GoogleAuth
+  assert.deepEqual(await probeVertexModel('test', {
+    id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', publisher: 'anthropic', location: 'global', model: 'claude-haiku-5-5',
+  }, auth), { available: true })
+})

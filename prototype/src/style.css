@@ -994,6 +994,7 @@ body:has(.app-live) { padding: 0; background: var(--color-ground); }
 .nx-user-bubble p { margin: 5px 0 0; }
 .nx-nexo-reply { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--color-line); border-radius: 18px; background: white; }
 .nx-plan { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--color-line); border-radius: 14px; background: #f8fafb; }
+.nx-retry-message { margin: 10px 0; color: #8a4b08; font-size: 13px; }
 .nx-plan > header { display: flex; align-items: center; justify-content: space-between; font: 650 11px var(--font-mono); }
 .nx-plan-progress { height: 5px; overflow: hidden; border-radius: 6px; background: var(--color-line); }
 .nx-plan-progress span { display: block; height: 100%; border-radius: inherit; background: #357b5c; }

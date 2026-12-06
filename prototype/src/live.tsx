@@ -553,6 +553,7 @@ function sendKey(event: KeyboardEvent<HTMLTextAreaElement>) {
           <OrbGlyph /><div><span className="eyebrow">MISIÓN</span><h1>{missionTitle(mission.goal)}</h1><p>Respuesta en línea</p></div>
           <span className={'nx-status-pill ' + statusClass(mission.state)}>{missionStatus(mission)}</span>
         </header>
+        {mission.retrying && <p className="nx-retry-message" role="status">{mission.retrying.message}</p>}
         {mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{mission.block.message}</p>
           <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reanudar misión</button></section>}
         {mission.projectBuild && !restricted && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />}

@@ -49,14 +49,17 @@ const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CL
   process.env.NEXO_ENABLE_CLAUDE_CODES === 'true' && !!process.env.NEXO_OWNER_IAP_AUDIENCE, process.env.NEXO_CLAUDE_CA_PEM)
 const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 const browser = new BrowserWorker(process.env.NEXO_BROWSER_URL, process.env.NEXO_BROWSER_CA_PEM)
-const modelCatalog = new ModelCatalog({ project, claudeStatus: () => claude.status(), scripted: scriptedMode })
+const vertexConfigs = vertexModels.map(config => config.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(config.model)
+  ? { ...config, location: process.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
+  : config)
+const modelCatalog = new ModelCatalog({ project, claudeStatus: () => claude.status(), scripted: scriptedMode, candidates: vertexConfigs })
 const scripted = scriptedMode ? new ScriptedModel() : undefined
 const modelInstances = new Map<string, Model>([['gemini-2.5-flash', gemini]])
 function selectModel(mission: Mission): Model {
   const id = mission.model ?? (mission.execution?.provider === 'claude' ? 'claude' : scriptedMode ? 'scripted' : 'gemini-2.5-flash')
   if (id === 'claude') return new SubscriptionModel(claude, gemini, fallbackBudget, mission)
   if (id === 'scripted' && scripted) return scripted
-  const config = vertexModels.find(candidate => candidate.id === id)
+  const config = vertexConfigs.find(candidate => candidate.id === id)
   if (!config) throw new Problem(400, 'El modelo de la misión no está configurado.')
   let model = modelInstances.get(id)
   if (!model) {

@@ -8,7 +8,7 @@ import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
-import { ModelFormatError, type Model } from './model.ts'
+import { ModelFormatError, VertexQuotaError, type Model } from './model.ts'
 
 const revision = z.object({
   reason: z.string().trim().min(1).max(500),
@@ -156,7 +156,9 @@ export class Engine {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
       const claude = provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
-      const reason = error instanceof OutputLimit || error instanceof ModelFormatError || error instanceof ProjectProblem ? error.message
+      const vertexQuota = error instanceof VertexQuotaError
+      const reason = vertexQuota ? error.message
+        : error instanceof OutputLimit || error instanceof ModelFormatError || error instanceof ProjectProblem ? error.message
         : error instanceof z.ZodError ? 'La respuesta no cumple el formato esperado.'
         : claude ? claudeFailure(status) : 'No se obtuvo una respuesta válida en este intento.'
       const step = node && m.steps[node.id]
@@ -200,7 +202,7 @@ export class Engine {
         return
       }
       m.recoveries = count + 1
-      defer = Math.max(defer, 5_000 * 2 ** Math.min(count, 4))
+      defer = Math.max(defer, vertexQuota ? [30_000, 60_000, 120_000][Math.min(count, 2)]! : 5_000 * 2 ** Math.min(count, 4))
       m.retrying = { attempt: count + 1, at: this.clock() + defer, message: reason, ...stepId }
       if (step && node) {
         step.retries = (step.retries ?? 0) + 1
@@ -212,7 +214,15 @@ export class Engine {
           this.publish(m, checkedPlan(revised), 'Enfoque alternativo para «' + node.title + '»: ' + reason)
         }
         event(m, 'step.retrying', node.id)
-      } else event(m, 'plan.retrying', reason)
+      } else {
+        const diagnostic = model.lastResponseDiagnostic?.()
+        if (diagnostic) {
+          const detail = `${reason} · stop_reason=${diagnostic.stop_reason ?? 'unknown'} · text=${diagnostic.text_preview}`
+          event(m, 'plan.retrying', detail)
+          console.warn(JSON.stringify({ event: 'plan.retrying', mission_id: m.id, stop_reason: diagnostic.stop_reason ?? null,
+            text_preview: diagnostic.text_preview }))
+        } else event(m, 'plan.retrying', reason)
+      }
     }
     delete m.retrying
     try {

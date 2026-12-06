@@ -3,7 +3,7 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { readClaudeStream } from './claude.ts'
 import { conversationOutput } from './conversation.ts'
-import { ModelFormatError, parseModelJson } from './model.ts'
+import { AnthropicVertex, anthropicText, ModelFormatError, parseModelJson, VertexQuotaError } from './model.ts'
 
 test('emite la respuesta de chat sin mostrar el marcador ni esperar al resultado', () => {
   const deltas: string[] = []
@@ -57,6 +57,38 @@ test('anuncia el Lienzo mientras genera, valida el artefacto y no transmite su J
 test('acepta JSON envuelto por Markdown y diagnostica JSON incompleto', () => {
   assert.deepEqual(parseModelJson('\x60\x60\x60json\n{"ok":true}\n\x60\x60\x60'), { ok: true })
   assert.throws(() => parseModelJson('{"ok":'), ModelFormatError)
+})
+
+test('extrae el primer JSON balanceado de los bloques de texto Anthropic', () => {
+  const plan = [{ id: 'draft', title: 'Preparar', instruction: 'Redactar', tool: 'draft', dependsOn: [], risks: [] }]
+  const text = anthropicText([
+    { type: 'thinking', text: 'razonamiento que no se debe parsear' },
+    { type: 'text', text: 'Plan propuesto:\n```json\n' + JSON.stringify(plan) + '\n```\nfin' },
+  ])
+  assert.deepEqual(parseModelJson(text), plan)
+})
+
+test('la cuota agotada de Vertex se clasifica como error 429 reintentable', () => {
+  const error = new VertexQuotaError()
+  assert.equal(error.status, 429)
+  assert.equal(error.message, 'Cuota de Vertex agotada para este modelo; reintentando…')
+})
+
+test('AnthropicVertex usa global por defecto y limita el esfuerzo en JSON', async () => {
+  let request: { url: string; data: Record<string, any> } | undefined
+  const auth = {
+    getClient: async () => ({
+      request: async (options: { url: string; data: Record<string, any> }) => {
+        request = options
+        return { data: { content: [{ type: 'text', text: '{"ok":true}' }], stop_reason: 'end_turn' } }
+      },
+    }),
+  } as any
+  const model = new AnthropicVertex({ project: 'test', model: 'claude-opus-5-5', auth })
+  await model.prompt('plan', {}, true)
+  assert.match(request!.url, /^https:\/\/aiplatform\.googleapis\.com\/v1\/projects\/test\/locations\/global\//)
+  assert.equal(request!.data.max_tokens, 8192)
+  assert.deepEqual(request!.data.output_config, { effort: 'low' })
 })
 
 test('genera un borrador interactivo por bloques completos sin interpretar el código del modelo', () => {

@@ -4,7 +4,7 @@ import { Engine } from './engine.ts'
 import { checkedPlan, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
-import { completeVertexText, normalizeModelPlan } from './model.ts'
+import { completeVertexText, normalizeModelPlan, VertexQuotaError } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
@@ -37,6 +37,19 @@ function fixture() {
   const clock = () => now
   return { store, model, clock, advance: (ms: number) => { now += ms } }
 }
+
+test('Vertex quota errors retry with backoff and a visible quota message', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => { throw new VertexQuotaError() }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('quota-retry', { goal: 'Brief sobre IA' })
+  await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.retrying?.message, 'Cuota de Vertex agotada para este modelo; reintentando…')
+  assert.equal(mission.retrying?.at - clock(), 30_000)
+  assert.equal(mission.events.at(-1)?.type, 'plan.retrying')
+  assert.match(mission.events.at(-1)?.detail ?? '', /Cuota de Vertex agotada/)
+})
 
 test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {
   const { store, model, clock } = fixture()

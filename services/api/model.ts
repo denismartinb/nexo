@@ -1,6 +1,6 @@
 import { GoogleAuth } from 'google-auth-library'
 import { createInterface } from 'node:readline'
-import { nodeSchema, OutputLimit, type Node } from './mission.ts'
+import { nodeSchema, OutputLimit, Problem, type Node } from './mission.ts'
 import { repairDiagnosis, repairResponseSchema } from './project-repair-schema.ts'
 import type { TestFailure } from './workspace.ts'
 
@@ -30,6 +30,7 @@ export interface Model {
   projectRepair?(request: ProjectRepairRequest, signal: AbortSignal): Promise<unknown>
   projectRelease?(goal: string): Promise<unknown>
   projectChecks?(goal: string, files: Record<string, string>): Promise<unknown>
+  lastResponseDiagnostic?(): { stop_reason?: string; text_preview: string } | undefined
 }
 
 const shape = 'Devuelve un array JSON de nodos con id (slug ASCII breve, máximo 64 caracteres), title, instruction, tool, dependsOn (array de ids) y risks (array).'
@@ -97,10 +98,50 @@ export abstract class PromptModel implements Model {
 }
 
 export class ModelFormatError extends Error {}
+export class VertexQuotaError extends Problem {
+  constructor() { super(429, 'Cuota de Vertex agotada para este modelo; reintentando…') }
+}
+
+export function anthropicText(content?: { type?: string; text?: string }[]) {
+  return content?.filter(part => part.type === 'text').map(part => part.text ?? '').join('').trim() ?? ''
+}
+
+function firstBalancedJson(text: string): { value: unknown } | undefined {
+  for (let start = 0; start < text.length; start++) {
+    if (text[start] !== '{' && text[start] !== '[') continue
+    const stack: string[] = []
+    let quoted = false
+    let escaped = false
+    for (let end = start; end < text.length; end++) {
+      const char = text[end]!
+      if (quoted) {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === '"') quoted = false
+        continue
+      }
+      if (char === '"') quoted = true
+      else if (char === '{' || char === '[') stack.push(char)
+      else if (char === '}' || char === ']') {
+        if (!stack.length || (char === '}' && stack.pop() !== '{') || (char === ']' && stack.pop() !== '[')) break
+        if (!stack.length) {
+          try { return { value: JSON.parse(text.slice(start, end + 1)) } } catch { break }
+        }
+      }
+    }
+  }
+}
+
 export function parseModelJson(text: string): unknown {
   const trimmed = text.trim()
-  try { return JSON.parse(/^\x60\x60\x60(?:json)?\s*([\s\S]+?)\s*\x60\x60\x60$/i.exec(trimmed)?.[1] ?? trimmed) }
-  catch { throw new ModelFormatError('El modelo no devolvió JSON válido.') }
+  try { return JSON.parse(trimmed) } catch { /* Try fenced and balanced JSON below. */ }
+  const fenced = [...trimmed.matchAll(/\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}/gi)].map(match => match[1]!)
+  for (const candidate of [...fenced, trimmed]) {
+    try { return JSON.parse(candidate.trim()) } catch { /* Search for a balanced value. */ }
+    const balanced = firstBalancedJson(candidate)
+    if (balanced) return balanced.value
+  }
+  throw new ModelFormatError('El modelo no devolvió JSON válido.')
 }
 
 export function completeVertexText(candidate?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }) {
@@ -188,20 +229,26 @@ type ModelOptions = { project: string; model: string; location: string; auth?: G
 export class AnthropicVertex extends PromptModel {
   private auth: GoogleAuth
   private url: string
-  constructor({ project, model, location, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }: ModelOptions) {
+  private diagnostic?: { stop_reason?: string; text_preview: string }
+  constructor({ project, model, location = process.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global', auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }:
+    Omit<ModelOptions, 'location'> & { location?: string }) {
     super()
     this.auth = auth
     const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
     this.url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/anthropic/models/${model}:rawPredict`
   }
+  lastResponseDiagnostic() { return this.diagnostic }
   async ask(instruction: string, input: unknown, json = false, media?: Media, signal?: AbortSignal) {
+    this.diagnostic = undefined
     const client = await this.auth.getClient()
     const text = JSON.stringify(input)
     const userContent = typeof media === 'string' ? [
       { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: media } },
       { type: 'text', text },
     ] : text
-    const { data } = await client.request<{ content?: { type?: string; text?: string }[]; stop_reason?: string }>({
+    let data: { content?: { type?: string; text?: string }[]; stop_reason?: string }
+    try {
+      ({ data } = await client.request<typeof data>({
       url: this.url,
       method: 'POST',
       timeout: 30_000,
@@ -209,14 +256,24 @@ export class AnthropicVertex extends PromptModel {
       signal,
       data: {
         anthropic_version: 'vertex-2023-10-16',
-        max_tokens: json ? 4000 : 5000,
+        max_tokens: json ? 8192 : 5000,
         system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
           (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
+        ...(json ? { output_config: { effort: 'low' } } : {}),
         messages: [{ role: 'user', content: userContent }],
       },
-    })
+      }))
+    } catch (error) {
+      if ((error as { response?: { status?: number; data?: { error?: { status?: string } } } }).response?.status === 429 ||
+        (error as { response?: { data?: { error?: { status?: string } } } }).response?.data?.error?.status === 'RESOURCE_EXHAUSTED') throw new VertexQuotaError()
+      throw error
+    }
+    const response = anthropicText(data.content)
+    this.diagnostic = { stop_reason: data.stop_reason, text_preview: response.slice(0, 200)
+      .replace(/(api[_-]?key|token|secret|password)\s*[:=]\s*\S+/gi, '$1=[REDACTED]')
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [REDACTED]')
+      .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]') }
     if (data.stop_reason === 'max_tokens') throw new OutputLimit()
-    const response = data.content?.filter(part => part.type === 'text').map(part => part.text ?? '').join('').trim()
     if (!response) throw new Error('Vertex AI no devolvió contenido de Anthropic.')
     return response
   }
