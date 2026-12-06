@@ -21,13 +21,24 @@ variable "nexo_runner_store_url" {
   default = null
 }
 
+variable "nexo_runner_npm_registry" {
+  type    = string
+  default = null
+  validation {
+    condition     = var.nexo_runner_npm_registry == null || can(regex("^https://nexo-npm-proxy[.]nexo[.]svc[.]cluster[.]local:8443(/[^?#]*)?$", var.nexo_runner_npm_registry))
+    error_message = "NPM_REGISTRY debe apuntar al proxy npm interno en el puerto 8443, sin credenciales."
+  }
+}
+
 locals {
   runner_env = merge({ NEXO_ENGINE = var.nexo_engine }, var.nexo_runner_image == null ? {} : {
     NEXO_RUNNER_IMAGE    = var.nexo_runner_image
     NEXO_RUNNER_ENDPOINT = google_container_cluster.autopilot.control_plane_endpoints_config[0].dns_endpoint_config[0].endpoint
     NEXO_RUNNER_QUEUE    = google_cloud_tasks_queue.runner.id
-  }, var.nexo_runner_store_url == null ? {} : {
+    }, var.nexo_runner_store_url == null ? {} : {
     NEXO_RUNNER_STORE_URL = var.nexo_runner_store_url
+    }, var.nexo_runner_npm_registry == null ? {} : {
+    NPM_REGISTRY = var.nexo_runner_npm_registry
   })
 }
 
@@ -92,6 +103,12 @@ resource "google_cloud_scheduler_job" "runner_heartbeat" {
     }
   }
   depends_on = [google_cloud_run_v2_service_iam_member.callbacks_invoker]
+  lifecycle {
+    precondition {
+      condition     = var.nexo_runner_image != null && var.nexo_runner_store_url != null
+      error_message = "El motor runner requiere una imagen fijada por digest y la URL del proxy de API interna."
+    }
+  }
 }
 
 resource "google_firestore_index" "runner_heartbeat" {

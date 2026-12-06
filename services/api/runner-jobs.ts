@@ -1,15 +1,16 @@
 import { GoogleAuth } from 'google-auth-library'
-import type { RunnerLaunch, RunnerMission } from '@nexo/contracts'
+import type { RunnerLaunch } from '@nexo/contracts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { Problem } from './mission.ts'
+import type { F1Mission } from './runner-store.ts'
 
 const namespace = 'nexo-workspace'
 const collection = '/apis/batch/v1/namespaces/' + namespace + '/jobs'
 const status = (error: unknown) => (error as { response?: { status?: number } })?.response?.status
 export const runnerJobName = (id: string, seq: number) => 'nexo-f1-' + id.slice(0, 32) + '-' + seq
 
-export function buildRunnerJob(mission: RunnerMission, config: Config) {
+export function buildRunnerJob(mission: F1Mission, config: Config) {
   const { env } = config
   const name = runnerJobName(mission.id, mission.launchSeq)
   const inputs = {
@@ -18,8 +19,10 @@ export function buildRunnerJob(mission: RunnerMission, config: Config) {
     NEXO_COLLECTION_PREFIX: env.NEXO_COLLECTION_PREFIX,
     ...(env.NEXO_RUNNER_STORE_URL ? { NEXO_RUNNER_STORE_URL: env.NEXO_RUNNER_STORE_URL } : {}),
     ...(env.NEXO_RUNNER_ARTIFACT_BUCKET ? { NEXO_RUNNER_ARTIFACT_BUCKET: env.NEXO_RUNNER_ARTIFACT_BUCKET } : {}),
+    ...(env.NPM_REGISTRY ? { NPM_REGISTRY: env.NPM_REGISTRY } : {}),
+    ...(mission.jobToken ? { NEXO_RUNNER_TOKEN: mission.jobToken } : {}),
   }
-  const resources = { cpu: '500m', memory: '1Gi', 'ephemeral-storage': '1Gi' }
+  const resources = { cpu: '500m', memory: '4Gi', 'ephemeral-storage': '1Gi' }
   return {
     apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace, labels: { app: 'nexo-runner' } },
     spec: {
@@ -43,7 +46,7 @@ export function buildRunnerJob(mission: RunnerMission, config: Config) {
 
 export interface RunnerJobs {
   enqueue(launch: RunnerLaunch): Promise<void>
-  create(mission: RunnerMission): Promise<void>
+  create(mission: F1Mission): Promise<void>
   delete(id: string, seq: number): Promise<boolean>
 }
 
@@ -75,7 +78,7 @@ export class CloudRunnerJobs implements RunnerJobs {
     return 'https://' + host + collection
   }
 
-  async create(mission: RunnerMission) {
+  async create(mission: F1Mission) {
     const image = this.config.env.NEXO_RUNNER_IMAGE
     if (!image || !/^[a-z0-9-]+-docker\.pkg\.dev\/[a-z0-9-]+\/[a-z0-9-]+\/nexo-runner@sha256:[a-f0-9]{64}$/.test(image))
       throw new Problem(503, 'La imagen del agente no está configurada.')

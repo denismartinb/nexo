@@ -56,7 +56,7 @@ export function createApp(config: Config = loadConfig()) {
   }, express.json({ limit: '16kb' }))
 
   registerModels(app, context)
-  registerSettings(app, config)
+  registerSettings(app, context.settings)
   if (context.runner) registerRunner(app, context.runner, context)
   registerMissions(app, context)
   registerThreads(app, context)

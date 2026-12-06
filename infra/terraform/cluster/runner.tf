@@ -31,13 +31,31 @@ resource "kubernetes_network_policy_v1" "runner_egress" {
     egress {
       to {
         namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
+        }
+        pod_selector {
+          match_labels = { k8s-app = "kube-dns" }
+        }
+      }
+      ports {
+        protocol = "UDP"
+        port     = "53"
+      }
+      ports {
+        protocol = "TCP"
+        port     = "53"
+      }
+    }
+    egress {
+      to {
+        namespace_selector {
           match_labels = { "kubernetes.io/metadata.name" = "nexo" }
         }
         pod_selector {
           match_expressions {
             key      = "app"
             operator = "In"
-            values   = ["nexo-model-proxy", "nexo-search-proxy", "nexo-runner-api"]
+            values   = ["nexo-model-proxy", "nexo-search-proxy", "nexo-runner-api", "nexo-npm-proxy"]
           }
         }
       }
@@ -74,7 +92,7 @@ resource "kubernetes_manifest" "runner_job_policy" {
       validations = [
         { expression = "variables.pod.runtimeClassName == 'gvisor' && variables.pod.serviceAccountName == 'nexo-runner' && variables.pod.automountServiceAccountToken == false && variables.pod.restartPolicy == 'Never'", message = "El agente requiere su sandbox y su cuenta dedicada." },
         { expression = "variables.pod.containers.size() == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && variables.runner.image == '${var.nexo_runner_image}' && !has(variables.runner.command) && !has(variables.runner.args)", message = "El agente requiere la imagen fijada por digest." },
-        { expression = "variables.pod.volumes.all(v, v.name in ['work', 'tmp'] && has(v.emptyDir)) && !has(variables.pod.imagePullSecrets) && !has(variables.runner.envFrom) && variables.runner.env.all(e, !has(e.valueFrom) && e.name in ['USER_ID', 'MISSION_ID', 'NEXO_RUNNER_SEQ', 'NEXO_RUNNER_MODEL', 'GOOGLE_CLOUD_PROJECT', 'NEXO_FIRESTORE_DATABASE', 'NEXO_COLLECTION_PREFIX', 'NEXO_RUNNER_STORE_URL', 'NEXO_RUNNER_ARTIFACT_BUCKET', 'NEXO_RUNNER_TOKEN'])", message = "El agente no admite secretos de Kubernetes ni credenciales de terceros." },
+        { expression = "variables.pod.volumes.all(v, v.name in ['work', 'tmp'] && has(v.emptyDir)) && !has(variables.pod.imagePullSecrets) && !has(variables.runner.envFrom) && variables.runner.env.all(e, !has(e.valueFrom) && e.name in ['USER_ID', 'MISSION_ID', 'NEXO_RUNNER_SEQ', 'NEXO_RUNNER_MODEL', 'GOOGLE_CLOUD_PROJECT', 'NEXO_FIRESTORE_DATABASE', 'NEXO_COLLECTION_PREFIX', 'NEXO_RUNNER_STORE_URL', 'NEXO_RUNNER_ARTIFACT_BUCKET', 'NEXO_RUNNER_TOKEN', 'NPM_REGISTRY'])", message = "El agente no admite secretos de Kubernetes ni credenciales de terceros." },
         { expression = "variables.runner.securityContext.readOnlyRootFilesystem == true && variables.runner.securityContext.allowPrivilegeEscalation == false && object.spec.activeDeadlineSeconds <= 21600 && object.spec.ttlSecondsAfterFinished <= 300 && object.spec.backoffLimit == 0", message = "La ejecución del agente debe ser efímera." },
       ]
     }

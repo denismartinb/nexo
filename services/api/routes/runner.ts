@@ -6,14 +6,14 @@ import { runnerSummary, type RunnerService } from '../runner-service.ts'
 import type { F1Mission } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
+import { checkpointInput, segment, turnInput } from './runner-input.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
-const segment = z.string().regex(/^[a-zA-Z0-9_.:-]{1,256}$/).refine(value => value !== '.' && value !== '..')
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations }: ApiContext) {
+export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, settings }: ApiContext) {
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments, quality: quality.optional(), projectId: segment.optional(),
   }).strict()
@@ -25,7 +25,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post('/v1/missions', async (req, res) => {
     const uid = requireUserId()
     const { quality: selected, ...input } = createInput.parse(req.body)
-    const mission = await runner.create(uid, key.parse(req.get('Idempotency-Key')), { ...input, quality: selected ?? 'equilibrada' })
+    const mission = await runner.create(uid, key.parse(req.get('Idempotency-Key')), {
+      ...input, quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
+    })
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })
   app.get('/v1/missions', async (req, res) => {
@@ -50,8 +52,11 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       if (!old) throw new Problem(404, 'Misión inexistente.')
       res.json({ ...summary(old), readOnly: true }); return
     }
-    const events = await runner.store.events(uid, missionId)
-    res.json({ ...mission, events })
+    const path = runner.store.mission(uid, missionId)
+    const [events, artifacts] = await Promise.all([runner.store.events(uid, missionId),
+      runner.store.list<Artifact>(path + '/artifacts')])
+    const { jobToken: _token, ...publicMission } = mission
+    res.json({ ...publicMission, events, artifacts })
   })
   app.get('/v1/missions/:id/events', async (req, res, next) => {
     const missionId = id.parse(req.params.id), uid = requireUserId()
@@ -75,7 +80,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const uid = requireUserId(), missionId = id.parse(req.params.id)
     await legacy(uid, missionId)
     const input = z.object({ text: z.string().trim().min(1).max(20_000), attachments }).strict().parse(req.body)
-    res.status(202).json(await runner.message(uid, missionId, input))
+    const messageKey = key.optional().parse(req.get('Idempotency-Key'))
+    res.status(202).json(await runner.message(uid, missionId, input, messageKey))
   })
   app.post(['/v1/missions/:id/control', '/v1/missions/:id/cancel', '/v1/missions/:id/retry'], async (req, res) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
@@ -97,12 +103,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.get('/v1/stream', async (req, res) => {
     const uid = requireUserId()
     const cursor = /^([a-f0-9]{64}):(\d+)$/.exec(req.get('Last-Event-ID') ?? '')
-    const routinesActive = (await automations.list()).filter(item => item.active).length
+    let routinesActive = (await automations.list()).filter(item => item.active).length
     res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
     const watches = new Map<string, () => void>()
     const snapshots = new Map<string, string>()
     const send = (event: { type: string }, checkpoint?: string) => {
-      if (!res.destroyed && !res.write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + event.type +
+      const name = event.type === 'attention.reminded' || event.type === 'usage.warning' ? 'message' : event.type
+      if (!res.destroyed && !res.write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + name +
         '\ndata: ' + JSON.stringify(event) + '\n\n')) res.end()
     }
     const stop = () => res.end()
@@ -134,22 +141,67 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       sendCounters()
     }, stop)
     const heartbeat = setInterval(() => { if (!res.destroyed && !res.write(': keepalive\n\n')) stop() }, 15_000)
+    const stopRoutines = automations.watch(uid, count => { routinesActive = count; sendCounters() }, run => {
+      const event: UserStreamEvent = { type: 'routine.fired', routineId: run.ruleId,
+        state: run.state === 'failed' ? 'failed' : 'started', ...(run.missionId ? { missionId: run.missionId } : {}) }
+      send(event)
+    }, stop)
     res.on('close', () => {
       clearInterval(heartbeat)
       unsubscribe()
+      stopRoutines?.()
       for (const unwatch of watches.values()) unwatch()
     })
   })
 
   if (config.memoryMode || config.env.NEXO_ENTRYPOINT === 'callbacks') {
+    const launchInput = z.object({ userId: segment, missionId: id, seq: z.number().int().positive() }).strict()
+    const envelope = z.object({ launch: launchInput, payload: z.unknown().optional() }).strict()
+    const token = (header: string | undefined) => z.string().regex(/^[a-f0-9]{64}$/).parse(header)
     app.post('/internal/runner/start', express.json({ limit: '4kb' }), async (req, res) => {
-      const launch = z.object({ userId: segment, missionId: id, seq: z.number().int().positive() }).strict().parse(req.body)
+      const launch = launchInput.parse(req.body)
       await runner.start(launch)
       res.status(204).end()
     })
     app.post('/internal/runner/heartbeat-sweep', async (_req, res) => {
       await runner.sweep()
       res.status(204).end()
+    })
+    app.post('/internal/runner/state', express.json({ limit: '4kb' }), async (req, res) => {
+      res.json(await runner.runnerSnapshot(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
+    })
+    app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
+      const { userId, missionId, seq } = launchInput.parse(req.body)
+      const secret = token(req.get('X-Nexo-Runner-Token'))
+      const initial = await runner.read(userId, missionId)
+      runner.authorize(initial, seq, secret)
+      res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }).flushHeaders()
+      const close = () => res.end()
+      const send = (event: string, data: unknown) => {
+        if (!res.destroyed && !res.writableEnded && !res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')) close()
+      }
+      const mission = runner.store.watchMission(userId, missionId, current => {
+        if (!current || current.launchSeq !== seq || current.jobToken !== secret) { close(); return }
+        send('mission', { state: current.state, control: current.control, controlId: current.controlId })
+        if (current.state !== 'queued' && current.state !== 'running') close()
+      }, close)
+      const messages = runner.store.watchMessages(userId, missionId, entries => send('messages', entries), close)
+      const heartbeat = setInterval(() => {
+        if (!res.destroyed && !res.writableEnded && !res.write(': keepalive\n\n')) close()
+      }, 15_000)
+      res.on('close', () => { clearInterval(heartbeat); mission(); messages() })
+    })
+    app.post('/internal/runner/checkpoint', express.json({ limit: '256kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      res.json(await runner.checkpoint(launch, token(req.get('X-Nexo-Runner-Token')), checkpointInput.parse(payload)))
+    })
+    app.post('/internal/runner/budget', express.json({ limit: '4kb' }), async (req, res) => {
+      res.json({ continue: await runner.checkBudget(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))) })
+    })
+    app.post('/internal/runner/turn', express.json({ limit: '4kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { turnId, ...tokens } = turnInput.parse(payload)
+      res.json(await runner.recordTurn(launch, token(req.get('X-Nexo-Runner-Token')), turnId, tokens))
     })
   }
 }

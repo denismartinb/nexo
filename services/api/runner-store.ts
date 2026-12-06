@@ -1,5 +1,5 @@
 import { Firestore, type Query, type Transaction } from '@google-cloud/firestore'
-import type { AttentionItem, MissionEvent, RunnerMission, RunnerPolicy } from '@nexo/contracts'
+import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission, RunnerPolicy } from '@nexo/contracts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 
@@ -10,9 +10,12 @@ export type F1Mission = RunnerMission & {
   deleteSeq?: number
   attentionSweepAt?: number
   requestedQuality?: RunnerMission['quality']
+  jobToken?: string
+  costMicroCents?: number
+  warnedAtBudget?: number
 }
 
-export type DailyUsage = { costCents: number; extraCents: number; warnedAtBudget?: number }
+export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
 export type StoredAttention = AttentionItem & { reminder?: 1 | 3 | 14; budgetScope?: 'mission' | 'daily' }
 export const eventKey = (seq: number) => String(seq).padStart(16, '0')
 
@@ -129,6 +132,21 @@ export class RunnerStore {
     const path = this.missions(uid)
     if (this.db) return this.db.collection(path).onSnapshot(snapshot => next(snapshot.docs.map(d => d.data() as F1Mission)), error)
     return this.memoryWatch(path, () => next(this.memoryQuery(path)))
+  }
+
+  watchMission(uid: string, id: string, next: (mission?: F1Mission) => void, error: () => void) {
+    const path = this.mission(uid, id)
+    if (this.db) return this.db.doc(path).onSnapshot(snapshot => next(snapshot.data() as F1Mission | undefined), error)
+    return this.memoryWatch(this.missions(uid), () => next(structuredClone(this.documents.get(path)) as F1Mission | undefined))
+  }
+
+  watchMessages(uid: string, id: string, next: (messages: MissionMessage[]) => void, error: () => void) {
+    const path = this.mission(uid, id) + '/messages'
+    const filters = [{ field: 'role', op: '==' as const, value: 'user' }]
+    const pending = (items: MissionMessage[]) => next(items.filter(message => message.deliveredAt === undefined)
+      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)))
+    if (this.db) return this.query(path, filters).onSnapshot(snapshot => pending(snapshot.docs.map(d => d.data() as MissionMessage)), error)
+    return this.memoryWatch(path, () => pending(this.memoryQuery(path, filters)))
   }
 
   watchEvents(uid: string, id: string, after: number, next: (events: MissionEvent[]) => void, error: () => void) {

@@ -38,10 +38,10 @@ resource "kubernetes_resource_quota_v1" "workspace" {
       "count/jobs.batch"           = "8"
       "count/configmaps"           = "20"
       "requests.cpu"               = "4"
-      "requests.memory"            = "8Gi"
+      "requests.memory"            = "16Gi"
       "requests.ephemeral-storage" = "8Gi"
       "limits.cpu"                 = "8"
-      "limits.memory"              = "12Gi"
+      "limits.memory"              = "16Gi"
       "limits.ephemeral-storage"   = "8Gi"
     }
   }
@@ -64,7 +64,7 @@ locals {
 }
 
 resource "kubernetes_manifest" "workspace_job_policy" {
-  count = var.nexo_workspace_image == null ? 0 : 1
+  count = var.nexo_workspace_image == null && var.nexo_runner_image == null ? 0 : 1
   manifest = {
     apiVersion = "admissionregistration.k8s.io/v1"
     kind       = "ValidatingAdmissionPolicy"
@@ -87,7 +87,7 @@ resource "kubernetes_manifest" "workspace_job_policy" {
       ]
       validations = [
         { expression = "variables.pod.runtimeClassName == 'gvisor' && variables.pod.serviceAccountName == 'nexo-workspace-runner' && variables.pod.automountServiceAccountToken == false && variables.pod.restartPolicy == 'Never'", message = "El workspace requiere su sandbox y no monta tokens." },
-        { expression = "variables.pod.containers.size() == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && variables.runner.image == '${var.nexo_workspace_image}' && !has(variables.runner.command) && !has(variables.runner.args)", message = "Solo se permite el runner fijado por digest sin sobreescribir su ejecución." },
+        { expression = "variables.pod.containers.size() == 1 && !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) && variables.runner.image == '${coalesce(var.nexo_workspace_image, "disabled")}' && !has(variables.runner.command) && !has(variables.runner.args)", message = "Solo se permite el runner fijado por digest sin sobreescribir su ejecución." },
         { expression = "variables.pod.volumes.size() == 1 && variables.pod.volumes.all(v, v.name == 'workspace' && has(v.emptyDir)) && !has(variables.pod.imagePullSecrets) && !has(variables.runner.envFrom) && variables.runner.env.size() == 1 && variables.runner.env.all(e, e.name == 'NEXO_PROJECT_INPUT' && !has(e.valueFrom))", message = "El runner solo recibe archivos de trabajo y volumen efímero." },
         { expression = "variables.runner.securityContext.readOnlyRootFilesystem == true && variables.runner.securityContext.allowPrivilegeEscalation == false && object.spec.activeDeadlineSeconds <= 180 && object.spec.ttlSecondsAfterFinished <= 120 && object.spec.backoffLimit == 0", message = "El workspace debe ser efímero y de raíz protegida." },
       ]
@@ -96,7 +96,7 @@ resource "kubernetes_manifest" "workspace_job_policy" {
 }
 
 resource "kubernetes_manifest" "workspace_job_policy_binding" {
-  count = var.nexo_workspace_image == null ? 0 : 1
+  count = var.nexo_workspace_image == null && var.nexo_runner_image == null ? 0 : 1
   manifest = {
     apiVersion = "admissionregistration.k8s.io/v1"
     kind       = "ValidatingAdmissionPolicyBinding"

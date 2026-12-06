@@ -6,7 +6,11 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { currentUser, requireUserId } from './user-context.ts'
 import type { Config } from './config.ts'
 
-export const settingsInput = z.object({ theme: z.enum(['system', 'light', 'dark']) }).strict()
+const settings = z.object({
+  theme: z.enum(['system', 'light', 'dark']).optional(),
+  quality: z.enum(['rapida', 'equilibrada', 'maxima']).optional(),
+}).strict()
+export const settingsInput = settings.refine(value => value.theme !== undefined || value.quality !== undefined)
 export type UserSettings = z.infer<typeof settingsInput>
 export class SettingsStore {
   private memory = new Map<string, UserSettings>()
@@ -18,14 +22,14 @@ export class SettingsStore {
   async read() {
     const uid = requireUserId()
     const stored = this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)
-    const theme = settingsInput.safeParse(stored && { theme: stored.theme }).data?.theme ?? 'system'
+    const saved = settings.safeParse(stored && { theme: stored.theme, quality: stored.quality }).data
     const firstName = currentUser()?.name?.trim().split(/\s+/)[0]
-    return { theme, ...(firstName ? { firstName } : {}) }
+    return { theme: saved?.theme ?? 'system', ...(saved?.quality ? { quality: saved.quality } : {}), ...(firstName ? { firstName } : {}) }
   }
   async save(input: UserSettings) {
     const uid = requireUserId(), settings = settingsInput.parse(input)
     if (this.collection) await this.collection.doc(this.key(uid)).set({ ...settings, userId: uid }, { merge: true })
-    else this.memory.set(uid, settings)
+    else this.memory.set(uid, { ...this.memory.get(uid), ...settings })
     return this.read()
   }
   private key(uid: string) { return createHash('sha256').update(uid).digest('hex') }

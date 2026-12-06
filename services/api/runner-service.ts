@@ -1,16 +1,19 @@
-import { createHash, randomUUID } from 'node:crypto'
-import type { AttentionItem, MissionEvent, MissionMessage, MissionQuality, MissionSummary, RunnerLaunch } from '@nexo/contracts'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import type { Artifact, AttentionItem, MissionEvent, MissionMessage, MissionQuality, MissionSummary, RunnerLaunch } from '@nexo/contracts'
 import { eachConcurrent } from './concurrency.ts'
-import { qualityModels, type Config } from './config.ts'
+import { qualityModels, runnerPrices, type Config } from './config.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
+import { runScriptedMission } from './runner-scripted.ts'
 
 const day = 86_400_000
 const stale = 180_000
 const active = (mission: F1Mission) => mission.state === 'queued' || mission.state === 'running'
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
+const micro = 1_000_000
+const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
 
 export function runnerSummary(mission: F1Mission): MissionSummary {
   const { id, title, state, statusPhrase, attentionCount, origin, createdAt, updatedAt } = mission
@@ -23,11 +26,15 @@ export class RunnerService {
   readonly dailyBudget: number
   private jobs: RunnerJobs
   private now: () => number
+  private scripted: boolean
+  private runLocally: boolean
   constructor(config: Config, jobs?: RunnerJobs, now = Date.now) {
     this.store = new RunnerStore(config)
     this.missionBudget = Number(config.env.NEXO_RUNNER_MISSION_BUDGET_CENTS)
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
     this.now = now
+    this.scripted = config.scriptedMode
+    this.runLocally = config.localMode && !jobs
     this.jobs = jobs ?? (config.memoryMode ? {
       enqueue: launch => this.start(launch), create: async () => {}, delete: async () => true,
     } : new CloudRunnerJobs(config))
@@ -55,6 +62,9 @@ export class RunnerService {
 
   private nextLaunch(m: F1Mission, at: number) {
     m.launchSeq++
+    m.jobToken = randomBytes(32).toString('hex')
+    delete m.control
+    delete m.controlId
     m.state = 'queued'
     m.heartbeatAt = m.updatedAt = at
   }
@@ -63,7 +73,8 @@ export class RunnerService {
     if (m.state === 'queued') await this.jobs.enqueue({ userId: m.userId, missionId: m.id, seq: m.launchSeq })
   }
 
-  async create(uid: string, key: string, input: { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string }) {
+  async create(uid: string, key: string, input: { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string },
+    origin: F1Mission['origin'] = 'user') {
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
@@ -75,9 +86,10 @@ export class RunnerService {
       }
       const at = this.now()
       const mission: F1Mission = {
-        ...input, id, userId: uid, title: input.goal.slice(0, 100), origin: 'user', state: 'queued',
-        model: qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
+        ...input, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
+        model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
+        jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
       }
       tx.set(path, mission)
@@ -100,26 +112,40 @@ export class RunnerService {
     if (!await this.cleanup(m)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
     const latest = await this.read(m.userId, m.id)
     if (!latest || !active(latest) || latest.launchSeq !== launch.seq || latest.startedSeq === launch.seq) return
+    if (latest.jobToken && !await this.checkBudget(launch, latest.jobToken)) return
     await this.jobs.create(latest)
-    const keep = await this.change(m.userId, m.id, async (_tx, current, _path, at) => {
-      if (current.launchSeq !== launch.seq || !active(current)) return false
-      if (current.startedSeq !== launch.seq) {
-        current.startedSeq = launch.seq
-        if (current.state === 'queued') { current.state = 'running'; current.heartbeatAt = current.updatedAt = at }
-      }
-      return true
+    const result = await this.change(m.userId, m.id, async (_tx, current, _path, at) => {
+      if (current.launchSeq !== launch.seq || !active(current)) return 'delete'
+      if (current.startedSeq === launch.seq) return 'keep'
+      current.startedSeq = launch.seq
+      if (current.state === 'queued') { current.state = 'running'; current.heartbeatAt = current.updatedAt = at }
+      return 'started'
     })
-    if (!keep) await this.jobs.delete(m.id, launch.seq)
+    if (result === 'delete') await this.jobs.delete(m.id, launch.seq)
+    if (result === 'started' && this.runLocally && latest.jobToken) {
+      void runScriptedMission(this, launch, latest.jobToken).catch(error => {
+        if (!(error instanceof Problem && error.status === 409)) console.warn(JSON.stringify({ event: 'runner.scripted_failed' }))
+      })
+    }
   }
 
-  async message(uid: string, id: string, input: { text: string; attachments: string[] }) {
-    const messageId = randomUUID()
+  async message(uid: string, id: string, input: { text: string; attachments: string[] }, key: string = randomUUID()) {
+    const before = await this.read(uid, id)
+    if (before?.state === 'paused' && !await this.cleanup(before)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
+    const messageId = 'user-' + createHash('sha256').update(key).digest('hex')
     const { m, message } = await this.change(uid, id, async (tx, m, path, at) => {
+      const messagePath = path + '/messages/' + messageId
+      const existing = await tx.get<MissionMessage>(messagePath)
+      if (existing) {
+        if (existing.text !== input.text || JSON.stringify(existing.attachments) !== JSON.stringify(input.attachments))
+          throw new Problem(409, 'Esa clave ya corresponde a otro mensaje.')
+        return { m, message: existing }
+      }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
-      tx.set(path + '/messages/' + message.id, message)
+      tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
       if (!active(m)) { m.restartCount = 0; this.nextLaunch(m, at) }
       return { m, message }
@@ -129,12 +155,18 @@ export class RunnerService {
   }
 
   async control(uid: string, id: string, action: 'pause' | 'resume' | 'cancel' | 'retry') {
+    if (action === 'resume') {
+      const before = await this.read(uid, id)
+      if (before?.state === 'paused' && !await this.cleanup(before)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
+    }
     const m = await this.change(uid, id, async (tx, m, path, at) => {
       if (action === 'pause' || action === 'cancel') {
         const state = action === 'pause' ? 'paused' : 'cancelled'
         if (m.state === state) return m
         if (m.state === 'cancelled' || m.state === 'completed') throw new Problem(409, 'La misión ya ha terminado.')
         if (active(m)) m.deleteSeq ??= m.launchSeq
+        m.control = action
+        m.controlId = randomUUID()
         m.state = state
         if (action === 'pause') this.emit(tx, path, m, at, { type: 'mission.paused', reason: 'user' })
         else {
@@ -163,6 +195,7 @@ export class RunnerService {
     tx.set(path + '/attention/' + item.id, item)
     tx.set(this.store.user(m.userId) + '/attention/' + item.id, { missionId: m.id })
     m.attentionCount++
+    m.pendingAttentionId = item.id
     m.attentionSweepAt = Math.min(m.attentionSweepAt ?? Infinity, at + day)
     m.state = 'waiting_user'
     this.emit(tx, path, m, at, { type: 'attention.requested', item })
@@ -199,7 +232,7 @@ export class RunnerService {
       if (item.budgetScope === 'mission') m.usage.budgetCents += this.missionBudget
       if (item.budgetScope === 'daily') {
         const dailyPath = this.dailyPath(uid, at)
-        const usage = await tx.get<DailyUsage>(dailyPath) ?? { costCents: 0, extraCents: 0 }
+        const usage = await tx.get<DailyUsage>(dailyPath) ?? dailyZero
         tx.set(dailyPath, { ...usage, extraCents: usage.extraCents + this.dailyBudget })
       }
       const resolution = { choice: input.choice, ...(input.edit !== undefined ? { edit: input.edit } : {}), by: 'user' as const }
@@ -208,7 +241,9 @@ export class RunnerService {
       m.attentionCount = Math.max(0, m.attentionCount - 1)
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
       if (!m.attentionCount) delete m.attentionSweepAt
-      if (!active(m) && m.state !== 'cancelled' && (!item.budgetScope || m.attentionCount === 0)) {
+      const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
+        .some(other => other.id !== id && other.budgetScope)
+      if (!active(m) && m.state !== 'cancelled' && !otherBudget) {
         m.restartCount = 0
         this.nextLaunch(m, at)
       }
@@ -219,6 +254,140 @@ export class RunnerService {
   }
 
   dailyPath(uid: string, at: number) { return this.store.user(uid) + '/usageDays/' + new Date(at).toISOString().slice(0, 10) }
+
+  authorize(m: F1Mission | undefined, seq: number, token: string, shutdown: 'none' | 'pause' | 'checkpoint' = 'none') {
+    if (!m?.jobToken || !/^[a-f0-9]{64}$/.test(token) ||
+        !timingSafeEqual(Buffer.from(m.jobToken, 'hex'), Buffer.from(token, 'hex')))
+      throw new Problem(403, 'Identidad del agente no autorizada.')
+    if (m.launchSeq !== seq || (!active(m) &&
+        !(shutdown !== 'none' && m.state === 'paused') && !(shutdown === 'checkpoint' && m.state === 'waiting_user')))
+      throw new Problem(409, 'Esta ejecución ya no está activa.')
+  }
+
+  private exhausted(tx: RunnerTransaction, path: string, m: F1Mission, at: number, daily: DailyUsage) {
+    const scope = (m.costMicroCents ?? 0) >= m.usage.budgetCents * micro ? 'mission'
+      : daily.costMicroCents >= (this.dailyBudget + daily.extraCents) * micro ? 'daily' : undefined
+    if (!scope) return false
+    this.openAttention(tx, path, m, at, {
+      id: m.id + '-budget-' + (m.eventSeq + 1), missionId: m.id, kind: 'blocker', budgetScope: scope,
+      title: 'Ampliar presupuesto', state: 'open', createdAt: at,
+      options: [{ id: 'increase', label: 'Ampliar presupuesto', style: 'primary' }],
+    })
+    return true
+  }
+
+  async runnerSnapshot(launch: RunnerLaunch, token: string) {
+    const { userId, missionId, seq } = launch
+    const m = await this.read(userId, missionId)
+    if (!m) throw new Problem(404, 'Misión inexistente.')
+    this.authorize(m, seq, token)
+    const path = this.store.mission(userId, missionId)
+    const [messages, attention, policies] = await Promise.all([
+      this.store.list<MissionMessage>(path + '/messages'),
+      this.store.list<AttentionItem>(path + '/attention'),
+      this.store.policies(userId),
+    ])
+    const { jobToken: _token, ...mission } = m
+    return { mission, messages: messages.filter(message => message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies }
+  }
+
+  async checkpoint(launch: RunnerLaunch, token: string, input: {
+    checkpointId: string; sessionRef?: string; delivered?: string[]; events?: EventInput[];
+  }) {
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      const receipt = path + '/checkpoints/' + input.checkpointId
+      const saved = await tx.get<{ eventSeq: number }>(receipt)
+      if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
+      this.authorize(m, launch.seq, token, 'checkpoint')
+      m.heartbeatAt = at
+      if (input.sessionRef !== undefined) m.sessionRef = input.sessionRef
+      for (const id of input.delivered ?? []) {
+        const location = path + '/messages/' + id
+        const message = await tx.get<MissionMessage>(location)
+        if (message && message.deliveredAt === undefined) tx.set(location, { ...message, deliveredAt: at })
+      }
+      if (!active(m)) {
+        if (input.events?.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
+        const result = { eventSeq: m.eventSeq }
+        tx.set(receipt, result)
+        return result
+      }
+      for (const event of input.events ?? []) {
+        if (!active(m)) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
+        switch (event.type) {
+          case 'attention.requested': {
+            const item = { ...event.item, missionId: m.id, createdAt: at, state: 'open' as const }
+            if (await tx.get(path + '/attention/' + item.id) || await tx.get(this.store.user(m.userId) + '/attention/' + item.id))
+              throw new Problem(409, 'El elemento de atención ya existe.')
+            this.openAttention(tx, path, m, at, item)
+            continue
+          }
+          case 'plan.updated': m.plan = event.steps; break
+          case 'status.changed': m.statusPhrase = event.phrase; break
+          case 'mission.completed': m.state = 'completed'; break
+          case 'mission.failed': m.state = 'failed'; break
+          case 'message.completed': {
+            const message: MissionMessage = { id: event.messageId, role: 'assistant', text: event.text, attachments: [], createdAt: at, deliveredAt: at }
+            const destination = path + '/messages/' + message.id
+            if (await tx.get(destination)) throw new Problem(409, 'El mensaje ya existe.')
+            tx.set(destination, message)
+            break
+          }
+          case 'artifact.created':
+          case 'artifact.updated': tx.set<Artifact>(path + '/artifacts/' + event.artifact.id, event.artifact); break
+        }
+        this.emit(tx, path, m, at, event)
+      }
+      const result = { eventSeq: m.eventSeq }
+      tx.set(receipt, result)
+      return result
+    })
+  }
+
+  async checkBudget(launch: RunnerLaunch, token: string) {
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      this.authorize(m, launch.seq, token)
+      const daily = await tx.get<DailyUsage>(this.dailyPath(launch.userId, at)) ?? dailyZero
+      return !this.exhausted(tx, path, m, at, daily)
+    })
+  }
+
+  async recordTurn(launch: RunnerLaunch, token: string, turnId: string,
+    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number }) {
+    if (Object.values(tokens).some(value => !Number.isSafeInteger(value) || value < 0 || value > 10_000_000) || tokens.cachedTokens > tokens.inputTokens)
+      throw new Problem(400, 'El uso del turno no es válido.')
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      const turn = path + '/turns/' + turnId
+      const previous = await tx.get<{ seq: number; continue: boolean }>(turn)
+      if (previous && m.jobToken === token && m.launchSeq === launch.seq) return previous
+      this.authorize(m, launch.seq, token, 'pause')
+      const price = runnerPrices[m.model as keyof typeof runnerPrices]
+      if (!price) throw new Problem(503, 'El precio del modelo no está configurado.')
+      const cost = (tokens.inputTokens - tokens.cachedTokens) * price.input + tokens.outputTokens * price.output + tokens.cachedTokens * price.cached
+      const location = this.dailyPath(launch.userId, at)
+      const daily = await tx.get<DailyUsage>(location) ?? { ...dailyZero }
+      daily.costMicroCents += cost
+      m.costMicroCents = (m.costMicroCents ?? 0) + cost
+      for (const name of ['inputTokens', 'outputTokens', 'cachedTokens'] as const) m.usage[name] += tokens[name]
+      m.usage.costCents = m.costMicroCents / micro
+      m.heartbeatAt = at
+      const usageEvent = this.emit(tx, path, m, at, { type: 'usage.updated', usage: { ...m.usage } })
+      if (m.usage.costCents >= m.usage.budgetCents * 0.8 && m.warnedAtBudget !== m.usage.budgetCents) {
+        m.warnedAtBudget = m.usage.budgetCents
+        this.emit(tx, path, m, at, { type: 'usage.warning', scope: 'mission', costCents: m.usage.costCents, budgetCents: m.usage.budgetCents })
+      }
+      const dailyBudget = this.dailyBudget + daily.extraCents
+      if (daily.costMicroCents >= dailyBudget * micro * 0.8 && daily.warnedAtBudget !== dailyBudget) {
+        daily.warnedAtBudget = dailyBudget
+        this.emit(tx, path, m, at, { type: 'usage.warning', scope: 'daily', costCents: daily.costMicroCents / micro, budgetCents: dailyBudget })
+      }
+      tx.set(location, daily)
+      const stopped = !active(m) || this.exhausted(tx, path, m, at, daily)
+      const result = { seq: usageEvent.seq, continue: !stopped }
+      tx.set(turn, result)
+      return result
+    })
+  }
 
   async sweep() {
     await eachConcurrent(await this.store.sweepCandidates(this.now()), 4, async candidate => {

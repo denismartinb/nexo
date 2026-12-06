@@ -17,6 +17,7 @@ const schema = z.object({
   NEXO_RUNNER_QUEUE: optional,
   NEXO_RUNNER_STORE_URL: optionalUrl,
   NEXO_RUNNER_ARTIFACT_BUCKET: optional,
+  NPM_REGISTRY: optionalUrl,
   NEXO_RUNNER_MISSION_BUDGET_CENTS: count('500', 1),
   NEXO_RUNNER_DAILY_BUDGET_CENTS: count('2500', 1),
   NEXO_AUTH_MODE: z.enum(['iap', 'local']).optional(),
@@ -67,6 +68,13 @@ export type Config = ReturnType<typeof loadConfig>
 
 export const qualityModels = {
   rapida: 'claude-haiku-5-5',
-  equilibrada: 'claude-opus-5-5',
+  equilibrada: 'claude-sonnet-5-5',
   maxima: 'claude-opus-5-5',
+} as const
+
+export const runnerPrices = {
+  'claude-haiku-5-5': { input: 100, output: 500, cached: 10 },
+  'claude-sonnet-5-5': { input: 300, output: 1500, cached: 30 },
+  'claude-opus-5-5': { input: 500, output: 2500, cached: 50 },
+  scripted: { input: 500, output: 2500, cached: 50 },
 } as const

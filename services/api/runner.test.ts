@@ -6,7 +6,8 @@ import { loadConfig } from './config.ts'
 import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerService } from './runner-service.ts'
 
-const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner' })
+const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
+  NPM_REGISTRY: 'https://nexo-npm-proxy.nexo.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
@@ -32,6 +33,9 @@ test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin p
   assert.equal(job.metadata.namespace, 'nexo-workspace')
   assert.equal(job.spec.template.spec.runtimeClassName, 'gvisor')
   assert.equal(job.spec.template.spec.automountServiceAccountToken, false)
+  assert.equal(job.spec.template.spec.containers[0].resources.requests.memory, '4Gi')
+  assert.equal(job.spec.template.spec.containers[0].resources.limits.memory, '4Gi')
+  assert.ok(job.spec.template.spec.containers[0].env.some(env => env.name === 'NPM_REGISTRY' && env.value === config.env.NPM_REGISTRY))
   assert.equal(job.spec.activeDeadlineSeconds, 21600)
   assert.equal(job.spec.ttlSecondsAfterFinished, 300)
   await runner.start(launched[2])
@@ -55,7 +59,7 @@ test('HTTP de misiones y stream único emiten cambios de todas las misiones y pe
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port
   const post = (path: string, body: object) => fetch(origin + path, { method: 'POST', headers: {
-    'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(),
+    'Content-Type': 'application/json', ...(path === '/v1/missions' ? { 'Idempotency-Key': crypto.randomUUID() } : {}),
   }, body: JSON.stringify(body) })
   const signal = AbortSignal.timeout(5000)
   try {
@@ -66,20 +70,144 @@ test('HTTP de misiones y stream único emiten cambios de todas las misiones y pe
     }))
     const stream = await fetch(origin + '/v1/stream', { signal })
     const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader()
-    await Promise.all(missions.map(async id => assert.equal((await post('/v1/missions/' + id + '/messages', { text: 'Solo opciones gratuitas' })).status, 202)))
+    const sent = await Promise.all(missions.map(async id => {
+      const response = await post('/v1/missions/' + id + '/messages', { text: 'Solo opciones gratuitas' })
+      assert.equal(response.status, 202)
+      return (await response.json()).id as string
+    }))
     let buffer = ''
-    while (!missions.every(id => buffer.includes('id: ' + id + ':1'))) buffer += (await reader.read()).value
-    assert.match(buffer, /event: counters/)
+    while (!sent.every(id => buffer.includes(id))) buffer += (await reader.read()).value
+    const parsed = buffer.split('\n\n').flatMap(frame => {
+      const type = frame.match(/^event: (.+)$/m)?.[1], data = frame.match(/^data: (.+)$/m)?.[1]
+      return type && data ? [{ type, data: JSON.parse(data) }] : []
+    })
+    assert.ok(parsed.some(({ type, data }) => type === 'counters' && data.type === type && data.running === 3))
+    for (const [i, missionId] of missions.entries()) {
+      assert.ok(parsed.some(({ type, data }) => type === 'mission.summary' && data.type === type && data.mission.id === missionId))
+      assert.ok(parsed.some(({ type, data }) => type === 'message.completed' && data.type === type && data.missionId === missionId &&
+        data.messageId === sent[i] && Number.isSafeInteger(data.seq)))
+    }
+    const cursor = buffer.split('\n\n').find(frame => frame.includes(sent[0]))?.match(/^id: (.+)$/m)?.[1]
+    assert.ok(cursor)
     await reader.cancel()
-    const resumed = await fetch(origin + '/v1/stream', { headers: { 'Last-Event-ID': missions[0] + ':1' }, signal })
+    const resumed = await fetch(origin + '/v1/stream', { headers: { 'Last-Event-ID': cursor }, signal })
     const replay = resumed.body!.pipeThrough(new TextDecoderStream()).getReader()
-    await post('/v1/missions/' + missions[0] + '/messages', { text: 'Añade otra alternativa' })
+    const extra = await (await post('/v1/missions/' + missions[0] + '/messages', { text: 'Añade otra alternativa' })).json()
     let second = ''
-    while (!second.includes('id: ' + missions[0] + ':2')) second += (await replay.read()).value
-    assert.ok(!second.includes('id: ' + missions[0] + ':1'))
+    while (!second.includes(extra.id)) second += (await replay.read()).value
+    assert.ok(!second.includes(sent[0]))
     await replay.cancel()
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
+})
+
+test('modelo guionizado aplica mensajes, solicita edición y se detiene al agotar el presupuesto', async () => {
+  const runner = new RunnerService(config)
+  const uid = 'user-a'
+  const until = async (id: string, state: string) => {
+    const deadline = Date.now() + 3000
+    do {
+      const mission = await runner.read(uid, id)
+      if (mission?.state === state) return mission
+      await new Promise(resolve => setTimeout(resolve, 20))
+    } while (Date.now() < deadline)
+    assert.fail('Misión no llegó a ' + state)
+  }
+  const correction = await runner.create(uid, 'corrige', input)
+  const message = await runner.message(uid, correction.id, { text: 'Céntrate solo en opciones gratuitas', attachments: [] })
+  await until(correction.id, 'completed')
+  assert.ok((await runner.store.get<{ deliveredAt: number }>(runner.store.mission(uid, correction.id) + '/messages/' + message.id))?.deliveredAt)
+  const corrected = await runner.store.events(uid, correction.id)
+  assert.ok(corrected.some(e => e.type === 'plan.updated' && e.steps.some(step => step.title === message.text)))
+  assert.ok(corrected.some(e => e.type === 'mission.completed' && e.summary.includes(message.text)))
+
+  const approval = await runner.create(uid, 'aprobación', { ...input, goal: 'Enviar un correo a Ana' })
+  await until(approval.id, 'waiting_user')
+  const [item] = await runner.attention(uid)
+  assert.equal(item.preview?.type === 'text' && item.preview.content, 'Hola Ana, el borrador está listo.')
+  await assert.rejects(runner.resolve('otro', item.id, { choice: 'approve' }), /inexistente/)
+  await runner.resolve(uid, item.id, { choice: 'approve', edit: 'Hola Ana, revisa el borrador.', remember: true })
+  await until(approval.id, 'completed')
+  assert.ok((await runner.store.events(uid, approval.id)).some(e => e.type === 'tool.completed' && e.summary === 'Hola Ana, revisa el borrador.'))
+  assert.deepEqual((await runner.store.policies(uid)).map(policy => [policy.verb, policy.target]), [['send', 'ana@example.org']])
+
+  const budget = await runner.create(uid, 'coste', { ...input, goal: 'Comprueba presupuesto inflado' })
+  assert.equal((await until(budget.id, 'waiting_user')).usage.costCents, runner.missionBudget)
+  const [blocker] = await runner.attention(uid)
+  assert.equal(blocker.title, 'Ampliar presupuesto')
+  assert.ok((await runner.store.events(uid, budget.id)).some(e => e.type === 'usage.warning' && e.scope === 'mission'))
+  await assert.rejects(runner.message(uid, budget.id, { text: 'Continúa', attachments: [] }), /Amplía el presupuesto/)
+  await runner.resolve(uid, blocker.id, { choice: 'increase' })
+  assert.equal((await until(budget.id, 'completed')).usage.budgetCents, 2 * runner.missionBudget)
+})
+
+test('atención recuerda a las 24 h y 3 días, pausa a los 14 días y no rechaza la solicitud', async () => {
+  let now = 1
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, {
+    enqueue: async task => { tasks.push(task) }, create: async () => {}, delete: async () => true,
+  }, () => now)
+  const uid = 'user-a', m = await runner.create(uid, 'approval', input)
+  const launch = tasks[0]
+  await runner.start(launch)
+  await assert.rejects(runner.runnerSnapshot({ ...launch, seq: 2 }, m.jobToken!), /no está activa/)
+  await assert.rejects(runner.runnerSnapshot(launch, '0'.repeat(64)), /no autorizada/)
+  const item = { missionId: m.id, id: 'send', kind: 'approval' as const, title: '¿Envío este correo?', state: 'open' as const,
+    createdAt: now, options: [{ id: 'approve', label: 'Aprobar', style: 'primary' as const }] }
+  await runner.checkpoint(launch, m.jobToken!, { checkpointId: 'turno-1', events: [{ type: 'attention.requested', item }] })
+  for (const days of [1, 3, 14]) {
+    now = 1 + days * 86_400_000
+    await runner.sweep()
+    await runner.sweep()
+  }
+  assert.equal((await runner.read(uid, m.id))?.state, 'paused')
+  assert.equal((await runner.attention(uid))[0].state, 'open')
+  const events = await runner.store.events(uid, m.id)
+  assert.deepEqual(events.flatMap(event => event.type === 'attention.reminded' ? [event.afterDays] : []), [1, 3])
+  assert.ok(events.some(event => event.type === 'mission.paused' && event.reason === 'no_response'))
+})
+
+test('el presupuesto diario suma misiones del mismo usuario sin cobrar dos veces un turno', async () => {
+  const settings = loadConfig({ ...config.env, NEXO_RUNNER_DAILY_BUDGET_CENTS: '100' })
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(settings, { enqueue: async task => { tasks.push(task) },
+    create: async () => {}, delete: async () => true })
+  const first = await runner.create('user-a', 'first', input)
+  const second = await runner.create('user-a', 'second', input)
+  for (const task of tasks) await runner.start(task)
+  const half = { inputTokens: 0, outputTokens: 20_000, cachedTokens: 0 }
+  const result = await runner.recordTurn(tasks[0], first.jobToken!, 'turn-1', half)
+  assert.equal(result.continue, true)
+  assert.deepEqual(await runner.recordTurn(tasks[0], first.jobToken!, 'turn-1', half), result)
+  assert.equal((await runner.recordTurn(tasks[1], second.jobToken!, 'turn-2', half)).continue, false)
+  assert.equal((await runner.attention('user-a'))[0].title, 'Ampliar presupuesto')
+  await runner.checkpoint(tasks[1], second.jobToken!, { checkpointId: 'guardar', sessionRef: 'sesion-en-espera' })
+  assert.equal((await runner.read('user-a', second.id))?.sessionRef, 'sesion-en-espera')
+  const other = await runner.create('user-b', 'third', input)
+  await runner.start(tasks[2])
+  assert.equal((await runner.recordTurn(tasks[2], other.jobToken!, 'turn-3', half)).continue, true)
+})
+
+test('pausa y cancelación retiran el Job y la reanudación invalida el token anterior', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const deleted: number[] = []
+  const runner = new RunnerService(config, {
+    enqueue: async task => { tasks.push(task) },
+    create: async () => {},
+    delete: async (_id, seq) => { deleted.push(seq); return true },
+  })
+  const mission = await runner.create('user-a', 'control', input)
+  await runner.start(tasks[0])
+  await runner.control('user-a', mission.id, 'pause')
+  assert.equal((await runner.read('user-a', mission.id))?.control, 'pause')
+  await runner.checkpoint(tasks[0], mission.jobToken!, { checkpointId: 'sigterm', sessionRef: 'guardada' })
+  await runner.control('user-a', mission.id, 'resume')
+  await runner.start(tasks[1])
+  assert.equal((await runner.read('user-a', mission.id))?.sessionRef, 'guardada')
+  await assert.rejects(runner.checkpoint(tasks[0], mission.jobToken!, { checkpointId: 'antiguo' }), /no autorizada/)
+  await runner.control('user-a', mission.id, 'cancel')
+  assert.equal((await runner.read('user-a', mission.id))?.state, 'cancelled')
+  assert.deepEqual(deleted, [1, 2])
 })

@@ -80,6 +80,10 @@ export type RunnerMission = MissionSummary & {
   usage: Usage
   sessionRef?: string
   plan?: PlanStep[]
+  control?: 'pause' | 'cancel'
+  controlId?: string
+  checkpoint?: { id: string; object: string }
+  pendingAttentionId?: string
 }
 
 export type RunnerLaunch = { userId: string; missionId: string; seq: number }
