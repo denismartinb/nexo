@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { buildProject } from './runner.mjs'
 
-const modules = fileURLToPath(new URL('../../prototype/node_modules', import.meta.url))
+const modules = fileURLToPath(new URL('../../apps/web/node_modules', import.meta.url))
 const files = {
   'src/App.jsx': "import './styles.css'; export default function App() { return <h1>Cafetería Bruma</h1> }",
   'src/styles.css': 'h1 { color: rebeccapurple }',

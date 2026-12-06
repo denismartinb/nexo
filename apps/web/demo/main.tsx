@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
 import { AnimatePresence, motion, MotionConfig, useIsPresent, useReducedMotion } from 'motion/react'
 import { forwardRef, useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, Mic, Plus, X } from 'lucide-react'
@@ -255,4 +256,4 @@ function AutomationPage({ items, update, record, feed, template, clearTemplate }
     <div className="section-title"><h2>Historial</h2></div><Timeline entries={feed} />
   </>
 }
-createRoot(document.getElementById('root')!).render(<MotionConfig reducedMotion="user"><App /></MotionConfig>)
+createRoot(document.getElementById('root')!).render(<BrowserRouter><MotionConfig reducedMotion="user"><App /></MotionConfig></BrowserRouter>)

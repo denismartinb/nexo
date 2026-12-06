@@ -1,0 +1,113 @@
+import type { Express } from 'express'
+import { setTimeout as delay } from 'node:timers/promises'
+import { z } from 'zod'
+import { Problem,summary } from '../mission.ts'
+import type { ApiContext } from '../services.ts'
+
+export function registerMissions(app: Express, context: ApiContext) {
+  const { config, store, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit } = context
+  app.get('/v1/missions', async (_req, res) => {
+    res.json((await store.list()).map(({ id, goal, state, createdAt, decisions, block }) => ({
+      id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0,
+      blocked: !!block,
+    })))
+  })
+
+  app.post('/v1/missions', async (req, res) => {
+    const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
+    const config = input.parse(req.body)
+    const defaultModel = (await modelCatalog.list()).default
+    const modelId = config.model ?? (config.execution?.provider === 'claude' ? 'claude' : defaultModel)
+    const selected = await modelCatalog.resolve(modelId)
+    if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {
+      throw new Problem(400, 'El modelo seleccionado no coincide con el proveedor de ejecución.')
+    }
+    if (config.browserUrl && selected.provider === 'claude') throw new Problem(400, 'El operador de navegador no admite Claude.')
+    if (config.browserUrl) {
+      await requireOwner(req, res)
+      if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')
+      const target = new URL(config.browserUrl)
+      if (target.username || target.password || target.search || target.port) throw new Problem(400, 'URL no válida para el navegador.')
+    }
+    if (selected.provider === 'claude') {
+      await requireOwner(req, res)
+      const status = await claude.status()
+      if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
+    }
+    const mission = await engine.create(key, {
+      ...config,
+      model: modelId,
+      execution: selected.provider === 'claude'
+        ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
+        : { provider: 'gemini' },
+    })
+    await schedule(mission)
+    res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
+  })
+
+  app.get('/v1/missions/:id', async (req, res) => {
+    const mission = await store.read(id.parse(req.params.id))
+    if (!mission) throw new Problem(404, 'Misión inexistente.')
+    res.set('Cache-Control', 'private, no-store').json(summary(mission))
+  })
+
+  app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
+
+  app.get('/v1/missions/:id/outputs/:sha256', async (req, res) => {
+    await requireOwner(req, res)
+    const text = await engine.readOutput(id.parse(req.params.id), id.parse(req.params.sha256))
+    res.set('Cache-Control', 'private, no-store').attachment('resultado.txt').type('text/plain; charset=utf-8').send(text)
+  })
+
+  app.post('/v1/missions/:id/retry', async (req, res) => {
+    await requireOwner(req, res)
+    const mission = await engine.retry(id.parse(req.params.id))
+    await schedule(mission)
+    res.json(summary(mission))
+  })
+
+  app.post('/v1/missions/:id/chat', async (req, res) => {
+    const key = id.parse(req.params.id)
+    if ((await store.read(key))?.execution?.provider === 'claude') await requireOwner(req, res)
+    const { text } = z.object({ text: z.string().trim().min(1).max(900) }).strict().parse(req.body)
+    res.json(summary(await engine.chat(key, text)))
+  })
+
+  app.post('/v1/decisions/:id/resolve', async (req, res) => {
+    const [missionId, step] = decisionId.parse(req.params.id).split('.')
+    const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
+    const mission = await engine.resolve(missionId, step, version, choice)
+    await schedule(mission)
+    res.json(summary(mission))
+  })
+
+  app.get('/v1/missions/:id/events', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    let mission = await store.read(missionId)
+    if (!mission) throw new Problem(404, 'Misión inexistente.')
+    let from = Math.min(mission.events.length, Math.max(0, Number(req.get('Last-Event-ID')) || 0))
+    res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
+    const stopAt = Date.now() + 35_000
+    let heartbeatAt: number | undefined
+    let initial = true
+    while (!res.destroyed) {
+      const changes = mission.events.filter(e => e.id > from)
+      if (changes.length) {
+        for (const e of changes) if (!emit(res, e.type, e, e.id)) return res.end()
+        from = changes.at(-1)!.id
+      }
+      if (initial || changes.length || heartbeatAt !== mission.activity?.heartbeatAt) {
+        initial = false
+        heartbeatAt = mission.activity?.heartbeatAt
+        if (!emit(res, 'snapshot', summary(mission))) return res.end()
+      } else res.write(': keepalive\n\n')
+      if (Date.now() >= stopAt) break
+      await delay(2500)
+      if (res.destroyed) break
+      const fresh = await store.read(missionId)
+      if (!fresh) break
+      mission = fresh
+    }
+    res.end()
+  })
+}

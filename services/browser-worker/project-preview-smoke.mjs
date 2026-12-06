@@ -36,7 +36,7 @@ function run(html, actions) {
 }
 const directory = await mkdtemp(join(tmpdir(), 'nexo-preview-smoke-'))
 try {
-  const build = await buildProject(files, directory, fileURLToPath(new URL('../../prototype/node_modules', import.meta.url)))
+  const build = await buildProject(files, directory, fileURLToPath(new URL('../../apps/web/node_modules', import.meta.url)))
   assert.equal(build.ok, true, build.logs)
   previewInput({ html: build.html, checks })
   const objects = new Map()

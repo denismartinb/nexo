@@ -1,8 +1,8 @@
 FROM node:24-bookworm-slim AS web
 WORKDIR /app
-COPY prototype/package.json prototype/package-lock.json ./
+COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
-COPY prototype/ ./
+COPY apps/web/ ./
 RUN npm run build
 
 FROM node:24-bookworm-slim
@@ -11,6 +11,7 @@ ENV NODE_ENV=production
 COPY --chown=node:node services/api/package.json services/api/package-lock.json ./
 RUN npm ci --omit=dev
 COPY --chown=node:node services/api/*.ts ./
+COPY --chown=node:node services/api/routes/ ./routes/
 COPY --from=web /app/dist/ ./web/
 USER node
 EXPOSE 8080
