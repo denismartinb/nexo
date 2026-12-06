@@ -55,8 +55,10 @@ test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', 
 
 test('la tarjeta del navegador usa la captura del stream y el lienzo la reutiliza', async ({ page, request }) => {
   const mission = await createMission(request, 'Revisar la página F4')
+  await waitForState(request, mission.id, 'completed')
+  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
   const url = 'https://example.org/resultado'
-  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...mission, state: 'waiting', browserUrl: url } }))
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...detail, browserUrl: url } }))
   const jpeg = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII='
   const frame = { revision: 2, phase: 'finished', title: 'Página de prueba', url, jpeg, effect: 'Resultado observado', fields: [], forms: [] }
   let streams = 0
