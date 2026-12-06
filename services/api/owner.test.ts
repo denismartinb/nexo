@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { test } from 'node:test'
+import { createApp } from './app.ts'
 import { ClaudeWorker } from './claude.ts'
+import { loadConfig } from './config.ts'
 import { authConfiguration, localOwnerEnabled, Owner } from './owner.ts'
+import { createServices } from './services.ts'
 const ownerEmail = 'owner@example.org'
 
 test('NEXO_LOCAL_OWNER solo habilita el titular en modo memoria fuera de producción', () => {
@@ -24,6 +28,54 @@ test('Claude requiere la aserción firmada de IAP y el titular exacto', async ()
   await assert.rejects(owner.require('forged'), { status: 403 })
   await assert.rejects(owner.require(), { status: 403 })
   await assert.rejects(new Owner().require('owner'), { status: 403 })
+})
+
+test('IAP borra solo los datos Nexo del UID verificado, con confirmación y origen propio', async () => {
+  const otherEmail = 'other@example.org'
+  const config = loadConfig({
+    NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENTRYPOINT: 'web', NEXO_AUTH_MODE: 'iap',
+    NEXO_OWNER_IAP_AUDIENCE: 'test', NEXO_ALLOWED_EMAILS: [ownerEmail, otherEmail].join(','),
+  })
+  const context = createServices(config)
+  const ownerUid = 'iap.owner:123'
+  const otherUid = 'iap.other:456'
+  context.owner = new Owner('test', async token => token === 'owner' ? { email: ownerEmail, sub: ownerUid }
+    : token === 'other' ? { email: otherEmail, sub: otherUid } : undefined, [ownerEmail, otherEmail])
+  const server = createApp(config, undefined, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const confirmed = { confirm: 'BORRAR' }
+  const request = (path: string, token?: string, body?: unknown, origin: string | null = base, method = 'POST') => fetch(base + '/v1/me/' + path, {
+    headers: {
+      'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}),
+      ...(token ? { 'X-Goog-IAP-JWT-Assertion': token } : {}),
+    },
+    ...(body ? { method, body: JSON.stringify(body) } : {}),
+  })
+  const preferences = async (token: string) => (await request('preferences', token)).json()
+  try {
+    assert.equal((await request('preferences', 'owner', { memory: 'propia' }, base, 'PATCH')).status, 200)
+    assert.equal((await request('preferences', 'other', { memory: 'ajena' }, base, 'PATCH')).status, 200)
+    assert.equal((await request('delete', undefined, confirmed)).status, 403)
+    assert.equal((await request('delete', 'forged', confirmed)).status, 403)
+    assert.equal((await request('delete', 'owner', {})).status, 400)
+    assert.equal((await request('delete', 'owner', confirmed, null)).status, 403)
+    assert.equal((await request('delete', 'owner', confirmed, 'https://other.example.org')).status, 403)
+    assert.equal((await request('delete', 'owner', { ...confirmed, uid: otherUid })).status, 400)
+    assert.equal((await request('delete?uid=' + encodeURIComponent(otherUid), 'owner', confirmed)).status, 400)
+    assert.deepEqual(await preferences('owner'), { memory: 'propia' })
+    assert.deepEqual(await preferences('other'), { memory: 'ajena' })
+
+    const removed = await request('delete', 'owner', confirmed)
+    assert.equal(removed.status, 200)
+    assert.deepEqual(await removed.json(), { deleted: true })
+    assert.equal(await context.accounts.isDeleted(ownerUid), false)
+    assert.deepEqual(await preferences('owner'), { memory: '' })
+    assert.deepEqual(await preferences('other'), { memory: 'ajena' })
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
 })
 
 test('el payload inválido se rechaza antes de contactar al worker y no se devuelve', async () => {

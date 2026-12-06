@@ -45,9 +45,12 @@ export class Audit {
       : [...(this.memory.get(uid) ?? [])]
   }
 
-  async eraseUser(uid: string) {
+  async eraseUser(uid: string, markDeleted = true) {
     if (this.db) await this.db.recursiveDelete(this.db.collection(auditCollection(uid)))
-    else { this.erased.add(uid); this.memory.delete(uid) }
+    else {
+      if (markDeleted) this.erased.add(uid)
+      this.memory.delete(uid)
+    }
   }
 
   async read(limit: number, before?: Cursor) {
