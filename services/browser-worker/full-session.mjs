@@ -216,7 +216,9 @@ export class FullSession {
         levels.set(node.nodeId, depth + Number(!node.ignored))
         if (node.ignored || node.role?.value === 'InlineTextBox') continue
         const ref = node.backendDOMNodeId
-        const line = ' '.repeat(Math.min(depth, 10)) + node.role?.value + ' ' + text(node.name?.value, 180) + (ref ? ' [ref=' + ref + ']' : '')
+        const filled = ['textbox', 'searchbox'].includes(node.role?.value) && node.value?.value
+        const line = ' '.repeat(Math.min(depth, 10)) + node.role?.value + ' ' + text(node.name?.value, 180) +
+          (ref ? ' [ref=' + ref + ']' : '') + (filled ? ' [campo relleno; valor oculto]' : '')
         size += line.length
         if (size > 9500) break
         if (ref) this.refs.add(ref)

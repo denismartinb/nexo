@@ -63,6 +63,21 @@ test('Chromium ejecuta JS y exige autorización por interacción y por solicitud
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
+test('la observación indica que el campo está relleno sin exponer su valor', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-filled-')
+  const session = new FullSession({ id: 'form', user: 'a', work, sandbox: false,
+    fetcher: async () => html('<label>Nombre <input name="name"></label>') })
+  try {
+    await session.open(site)
+    const before = await session.observe()
+    assert.doesNotMatch(before.tree, /campo relleno/)
+    await action(session, 'agent', 'type', { ref: ref(before.tree, 'Nombre'), text: 'Alba Ejemplo' })
+    const after = await session.observe()
+    assert.match(after.tree, /Nombre \[ref=\d+\] \[campo relleno; valor oculto\]/)
+    assert.doesNotMatch(after.tree, /Alba Ejemplo/)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
 test('el perfil conserva el login entre misiones y el agente no observa el control manual', async () => {
   const profiles = new Map()
   const work = await mkdtemp('/tmp/nexo-test-profile-')
