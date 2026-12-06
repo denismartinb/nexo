@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { post, request, sessionUserKey } from '../client'
 import type { DesignRevision, Mission } from '../mission-types'
 import { Poster } from './Poster'
@@ -7,6 +7,7 @@ import { exportPoster, type Layer } from './poster-render'
 import s from './Design.module.css'
 
 const layers = { background: 'Fondo', title: 'Título', subtitle: 'Subtítulo', action: 'Llamada a la acción' }
+const swatches = ['Carbón', 'Azul', 'Ámbar', 'Verde']
 
 export function DesignEditor({ mission }: { mission: Mission }) {
   const client = useQueryClient()
@@ -15,7 +16,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
   const key = [...scope, path]
   const versions = useQuery({ queryKey: [...key, mission.designVersion?.version], queryFn: ({ signal }) => request<{ revisions: DesignRevision[] }>(path, { signal }),
     enabled: !!mission.design && mission.state === 'completed' })
-  const [selected, select] = useState<Layer>('background')
+  const [selected, select] = useState<Layer>('title')
   const [older, setOlder] = useState<number>()
   const [zoom, setZoom] = useState(100)
   const [busy, setBusy] = useState(false)
@@ -23,6 +24,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
   const [draft, setDraft] = useState<DesignRevision>()
   const latest = versions.data?.revisions.at(-1) ?? mission.designVersion
   const shown = draft ?? versions.data?.revisions.find(item => item.version === older) ?? latest
+  const colors = getComputedStyle(document.documentElement)
 
   async function save(patch: Partial<Pick<DesignRevision, 'background' | 'titleSize'>>) {
     if (busy) return
@@ -60,10 +62,18 @@ export function DesignEditor({ mission }: { mission: Mission }) {
       <nav className={s.layers} aria-label="Capas">{Object.entries(layers).map(([layer, title]) =>
         <button type="button" key={layer} aria-pressed={selected === layer} onClick={() => select(layer as Layer)}>{title}</button>)}</nav>
       <div className={s.stage}>
-        <div className={s.zoomed} style={{ width: zoom * 2.5 }}><Poster design={shown} selected={selected} choose={select} /></div>
+        <div className={s.zoomed} style={{ '--poster-zoom': zoom / 100 } as CSSProperties}><Poster design={shown} selected={selected} choose={select} /></div>
         <p>Nexo · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
       </div>
       <aside className={s.properties} aria-label="Propiedades">
+        <div className={s.swatches} role="group" aria-label="Colores de fondo">
+          {swatches.map((name, index) => {
+            const background = colors.getPropertyValue(`--nx-swatch-${index + 1}`).trim().toLowerCase()
+            return <button key={name} className={s.swatch} type="button" aria-label={name}
+              style={{ backgroundColor: background }} aria-pressed={shown.background.toLowerCase() === background}
+              disabled={busy || !!older} onClick={() => void save({ background })} />
+          })}
+        </div>
         <fieldset disabled={busy || !!older}>
           <legend>Propiedades</legend>
           <label>Color de fondo <input type="color" value={shown.background} onChange={event => {

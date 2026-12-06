@@ -18,6 +18,12 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   const title = editor.getByRole('navigation', { name: 'Capas' }).getByRole('button', { name: 'Título', exact: true })
   await title.click()
   await expect(title).toHaveAttribute('aria-pressed', 'true')
+  if (test.info().project.name === 'mobile') {
+    const swatch = editor.getByRole('button', { name: 'Carbón' })
+    await expect(swatch).toBeVisible()
+    const poster = editor.getByRole('img')
+    await expect(poster).toHaveCSS('width', '230px')
+  }
   await editor.getByRole('button', { name: 'Aumentar tamaño del título' }).click()
   await expect(versions).toHaveValue('2')
   await editor.getByLabel('Color de fondo').fill('#223344')
@@ -71,6 +77,7 @@ test('geometría Brisa del héroe y compositor, con movimiento reducido', async 
   await geometry(composer, mobile ? [18, 330, 354, 58] : [340, 500, 760, 68], '999px')
   await expect(composer.locator('button[type=submit]')).toHaveCSS('height', mobile ? '44px' : '48px')
   if (mobile) await geometry(page.locator('[class*="_bottomNav_"]'), [79, 766, 232, 56], '999px')
+  await expect(page.getByRole('navigation', { name: 'Navegación principal' }).filter({ visible: true })).not.toContainText('Atención')
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 

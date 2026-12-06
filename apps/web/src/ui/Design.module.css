@@ -6,13 +6,24 @@
 .layers button[aria-pressed=true] { background: var(--nx-ink); color: var(--nx-ink-inverse); }
 .stage { display: grid; align-content: center; justify-items: center; gap: var(--br-12); padding: var(--br-12); background: var(--nx-inset) var(--nx-canvas-grid-desktop); background-size: var(--br-16) var(--br-16); border-radius: var(--br-12); }
 .stage p { margin: 0; padding: var(--br-8); background: var(--nx-surface); border-radius: var(--br-10); }
-.zoomed { max-width: 100%; }
+.zoomed { width:calc(var(--br-250) * var(--poster-zoom,1)); max-width:100%; }
 .poster { display: block; width: 100%; max-width: var(--br-350); height: auto; margin-inline: auto; border-radius: var(--br-6); }
 .properties fieldset { display: grid; min-width: 0; gap: var(--br-8); border: 0; padding: 0; margin: 0; }
 .properties label { display: grid; gap: var(--br-4); }
 .properties input { min-height: var(--br-44); min-width: var(--br-44); }
+.swatches { display:none; }
 @media (max-width: 767px) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
-  .stage { order: -1; background-image: var(--nx-canvas-grid-mobile); }
-  .layers { flex-direction: row; flex-wrap: wrap; }
+  .editor { min-height:100%; grid-template-rows:auto minmax(0,1fr); gap:var(--br-8); }
+  .layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(var(--br-350),1fr) auto auto; gap:var(--br-8); }
+  .stage { order:-1; background:var(--nx-sheet) var(--nx-canvas-grid-mobile); background-size:var(--br-14) var(--br-14); padding:var(--br-8); }
+  .stage p { display:none; }
+  .zoomed { width:calc(var(--br-poster-mobile-width) * var(--poster-zoom,1)); }
+  .layers { flex-direction:row; overflow-x:auto; scrollbar-width:none; padding:var(--br-4); }
+  .layers button { flex:none; padding:0 var(--br-12); border-radius:var(--nx-radius-pill); }
+  .properties { flex-direction:row; flex-wrap:wrap; align-items:center; }
+  .properties fieldset { display:flex; flex-wrap:wrap; align-items:center; }
+  .properties fieldset>.toolbar>span,.properties legend { position:absolute; width:var(--br-1); height:var(--br-1); clip-path:inset(50%); overflow:hidden; }
+  .swatches { display:flex; align-items:center; gap:var(--br-10); }
+  .swatch { width:var(--br-32); height:var(--br-32); border:0; border-radius:var(--br-circle); }
+  .swatch[aria-pressed=true] { outline:var(--br-2) solid var(--nx-ink); outline-offset:var(--br-3); }
 }

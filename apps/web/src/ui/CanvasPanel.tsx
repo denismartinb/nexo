@@ -61,7 +61,7 @@ export function CanvasPanel({ title, anchor, close, children }: {
     <div ref={panel} role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined} aria-labelledby="canvas-title"
       className={`${s.panel} ${modal ? s.modal : ''} ${closing ? s.closing : ''}`}
       style={modal || !rect ? undefined : { top: rect.top, left: rect.left, width: rect.width, height: rect.height }}>
-      <header role="presentation"><h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2><button onClick={beginClose} aria-label="Cerrar lienzo"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
+      <header role="presentation">{modal && <span className={s.handle} aria-hidden="true" />}<h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2><button onClick={beginClose} aria-label="Cerrar lienzo"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
       <div className={s.body}>{children}</div>
     </div></div>, document.body)
 }

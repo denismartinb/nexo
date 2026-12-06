@@ -28,22 +28,29 @@ export function drawPoster(canvas: HTMLCanvasElement, design: DesignRevision, se
   ctx.fillRect(0, 0, width, height)
   ctx.strokeStyle = ink
   ctx.globalAlpha = .55
-  ctx.beginPath(); ctx.arc(184, 66, 40, 0, Math.PI * 2); ctx.stroke()
+  ctx.beginPath(); ctx.arc(189, 61, 39, 0, Math.PI * 2); ctx.stroke()
   ctx.globalAlpha = 1
   ctx.fillStyle = ink
   ctx.textBaseline = 'top'
-  function text(value: string, size: number, weight: number, top: number, maxHeight: number): void {
-    ctx!.font = weight + ' ' + size + 'px system-ui'
+  function text(value: string, size: number, weight: number, bottom: number, maxHeight: number, font: string): void {
+    ctx!.font = weight + ' ' + size + 'px ' + font
     const lines = linesOf(ctx!, value, 206)
-    if (lines.length * size > maxHeight) return text(value, size - 1, weight, top, maxHeight)
-    for (const [index, line] of lines.entries()) ctx!.fillText(line, 22, top + index * size)
+    if (lines.length * size > maxHeight) return text(value, size - 1, weight, bottom, maxHeight, font)
+    for (const [index, line] of lines.entries()) ctx!.fillText(line, 22, bottom - (lines.length - index) * size)
   }
-  text(design.title, design.titleSize, 750, 116, 115)
-  text(design.subtitle, 15, 500, 240, 30)
-  text(design.action, 13, 700, 294, 16)
+  text(design.title, design.titleSize, 600, 251, 37, '"Inter Tight", sans-serif')
+  text(design.subtitle, 12, 400, 279, 22, 'Inter, sans-serif')
+  if (design.action) {
+    ctx.font = '600 11px Inter, sans-serif'
+    ctx.globalAlpha = .92
+    ctx.beginPath(); ctx.roundRect(22, 290, Math.min(206, ctx.measureText(design.action).width + 26), 28, 14); ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.fillStyle = design.background
+    ctx.fillText(design.action, 35, 298, 180)
+  }
   if (selected) {
-    const box = { background: [2, 2, 246, 336], title: [17, 112, 216, 122],
-      subtitle: [17, 236, 216, 41], action: [17, 286, 216, 33] }[selected]
+    const box = { background: [2, 2, 246, 336], title: [17, 218, 216, 40],
+      subtitle: [17, 259, 216, 24], action: [17, 286, 216, 36] }[selected]
     ctx.strokeStyle = tokens.getPropertyValue('--nx-select').trim(); ctx.lineWidth = 2
     ctx.strokeRect(box[0], box[1], box[2], box[3])
   }

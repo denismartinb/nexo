@@ -10,6 +10,6 @@ export function Poster({ design, selected, choose }: { design: DesignRevision; s
     onClick={choose ? event => {
       const box = event.currentTarget.getBoundingClientRect()
       const y = (event.clientY - box.top) / box.height
-      choose(y > .83 ? 'action' : y > .68 ? 'subtitle' : y > .32 ? 'title' : 'background')
+      choose(y > .84 ? 'action' : y > .76 ? 'subtitle' : y > .64 ? 'title' : 'background')
     } : undefined} />
 }
