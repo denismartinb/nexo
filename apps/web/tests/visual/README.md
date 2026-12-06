@@ -13,4 +13,4 @@ Las cajas principales de escritorio y móvil coinciden con §§3–4 dentro de �
 
 Solo para pixelmatch, si en el héroe de Inicio ningún canal RGB cambia en más de 8 niveles, ese píxel se trata como antialiasing. La zona que ocupa el compositor queda fuera de esa regla. `heroAntialiasPixels` cuenta esos píxeles; ni los PNG guardados ni el RGB estricto se alteran.
 
-En el editor, `contentRegions` identifica las regiones de contenido no equivalente. `pixelmatchWithoutContent` es un diagnóstico secundario: copia los píxeles de referencia solo dentro de esas regiones y divide por el área restante. No modifica los PNG ni el cumplimiento del 0,5 %, que se comprueba en la vista completa.
+El cartel fixture usa el subtítulo de cada artboard, con una segunda línea en escritorio. El editor se compara completo, sin excluir regiones de contenido.

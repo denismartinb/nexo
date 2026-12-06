@@ -7,7 +7,7 @@ const poster = { version: 1, at: +clock, background: '#141a24', titleSize: 30,
 const nodes = ['Composición', 'Texto', 'Imágenes'].map((title, index) => ({
   id: 'draft-' + index, title, tool: 'draft', instruction: title, risks: [], dependsOn: [],
 }))
-const mission = { id, goal, state: 'completed', createdAt: +clock, design: true, designVersion: poster,
+const mission = { id, goal, state: 'completed', createdAt: +clock, design: true,
   plan: [{ version: 1, nodes }],
   steps: Object.fromEntries(nodes.map(node => [node.id, { state: 'done' }])), decisions: [], events: [],
   chat: [{ role: 'assistant', text: 'Preparo el cartel en el lienzo. Podrás tocar cada capa como en Figma.' }] }
@@ -30,6 +30,8 @@ const rules = [
 ]
 
 export async function installFixture(page) {
+  const designVersion = (page.viewportSize()?.width ?? 1440) <= 767 ? poster :
+    { ...poster, subtitle: 'Estudio Norte\nSábado · 19:00 · Calle Mayor' }
   await page.clock.setFixedTime(clock)
   await page.addInitScript(() => localStorage.setItem('nexo.brisa.local.first-use', 'done'))
   const api = {
@@ -42,8 +44,8 @@ export async function installFixture(page) {
     automations: rules,
     agenda: { next: rules, recent: [], pendingEmail: [] },
     browser: { available: true },
-    ['missions/' + id]: mission,
-    ['missions/' + id + '/design']: { revisions: [poster] },
+    ['missions/' + id]: { ...mission, designVersion },
+    ['missions/' + id + '/design']: { revisions: [designVersion] },
   }
   await page.route('**/v1/**', route => {
     const path = new URL(route.request().url()).pathname.slice(4)

@@ -1,16 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type CSSProperties } from 'react'
+import { useContext, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
 import { post, request, sessionUserKey } from '../client'
 import type { DesignRevision, Mission } from '../mission-types'
-import { Poster } from './Poster'
-import { exportPoster, type Layer } from './poster-render'
+import { CanvasToolbar } from './CanvasPanel'
+import { exportPoster, posterInk, type Layer } from './poster-render'
 import s from './Design.module.css'
 
-const layers = { background: 'Fondo', title: 'Título', subtitle: 'Subtítulo', action: 'Llamada a la acción' }
+const layers = { background: 'Fondo', title: 'Título', subtitle: 'Fecha y lugar', shape: 'Forma', action: 'Botón' }
 const swatches = ['Carbón', 'Azul', 'Ámbar', 'Verde']
+const tools = [
+  { layer: 'background', name: 'Seleccionar fondo', path: 'M5 3l14 8-6 2-2 6z' },
+  { layer: 'title', name: 'Seleccionar texto', path: 'M5 6h14M12 6v13M8 19h8' },
+  { layer: 'shape', name: 'Seleccionar forma', path: 'M19 12a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z' },
+] as const
 
 export function DesignEditor({ mission }: { mission: Mission }) {
   const client = useQueryClient()
+  const toolbar = useContext(CanvasToolbar)
   const scope = ['brisa', sessionUserKey()]
   const path = 'missions/' + mission.id + '/design'
   const key = [...scope, path]
@@ -25,6 +32,9 @@ export function DesignEditor({ mission }: { mission: Mission }) {
   const latest = versions.data?.revisions.at(-1) ?? mission.designVersion
   const shown = draft ?? versions.data?.revisions.find(item => item.version === older) ?? latest
   const colors = getComputedStyle(document.documentElement)
+  const zoomControls = <><button type="button" aria-label="Alejar" onClick={() => setZoom(value => Math.max(25, value - 10))} disabled={zoom <= 25}>−</button>
+    <output aria-label="Zoom">{zoom} %</output>
+    <button type="button" aria-label="Acercar" onClick={() => setZoom(value => Math.min(200, value + 10))} disabled={zoom >= 200}>+</button></>
 
   async function save(patch: Partial<Pick<DesignRevision, 'background' | 'titleSize'>>) {
     if (busy) return
@@ -44,6 +54,13 @@ export function DesignEditor({ mission }: { mission: Mission }) {
 
   if (!mission.design || mission.state !== 'completed') return <p>El diseño todavía no está disponible.</p>
   return <section className={s.editor} aria-label="Editor de diseño">
+    {shown && toolbar && createPortal(<>
+      <div className={s.tools} role="group" aria-label="Herramientas">{tools.map(tool =>
+        <button key={tool.layer} type="button" aria-label={tool.name} aria-pressed={selected === tool.layer} onClick={() => select(tool.layer)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={tool.path} /></svg>
+        </button>)}</div>
+      <div className={s.headerZoom} role="group" aria-label="Controles de zoom">{zoomControls}</div>
+    </>, toolbar)}
     {(error || versions.error) && <p role="alert">{error || versions.error?.message}</p>}
     {!shown ? <button className="button primary" onClick={() => void save({})} disabled={busy || versions.isPending}>
       {busy ? 'Preparando el cartel…' : 'Preparar el cartel'}
@@ -51,7 +68,14 @@ export function DesignEditor({ mission }: { mission: Mission }) {
       <nav className={s.layers} aria-label="Capas">{Object.entries(layers).map(([layer, title]) =>
         <button type="button" key={layer} aria-pressed={selected === layer} onClick={() => select(layer as Layer)}>{title}</button>)}</nav>
       <div className={s.stage}>
-        <div className={s.zoomed} style={{ '--poster-zoom': zoom / 62 } as CSSProperties}><Poster design={shown} selected={selected} choose={select} /></div>
+        <div className={s.zoomed} role="group" aria-label="Vista del cartel" data-selected={selected}
+          style={{ '--poster-zoom': zoom / 62, '--poster-title-size': shown.titleSize + 'px',
+            backgroundColor: shown.background, color: `var(${posterInk(shown.background)})` } as CSSProperties}
+          onClick={event => { if (event.target === event.currentTarget) select('background') }}>
+          <button type="button" className={s.posterShape} data-layer="shape" aria-label="Forma del cartel" aria-pressed={selected === 'shape'} onClick={() => select('shape')} />
+          {(['title', 'subtitle', 'action'] as const).map(layer => shown[layer] && <button type="button" key={layer} data-layer={layer}
+            aria-pressed={selected === layer} onClick={() => select(layer)}>{shown[layer]}</button>)}
+        </div>
         <p><strong>Nexo</strong> · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
       </div>
       <aside className={s.properties} aria-label="Propiedades">
@@ -80,9 +104,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
           <summary aria-label="Más opciones del cartel"><span className={s.export}>Exportar y opciones</span><span className={s.zoom}>{zoom} %</span></summary>
           <div className={s.options}>
             <div className={s.toolbar}>
-              <button type="button" aria-label="Alejar" onClick={() => setZoom(Math.max(32, zoom - 10))} disabled={zoom <= 32}>−</button>
-              <output aria-label="Zoom">{zoom} %</output>
-              <button type="button" aria-label="Acercar" onClick={() => setZoom(Math.min(82, zoom + 10))} disabled={zoom >= 82}>+</button>
+              {!toolbar && <div className={s.detailZoom}>{zoomControls}</div>}
               {latest && <label>Versión <select value={older ?? latest.version} disabled={busy} onChange={event => {
                 const version = Number(event.target.value)
                 setOlder(version === latest.version ? undefined : version)

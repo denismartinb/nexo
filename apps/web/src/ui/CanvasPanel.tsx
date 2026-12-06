@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { copy } from '../copy/es'
 import s from './CanvasPanel.module.css'
+
+export const CanvasToolbar = createContext<HTMLDivElement | null>(null)
 
 export function CanvasPanel({ title, anchor, close, children, design }: {
   title: string; anchor: RefObject<HTMLDivElement | null>; close: () => void; children: ReactNode; design?: boolean;
@@ -11,6 +13,7 @@ export function CanvasPanel({ title, anchor, close, children, design }: {
   const previous = useRef(document.activeElement as HTMLElement | null)
   const closeRef = useRef(close); closeRef.current = close
   const [rect, setRect] = useState<DOMRect>()
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const [modal, setModal] = useState(() => matchMedia('(max-width:1099px)').matches)
   const [closing, setClosing] = useState(false)
   const closeTimer = useRef<number | undefined>(undefined)
@@ -61,7 +64,7 @@ export function CanvasPanel({ title, anchor, close, children, design }: {
     <div ref={panel} role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined} aria-labelledby="canvas-title"
       className={`${s.panel} ${modal ? s.modal : ''} ${design ? s.design : ''} ${closing ? s.closing : ''}`}
       style={modal || !rect ? undefined : { top: rect.top, left: rect.left, width: rect.width, height: rect.height }}>
-      <header role="presentation">{modal && <span className={s.handle} aria-hidden="true" />}<h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2><button onClick={beginClose} aria-label="Cerrar lienzo"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
-      <div className={s.body}>{children}</div>
+      <header role="presentation">{modal && <span className={s.handle} aria-hidden="true" />}<h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2>{design && !modal && <div className={s.toolbar} ref={setToolbar} />}<button onClick={beginClose} aria-label="Cerrar lienzo"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
+      <div className={s.body}><CanvasToolbar.Provider value={toolbar}>{children}</CanvasToolbar.Provider></div>
     </div></div>, document.body)
 }
