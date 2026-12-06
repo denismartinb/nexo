@@ -23,6 +23,15 @@ test('lee y escribe texto y binarios bajo el workspace', async t => {
   assert.deepEqual(await workspace.readFile('src/index.txt'), bytes)
 })
 
+test('materializa los adjuntos en inputs e impide salirse del workspace', async t => {
+  const { root } = await fixture(t)
+  const workspace = new LocalRunnerWorkspace({ root })
+  const bytes = Buffer.from([0, 255, 10])
+  await workspace.installInputs([{ name: 'muestra.pdf', data: bytes.toString('base64') }])
+  assert.deepEqual(await readFile(join(root, 'inputs', 'muestra.pdf')), bytes)
+  await assert.rejects(workspace.installInputs([{ name: '../fuera.pdf', data: '' }]), /Nombre de adjunto/)
+})
+
 test('ejecuta en un subdirectorio con el entorno indicado y conserva el código y la salida', async t => {
   const { root } = await fixture(t)
   const workspace = new LocalRunnerWorkspace({ root })

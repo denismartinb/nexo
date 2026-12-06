@@ -1,6 +1,6 @@
 export function allowedEntrypoint(mode: string | undefined, path: string, method = 'POST') {
   if (!mode || mode === 'migration') return true
-  const callback = /^\/(?:internal\/(?:tick|mission|automation\/(?:task|tick|pubsub)|routines\/(?:fire|sweep|connector-event)|runner\/(?:start|heartbeat-sweep|state|signals|checkpoint|budget|turn|effect|object|delivery))|hooks\/(?:v1\/)?[^/]+)\/?$/i.test(path)
+  const callback = /^\/(?:internal\/(?:tick|mission|automation\/(?:task|tick|pubsub)|routines\/(?:fire|sweep|connector-event)|runner\/(?:start|heartbeat-sweep|state|inputs|signals|checkpoint|budget|turn|effect|object|delivery))|hooks\/(?:v1\/)?[^/]+)\/?$/i.test(path)
   if (mode === 'callbacks') return callback && method === 'POST'
   if (mode === 'web') return !/^\/(internal|hooks)(?:\/|$)/i.test(path)
   return false

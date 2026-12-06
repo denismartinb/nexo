@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { Artifact, AttentionItem, MissionEvent, MissionMessage, MissionQuality, MissionSummary, RunnerLaunch } from '@nexo/contracts'
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
+import type { MissionInputs } from './mission-inputs.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
@@ -12,7 +13,7 @@ const stale = 180_000
 const active = (mission: F1Mission) => mission.state === 'queued' || mission.state === 'running'
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
-type MissionInput = { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string }
+type MissionInput = { goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs }
 type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
@@ -111,6 +112,9 @@ export class RunnerService {
 
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
     f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail'> = {}) {
+    const { files, ...request } = input
+    const refs = files?.map(file => createHash('sha256').update(JSON.stringify([file.name, file.data])).digest('hex')) ?? []
+    const attachments = files ? refs : request.attachments
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
@@ -118,17 +122,18 @@ export class RunnerService {
       if (current) {
         if (current.goal !== input.goal || (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
           current.origin !== origin || current.routineContext !== f2.routineContext || current.routineNotice !== f2.routineNotice ||
-          JSON.stringify(current.attachments) !== JSON.stringify(input.attachments)) throw new Problem(409, 'Esa clave ya corresponde a otra solicitud.')
+          JSON.stringify(current.attachments) !== JSON.stringify(attachments)) throw new Problem(409, 'Esa clave ya corresponde a otra solicitud.')
         return current
       }
       const at = this.now()
       const mission: F1Mission = {
-        ...input, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
+        ...request, attachments, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
         model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
       }
+      files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], file))
       if (f2.routineNotice !== undefined) {
         mission.state = 'completed'
         delete mission.jobToken
@@ -339,6 +344,12 @@ export class RunnerService {
     const mission = runnerPublicMission(m)
     const context = await this.f2.context?.(m)
     return { mission, context, messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
+  }
+
+  async runnerInputs(launch: RunnerLaunch, token: string) {
+    const m = await this.read(launch.userId, launch.missionId)
+    this.authorize(m, launch.seq, token)
+    return this.store.list<MissionInputs[number]>(this.store.mission(launch.userId, launch.missionId) + '/inputs')
   }
 
   async effect(launch: RunnerLaunch, token: string, id: string, result?: { text: string; error?: boolean }) {

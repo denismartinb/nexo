@@ -95,6 +95,13 @@ export class LocalRunnerWorkspace implements RunnerWorkspace {
 
   async readFile(path: string) { return readFile(await this.resolve(path, 'file')) }
 
+  async installInputs(files: { name: string; data: string }[]) {
+    for (const file of files) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,110}$/.test(file.name)) throw new Error('Nombre de adjunto no válido.')
+      await this.writeFile('inputs/' + file.name, Buffer.from(file.data, 'base64'))
+    }
+  }
+
   async listFiles(path: string) {
     const entries = await readdir(await this.resolve(path, 'directory'), { withFileTypes: true })
     return entries.filter(entry => entry.isFile() || entry.isDirectory()).slice(0, 500)

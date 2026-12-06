@@ -115,6 +115,35 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   assert.deepEqual(await (await effect({ id: 'save', result: { text: 'Guardado' } }, resumed, 2)).json(), { state: 'done', result: { text: 'Guardado' } })
 })
 
+test('adjuntos del compositor: el API solo los entrega al lanzamiento autorizado', async t => {
+  const settings = loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local' })
+  const context = createServices(settings)
+  const runner = context.runner!
+  const server = createApp(settings, undefined, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const attachments = [{ name: 'muestra.csv', data: Buffer.from('importe\n89\n').toString('base64') }]
+  const create = (files: typeof attachments) => fetch(base + '/v1/missions', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'Idempotency-Key': 'same-attachment-key' },
+    body: JSON.stringify({ goal: 'Lee el archivo', project: 'web', attachments: files }),
+  })
+  const created = await create(attachments)
+  assert.equal(created.status, 202)
+  const { id } = await created.json()
+  const m = (await runner.read('local-owner', id))!
+  assert.match(m.attachments[0], /^[a-f0-9]{64}$/)
+  assert.equal((await create([{ ...attachments[0], data: 'AAAA' }])).status, 409)
+  const get = (userId: string, seq = 1) => fetch(base + '/internal/runner/inputs', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'X-Nexo-Runner-Token': m.jobToken! },
+    body: JSON.stringify({ userId, missionId: id, seq }),
+  })
+  assert.deepEqual(await (await get('local-owner')).json(), attachments)
+  assert.equal((await get('different-owner')).status, 403)
+  assert.equal((await get('local-owner', 2)).status, 409)
+  assert.doesNotMatch(await (await fetch(base + '/v1/missions/' + id)).text(), new RegExp(attachments[0].data))
+})
+
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
   let now = 0
   const launched: Parameters<RunnerJobs['enqueue']>[0][] = []

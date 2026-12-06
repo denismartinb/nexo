@@ -64,6 +64,7 @@ async function main() {
     })
     const search = auth ? new VertexSearch(project, auth) : undefined
     const workspace = new LocalRunnerWorkspace({ root: work, uploader: objects.upload })
+    if (remote) await workspace.installInputs(await remote.command('inputs'))
     const delivery = remote && objects instanceof HttpRunnerObjects && store instanceof HttpRunnerStore
       ? await deliveryTools({ root: work, objects, remote, store }) : {}
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,

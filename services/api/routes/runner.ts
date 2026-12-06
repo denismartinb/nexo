@@ -2,6 +2,7 @@ import type { Artifact, UserStreamEvent } from '@nexo/contracts'
 import express, { type Express } from 'express'
 import { z } from 'zod'
 import { Problem, summary } from '../mission.ts'
+import { missionInputs } from '../mission-inputs.ts'
 import { runnerPublicMission, runnerSummary, type RunnerService } from '../runner-service.ts'
 import type { F1Mission } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
@@ -17,14 +18,20 @@ const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, settings }: ApiContext) {
   const createInput = z.object({
-    goal: z.string().trim().min(1).max(20_000), attachments, quality: quality.optional(), projectId: segment.optional(),
+    goal: z.string().trim().min(1).max(20_000), attachments: z.union([attachments, missionInputs]).default([]),
+    quality: quality.optional(), projectId: segment.optional(), project: z.literal('web').optional(), model: z.string().max(100).optional(),
   }).strict()
   app.post('/v1/missions', async (req, res, next) => {
-    if (['recipe', 'model', 'execution', 'browserUrl', 'design', 'project'].some(field => Object.hasOwn(req.body ?? {}, field))) return next()
+    const body = req.body ?? {}
+    const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
+    if (['recipe', 'execution', 'browserUrl', 'design'].some(field => Object.hasOwn(body, field)) ||
+        body.model === 'claude' || !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
     const uid = requireUserId()
-    const { quality: selected, ...input } = createInput.parse(req.body)
+    const { quality: selected, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(req.body)
+    const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const mission = await createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
-      ...input, quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
+      ...input, attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
+      quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
     })
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })
@@ -176,6 +183,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/state', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerSnapshot(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
+    })
+    app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
+      res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
       const { userId, missionId, seq } = launchInput.parse(req.body)
