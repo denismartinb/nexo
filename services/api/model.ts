@@ -301,6 +301,7 @@ export class AnthropicVertex extends PromptModel {
     _responseSchema?: Record<string, unknown>, context?: ModelCallContext) {
     const started = performance.now()
     this.diagnostic = undefined
+    let callDiagnostic: ModelResponseDiagnostic | undefined
     let stopReason: string | undefined
     let usage: { input_tokens?: number; output_tokens?: number } | undefined
     let failure: unknown
@@ -335,19 +336,20 @@ export class AnthropicVertex extends PromptModel {
       stopReason = data.stop_reason
       usage = data.usage
       const response = anthropicText(data.content)
-      this.diagnostic = {
+      callDiagnostic = {
         stop_reason: data.stop_reason,
         text_preview: sanitizeModelDiagnosticText(response.slice(0, 200)),
       }
-      if (data.stop_reason === 'max_tokens') throw attachModelResponseDiagnostic(new OutputLimit(), this.diagnostic)
-      if (!response) throw attachModelResponseDiagnostic(new Error('Vertex AI no devolvió contenido de Anthropic.'), this.diagnostic)
+      this.diagnostic = callDiagnostic
+      if (data.stop_reason === 'max_tokens') throw attachModelResponseDiagnostic(new OutputLimit(), callDiagnostic)
+      if (!response) throw attachModelResponseDiagnostic(new Error('Vertex AI no devolvió contenido de Anthropic.'), callDiagnostic)
       return response
     } catch (error) {
       const responseError = error as { response?: { status?: number; data?: { error?: { status?: string } } } }
       const quota = responseError.response?.status === 429 || responseError.response?.data?.error?.status === 'RESOURCE_EXHAUSTED'
       failure = quota ? new VertexQuotaError() : error
       failed = true
-      throw attachModelResponseDiagnostic(failure, this.diagnostic)
+      throw attachModelResponseDiagnostic(failure, callDiagnostic)
     } finally {
       const log: Record<string, unknown> = {
         event: 'anthropic_vertex.model_call',

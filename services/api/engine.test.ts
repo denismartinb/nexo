@@ -112,6 +112,25 @@ test('step.retrying conserva el mensaje visible de VertexQuotaError', async () =
   }
 })
 
+test('step.retrying no atribuye el diagnóstico de otra llamada a un timeout concurrente', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  const GaxiosError = class GaxiosError extends Error {}
+  model.run = async () => { throw new GaxiosError('timeout of 30000ms exceeded') }
+  model.lastResponseDiagnostic = () => ({ stop_reason: 'end_turn', text_preview: 'salida exitosa de otro paso' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('step-timeout-diagnostic', { goal: 'Brief sobre IA' })
+  await engine.work(id)
+  await engine.work(id)
+  const mission = (await store.read(id))!
+  const retry = mission.events.find(event => event.type === 'step.retrying')
+  assert.match(retry?.detail ?? '', /error_class=GaxiosError/)
+  assert.match(retry?.detail ?? '', /error_message=timeout of 30000ms exceeded/)
+  assert.match(retry?.detail ?? '', /stop_reason=unknown/)
+  assert.match(retry?.detail ?? '', /text_preview=$/)
+  assert.doesNotMatch(retry?.detail ?? '', /salida exitosa de otro paso/)
+})
+
 test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {
   const { store, model, clock } = fixture()
   const started: string[] = []

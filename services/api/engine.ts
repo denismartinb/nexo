@@ -166,9 +166,12 @@ export class Engine {
       const step = node && m.steps[node.id]
       const stepId = node ? { stepId: node.id } : {}
       const retryDetail = (eventType: 'plan.retrying' | 'step.retrying') => {
-        const diagnostic = modelResponseDiagnostic(error) ?? model.lastResponseDiagnostic?.()
+        const diagnostic = modelResponseDiagnostic(error) ??
+          (error instanceof ModelFormatError ? model.lastResponseDiagnostic?.() : undefined)
         const errorClass = error instanceof Error ? error.constructor.name : typeof error
-        const errorMessage = sanitizeModelDiagnosticText(reason).slice(0, 200)
+        const message = error instanceof Error && (error instanceof ModelFormatError ||
+          error instanceof VertexQuotaError || error.constructor.name === 'GaxiosError') ? error.message : reason
+        const errorMessage = sanitizeModelDiagnosticText(message).slice(0, 200)
         const textPreview = sanitizeModelDiagnosticText(diagnostic?.text_preview ?? '').slice(0, 200)
         console.warn(JSON.stringify({
           event: eventType,
