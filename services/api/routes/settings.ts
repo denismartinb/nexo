@@ -6,6 +6,10 @@ import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { accountInput, onboardingInput, settingsInput } from '../user-settings.ts'
 
+export function canEraseIapData(config: ApiContext['config']) {
+  return !config.identityMode && !config.localAccess && !!config.env.NEXO_OWNER_IAP_AUDIENCE
+}
+
 export function registerSettings(app: Express, { config, settings, accounts, usage, store, automations }: ApiContext) {
   app.get('/v1/me/settings', async (_req, res) => res.json(await settings.read()))
   app.patch('/v1/me/settings', async (req, res) => res.json(await settings.save(settingsInput.parse(req.body))))
@@ -16,7 +20,7 @@ export function registerSettings(app: Express, { config, settings, accounts, usa
   }))
   app.get('/v1/me', async (_req, res) => res.json(await settings.profile()))
   app.post('/v1/me/onboarding', async (req, res) => res.json(await settings.finishOnboarding(onboardingInput.parse(req.body))))
-  const iap = !config.identityMode && !config.localAccess && !!config.env.NEXO_OWNER_IAP_AUDIENCE
+  const iap = canEraseIapData(config)
   if (config.identityMode || iap) app.post('/v1/me/delete', async (req, res) => {
     if (iap) {
       const origin = req.get('Origin')

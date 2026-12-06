@@ -28,7 +28,7 @@ const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ defau
 const Settings = lazy(() => import('./Settings').then(module => ({ default: module.Settings })))
 const validId = (value?: string | null) => value && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : undefined
 
-export function Brisa({ ownerAccess, signOut, sessionExpired }: { ownerAccess?: boolean; signOut?: () => Promise<void>; sessionExpired?: boolean }) {
+export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }: { ownerAccess?: boolean; signOut?: () => Promise<void>; sessionExpired?: boolean; canEraseIapData?: boolean }) {
   const theme = useThemeSettings()
   useVisualViewport()
   const location = useLocation(), navigate = useNavigate()
@@ -174,7 +174,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired }: { ownerAccess?: 
     </>}
     <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
   </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} title={settings ? copy.settings : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
-    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} runner={data.runner} ownerAccess={ownerAccess} signOut={signOut} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('legacy-quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
+    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} runner={data.runner} ownerAccess={ownerAccess} signOut={signOut} canEraseIapData={canEraseIapData} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('legacy-quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
       : canvasMission ? <ResultCanvas key={canvasMission.id} mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>
 }

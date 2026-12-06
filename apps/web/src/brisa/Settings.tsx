@@ -10,9 +10,10 @@ import { Usage } from './Usage'
 import { NotificationSettings } from './MissionNotifications'
 import { MemoryReviewSettings } from './MemoryReview'
 
-export function Settings({ ownerAccess, signOut, quality, onQuality, provider, onProvider, hasPersonal, theme, runner }: {
+export function Settings({ ownerAccess, signOut, canEraseIapData, quality, onQuality, provider, onProvider, hasPersonal, theme, runner }: {
   ownerAccess?: boolean; quality: string; onQuality: (value: string) => void;
   signOut?: () => Promise<void>;
+  canEraseIapData?: boolean;
   provider: string; onProvider: (value: string) => void; hasPersonal: boolean;
   theme: ReturnType<typeof useThemeSettings>;
   runner: boolean;
@@ -27,7 +28,8 @@ export function Settings({ ownerAccess, signOut, quality, onQuality, provider, o
     <section className="surface stack"><h3>Tu cuenta</h3><p>Tu identidad está protegida al entrar. Las conversaciones y los resultados son solo tuyos.</p>
       {signOut && <button className="button" onClick={() => void signOut().catch(() => setLogoutError(true))}>Cerrar sesión</button>}
       {logoutError && <p role="alert">No se ha podido cerrar la sesión.</p>}</section>
-    {signOut && <><Usage /><AccountData deleted={() => window.location.assign('/')} /></>}
+    {signOut && <Usage />}
+    {(signOut || canEraseIapData) && <AccountData dataOnly={!signOut} deleted={() => window.location.assign('/')} />}
     {ownerAccess !== false && <Audit />}
     <section className="surface stack"><h3>Apariencia</h3><div className="field"><label htmlFor={themeId}>Tema</label><select id={themeId} value={theme.choice} disabled={theme.pending || theme.loading || theme.unavailable} onChange={event => void theme.change(event.target.value as typeof theme.choice)}>
       <option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
