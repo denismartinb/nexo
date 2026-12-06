@@ -5,6 +5,7 @@ import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
 import { eachConcurrent } from './concurrency.ts'
+import { GcsOutputStore, MemoryOutputStore } from './outputs.ts'
 import { event, Problem, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { conversationInstruction, conversationOutput, Threads } from './conversation.ts'
@@ -43,7 +44,7 @@ if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere N
 const localMode = memoryMode && scriptedMode
 const localAccess = localMode || localOwnerMode
 const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
-const threads = new Threads(project)
+const threads = new Threads(project, memoryMode)
 const gemini = new Vertex(project, 'gemini-2.5-flash', 'europe-west1')
 const geminiCode = new Vertex(project, 'gemini-2.5-pro', 'europe-west1')
 const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
@@ -80,10 +81,11 @@ const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WOR
 const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
   ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 const engine = new Engine(store, selectModel,
-  Date.now, mission => {
+  Date.now, (mission, signal) => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
-    return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal)
-  }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }))
+    return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
+  }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),
+  memoryMode ? new MemoryOutputStore() : new GcsOutputStore(process.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project))
 const missionTasks = new MissionTasks()
 const localRuns = new Set<string>()
 async function schedule(m: Mission) {
@@ -289,12 +291,13 @@ app.get('/internal/claude/health', async (_req, res) => {
   res.status(status.available ? 204 : 503).end()
 })
 app.get('/v1/claude', async (_req, res) => { res.json(await claude.status()) })
-app.post('/v1/claude/start', async (_req, res) => { res.json(await claude.start()) })
-app.post('/v1/claude/disconnect', async (_req, res) => { res.json(await claude.disconnect()) })
+app.post('/v1/claude/start', async (_req, res) => { const status = await claude.start(); modelCatalog.invalidate(); res.json(status) })
+app.post('/v1/claude/disconnect', async (_req, res) => { const status = await claude.disconnect(); modelCatalog.invalidate(); res.json(status) })
 app.post('/v1/claude/code', async (req, res) => {
   const data = req.body
   req.body = undefined
   await claude.submit(data)
+  modelCatalog.invalidate()
   res.status(202).json({ state: 'connecting' })
 })
 app.get('/v1/automations', async (_req, res) => { res.json((await automations.list()).map(exposedRule)) })
@@ -391,6 +394,11 @@ app.get('/v1/missions/:id', async (req, res) => {
   res.set('Cache-Control', 'private, no-store').json(summary(mission))
 })
 app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
+app.get('/v1/missions/:id/outputs/:sha256', async (req, res) => {
+  await requireOwner(req, res)
+  const text = await engine.readOutput(id.parse(req.params.id), id.parse(req.params.sha256))
+  res.set('Cache-Control', 'private, no-store').attachment('resultado.txt').type('text/plain; charset=utf-8').send(text)
+})
 app.post('/v1/missions/:id/retry', async (req, res) => {
   await requireOwner(req, res)
   const mission = await engine.retry(id.parse(req.params.id))

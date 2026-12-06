@@ -19,10 +19,10 @@ export class ProjectDelivery {
     this.bucket = bucket
   }
   private prefix(m: Mission) { return 'workspaces/' + m.id + '/delivery/' }
-  async check(m: Mission, model: Model) {
+  async check(m: Mission, model: Model, signal?: AbortSignal) {
     if (!model.projectChecks || !m.projectBuild) throw new ProjectProblem(403, 'No hay una compilación lista para probar.')
     const { html, files } = await this.workspace.read(m)
-    const checks = projectChecks.parse(await model.projectChecks(m.goal, files))
+    const checks = projectChecks.parse(await model.projectChecks(m.goal, files, signal))
     const report = await this.browser.inspectProject(html, checks)
     if (!report.ok || !report.jpeg || report.passed !== checks.length || report.denied || report.errors) {
       throw new ProjectProblem(422, 'La prueba de navegador no pasó: ' + report.passed + '/' + checks.length +

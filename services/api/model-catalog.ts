@@ -78,14 +78,26 @@ type CatalogOptions = {
   scripted?: boolean
   candidates?: VertexModelConfig[]
   probe?: (candidate: VertexModelConfig) => Promise<{ available: boolean; reason?: string }>
+  clock?: () => number
 }
 
 export class ModelCatalog {
   private options: CatalogOptions
   private snapshot?: Promise<ModelCatalogResponse>
+  private expiresAt = 0
   private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
   constructor(options: CatalogOptions) { this.options = options }
-  list() { return this.snapshot ??= this.build() }
+  invalidate() { this.snapshot = undefined; this.expiresAt = 0 }
+  list() {
+    const now = (this.options.clock ?? Date.now)()
+    if (!this.snapshot || now >= this.expiresAt) {
+      this.expiresAt = now + 60_000
+      const build = this.build()
+      this.snapshot = build
+      void build.catch(() => { if (this.snapshot === build) this.invalidate() })
+    }
+    return this.snapshot
+  }
   async resolve(id: string) {
     const catalog = await this.list()
     const entry = catalog.models.find(model => model.id === id)
