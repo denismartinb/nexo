@@ -2,43 +2,27 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright'
+import { installFixture, id } from './fixtures.mjs'
 
 const [baseURL, output] = process.argv.slice(2)
 assert(baseURL && output, 'Usage: node tests/visual/audit.mjs <local Brisa URL> <artboard output directory>')
-const clock = new Date('2026-10-01T10:00:00Z')
-const goal = 'Diseña un cartel para la inauguración'
-const id = 'a'.repeat(64)
-const poster = { version: 1, at: +clock, background: '#ff4a1c', titleSize: 30, title: 'Inauguración', subtitle: 'Un nuevo espacio', action: 'Ven a conocernos' }
-const mission = { id, goal, state: 'completed', createdAt: +clock, design: true, designVersion: poster,
-  plan: [{ version: 1, nodes: [{ id: 'draft', title: 'Texto', tool: 'draft', instruction: 'Preparar el texto' }] }],
-  steps: { draft: { state: 'done' } }, decisions: [], events: [], chat: [{ role: 'assistant', text: 'El cartel está listo.' }] }
-const rules = [
-  ...[['Ventas online', '+12% este mes'], ['Tu web', '1.240 visitas · 7 días'], ['Competencia', '3 novedades hoy']]
-    .map(([title, text], i) => ({ id: 'topic-' + i, title, active: true, nextAt: null, trigger: { kind: 'monitor' }, action: { kind: 'notice', text } })),
-  ...['Resumen del día', 'Revisar reseñas nuevas', 'Vigilar el precio de la impresora']
-    .map((title, i) => ({ id: 'routine-' + i, title, active: i < 2, nextAt: null, trigger: { kind: 'schedule' }, action: { kind: 'mission', goal: title } })),
-]
 const browser = await chromium.launch()
 try {
   for (const [name, width, height] of [['FocoZ3Brisa', 1440, 900], ['FocoZ3BrisaMovil', 390, 844]]) {
     for (const dpr of [1, 2]) {
       const page = await browser.newPage({ baseURL, viewport: { width, height }, deviceScaleFactor: dpr, reducedMotion: 'reduce', timezoneId: 'UTC', colorScheme: 'light' })
       page.setDefaultTimeout(5000)
-      await page.clock.setFixedTime(clock)
-      await page.addInitScript(() => localStorage.setItem('nexo.brisa.local-owner.first-use', 'done'))
-      await page.route('**/v1/day', route => route.fulfill({ json: { missions: [], working: 0, pending: 0 } }))
-      await page.route('**/v1/timeline*', route => route.fulfill({ json: { missions: [], nextCursor: null } }))
-      await page.route('**/v1/automations', route => route.fulfill({ json: rules }))
-      await page.route('**/v1/missions/' + id, route => route.fulfill({ json: mission }))
-      await page.route('**/v1/missions/' + id + '/design', route => route.fulfill({ json: { revisions: [poster] } }))
+      await installFixture(page)
       for (const view of ['home', 'chat', 'chat-canvas']) {
         await page.goto(view === 'home' ? '/' : '/chat?m=' + id)
         await page.locator('form').first().waitFor()
-        if (view === 'home') await page.locator('#day-title').waitFor({ state: 'attached' })
+        if (view === 'home') await page.getByRole('button', { name: 'Ventas online', exact: true }).filter({ visible: true }).waitFor()
+        else await page.getByRole('button', { name: 'Abrir diseño' }).waitFor()
         if (view === 'chat-canvas') {
           await page.getByRole('button', { name: 'Abrir diseño' }).click()
           await page.getByRole('region', { name: 'Editor de diseño' }).waitFor()
         }
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
         const observed = await page.evaluate(() => {
           const query = selector => document.querySelector(selector)
           const box = node => {
@@ -77,7 +61,7 @@ try {
         const actual = await page.screenshot({ path: resolve(output, name + '-' + view + '-app.png'),
           style: 'canvas[aria-hidden="true"] { visibility:hidden !important }' })
         const expected = await readFile(resolve(output, name + '-' + view + '.png'))
-        const distinct = await page.evaluate(async ([app, art]) => {
+        const differs = await page.evaluate(async ([app, art, view]) => {
           const pixels = async source => {
             const img = new Image()
             img.src = 'data:image/png;base64,' + source
@@ -86,18 +70,31 @@ try {
             Object.assign(canvas, { width: img.width, height: img.height })
             const context = canvas.getContext('2d')
             context.drawImage(img, 0, 0)
-            return context.getImageData(0, 0, img.width, img.height).data
+            return context.getImageData(0, 0, img.width, img.height)
           }
           const [a, b] = await Promise.all([pixels(app), pixels(art)])
-          if (a.length !== b.length) throw new Error('Capture dimensions differ')
-          let count = 0
-          for (let i = 0; i < a.length; i += 4) {
-            if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) count++
+          if (a.width !== b.width || a.height !== b.height) throw new Error('Capture dimensions differ')
+          const { width, height } = a
+          const mobile = width === 390
+          const measure = ([x, y, w, h]) => {
+            let distinct = 0, deltaOver8 = 0
+            for (let row = y; row < y + h; row++) for (let col = x; col < x + w; col++) {
+              const i = (row * width + col) * 4
+              const delta = Math.max(...[0, 1, 2].map(channel => Math.abs(a.data[i + channel] - b.data[i + channel])))
+              if (delta) distinct++
+              if (delta > 8) deltaOver8++
+            }
+            return { distinct: 100 * distinct / (w * h), deltaOver8: 100 * deltaOver8 / (w * h) }
           }
-          return 400 * count / a.length
-        }, [actual.toString('base64'), expected.toString('base64')])
-        console.log(JSON.stringify({ name, view, distinctPixelsPercent: +distinct.toFixed(2), meetsBudget: distinct <= 0.5 }))
-        if (distinct > 0.5) process.exitCode = 1
+          const bands = view === 'home' ? (mobile ? [330, 454, 760] : [500, 625])
+            : view === 'chat-canvas' ? (mobile ? [34, 100, 650] : [92, 149, 820])
+              : mobile ? [76, 690, 760] : [76, 820]
+          const regions = [0, ...bands].map((y, index) => [0, y, width, (bands[index] ?? height) - y])
+          return { whole: measure([0, 0, width, height]), regions: regions.map(rect => ({ rect, ...measure(rect) })) }
+        }, [actual.toString('base64'), expected.toString('base64'), view])
+        const meetsBudget = differs.whole.distinct <= .5
+        console.log(JSON.stringify({ name, view, ...differs, meetsBudget }))
+        if (!meetsBudget) process.exitCode = 1
       }
       await page.close()
     }
