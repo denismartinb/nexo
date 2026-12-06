@@ -23,6 +23,9 @@ const revision = z.object({
 })
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
+const browserEvidence = (m: Mission) => m.browserUrl && latest(m)?.nodes.some(node => node.tool === 'browser')
+  ? '\nEvidencia: el paso «Operar el navegador» se ejecutó en un navegador real sobre ' + m.browserUrl + ' y su salida resume lo observado en la página. No exijas código HTTP, HTML ni capturas; acepta como válidas las limitaciones explícitas cuando la página no muestra un dato.'
+  : ''
 const projectRepairAttempts = 18
 const projectRepairTime = 35 * 60_000
 const leaseDuration = 90_000
@@ -398,7 +401,7 @@ export class Engine {
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
             : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
               await model.verify(
-                concise ? conciseReviewPrompt(await this.promptedGoal(m)) : await this.promptedGoal(m),
+                concise ? conciseReviewPrompt(await this.promptedGoal(m, browserEvidence(m))) : await this.promptedGoal(m, browserEvidence(m)),
                 result,
                 { missionId: m.id, kind: 'review' },
               ),

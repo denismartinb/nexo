@@ -689,3 +689,15 @@ test('el navegador fuera de la lista permitida bloquea la misión con un motivo 
   assert.equal(blocked.steps.browser?.error, blocked.block!.message)
   assert.equal(blocked.nextRunAt, null)
 })
+
+test('la verificación de una misión de navegador recibe la salida del navegador como evidencia', async () => {
+  const { store, model, clock } = fixture()
+  const goals: string[] = []
+  const verify = model.verify.bind(model)
+  model.verify = async (goal, result, context) => { goals.push(goal); return verify(goal, result, context) }
+  const engine = new Engine(store, model, clock, async () => 'Example Domain. Enlace «Learn more» → https://www.iana.org/domains/example')
+  const { id } = await engine.create('browser-evidence-test', { goal: 'Resume la página', browserUrl: 'https://example.com/' })
+  for (let i = 0; i < 4 && (await store.read(id))?.state !== 'completed'; i++) await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.match(goals.at(-1)!, /navegador real sobre https:\/\/example\.com\//)
+})

@@ -84,6 +84,8 @@ export class BrowserSessions {
         .slice(0, 24).map(el => ({ index: [...document.querySelectorAll(selector)].indexOf(el),
           label: el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.name || el.placeholder, type: el.type })),
       forms: [...document.forms].slice(0, 12).map((form, index) => ({ index, method: form.method, target: form.action })),
+      links: [...document.querySelectorAll('a[href]')].filter(a => a.getClientRects().length && /^https?:/.test(a.href))
+        .slice(0, 40).map(a => ({ text: a.innerText || a.getAttribute('aria-label') || '', href: a.href })),
     }), fieldsSelector)
     const screenshot = await page.screenshot({ type: 'jpeg', quality: 55, timeout: 5000,
       mask: [page.locator('input, textarea, select')], maskColor: '#e5e7eb' }).catch(() => null)
@@ -92,6 +94,7 @@ export class BrowserSessions {
       url: page.url(), title: compact(structure.title), text: compact(structure.text, 6000),
       fields: structure.fields.map(f => ({ ...f, label: compact(f.label, 100) })),
       forms: structure.forms.map(f => ({ ...f, target: f.target.slice(0, 800) })),
+      links: structure.links.map(l => ({ text: compact(l.text, 80), href: l.href.slice(0, 300) })),
       ...(screenshot ? { jpeg: screenshot.toString('base64') } : {}),
       ...(session.pending ? { approval: session.pending.view } : {}),
       ...(session.effect ? { effect: session.effect } : {}),
