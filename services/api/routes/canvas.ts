@@ -11,6 +11,9 @@ export function registerCanvas(app: Express, context: ApiContext) {
     await requireOwner(req, res)
     next()
   })
+  if (context.runner) app.post(['/v1/projects/:id/rollback', '/v1/canvas/:id/generate', '/v1/canvas/:id/request', '/v1/canvas/:id/resolve'], () => {
+    throw new Problem(409, 'Esta misión antigua es de solo lectura.')
+  })
 
   app.get('/v1/canvas', (_req, res) => { res.json({ available: true }) })
 

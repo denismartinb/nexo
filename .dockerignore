@@ -10,6 +10,11 @@
 !apps/web/vite.config.ts
 !apps/web/scripts/
 !apps/web/scripts/*.mjs
+!packages/
+!packages/contracts/
+!packages/contracts/package.json
+!packages/contracts/src/
+!packages/contracts/src/*.ts
 !services/
 !services/api/
 !services/api/*.ts

@@ -24,10 +24,15 @@ import { ScriptedModel } from './scripted-model.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { FirestoreStore,MemoryStore } from './store.ts'
 import { Workspace } from './workspace.ts'
+import { RunnerService } from './runner-service.ts'
+import { requireUserId } from './user-context.ts'
+import { SettingsStore } from './user-settings.ts'
 
 export function createServices(config: Config) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
+  const runner = config.engineMode === 'runner' ? new RunnerService(config) : undefined
+  const settings = new SettingsStore(config)
 
   const threads = new Threads(project, memoryMode)
 
@@ -126,7 +131,8 @@ export function createServices(config: Config) {
   }
 
   const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
-    const model = input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
+    if (runner) return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine')
+    const model = (await modelCatalog.list()).default
     const mission = await engine.create(key, { ...input, model })
     await schedule(mission)
     return mission
@@ -134,7 +140,7 @@ export function createServices(config: Config) {
 
   if (memoryMode) {
     localAutomationProcess = job => automations.process(job)
-    startInProcessMissionTick(() => engine.tick())
+    if (!runner) startInProcessMissionTick(() => engine.tick())
     const scheduler = setInterval(() => {
       void automations.sweep().catch(() => console.warn(JSON.stringify({ event: 'automation.local_scheduler_failed' })))
     }, 1000)
@@ -182,6 +188,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, settings, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

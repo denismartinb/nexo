@@ -8,6 +8,9 @@ import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit } = context
+  if (context.runner) app.post('/v1/decisions/:id/resolve', (_req, _res) => {
+    throw new Problem(409, 'Las decisiones de misiones antiguas son de solo lectura.')
+  })
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length

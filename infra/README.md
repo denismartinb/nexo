@@ -1,4 +1,12 @@
-# Nexo · Fase 0 en Google Cloud
+# Nexo · Infraestructura en Google Cloud
+
+## Runner F1
+
+La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo_runner_image` en ambos stacks. Configure `nexo_runner_store_url` para el proxy interno del runner y `nexo_runner_npm_registry` para `https://nexo-npm-proxy.nexo.svc.cluster.local:8443`. La política selecciona en `nexo` los pods `nexo-model-proxy`, `nexo-search-proxy`, `nexo-runner-api` y `nexo-npm-proxy` por su etiqueta `app` y puerto TCP 8443. Estos servicios deben estar instalados antes de activar runner; la política no crea sus procesos. También se permite DNS de clúster para resolver los servicios. No se da acceso directo a Internet, a metadatos o a Firestore al pod.
+
+Cada Job solicita y limita 4 GiB de memoria; la cuota compartida permite hasta cuatro pods de ese tamaño. Cloud Tasks despacha a `nexo-callbacks`; el barrido de latidos se habilita cada cinco minutos al seleccionar runner.
+
+## Fase 0
 
 Proyecto compartido `mov-dev19`; región `europe-west1` (Bélgica). Los stacks crean recursos de Nexo y usan IAM aditivo; no deben importar ni modificar recursos de Movistar Studio.
 
