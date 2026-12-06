@@ -1,4 +1,5 @@
 import { Firestore } from '@google-cloud/firestore'
+import { F2AccountData } from './account-f2-data.ts'
 import type { Audit } from './audit.ts'
 import type { Config } from './config.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
@@ -19,6 +20,10 @@ const collections = ['missions', 'automations', 'automationRuns', 'threads', 'us
 type Collection = (typeof collections)[number]
 type Memory = { missions: MemoryStore; routines: MemoryAutomations; outputs: MemoryOutputStore }
 
+function exportMission(mission: Mission) {
+  return { ...mission, decisions: mission.decisions.map(({ proof: _proof, ...decision }) => decision) }
+}
+
 export class Accounts {
   private db?: Firestore
   private config: Config
@@ -28,10 +33,14 @@ export class Accounts {
   private usage: UsageStore
   private storage: StorageQuota
   private audit: Audit
+  private f2?: F2AccountData
   constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, audit: Audit, memory?: Memory) {
     this.config = config; this.settings = settings; this.usage = usage; this.storage = storage; this.memory = memory
     this.audit = audit
-    if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
+    if (!config.memoryMode) {
+      this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
+      this.f2 = new F2AccountData(this.db, config.env.NEXO_COLLECTION_PREFIX, config.project)
+    }
   }
   private collection(name: Collection) { return this.db!.collection(firestoreCollectionName(name, this.config.env)) }
   private marker(uid: string) { return this.collection('accountQuotas').doc('deleted-' + quotaKey(uid)) }
@@ -56,11 +65,11 @@ export class Accounts {
     if (!this.db && this.memory) {
       const missions = await this.memory.missions.list()
       const { routines, occurrences } = this.memory.routines.exportUser(uid)
-      return { profile, preferences, usage, audit, missions, routines: routines.map(exposedRule), occurrences,
+      return { profile, preferences, usage, audit, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
         files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
     }
-    const [missions, routines, occurrences] = await Promise.all([
-      this.docs('missions', uid), this.docs('automations', uid), this.docs('automationRuns', uid),
+    const [missions, routines, occurrences, f2] = await Promise.all([
+      this.docs('missions', uid), this.docs('automations', uid), this.docs('automationRuns', uid), this.f2!.export(uid),
     ])
     const files = []
     for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) {
@@ -68,8 +77,8 @@ export class Accounts {
       for (const { name, generation } of await objects.listVersions(prefix))
         files.push({ key: name, generation, text: await objects.read(name, generation) })
     }
-    return { profile, preferences, usage, audit, files, missions: missions.map(doc => doc.data()), routines: routines.map(doc => exposedRule(doc.data() as Rule)),
-      occurrences: occurrences.map(doc => doc.data()) }
+    return { profile, preferences, usage, audit, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
+      routines: routines.map(doc => exposedRule(doc.data() as Rule)), occurrences: occurrences.map(doc => doc.data()), ...f2 }
   }
   async erase(uid: string) {
     this.requirePublic(uid)
@@ -81,6 +90,7 @@ export class Accounts {
         const mission = doc.data() as Mission
         return !terminal(mission) && mission.lease && mission.lease.until > Date.now()
       })) throw new Problem(409, 'Hay un encargo terminando. Vuelve a intentar borrar la cuenta cuando se detenga.')
+      await this.f2!.erase(uid)
       for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
       await this.audit.eraseUser(uid)
       for (const name of collections) {
