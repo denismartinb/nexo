@@ -6,7 +6,7 @@ type Options = {
   missions: Mission[]; models?: ModelCatalog; quality: string; draft: string;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
-  replyTo?: string; clearReply: () => void; project: boolean; browser: boolean; provider: string;
+  activeId?: string; onSent: () => void; project: boolean; browser: boolean; provider: string;
 }
 
 export function useBrisaActions(options: Options) {
@@ -20,15 +20,14 @@ export function useBrisaActions(options: Options) {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'No he podido completar la operación.') }
     finally { setBusy(false) }
   }
-  function send(fromChat: boolean) {
+  function send() {
     const text = options.draft.trim()
     if (!text || busy) return
-    const active = options.replyTo ? options.missions.find(mission => mission.id === options.replyTo) : fromChat
-      ? options.missions.slice().reverse().find(mission => ['queued', 'running', 'waiting'].includes(mission.state)) : undefined
+    const active = options.missions.find(mission => mission.id === options.activeId)
     void perform(async () => {
+      if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
       if (active) {
-        const next = await post<Mission>('missions/' + active.id + '/chat', { text })
-        options.openChat(next.id)
+        await post<Mission>('missions/' + active.id + '/chat', { text })
       } else {
         const available = options.models?.models.filter(model => model.available) ?? []
         if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
@@ -52,7 +51,7 @@ export function useBrisaActions(options: Options) {
         options.openChat(next.id)
       }
       options.setDraft(current => current.trim() === text ? '' : current)
-      options.clearReply()
+      options.onSent()
     })
   }
   const resolve = (decision: Mission['decisions'][number], choice: 'approve' | 'reject') =>

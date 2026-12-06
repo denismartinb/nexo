@@ -64,7 +64,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {messages.map((message, index) => message.role === 'user' ? <div className={s.bubble} key={index}>{message.text}</div>
         : <RichResponse key={index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla en el lienzo.' : message.text} />)}
       {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      <AgentsPanel mission={mission} />
+      <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}

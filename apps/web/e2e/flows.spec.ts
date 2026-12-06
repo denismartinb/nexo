@@ -10,7 +10,7 @@ test('la tarea en una web usa el operador real, no una respuesta de texto simula
   await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Comprueba https://example.com')
 })
 
-test('crea desde Inicio, entrega en la conversación única y permite corregir', async ({ page, request }, info) => {
+test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ page, request }, info) => {
   const goal = 'Prepara un informe de lectura ' + crypto.randomUUID().slice(0, 8)
   await page.goto('/')
   await accessible(page)

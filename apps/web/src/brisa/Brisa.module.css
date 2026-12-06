@@ -10,6 +10,8 @@
 .homeButton { display:flex; align-items:center; gap:var(--br-8); padding:0 var(--br-14) 0 var(--br-10); min-height:var(--br-40); border:0; border-radius:var(--nx-radius-pill); background:var(--nx-surface); font-weight:600; }.homeButton>span { font-size:var(--br-24); line-height:1; }
 .chatBrand { border:0; display:flex; align-items:center; background:transparent; gap:var(--br-10); text-align:left; min-height:var(--br-40); padding:0; position:relative; }.chatBrand>span { display:flex; align-items:center; gap:var(--br-8); }.chatBrand b { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-17); font-weight:600; }
 .headerStatus { font-size:var(--br-13); font-weight:500; }.headerStatus::before { content:'· '; }
+.missionHeading { flex:1; min-width:0; }.missionHeading h1 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-18); line-height:1.4; font-weight:600; margin:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }.missionHeading p { margin:var(--br-2) 0 0; font-size:var(--br-12); }
+.chatsButton,.accountButton { min-height:var(--br-44); border:0; border-radius:var(--nx-radius-pill); background:var(--nx-surface); flex:none; }.chatsButton { padding:var(--br-chip-pad); font-weight:600; }.accountButton { min-width:var(--br-44); display:flex; align-items:center; justify-content:center; }
 .chatMain { display:flex; flex:1; min-height:0; gap:var(--br-16); padding:var(--br-chat-main-pad); }
 .chatColumn { display:flex; flex-direction:column; flex:1 1 0; min-width:0; max-width:100%; transition:max-width var(--nx-dur-chat-resize) var(--nx-ease-slide); }
 .withPanel .chatColumn { max-width:var(--br-500); }.canvasSpace { flex:1.35 1 0; min-width:0; }

@@ -42,6 +42,7 @@ test('no inventa progreso al planificar y cuenta solo pasos terminados', async (
   await expect(article).not.toContainText('100%')
   await waitForState(request, initial.id, 'waiting')
   planning = false
+  await article.getByText('Ver progreso', { exact: true }).click()
   await expect(article).toContainText('50%')
   expect(await article.getByRole('progressbar').evaluateAll(elements => elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(1)
   const detail = await (await request.get('/v1/missions/' + initial.id)).json()
