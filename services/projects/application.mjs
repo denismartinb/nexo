@@ -8,7 +8,7 @@ import { FirestoreProjects, Projects, RunnerUploads } from './projects.mjs'
 import { Publications, cdnPurge } from './publication.mjs'
 import { publicationAsk } from './runner.ts'
 
-export function projectApplication({ authenticate, allowedUploadPrefix, verifiedBuild, env = process.env }) {
+export function projectApplication({ authenticate, allowedUploadPrefix, env = process.env }) {
   const auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
   const firestore = new Firestore({ projectId: env.GOOGLE_CLOUD_PROJECT, databaseId: env.NEXO_FIRESTORE_DATABASE || 'nexo' })
   const prefix = env.NEXO_COLLECTION_PREFIX || ''
@@ -20,7 +20,7 @@ export function projectApplication({ authenticate, allowedUploadPrefix, verified
     bucket: uploadsBucket, origin: env.NEXO_APP_ORIGIN, shareCollection: prefix + 'nexo_artifact_shares_v1', auth }) : undefined
   const projects = new Projects({ db, objects: new GcsObjects(env.NEXO_PROJECT_BUILDS_BUCKET, auth),
     uploads: new RunnerUploads({ objects: new GcsObjects(uploadsBucket, auth), allowedPrefix: allowedUploadPrefix }),
-    verifiedBuild, appendArtifact: events.appendArtifact })
+    appendArtifact: events.appendArtifact })
   const sitesDomain = env.NEXO_SITES_DOMAIN
   const publications = new Publications({ projects, sitesDomain, ask: publicationAsk(events.appendAttention),
     ...(sitesDomain ? {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { validScreenshot } from './screenshot.mjs'
 import { sourceZip } from './source-zip.mjs'
 
 export class ProjectError extends Error {
@@ -72,15 +73,14 @@ export class RunnerUploads {
       else files.set(name.slice(5), body)
     }
     requireValue(files.has('index.html') && sourceFiles.size, 400, 'La salida debe incluir dist/index.html y source/.')
-    if (screenshot) requireValue(screenshot.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')),
-      400, 'La captura no es PNG.')
+    if (screenshot) requireValue(validScreenshot(screenshot), 400, 'La captura PNG no es válida.')
     return { files, sourceFiles, screenshot }
   }
 }
 
 export class Projects {
-  constructor({ db, objects, uploads, appendArtifact, verifiedBuild, now = Date.now }) {
-    Object.assign(this, { db, objects, uploads, appendArtifact, verifiedBuild, now })
+  constructor({ db, objects, uploads, appendArtifact, digestDelivery, now = Date.now }) {
+    Object.assign(this, { db, objects, uploads, appendArtifact, digestDelivery, now })
   }
 
   async create(uid, { id, title, missionId, launchSeq }) {
@@ -112,7 +112,7 @@ export class Projects {
     return { id, title: project.title, versions, public: project.public }
   }
 
-  async ingest({ uid, projectId: id, missionId, uri, artifactId, launchSeq }) {
+  async ingest({ uid, projectId: id, missionId, uri, artifactId, launchSeq, manifestDigest }) {
     checkId(missionId)
     checkId(artifactId)
     const key = projectKey(uid, id)
@@ -126,7 +126,14 @@ export class Projects {
     const source = sha256(zip)
     const screenshot = build.screenshot ? sha256(build.screenshot) : null
     const digest = sha256(JSON.stringify({ files, source, screenshot }))
-    const verified = !!(screenshot && await this.verifiedBuild?.({ uid, id, missionId, artifactId, uri, digest, files, screenshot }))
+    const deliveryIntegrityChecked = manifestDigest !== undefined
+    if (deliveryIntegrityChecked) {
+      requireValue(build.screenshot && manifestDigest === this.digestDelivery?.(new Map([
+        ...Array.from(build.files, ([name, bytes]) => ['dist/' + name, bytes]),
+        ...Array.from(build.sourceFiles, ([name, bytes]) => ['source/' + name, bytes]),
+        ['screenshot.png', build.screenshot],
+      ])), 409, 'La salida no coincide con el manifiesto de entrega.')
+    }
     const reserved = await this.db.transaction(async tx => {
       const [project, replay, mission] = await Promise.all([tx.get(key), tx.get(replayKey),
         launchSeq === undefined ? undefined : tx.get('users/' + uid + '/missions/' + missionId)])
@@ -158,10 +165,10 @@ export class Projects {
       requireValue(launchSeq === undefined || mission?.launchSeq === launchSeq && mission.state === 'running', 409, 'Ejecución no vigente.')
       if (launchSeq !== undefined) await this.appendArtifact({ uid, dedupeKey: replayKey, event, launchSeq, transaction: tx })
       if (previous) {
-        if (verified && !previous.verified) tx.set(revisionKey, { ...previous, verified })
+        if (deliveryIntegrityChecked && !previous.deliveryIntegrityChecked) tx.set(revisionKey, { ...previous, deliveryIntegrityChecked })
         return
       }
-      tx.set(revisionKey, { version, digest, files, sourceFiles, source, screenshot, verified, at: this.now(), ready: true })
+      tx.set(revisionKey, { version, digest, files, sourceFiles, source, screenshot, deliveryIntegrityChecked, at: this.now(), ready: true })
       tx.set(key, { ...project, latest: Math.max(project.latest, version), updatedAt: this.now() })
     })
     if (launchSeq === undefined) await this.appendArtifact({ uid, dedupeKey: replayKey, event })

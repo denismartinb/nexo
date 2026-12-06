@@ -1,4 +1,5 @@
 import { GcsObjects } from './gcs.mjs'
+import { artifactDigest } from '../runner/transfer.ts'
 import { firestoreProjectEvents } from './events.mjs'
 import { FirestoreProjects, ProjectError, Projects, RunnerUploads } from './projects.mjs'
 
@@ -11,7 +12,7 @@ export function projectStorage(env, firestore) {
   const projects = new Projects({ db, objects: new GcsObjects(env.NEXO_PROJECT_BUILDS_BUCKET),
     uploads: new RunnerUploads({ objects: uploads, allowedPrefix: ({ uid, missionId, artifactId }) =>
       `users/${uid}/missions/${missionId}/project-builds/${artifactId}/` }),
-    verifiedBuild: async ({ uri }) => !!(await uploads.read(uri.slice(('gs://' + uploads.bucket + '/').length) + '/nexo-attestation.json')),
+    digestDelivery: artifactDigest,
     appendArtifact: firestoreProjectEvents(db, Date.now, users).appendArtifact,
   })
   return {

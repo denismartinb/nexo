@@ -3,6 +3,7 @@ import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
 import type { RunnerLaunch } from '@nexo/contracts'
 import { isProjectError, projectStorage } from '../projects/backend.mjs'
+import { validScreenshot } from '../projects/screenshot.mjs'
 import { formats } from '../runner/artifacts/convert.ts'
 import { parseDeliverable } from '../runner/artifacts/model.ts'
 import { ArtifactError, FirestoreDeliverables } from '../runner/artifacts/storage.ts'
@@ -40,7 +41,7 @@ export async function verifiedArchive(input: Buffer) {
   if (meta.sha256 !== artifactDigest(files)) throw invalid()
   if (meta.kind === 'web') {
     if (!files.has('dist/index.html') || ![...files.keys()].some(path => path.startsWith('source/')) ||
-      files.get('screenshot.png')?.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' ||
+      !validScreenshot(files.get('screenshot.png')) ||
       ![...files.keys()].every(path => path === 'screenshot.png' || path.startsWith('dist/') || path.startsWith('source/'))) throw invalid()
   } else if (files.size !== internalFormats[meta.kind].length || !internalFormats[meta.kind].every(ext => files.has('content.' + ext)) ||
     Boolean(meta.id) !== Boolean(meta.version)) throw invalid()
@@ -93,7 +94,7 @@ export function runnerDelivery(config: Config) {
         await Promise.all(list.slice(offset, offset + 12).map(([file, body]) => storage.write(prefix + '/' + file, body)))
       await storage.write(prefix + '/nexo-attestation.json', raw)
       const artifact = meta.kind === 'web'
-        ? await storage.ingest({ ...scope, projectId: projectId ?? missionId, artifactId: id, uri, title: meta.title })
+        ? await storage.ingest({ ...scope, projectId: projectId ?? missionId, artifactId: id, uri, title: meta.title, manifestDigest: meta.sha256 })
         : await deliverables.commit(scope, { id: meta.id ?? id, kind: meta.kind, title: draft!.title, uri }, meta.version)
       return { uri, artifact }
     },
