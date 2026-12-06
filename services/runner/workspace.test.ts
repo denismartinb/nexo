@@ -41,6 +41,19 @@ test('ejecuta en un subdirectorio con el entorno indicado y conserva el código 
   })
 })
 
+test('npm usa el proxy del Job antes que el registro de build sin heredar credenciales', async t => {
+  const { root } = await fixture(t)
+  const original = process.env
+  process.env = { ...original, NPM_REGISTRY: 'https://npm-proxy.example.test/', npm_config_registry: 'https://build.example.test/',
+    NEXO_RUNNER_TOKEN: 'token-de-prueba' }
+  t.after(() => { process.env = original })
+  const workspace = new LocalRunnerWorkspace({ root })
+  const command = 'printf "%s %s %s %s" "$npm_config_registry" "$npm_config_ignore_scripts" "$npm_config_replace_registry_host" "$NEXO_RUNNER_TOKEN"'
+  assert.equal((await workspace.exec(command)).stdout, 'https://npm-proxy.example.test/ true always ')
+  delete process.env.NPM_REGISTRY
+  assert.equal((await workspace.exec(command)).stdout, 'https://build.example.test/ true always ')
+})
+
 test('termina los procesos del comando al agotar el tiempo', async t => {
   const { root } = await fixture(t)
   const workspace = new LocalRunnerWorkspace({ root })

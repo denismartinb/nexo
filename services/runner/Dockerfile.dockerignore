@@ -2,6 +2,7 @@
 !services/
 !services/api/
 !services/api/monitor.ts
+!services/api/outbound-policy.ts
 !services/runner/
 !services/runner/**
 !services/projects/

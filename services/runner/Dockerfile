@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 ARG RUNNER_BASE=mirror.gcr.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS dependencies
+ARG NPM_REGISTRY=https://registry.npmjs.org/
 WORKDIR /opt/nexo/services/runner
 COPY services/runner/package.json services/runner/package-lock.json ./
-RUN npm ci --omit=dev
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc npm ci --omit=dev --registry="$NPM_REGISTRY" --replace-registry-host=always
 
 FROM ${RUNNER_BASE}
 USER root
@@ -14,6 +15,7 @@ COPY services/projects/runner.ts services/projects/runner.ts
 COPY packages/contracts/src/mission-events.ts packages/contracts/src/mission-events.ts
 COPY apps/web/src/deliverable-contract.ts apps/web/src/deliverable-contract.ts
 COPY services/api/monitor.ts services/api/monitor.ts
+COPY services/api/outbound-policy.ts services/api/outbound-policy.ts
 RUN mkdir -p /work && chown node:node /work
 WORKDIR /work
 USER node
