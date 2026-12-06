@@ -172,7 +172,7 @@ export class Engine {
     const m = claimed
     const model = this.selectModel(m)
     const now = this.clock()
-    const eventCount = m.events.length
+    let eventCount = m.events.length
     const previews: NonNullable<Activity['previews']> = {}
     let renewing: Promise<unknown> | undefined
     const renew = () => {
@@ -189,6 +189,23 @@ export class Engine {
     }
     const heartbeat = setInterval(renew, 5000)
     const progress = (stepId: string) => (delta: string) => { previews[stepId] = ((previews[stepId] ?? '') + delta).slice(0, 3200) }
+    // Each finished step survives a process loss before the other parallel steps finish.
+    // Serialize snapshots so a slower transaction cannot overwrite a newer result.
+    let saving = Promise.resolve()
+    const checkpoint = () => {
+      const snapshot = structuredClone(m)
+      saving = saving.then(async () => {
+        await this.store.change(m.id, current => {
+          if (!current || current.lease?.id !== owner) return { value: undefined }
+          const events = current.events.concat(snapshot.events.slice(eventCount).map((e, i) => ({ ...e, id: current.events.length + i + 1 })))
+          return { value: undefined, mission: { ...snapshot, chat: current.chat, events,
+            ...(current.canvas ? { canvas: current.canvas } : {}),
+            lease: current.lease, activity: current.activity, nextRunAt: current.nextRunAt } }
+        })
+        eventCount = snapshot.events.length
+      })
+      return saving
+    }
     let defer = 0
     const recover = (error: unknown, node?: Node, provider = m.execution?.provider, retryKind?: 'plan' | 'step' | 'review') => {
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
@@ -333,6 +350,7 @@ export class Engine {
           m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, expiresAt: now + 86_400_000,
             ...(node.tool === 'project-release' && m.projectPreview ? { projectSha256: m.projectPreview.sha256 } : {}) })
           event(m, 'decision.requested', node.id)
+          await checkpoint()
           return
         }
         const retries = m.steps[node.id].retries ?? 0
@@ -391,6 +409,7 @@ export class Engine {
         } catch (error) {
           recover(error, node, code?.provider)
         }
+        await checkpoint()
       }))
       const plan = latest(m)!
       if (!ready.length && !m.block && m.verifiedVersion !== plan.version && plan.nodes.every(node => m.steps[node.id].state === 'done')) {
