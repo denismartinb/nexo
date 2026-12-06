@@ -36,6 +36,7 @@ export function registerInternal(app: Express, context: ApiContext) {
   })
 
   app.post('/internal/tick', async (_req, res) => {
+    if (context.config.env.NEXO_NOTIFICATION_ORIGIN) await context.notifications.sweep()
     await eachConcurrent(await store.due(Date.now()), 4, workAndSchedule)
     res.status(204).end()
   })

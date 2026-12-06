@@ -1,5 +1,14 @@
 # API de Nexo
 
+## Notificaciones de misión y adjuntos
+
+Solo en `nexo-agente`: configura `NEXO_NOTIFICATION_ORIGIN` (origen HTTPS público protegido por IAP) tanto en la entrada web como en el proceso de callbacks. Configura el mismo par VAPID en ambos mediante referencias de Cloud Run a Secret Manager (`NEXO_VAPID_PUBLIC_KEY=nexo-agente-vapid-public`, `NEXO_VAPID_PRIVATE_KEY=nexo-agente-vapid-private`), y `NEXO_VAPID_SUBJECT` (por ejemplo, un contacto `mailto:`). Concede acceso a los secretos únicamente a las cuentas de ejecución. No guardes el material VAPID en el repositorio.
+
+Configura `NEXO_EMAIL_SECRET` con la ruta de un secreto `nexo-agente-` compatible con `ProjectEmail` en el proceso que despacha las notificaciones; sin credenciales, el correo solo registra una simulación. El barrido reutiliza el tick interno de misiones. El perfil y la bandeja se guardan en Firestore con el prefijo configurado de Nexo.
+
+Los adjuntos del compositor inician un encargo de workspace y admiten hasta cinco archivos (70 KiB en total). Para recibirlos en `/work/inputs`, publica una imagen nueva de `services/workspace/Dockerfile` y usa su digest en `NEXO_WORKSPACE_IMAGE`. El pod conserva la política de entrada, red y permisos existente.
+## Arranque de la API
+
 `nexo-api` sirve React y la API del mismo origen en Cloud Run (Bélgica). IAM exige un invocador autenticado; no hay vínculo público. Es un espacio privado único: concede `roles/run.invoker` **solo** a identidades que deban acceder a sus misiones. La imagen se crea desde la raíz con `docker build -f services/api/Dockerfile .`; el stack recibe su digest de Artifact Registry por `TF_VAR_nexo_api_image`.
 
 Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:7bd980e649991ff1718c080c44a66f2c366061f02f33c8420edc708fb75bc946`.

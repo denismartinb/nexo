@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const validPath = /^(?:src\/[a-zA-Z0-9_-]+\.(?:jsx|js|css)|test\/app\.test\.js)$/
+const validInput = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\.(?:pdf|png|jpe?g|gif|webp|xlsx?|ods|csv|tsv|txt|md)$/i
 const main = `import React from 'react'; import { createRoot } from 'react-dom/client'; import App from './src/App.jsx';
 createRoot(document.getElementById('root')).render(React.createElement(App));`
 const html = (js, css) => '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -36,6 +37,21 @@ function testBundle(path, workdir) {
         logs: stdout.replace(/^NEXO_TEST_FAILURES .*\n?/m, '') + stderr, failures })
     })
   })
+}
+
+export async function writeInputs(attachments, workdir) {
+  if (!Array.isArray(attachments) || attachments.length > 5) throw Error('Adjuntos no válidos.')
+  const files = attachments.map(({ name, data }) => {
+    if (typeof name !== 'string' || !validInput.test(name) || typeof data !== 'string') throw Error('Adjunto no válido.')
+    const bytes = Buffer.from(data, 'base64')
+    if (!bytes.length || bytes.toString('base64') !== data) throw Error('Adjunto no válido.')
+    return { name, bytes }
+  })
+  if (files.reduce((sum, file) => sum + file.bytes.length, 0) > 70 * 1024) throw Error('Adjuntos demasiado grandes.')
+  if (!files.length) return
+  const target = join(workdir, 'inputs')
+  await mkdir(target)
+  for (const { name, bytes } of files) await writeFile(join(target, name), bytes, { flag: 'wx', mode: 0o400 })
 }
 
 export async function buildProject(files, workdir, modules, progress = () => {}) {
@@ -74,9 +90,10 @@ export async function buildProject(files, workdir, modules, progress = () => {})
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   try {
-    const files = JSON.parse(process.env.NEXO_PROJECT_INPUT ?? '')
+    const payload = JSON.parse(process.env.NEXO_PROJECT_INPUT ?? '')
     delete process.env.NEXO_PROJECT_INPUT
-    const result = await buildProject(files, '/workspace', '/opt/nexo/node_modules', stage => console.log('NEXO_STAGE ' + stage))
+    if (payload.attachments) await writeInputs(payload.attachments, '/workspace')
+    const result = await buildProject(payload.files ?? payload, '/workspace', '/opt/nexo/node_modules', stage => console.log('NEXO_STAGE ' + stage))
     console.log('NEXO_RESULT ' + JSON.stringify(result))
     if (!result.ok) process.exitCode = 1
   } catch {

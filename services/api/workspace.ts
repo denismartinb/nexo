@@ -78,7 +78,7 @@ export function gkeDiagnostic(response: { status?: unknown; data?: unknown } | u
   return { status, reason, message, ...(details ? { details } : {}) }
 }
 
-export function workspaceJob(name: string, image: string, files: WorkspaceFiles) {
+export function workspaceJob(name: string, image: string, files: WorkspaceFiles, attachments?: import('./mission-inputs.ts').MissionInputs) {
   return {
     apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace },
     spec: {
@@ -87,7 +87,7 @@ export function workspaceJob(name: string, image: string, files: WorkspaceFiles)
         runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: 'nexo-workspace-runner', automountServiceAccountToken: false,
         securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
         containers: [{
-          name: 'workspace', image, env: [{ name: 'NEXO_PROJECT_INPUT', value: JSON.stringify(files) }],
+          name: 'workspace', image, env: [{ name: 'NEXO_PROJECT_INPUT', value: JSON.stringify(attachments ? { files, attachments } : files) }],
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
           resources: { requests: resources, limits: resources },
           volumeMounts: [{ name: 'workspace', mountPath: '/workspace' }],
@@ -132,7 +132,7 @@ export class Workspace {
       throw new Problem(502, 'GKE no confirmó la operación del workspace.')
     }
   }
-  async run(files: WorkspaceFiles, progress: (text: string) => void): Promise<z.infer<typeof result>> {
+  async run(files: WorkspaceFiles, progress: (text: string) => void, attachments?: import('./mission-inputs.ts').MissionInputs): Promise<z.infer<typeof result>> {
     if (!this.available) throw new Problem(403, 'El workspace de desarrollo no está habilitado.')
     const name = 'nexo-build-' + randomUUID()
     const jobs = '/apis/batch/v1/namespaces/' + namespace + '/jobs'
@@ -141,7 +141,7 @@ export class Workspace {
     let shown = 0
     const deadline = Date.now() + 196_000
     try {
-      await this.request(jobs, 'POST', workspaceJob(name, this.image!, workspaceFiles.parse(files)))
+      await this.request(jobs, 'POST', workspaceJob(name, this.image!, workspaceFiles.parse(files), attachments))
       created = true
       progress('Workspace efímero solicitado a GKE.\n')
       while (Date.now() < deadline) {

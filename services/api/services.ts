@@ -10,12 +10,14 @@ import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,Subscriptio
 import type { Config } from './config.ts'
 import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
+import { missionInputs } from './mission-inputs.ts'
 import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { Problem,stepIdPattern,terminal,type Mission } from './mission.ts'
 import { ModelCatalog,vertexModels } from './model-catalog.ts'
 import { AnthropicVertex,OpenAIOnVertex,Vertex,type Model } from './model.ts'
+import { FirestoreNotifications,MemoryNotifications,Notifications,vapid } from './notifications.ts'
 import { GcsOutputStore,MemoryOutputStore } from './outputs.ts'
 import { Owner } from './owner.ts'
 import { ProjectDelivery } from './project-delivery.ts'
@@ -23,11 +25,16 @@ import { ProjectWorkspace } from './project.ts'
 import { ScriptedModel } from './scripted-model.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { FirestoreStore,MemoryStore } from './store.ts'
+import { currentUser } from './user-context.ts'
 import { Workspace } from './workspace.ts'
 
 export function createServices(config: Config) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
+  const email = new ProjectEmail(config.env.NEXO_EMAIL_SECRET)
+  const notifications = new Notifications(memoryMode ? new MemoryNotifications() : new FirestoreNotifications(project),
+    store, email, config.env.NEXO_NOTIFICATION_ORIGIN,
+    vapid(config.env.NEXO_VAPID_PUBLIC_KEY, config.env.NEXO_VAPID_PRIVATE_KEY, config.env.NEXO_VAPID_SUBJECT))
 
   const threads = new Threads(project, memoryMode)
 
@@ -104,6 +111,10 @@ export function createServices(config: Config) {
             if (!current || current.nextRunAt === null || terminal(current)) break
             await delay(Math.min(Math.max(0, current.nextRunAt - Date.now()), 400))
             await engine.work(m.id)
+            if (config.env.NEXO_NOTIFICATION_ORIGIN) {
+              const changed = await store.read(m.id)
+              if (changed) await notifications.capture(changed)
+            }
           }
         } catch {
           console.warn(JSON.stringify({ event: 'mission.local_worker_failed' }))
@@ -130,13 +141,15 @@ export function createServices(config: Config) {
     const mission = await engine.create(key, { ...input, model })
     await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ProjectEmail(config.env.NEXO_EMAIL_SECRET))
+  } }, memoryMode ? localTriggers : new GoogleTriggers(), email)
 
   if (memoryMode) {
     localAutomationProcess = job => automations.process(job)
-    startInProcessMissionTick(() => engine.tick())
+    startInProcessMissionTick(() => config.env.NEXO_NOTIFICATION_ORIGIN
+      ? store.due(Date.now()).then(ids => Promise.all(ids.map(workAndSchedule))) : engine.tick())
     const scheduler = setInterval(() => {
       void automations.sweep().catch(() => console.warn(JSON.stringify({ event: 'automation.local_scheduler_failed' })))
+      if (config.env.NEXO_NOTIFICATION_ORIGIN) void notifications.sweep().catch(() => console.warn(JSON.stringify({ event: 'notification.local_scheduler_failed' })))
     }, 1000)
     scheduler.unref()
   }
@@ -157,7 +170,9 @@ export function createServices(config: Config) {
     execution: execution.optional(),
     browserUrl: browserUrl.optional(),
     project: z.enum(['web']).optional(),
-  }).strict().refine(value => (value.recipe || !value.params) && (!value.browserUrl || (!value.recipe && value.execution?.provider !== 'claude')))
+    attachments: missionInputs.optional(),
+  }).strict().refine(value => (value.recipe || !value.params) && (!value.browserUrl || (!value.recipe && value.execution?.provider !== 'claude')) &&
+    (!value.attachments || value.project === 'web' && !value.browserUrl && !value.recipe))
 
   const job = z.object({ ruleId, revision: z.number().int().positive(), key: z.union([eventId, z.number().int().nonnegative()]) }).strict()
 
@@ -172,6 +187,7 @@ export function createServices(config: Config) {
   async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {
     const mission = await engine.create(`thread:${thread}:${turn}`, { goal, threadId: thread,
       ...(project ? { project } : {}),
+      notificationEmail: config.env.NEXO_NOTIFICATION_ORIGIN ? currentUser()?.email : undefined,
       execution: provider === 'claude' ? { provider, ...(fallbackCents ? { fallbackCents } : {}) } : { provider } })
     await schedule(mission)
     return mission
@@ -180,8 +196,11 @@ export function createServices(config: Config) {
   async function workAndSchedule(missionId: string) {
     await engine.work(missionId)
     const mission = await store.read(missionId)
-    if (mission) await schedule(mission)
+    if (mission) {
+      await schedule(mission)
+      await notifications.capture(mission)
+    }
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
 }
 export type ApiContext = ReturnType<typeof createServices>
