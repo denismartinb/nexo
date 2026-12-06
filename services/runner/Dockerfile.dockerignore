@@ -1,0 +1,10 @@
+**
+!services/
+!services/api/
+!services/api/monitor.ts
+!services/runner/
+!services/runner/**
+services/runner/node_modules/
+services/runner/templates/
+services/runner/*.test.ts
+services/runner/spike/

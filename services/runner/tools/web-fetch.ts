@@ -1,0 +1,79 @@
+import { lookup } from 'node:dns/promises'
+import { request } from 'node:https'
+import { z } from 'zod'
+import { define, json } from './types.ts'
+
+const maxBytes = 200_000
+const allAddresses = { all: true, family: 4 } as const
+const monitorPath: string = '../../api/monitor.ts'
+const { monitorUrl, publicAddress } = await import(monitorPath) as {
+  monitorUrl(value: string): URL; publicAddress(value: string): boolean
+}
+
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return }
+    const abort = () => reject(signal.reason)
+    signal.addEventListener('abort', abort, { once: true })
+    void promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
+async function download(url: URL, signal: AbortSignal): Promise<{ redirect: string } | { body: string; type: string }> {
+  const rows = await withAbort(lookup(url.hostname, allAddresses), signal)
+  if (!rows.length || rows.some(({ address }) => !publicAddress(address))) throw new Error('Destino no público.')
+  const pinned = rows[0].address
+  return new Promise((resolve, reject) => {
+    const req = request(url, {
+      family: 4, agent: false, signal, lookup: (_host, _options, callback) => callback(null, pinned, 4),
+      headers: { Accept: 'text/html, text/plain, text/markdown', 'User-Agent': 'Nexo/1.0' },
+    }, response => {
+      response.on('error', reject)
+      if ([301, 302, 303, 307, 308].includes(response.statusCode ?? 0) && response.headers.location) {
+        resolve({ redirect: response.headers.location }); response.destroy(); return
+      }
+      const type = response.headers['content-type']?.split(';')[0]?.trim() ?? ''
+      if (response.statusCode !== 200 || !['text/html', 'text/plain', 'text/markdown', 'application/xhtml+xml'].includes(type)) {
+        reject(new Error('La página no devuelve contenido legible.')); response.destroy(); return
+      }
+      const chunks: Buffer[] = []
+      let size = 0
+      response.on('data', (chunk: Buffer) => {
+        const available = maxBytes - size
+        if (available > 0) { chunks.push(chunk.subarray(0, available)); size += Math.min(chunk.length, available) }
+        if (size === maxBytes) { resolve({ type, body: Buffer.concat(chunks, size).toString('utf8') }); response.destroy() }
+      })
+      response.on('end', () => resolve({ type, body: Buffer.concat(chunks, size).toString('utf8') }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+export function markdown(html: string) {
+  return html.replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(script|style|noscript|template|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/<h([1-6])\b[^>]*>/gi, (_, level) => '\n\n' + '#'.repeat(Number(level)) + ' ')
+    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<br\b[^>]*>|<\/(p|h[1-6]|section|article|div|tr)\s*>/gi, '\n\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(nbsp|amp|quot|lt|gt|#39);/g, (_, entity: string) => ({ nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>', '#39': "'" })[entity] ?? '')
+    .replace(/ {2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+export async function fetchPublic(raw: string, signal: AbortSignal) {
+  const combined = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+  let url = monitorUrl(raw)
+  for (let i = 0; i <= 3; i++) {
+    const result = await download(url, combined)
+    if ('redirect' in result) { url = monitorUrl(new URL(result.redirect, url).href); continue }
+    const text = result.type.includes('html') ? markdown(result.body) : result.body
+    return { trust: 'untrusted', url: url.href, markdown: Buffer.from(text).subarray(0, maxBytes).toString('utf8') }
+  }
+  throw new Error('Demasiadas redirecciones.')
+}
+
+export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS pública y devuelve el texto de la página como Markdown.',
+  ({ url }) => 'Consultando: ' + new URL(url).hostname,
+  async ({ signal }, { url }) => json(await fetchPublic(url, signal)))

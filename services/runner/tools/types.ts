@@ -1,0 +1,32 @@
+import { z } from 'zod'
+import type { AttentionItem, Usage } from '../../../packages/contracts/src/events.ts'
+import type { SearchResult } from '../search.ts'
+import type { ProjectTooling } from '../projects.ts'
+import type { RunnerStore, ToolResult } from '../store.ts'
+import type { LocalRunnerWorkspace } from '../workspace.ts'
+
+export type AttentionRequest = Pick<AttentionItem, 'kind' | 'title' | 'options' | 'action' | 'preview'>
+export type ToolContext = {
+  store: RunnerStore
+  workspace: LocalRunnerWorkspace
+  project?: ProjectTooling
+  missionId: string
+  search(query: string): Promise<SearchResult>
+  ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
+  addSearchUsage(usage: Usage): void
+  signal: AbortSignal
+}
+export const text = (value: string): ToolResult => ({ text: value })
+export const json = (value: unknown): ToolResult => text(JSON.stringify(value))
+export const filePath = z.string().trim().min(1).max(500)
+
+export function define<S extends z.ZodRawShape>(
+  shape: S, description: string, summary: (input: z.infer<z.ZodObject<S>>) => string,
+  run: (ctx: ToolContext, input: z.infer<z.ZodObject<S>>, id: string) => Promise<ToolResult>,
+) {
+  const input = z.strictObject(shape)
+  return { shape, input, description,
+    summarize: (raw: unknown) => summary(input.parse(raw)).slice(0, 150),
+    execute: (ctx: ToolContext, raw: unknown, id: string) => run(ctx, input.parse(raw), id),
+  }
+}

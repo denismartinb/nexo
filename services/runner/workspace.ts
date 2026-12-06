@@ -95,6 +95,12 @@ export class LocalRunnerWorkspace implements RunnerWorkspace {
 
   async readFile(path: string) { return readFile(await this.resolve(path, 'file')) }
 
+  async listFiles(path: string) {
+    const entries = await readdir(await this.resolve(path, 'directory'), { withFileTypes: true })
+    return entries.filter(entry => entry.isFile() || entry.isDirectory()).slice(0, 500)
+      .map(entry => ({ name: entry.name, type: entry.isDirectory() ? 'directory' : 'file' }))
+  }
+
   async writeFile(path: string, data: string | Buffer) {
     await writeFile(await this.resolve(path, 'file', true), data)
   }
