@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { request, sessionUserKey } from '../client'
+import { optionalRequest, post, RequestError, request, sessionUserKey } from '../client'
 import { mergeSnapshot } from '../live-sync'
 import type { Mission } from '../mission-types'
 import { copy } from '../copy/es'
@@ -20,6 +20,7 @@ import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
 import { useThemeSettings } from './use-theme-settings'
 import { FirstUse } from './FirstUse'
+import { brisaMission } from './runner-mission'
 import { useDecisionNotifications } from './notifications'
 import s from './Brisa.module.css'
 
@@ -46,6 +47,8 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const draft = drafts[draftKey] ?? ''
   const setDraft = (change: string | ((current: string) => string)) => setDrafts(current => ({ ...current, [draftKey]: typeof change === 'function' ? change(current[draftKey] ?? '') : change }))
   const [browser, setBrowser] = useState(false), [design, setDesign] = useState(false)
+  const [routineDraft, setRoutineDraft] = useState(false)
+  const [missingControl, setMissingControl] = useState<string>()
   const [firstUse, setFirstUse] = useState(() => preference('first-use', ['show', 'done'], 'show') === 'show')
   function dismissFirstUse() { setFirstUse(false); savePreference('first-use', 'done') }
   const [word, setWord] = useState<HeroWord>(() => preference('word', ['HAZLO', 'HECHO', 'LISTO'], 'HAZLO'))
@@ -60,14 +63,17 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const targetId = canvasId ?? selected
   const targeted = useQuery({ queryKey: ['brisa', sessionUserKey(), 'mission', targetId],
     enabled: !!targetId,
-    queryFn: ({ signal }) => request<Mission>('missions/' + targetId, { signal }), gcTime: 0,
+    queryFn: async ({ signal }) => brisaMission(await request<Parameters<typeof brisaMission>[0]>('missions/' + targetId, { signal })), gcTime: 0,
     refetchInterval: query => query.state.data && ['queued', 'running'].includes(query.state.data.state) ? 1200 : query.state.data?.state === 'waiting' ? 5000 : false })
   const snapshots = new Map<string, Mission>()
   for (const mission of [...(data.day?.missions ?? []), ...data.missions, ...(targeted.data ? [targeted.data] : [])]) snapshots.set(mission.id, mergeSnapshot(snapshots.get(mission.id), mission))
   const missions = [...snapshots.values()]
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
-  const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
+  const routineCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'routines-capability'], enabled: !chat,
+    queryFn: async ({ signal }) => Array.isArray(await optionalRequest<unknown>('routines', { signal })) })
+  const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false); setRoutineDraft(false) }
   const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser, design,
+    routine: !chat && routineDraft && !!routineCapability.data,
     refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { resetPreset(); setBurstSignal(value => value + 1) }, openChat })
   const working = data.day?.working ?? 0
   const budgetReached = missions.some(mission => mission.block?.kind === 'quota')
@@ -81,6 +87,16 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
     ? `Trabajando en ${working} ${working === 1 ? 'tarea' : 'tareas'}` : pending ? `Necesito tu OK en ${pending} ${pending === 1 ? 'cosa' : 'cosas'}` : 'Todo al día')
   const canvasMission = missions.find(mission => mission.id === canvasId)
   const activeMission = missions.find(mission => mission.id === selected)
+  function control(action: 'pause' | 'resume') {
+    if (!activeMission) return
+    void actions.perform(async () => {
+      try { await post('missions/' + activeMission.id + '/control', { action }) }
+      catch (error) {
+        if (!(error instanceof RequestError) || error.status !== 404) throw error
+        setMissingControl(activeMission.id)
+      }
+    })
+  }
   const missionState: ParticleZState = activeMission && ['queued', 'running'].includes(activeMission.state) ? 'work' : activeMission?.state === 'waiting' ? 'wait' : 'idle'
   const error = sessionExpired ? '' : actions.error || (data.error instanceof Error ? data.error.message : '') || (targeted.error instanceof Error ? targeted.error.message : '')
   useEffect(() => {
@@ -109,7 +125,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   function startNew() { setDrafts(current => ({ ...current, new: '' })); resetPreset(); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
-  const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing} ready={online && !sessionExpired && (!chat || !selected || !!activeMission) && !!data.models?.models.some(model => model.available)} />
+  const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing} ready={online && !sessionExpired && !activeMission?.readOnly && (!chat || !selected || !!activeMission) && !!data.models?.models.some(model => model.available)} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
   return <><div className={s.app} data-brisa-main>
@@ -119,8 +135,11 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
       <Hero firstName={theme.firstName} loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
-      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); typing(); focusComposer() }}>
+      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setRoutineDraft(false); setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
+      {routineCapability.data && !actions.routineMissing && <button className="button secondary" aria-pressed={routineDraft} onClick={() => {
+        resetPreset(); setRoutineDraft(!routineDraft); if (!draft) setDraft('Crea una rutina para '); focusComposer()
+      }}>{routineDraft ? 'Dejar de crear rutina' : 'Crear rutina'}</button>}
       {firstUse && !loading && !working && !missions.length && <button className="button secondary" onClick={() => openChat()}>Ver primeros pasos</button>}
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {notice}
@@ -136,7 +155,8 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={s.chatColumn}>
         {notice}{error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
         {!selected && !routine && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} settings={() => navigate('/chat?ajustes=1')} dismiss={dismissFirstUse} />}
-        {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, reply: () => focusComposer(), cancel: actions.cancel, retry: actions.retry, busy: actions.busy }} loading={!activeMission && targeted.isPending} />
+        {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, reply: () => focusComposer(), cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
+          control: activeMission?.runner && missingControl !== selected ? control : undefined }} loading={!activeMission && targeted.isPending} />
           : routine ? <RoutineHistory runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
             : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} create={startNew} loadMore={data.loadMore} />}
         {data.agenda?.pendingEmail.filter(email => routine ? email.ruleId === routine.id : !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id}><p>¿Envío la entrega de «{email.title}» a {email.delivery?.to}?</p><div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy}>{copy.approve}</button></div></section>)}

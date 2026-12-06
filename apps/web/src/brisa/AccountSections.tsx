@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { request, sessionUserKey } from '../client'
+import { optionalRequest, request, sessionUserKey } from '../client'
 import { NotificationSettings } from './notifications'
+import { DeleteAccount } from './DeleteAccount'
 
 export function AccountSections() {
   const prefix = ['brisa', sessionUserKey()]
   const account = useQuery({ queryKey: [...prefix, 'preferences'], queryFn: () => request<{ memory: string }>('me/preferences') })
   const budget = useQuery({ queryKey: [...prefix, 'budget'], queryFn: () => request<{ monthlyFallbackCents: number }>('me/budget') })
+  const accountStatus = useQuery({ queryKey: [...prefix, 'account-status'],
+    queryFn: async ({ signal }) => await optionalRequest<{ deleting: boolean }>('me/account-status', { signal }) ?? null })
   const [memory, setMemory] = useState<string>()
   const [message, setMessage] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -62,7 +65,7 @@ export function AccountSections() {
       <p>Descarga el historial de encargos y conversaciones. El archivo no contiene credenciales ni adjuntos completos.</p>
       <button className="button secondary" disabled={exporting} onClick={() => void download()}>Exportar encargos</button>
       {exportError && <p role="alert">{exportError}</p>}
-      <p>El borrado completo de la cuenta no está disponible desde Nexo.</p>
+      {accountStatus.data && <DeleteAccount deleting={accountStatus.data.deleting} />}
     </section>
     <section className="surface stack"><h3>Cerrar sesión</h3>
       <p>Google gestiona el acceso a Nexo. Al cerrar sesión, tendrás que volver a identificarte.</p>

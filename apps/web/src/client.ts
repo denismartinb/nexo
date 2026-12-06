@@ -5,6 +5,18 @@ export const userChangedEvent = 'nexo-user-changed'
 let sessionUser: string | undefined
 export const sessionUserKey = () => sessionUser ?? 'local'
 
+export class RequestError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
+export async function optionalRequest<T>(path: string, init?: RequestInit) {
+  try { return await request<T>(path, init) }
+  catch (error) {
+    if (error instanceof RequestError && error.status === 404) return undefined
+    throw error
+  }
+}
+
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch('/v1/' + path, { ...init, cache: 'no-store' })
   const user = response.headers.get('X-Nexo-User')
@@ -21,8 +33,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (typeof window !== 'undefined') window.dispatchEvent(new Event(ownerAccessEvent))
     throw new Error(ownerAccessMessage)
   }
+  if (!response.ok) throw new RequestError(response.status, data?.error ?? 'No se pudo completar la operación.')
   if (!isJson) throw new Error('No se pudo conectar con Nexo.')
-  if (!response.ok) throw new Error(data?.error ?? 'No se pudo completar la operación.')
   return data as T
 }
 

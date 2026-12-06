@@ -19,6 +19,7 @@ export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
   reply: (mission: Mission) => void; cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
+  control?: (action: 'pause' | 'resume') => void;
 }
 export const resultText = (mission: Mission) => mission.result ?? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
@@ -96,7 +97,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
-      <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>{active && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>
+      {!mission.readOnly && <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
+        {actions.control && (active || mission.state === 'paused') && <button disabled={actions.busy}
+          onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar misión' : 'Pausar misión'}</button>}
+        {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>}
     </div></div>
   </article>
 }

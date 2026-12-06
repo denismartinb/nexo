@@ -1,17 +1,18 @@
 import { useRef, useState } from 'react'
-import { post } from '../client'
+import { post, RequestError } from '../client'
 import type { Mission, ModelCatalog } from '../mission-types'
 
 type Options = {
   missions: Mission[]; models?: ModelCatalog; quality: string; draft: string;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
-  activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; provider: string;
+  activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; provider: string; routine: boolean;
 }
 
 export function useBrisaActions(options: Options) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [routineMissing, setRoutineMissing] = useState(false)
   const requestKey = useRef<{ payload: string; key: string } | null>(null)
   const inFlight = useRef(false)
   async function perform(work: () => Promise<unknown>) {
@@ -30,6 +31,18 @@ export function useBrisaActions(options: Options) {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
       if (active) {
         await post<Mission>('missions/' + active.id + '/chat', { text })
+      } else if (options.routine) {
+        const payload = JSON.stringify({ text })
+        if (requestKey.current?.payload !== payload) requestKey.current = { payload, key: crypto.randomUUID() }
+        try {
+          const next = await post<Mission>('routines', { text }, { 'Idempotency-Key': requestKey.current.key })
+          requestKey.current = null
+          options.openChat(next.id)
+        } catch (error) {
+          if (!(error instanceof RequestError) || error.status !== 404) throw error
+          setRoutineMissing(true)
+          throw new Error('La creación de rutinas no está disponible. Conservé tu petición.')
+        }
       } else {
         const available = options.models?.models.filter(model => model.available) ?? []
         if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
@@ -62,5 +75,5 @@ export function useBrisaActions(options: Options) {
   const retry = (id: string) => void perform(() => post('missions/' + id + '/retry', {}))
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(() => post('agenda/' + id + '/email', { choice }))
   const toggle = (id: string, active: boolean) => void perform(() => post('automations/' + id + '/state', { active }))
-  return { busy, error, setError, perform, send, resolve, cancel, retry, toggle, resolveEmail }
+  return { busy, error, setError, perform, send, resolve, cancel, retry, toggle, resolveEmail, routineMissing }
 }
