@@ -31,9 +31,19 @@ export class BrowserArtifacts {
     const encrypt = () => this.request(kms + key + ':encrypt', { method: 'POST', data: { plaintext: data.toString('base64') } })
     try { return (await encrypt()).data.ciphertext }
     catch (error) {
-      if (error.status !== 404) throw error
-      await this.request(kms + this.ring + '/cryptoKeys?cryptoKeyId=' + id,
-        { method: 'POST', data: { purpose: 'ENCRYPT_DECRYPT' } }).catch(conflict => { if (conflict.status !== 409) throw conflict })
+      if (error.status === 404) {
+        await this.request(kms + this.ring + '/cryptoKeys?cryptoKeyId=' + id,
+          { method: 'POST', data: { purpose: 'ENCRYPT_DECRYPT' } }).catch(conflict => { if (conflict.status !== 409) throw conflict })
+      } else if (error.status === 400 && this.generation === '0') {
+        const { data: keyInfo } = await this.request(kms + key)
+        if (!['DESTROY_SCHEDULED', 'DESTROYED'].includes(keyInfo.primary?.state)) throw error
+        const versions = key + '/cryptoKeyVersions'
+        const { data: version } = await this.request(kms + versions, { method: 'POST', data: {} })
+        const versionId = version.name?.slice(versions.length + 1)
+        if (!versionId || !/^[1-9][0-9]*$/.test(versionId) || version.name !== versions + '/' + versionId)
+          throw Error('Versión de clave inesperada.')
+        await this.request(kms + key + ':updatePrimaryVersion', { method: 'POST', data: { cryptoKeyVersionId: versionId } })
+      } else throw error
       return (await encrypt()).data.ciphertext
     }
   }

@@ -208,6 +208,26 @@ No crear una CryptoKey común: el Job crea cada
 `cryptoKeys/browser-<sha256(uid)>`, propósito `ENCRYPT_DECRYPT`, al primer
 perfil y guarda `users/<sha256(uid)>/browser/profile-v1.enc` en el bucket.
 
+El borrado IAP conserva el UID, programa la destrucción de las versiones
+existentes y elimina el objeto. Cloud KMS [requiere una primaria habilitada
+para cifrar](https://docs.cloud.google.com/kms/docs/key-states#primary_key_version).
+Si un Job nuevo no encuentra el perfil y `encrypt` devuelve HTTP 400, el
+Job comprueba el estado de la primaria. Solo si es `DESTROY_SCHEDULED` o
+`DESTROYED` crea una versión nueva, la promueve a primaria y reintenta.
+No restaura ni habilita versiones viejas: los sobres antiguos siguen sin
+poder descifrarse.
+
+Permisos KMS para este ciclo, con bindings solo en el llavero dedicado:
+
+| Identidad | Permisos |
+|---|---|
+| SA de sesión `nexo-agente-browser-session` | Conservar `cloudkms.cryptoKeys.create` y `cloudkms.cryptoKeyVersions.useToEncrypt`/`useToDecrypt` de los roles del bloque anterior. Para rotar, añadir un rol personalizado con `cloudkms.cryptoKeys.get` (consultar la primaria), `cloudkms.cryptoKeyVersions.create` y `cloudkms.cryptoKeys.update` ([promover a primaria](https://docs.cloud.google.com/kms/docs/reference/rest/v1/projects.locations.keyRings.cryptoKeys/updatePrimaryVersion)). No conceder `restore`, `destroy` ni `cryptoKeyVersions.update`. |
+| SA web `nexo-agente-api` | Para el borrado, rol personalizado con solo `cloudkms.cryptoKeyVersions.list` y `cloudkms.cryptoKeyVersions.destroy`. No necesita crear, rotar, restaurar, cifrar ni descifrar. |
+
+Verificar los permisos efectivos de cada SA antes de autorizar la prueba
+del ciclo. No conceder bindings de proyecto ni permisos al broker o a
+callbacks.
+
 El pool administrado `mov-dev19.svc.id.goog` autoriza identidades de GKE,
 pero la integración soportada entrega las credenciales a través del
 servidor de metadatos GKE. Un principal IAM de ese pool o un binding

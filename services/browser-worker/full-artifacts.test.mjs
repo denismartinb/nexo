@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { BrowserArtifacts } from './full-artifacts.mjs'
 
@@ -42,3 +43,77 @@ test('los perfiles salen del proceso como sobres cifrados y cada usuario tiene s
   assert.equal(keyNames.size, 2)
   assert.ok([...objects.values()].every(data => !data.includes('fixture-auth-cookie')))
 })
+
+for (const erased of ['DESTROY_SCHEDULED', 'DESTROYED', 'DISABLED']) {
+  test('guardar tras perder la primaria KMS: ' + erased, async () => {
+    const user = 'iap:synthetic.user'
+    const uidHash = createHash('sha256').update(user).digest('hex')
+    const ring = 'projects/test/locations/global/keyRings/test'
+    const key = ring + '/cryptoKeys/browser-' + uidHash
+    const versions = new Map([[1, 'ENABLED']])
+    const calls = []
+    let primary = 1, stored, generation = 0
+    const request = async ({ url, method, data }) => {
+      const target = new URL(url)
+      if (target.hostname === 'cloudkms.googleapis.com') {
+        const resource = target.pathname.slice('/v1/'.length)
+        calls.push(resource)
+        if (resource === key + ':encrypt') {
+          if (versions.get(primary) !== 'ENABLED')
+            throw { response: { status: 400, data: { error: { status: 'FAILED_PRECONDITION' } } } }
+          return { data: { ciphertext: primary + ':' + data.plaintext } }
+        }
+        if (resource === key + ':decrypt') {
+          const [version, plaintext] = data.ciphertext.split(':')
+          if (versions.get(Number(version)) !== 'ENABLED') throw { response: { status: 400 } }
+          return { data: { plaintext } }
+        }
+        if (resource === key && !method) return { data: { primary: { state: versions.get(primary) } } }
+        if (resource === key + '/cryptoKeyVersions' && method === 'POST') {
+          assert.deepEqual(data, {})
+          versions.set(2, 'ENABLED')
+          return { data: { name: key + '/cryptoKeyVersions/2' } }
+        }
+        if (resource === key + ':updatePrimaryVersion' && method === 'POST') {
+          assert.deepEqual(data, { cryptoKeyVersionId: '2' })
+          primary = 2
+          return { data: {} }
+        }
+        assert.fail('Operación KMS inesperada: ' + resource)
+      }
+      if (method === 'POST') {
+        assert.equal(target.searchParams.get('name'), 'users/' + uidHash + '/browser/profile-v1.enc')
+        assert.equal(target.searchParams.get('ifGenerationMatch'), stored ? String(generation) : '0')
+        stored = data
+        return { data: { generation: String(++generation) } }
+      }
+      if (!stored) throw { response: { status: 404 } }
+      return { headers: new Headers({ 'x-goog-generation': String(generation) }), data: JSON.parse(stored) }
+    }
+    const create = () => new BrowserArtifacts({ bucket: 'test', ring, auth: { getClient: async () => ({ request }) } })
+    const previous = create()
+    await previous.load(user)
+    await previous.save(user, { origins: [], cookies: [{ name: 'old', value: 'fixture' }] })
+    const oldEnvelope = stored
+    versions.set(1, erased)
+    stored = undefined
+    const current = create()
+    assert.equal(await current.load(user), undefined)
+    const state = { origins: [], cookies: [{ name: 'new', value: 'fixture' }] }
+    if (erased === 'DISABLED') {
+      await assert.rejects(current.save(user, state), { status: 400 })
+      assert.deepEqual(calls, [key + ':encrypt', key + ':encrypt', key])
+      return
+    }
+    await assert.rejects(previous.save(user, { origins: [], cookies: [] }), { status: 400 })
+    assert.equal(versions.size, 1)
+    await current.save(user, state)
+    assert.deepEqual(await create().load(user), state)
+    assert.equal(primary, 2)
+    assert.equal(versions.get(1), erased)
+    stored = oldEnvelope
+    await assert.rejects(create().load(user), { status: 400 })
+    assert.deepEqual(calls, [key + ':encrypt', key + ':encrypt', key + ':encrypt', key, key + '/cryptoKeyVersions',
+      key + ':updatePrimaryVersion', key + ':encrypt', key + ':decrypt', key + ':decrypt'])
+  })
+}
