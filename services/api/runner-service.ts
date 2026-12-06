@@ -3,6 +3,9 @@ import type { Artifact, AttentionItem, MissionEvent, MissionMessage, MissionQual
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
+import { signRunnerApproval, verifyRunnerApproval } from './approval-signature.ts'
+import type { RunnerAction, RunnerApproval, RunnerApprovalPreview } from './runner-approvals.ts'
+import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
@@ -18,6 +21,7 @@ type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
   notify?: (mission: F1Mission) => Promise<void>
+  executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction) => Promise<string>
 }
 const micro = 1_000_000
 const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
@@ -39,8 +43,10 @@ export class RunnerService {
   private scripted: boolean
   private runLocally: boolean
   private f2: F2Hooks
+  private approvalKey?: string
   constructor(config: Config, jobs?: RunnerJobs, now = Date.now, f2: F2Hooks = {}) {
     this.f2 = f2
+    this.approvalKey = config.env.NEXO_APPROVAL_HMAC_KEY
     this.store = new RunnerStore(config)
     this.missionBudget = Number(config.env.NEXO_RUNNER_MISSION_BUDGET_CENTS)
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
@@ -261,17 +267,54 @@ export class RunnerService {
     return items.flat().sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  async requestApproval(launch: RunnerLaunch, token: string, action: RunnerAction, preview: RunnerApprovalPreview, expiresAt?: number) {
+    if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
+    const encoded = JSON.stringify(action)
+    const id = 'effect-' + createHash('sha256').update(JSON.stringify([launch.missionId, encoded])).digest('hex')
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      this.authorize(m, launch.seq, token, 'checkpoint')
+      const approvalPath = path + '/externalApprovals/' + id
+      const previous = await tx.get<RunnerApproval>(approvalPath)
+      if (previous) return { id, state: previous.state, ...(previous.result ? { result: previous.result } : {}) }
+      if (!active(m)) throw new Problem(409, 'La misión ya tiene una atención pendiente.')
+      const deadline = Math.min(at + 600_000, expiresAt ?? Infinity)
+      if (deadline <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
+      tx.set(approvalPath, { action: encoded, expiresAt: deadline, state: 'pending' } satisfies RunnerApproval)
+      this.openAttention(tx, path, m, at, { ...preview, kind: 'approval', id, missionId: m.id, createdAt: at, state: 'open',
+        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }] })
+      return { id, state: 'pending' as const }
+    })
+  }
+
   async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }) {
     const link = await this.store.get<{ missionId: string }>(this.store.user(uid) + '/attention/' + id)
     const missionId = link?.missionId ?? (await this.attention(uid)).find(item => item.id === id)?.missionId
     if (!missionId) throw new Problem(404, 'Elemento inexistente.')
-    const { item, m } = await this.change(uid, missionId, async (tx, m, path, at) => {
+    const { item, m, execution } = await this.change(uid, missionId, async (tx, m, path, at) => {
       const location = path + '/attention/' + id
       const item = await tx.get<StoredAttention>(location)
       if (!item) throw new Problem(404, 'Elemento inexistente.')
       if (item.state === 'resolved' && item.resolution?.choice === input.choice && item.resolution.edit === input.edit) return { item, m }
       if (item.state !== 'open' || !item.options.some(option => option.id === input.choice))
         throw new Problem(409, 'La opción no está disponible.')
+      const approvalPath = path + '/externalApprovals/' + id
+      const external = await tx.get<RunnerApproval>(approvalPath)
+      let execution: RunnerApproval | undefined
+      if (external) {
+        if (input.edit !== undefined || input.remember || !['approve', 'reject'].includes(input.choice))
+          throw new Problem(400, 'La acción debe decidirse tal como se mostró.')
+        const actor = requireUserId()
+        if (actor !== uid) throw new Problem(403, 'Identidad de aprobación no autorizada.')
+        if (external.state !== 'pending' || m.state !== 'waiting_user' || m.pendingAttentionId !== id)
+          throw new Problem(409, 'La solicitud ya no está pendiente.')
+        if (input.choice === 'approve') {
+          if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
+          if (external.expiresAt <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
+          execution = { ...external, state: 'executing',
+            proof: signRunnerApproval(this.approvalKey, uid, m.id, id, external.action, external.expiresAt, actor) }
+          tx.set(approvalPath, execution)
+        } else tx.set(approvalPath, { ...external, state: 'rejected' } satisfies RunnerApproval)
+      }
       if (input.edit !== undefined && !(item.preview?.type === 'text' && item.preview.editable))
         throw new Problem(400, 'Este contenido no se puede editar.')
       if (input.remember && (item.kind !== 'approval' || !item.action || !['approve', 'edit'].includes(input.choice)))
@@ -296,14 +339,34 @@ export class RunnerService {
       if (!m.attentionCount) delete m.attentionSweepAt
       const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
         .some(other => other.id !== id && other.budgetScope)
-      if (!active(m) && m.state !== 'cancelled' && !otherBudget) {
+      if (!execution && !active(m) && m.state !== 'cancelled' && !otherBudget) {
         m.restartCount = 0
         this.nextLaunch(m, at)
       }
-      return { item: resolved, m }
+      return { item: resolved, m, execution }
     })
-    await this.schedule(m)
+    if (execution) await this.finishApproved(uid, missionId, id, execution)
+    else await this.schedule(m)
     return item
+  }
+
+  private async finishApproved(uid: string, missionId: string, id: string, approval: RunnerApproval) {
+    if (!this.approvalKey || !this.f2.executeApproved || approval.expiresAt <= this.now() ||
+        !verifyRunnerApproval(this.approvalKey, uid, missionId, id, approval.action, approval.expiresAt, approval.proof))
+      throw new Problem(409, 'No se pudo verificar la aprobación.')
+    let state: RunnerApproval['state'] = 'done'
+    let result: string
+    try { result = (await this.f2.executeApproved(uid, missionId, id, JSON.parse(approval.action) as RunnerAction)).slice(0, 300) }
+    catch { state = 'uncertain'; result = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.' }
+    const mission = await this.change(uid, missionId, async (tx, m, path, at) => {
+      tx.set(path + '/externalApprovals/' + id, { ...approval, state, result } satisfies RunnerApproval)
+      const action = JSON.parse(approval.action) as RunnerAction
+      this.emit(tx, path, m, at, { type: 'tool.completed', toolUseId: id,
+        tool: action.kind === 'connector' ? action.tool : 'browser.decision', ok: state === 'done', summary: result })
+      if (m.state === 'waiting_user' && m.pendingAttentionId === id && m.attentionCount === 0) this.nextLaunch(m, at)
+      return m
+    })
+    await this.schedule(mission)
   }
 
   dailyPath(uid: string, at: number) { return this.store.user(uid) + '/usageDays/' + new Date(at).toISOString().slice(0, 10) }
@@ -343,7 +406,9 @@ export class RunnerService {
     ])
     const mission = runnerPublicMission(m)
     const context = await this.f2.context?.(m)
-    return { mission, context, messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
+    const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
+    return { mission, context: [context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
+      messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
   }
 
   async runnerInputs(launch: RunnerLaunch, token: string) {

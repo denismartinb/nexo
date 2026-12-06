@@ -3,6 +3,7 @@ import type { Risk } from '../../packages/contracts/src/events.ts'
 const risks: Record<string, readonly Risk[]> = {
   status_set: [], plan_update: [], web_search: [], web_fetch: [], files_read: [], files_write: [],
   files_list: [], shell: [], artifact_save: [], artifact_generate: [], ask_user: [], Agent: [], scripted_send: ['send'],
+  connector_list: [], connector_call: [],
 }
 const alwaysAsk = new Set<Risk>(['money', 'send', 'publish', 'delete', 'credentials'])
 

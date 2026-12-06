@@ -16,7 +16,7 @@ const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, settings }: ApiContext) {
+export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector, settings }: ApiContext) {
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments: z.union([attachments, missionInputs]).default([]),
     quality: quality.optional(), projectId: segment.optional(), project: z.literal('web').optional(), model: z.string().max(100).optional(),
@@ -186,6 +186,11 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
+    })
+    app.post('/internal/runner/connector', express.json({ limit: '24kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const request = z.object({ tool: z.string().min(1).max(128).optional(), input: z.record(z.string(), z.unknown()).optional() }).strict().parse(payload)
+      res.json(await runnerConnector(launch, token(req.get('X-Nexo-Runner-Token')), request))
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
       const { userId, missionId, seq } = launchInput.parse(req.body)

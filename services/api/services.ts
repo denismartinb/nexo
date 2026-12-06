@@ -1,4 +1,5 @@
 import type { Response } from 'express'
+import type { RunnerLaunch } from '@nexo/contracts'
 import { createHash } from 'node:crypto'
 import express from 'express'
 import { randomBytes } from 'node:crypto'
@@ -19,6 +20,7 @@ import { missionInputs } from './mission-inputs.ts'
 import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
 import { ConnectorService } from './connectors/connector-service.ts'
 import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
+import { connectorProviders, evaluateConnectorPolicy } from './connectors/manifest.ts'
 import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
@@ -158,6 +160,14 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const outputs = memoryMode ? new MemoryOutputStore() : new GcsOutputStore(outputBucket)
   const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
   const runner: RunnerService | undefined = config.engineMode === 'runner' ? new RunnerService(config, undefined, Date.now, {
+    async executeApproved(uid, _mission, id, action) {
+      if (action.kind !== 'connector') throw new Problem(403, 'La acción no está disponible.')
+      await connectors.invokeTool(uid, action.tool, action.input, {
+        approval: { id, userId: uid, tool: action.tool, approved: true },
+        policyContext: { untrustedContent: true },
+      })
+      return 'Acción confirmada por el conector: ' + action.tool
+    },
     async remember(uid, text) {
       const name = currentUser()?.uid === uid ? currentUser()?.name : undefined
       const preference = explicitPreference(text)
@@ -275,6 +285,29 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       ...(stateSecret ? { stateSecret } : {}),
     },
   })
+
+  async function runnerConnector(launch: RunnerLaunch, token: string, request: { tool?: string; input?: Record<string, unknown> }) {
+    if (!runner) throw new Problem(404, 'Runner no configurado.')
+    runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token, 'checkpoint')
+    if (!request.tool) {
+      const connected = await Promise.all(connectorProviders.map(async provider => (await connectors.isConnected(launch.userId, provider)) ? provider : undefined))
+      return { tools: connectors.mcp.listTools(new Set(connected.filter(provider => provider !== undefined))) }
+    }
+    const input = request.input ?? {}
+    const evaluation = evaluateConnectorPolicy(request.tool, input, { untrustedContent: true })
+    if (evaluation.decision === 'deny') throw new Problem(403, 'Herramienta de conector no disponible.')
+    if (!await connectors.isConnected(launch.userId, evaluation.provider)) throw new Problem(409, 'El conector no está conectado.')
+    if (evaluation.decision === 'allow' && evaluation.risk === 'read') {
+      runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token)
+      return connectors.invokeTool(launch.userId, request.tool, input, { policyContext: { untrustedContent: true } })
+    }
+    return runner.requestApproval(launch, token, { kind: 'connector', tool: request.tool, input }, {
+      title: evaluation.summary.slice(0, 240),
+      action: { verb: request.tool, target: evaluation.provider, summary: evaluation.summary.slice(0, 240),
+        risks: [evaluation.risk === 'delete' ? 'delete' : evaluation.risk === 'send' ? 'send' : 'personal_data'] },
+      preview: { type: 'text', content: JSON.stringify(input, null, 2), editable: false },
+    })
+  }
 
   const routineStore = memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project)
   const accounts = new Accounts(config, settings, usage, storageQuota, audit, store instanceof MemoryStore && routineStore instanceof MemoryAutomations &&
@@ -395,6 +428,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
 }
 export type ApiContext = ReturnType<typeof createServices>

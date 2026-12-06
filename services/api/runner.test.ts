@@ -144,6 +144,33 @@ test('adjuntos del compositor: el API solo los entrega al lanzamiento autorizado
   assert.doesNotMatch(await (await fetch(base + '/v1/missions/' + id)).text(), new RegExp(attachments[0].data))
 })
 
+test('el conector de Runner no ejecuta una escritura antes de la decisión autenticada ni repite el efecto', async t => {
+  const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local',
+    NEXO_APPROVAL_HMAC_KEY: 'test-approval-key-'.repeat(3) }))
+  const runner = context.runner!
+  const uid = 'local-owner'
+  t.mock.method(context.connectors, 'isConnected', async () => true)
+  const calls = t.mock.method(context.connectors, 'invokeTool', async () => ({ data: { sent: true } }))
+  const mission = await runner.create(uid, 'connector-approval', input)
+  const launch = { userId: uid, missionId: mission.id, seq: 1 }
+  const tool = { tool: 'gmail.send', input: { to: 'ana@example.com', subject: 'Hola', body: 'Confirmo' } }
+  await assert.rejects(context.runnerConnector(launch, '0'.repeat(64), tool), { status: 403 })
+  await context.runnerConnector(launch, mission.jobToken!, tool)
+  const [item] = await runner.attention(uid)
+  assert.equal(item.kind, 'approval')
+  assert.match(item.preview?.type === 'text' ? item.preview.content : '', /ana@example.com/)
+  assert.equal(calls.mock.callCount(), 0)
+  await assert.rejects(asUser({ uid: 'other', email: '' }, () => runner.resolve(uid, item.id, { choice: 'approve' })), { status: 403 })
+  await asUser({ uid, email: '' }, async () => {
+    await assert.rejects(runner.resolve(uid, item.id, { choice: 'approve', edit: 'distinto' }), { status: 400 })
+    const results = await Promise.all([runner.resolve(uid, item.id, { choice: 'approve' }), runner.resolve(uid, item.id, { choice: 'approve' })])
+    assert.equal(results[0].resolution?.by, 'user')
+  })
+  assert.equal(calls.mock.callCount(), 1)
+  assert.deepEqual(calls.mock.calls[0].arguments.slice(0, 3), [uid, tool.tool, tool.input])
+  assert.deepEqual(await runner.attention(uid), [])
+})
+
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
   let now = 0
   const launched: Parameters<RunnerJobs['enqueue']>[0][] = []

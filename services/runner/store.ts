@@ -11,7 +11,7 @@ export type MissionRecord = {
   goal: string; state: MissionState; eventSeq?: number; launchSeq?: number; usage?: Usage; checkpoint?: Checkpoint
   pendingAttentionId?: string | null; control?: Control | null; controlId?: string; handledControlId?: string; heartbeatAt?: number
 }
-export type ToolResult = { text: string; error?: boolean }
+export type ToolResult = { text: string; error?: boolean; waiting?: true }
 export type Claim = { state: 'new' | 'pending' } | { state: 'done'; result: ToolResult }
 
 type ArtifactRecord = Artifact & { gcsPath: string }

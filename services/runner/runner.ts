@@ -6,11 +6,11 @@ import type { Control, MissionMessage, MissionRecord, RunnerStore } from './stor
 import type { DeliverableTool, ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
 
-type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project'> & {
+type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project' | 'connector'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, signal, dailyBudgetCents = 2500 }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, signal, dailyBudgetCents = 2500 }: Settings) {
   const initial = await store.mission()
   if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -105,6 +105,11 @@ export async function runMission({ store, session, workspace, missionId, search,
       try {
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
           { store, workspace, missionId, search, fetchPage, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+            connector: connector && (async request => {
+              const result = await connector(request)
+              if (result.state === 'pending') waiting = true
+              return result
+            }),
             deliverable: deliverable && (input => deliverable(input, childSignal, Math.min(dailyLeft, missionLeft) - extraCents,
               item => { extraCents += item.costCents })) },
           Math.max(1, Math.min(dailyLeft, missionLeft)), controller)
