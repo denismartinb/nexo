@@ -7,7 +7,7 @@ export type VertexModelConfig = { id: string; label: string; publisher: VertexPu
 export type PublicModel = { id: string; label: string; provider: 'claude' | 'vertex'; available: boolean; reason?: string }
 export type ModelCatalogResponse = { default: string; models: PublicModel[] }
 
-export const vertexModels: VertexModelConfig[] = [
+const persistedVertexModels: VertexModelConfig[] = [
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
   { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-pro' },
   { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', publisher: 'google', location: 'global', model: 'gemini-2.5-flash-lite' },
@@ -32,6 +32,13 @@ export const vertexModels: VertexModelConfig[] = [
   { id: 'gpt-oss', label: 'GPT-OSS · Vertex', publisher: 'openai', location: 'us-central1', model: 'gpt-oss' },
   { id: 'gpt-oss-120b-maas', label: 'GPT-OSS 120B · Vertex', publisher: 'openai', location: 'us-central1', model: 'gpt-oss-120b-maas' },
 ]
+
+export const vertexModels = persistedVertexModels.filter(({ id }) =>
+  ['gemini-2.5-flash', 'gemini-2.5-pro', 'claude-opus-5-5'].includes(id))
+
+export function findVertexModel(id: string) {
+  return persistedVertexModels.find(candidate => candidate.id === id)
+}
 
 function host(location: string) { return location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com` }
 function endpoint(project: string, config: VertexModelConfig) {

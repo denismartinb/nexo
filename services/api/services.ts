@@ -16,7 +16,7 @@ import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { Problem,stepIdPattern,terminal,type Mission } from './mission.ts'
-import { ModelCatalog,vertexModels } from './model-catalog.ts'
+import { ModelCatalog,findVertexModel,vertexModels } from './model-catalog.ts'
 import { AnthropicVertex,OpenAIOnVertex,Vertex,type Model } from './model.ts'
 import { GcsOutputStore,MemoryOutputStore } from './outputs.ts'
 import { Owner } from './owner.ts'
@@ -53,9 +53,10 @@ export function createServices(config: Config) {
 
   const browser = new BrowserWorker(config.identityMode ? undefined : config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
 
-  const vertexConfigs = vertexModels.map(candidate => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
+  const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
-    : candidate)
+    : candidate
+  const vertexConfigs = vertexModels.map(configureVertex)
 
   const modelCatalog = new ModelCatalog({ project, claudeStatus: () => claude.status(), scripted: scriptedMode, candidates: vertexConfigs })
   const identityModel = scriptedMode
@@ -71,8 +72,9 @@ export function createServices(config: Config) {
     const id = mission.model ?? (mission.execution?.provider === 'claude' ? 'claude' : scriptedMode ? 'scripted' : 'gemini-2.5-flash')
     if (id === 'claude') return new SubscriptionModel(claude, gemini, fallbackBudget, mission)
     if (id === 'scripted' && scripted) return scripted
-    const config = vertexConfigs.find(candidate => candidate.id === id)
-    if (!config) throw new Problem(400, 'El modelo de la misión no está configurado.')
+    const candidate = findVertexModel(id)
+    if (!candidate) throw new Problem(400, 'El modelo de la misión no está configurado.')
+    const config = configureVertex(candidate)
     if (mission.userId.startsWith(identityUidPrefix) && id === identityModel.id)
       return new AnthropicVertex({ project, model: config.model, location: config.location,
         meter: (input, output) => usage.begin(mission, input, output) })

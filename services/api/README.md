@@ -1,8 +1,6 @@
-# API de Nexo
+# API de Nexo Agente
 
-`nexo-api` sirve React y la API del mismo origen en Cloud Run (Bélgica). IAM exige un invocador autenticado; no hay vínculo público. Es un espacio privado único: concede `roles/run.invoker` **solo** a identidades que deban acceder a sus misiones. La imagen se crea desde la raíz con `docker build -f services/api/Dockerfile .`; el stack recibe su digest de Artifact Registry por `TF_VAR_nexo_api_image`.
-
-Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:7bd980e649991ff1718c080c44a66f2c366061f02f33c8420edc708fb75bc946`.
+La entrada web sirve Brisa y la API del mismo origen; callbacks es una entrada privada separada para tareas y webhooks. La imagen se construye desde la raíz con `docker build -f services/api/Dockerfile .`. La configuración de la beta no se aplica al servicio legado `nexo-api`.
 
 ## Lienzo privado y configuración guiada
 
@@ -34,15 +32,7 @@ El exportador y el borrado de la beta usan las colecciones prefijadas de Nexo Ag
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).
 
-Con una identidad autorizada (autentícate en `gcloud` y solicita un vínculo de invocador a un administrador si lo necesitas):
-
-```sh
-gcloud run services proxy nexo-api --project mov-dev19 --region europe-west1 --port 8080
-```
-
-Abre http://localhost:8080. Con `?demo` se abre la simulación sin enviar objetivos a Vertex. El HTML autocontenido en `prototype/dist/` también abre la demo sin servidor.
-
-Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `prototype`, `npm ci && npm run build && npm test`. Con ADC autorizadas para Firestore y Vertex, `npm start` sirve la API en :8080 y `npm run dev` desde `prototype` conecta al backend local. En local, un `POST /internal/tick` procesa misiones cuando no hay Scheduler.
+Sigue el [arranque local](../../README.md#arranque-local). Ejecuta `npm run check` y `NEXO_STORE=memory NEXO_MODEL=scripted npm test` en este directorio. En local, un `POST /internal/tick` procesa misiones cuando no hay Scheduler.
 
 ## API
 

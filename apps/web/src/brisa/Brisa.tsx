@@ -73,13 +73,6 @@ export function Brisa({ ownerAccess, signOut }: { ownerAccess?: boolean; signOut
   const missionState: ParticleZState = activeMission && ['queued', 'running'].includes(activeMission.state) ? 'work' : activeMission?.state === 'waiting' ? 'wait' : 'idle'
   const error = actions.error || (data.error instanceof Error ? data.error.message : '') || (targeted.error instanceof Error ? targeted.error.message : '')
   useEffect(() => {
-    const legacyMission = location.pathname.match(/^\/mision\/([a-f0-9]{64})$/)?.[1]
-    if (legacyMission) navigate('/chat?m=' + legacyMission, { replace: true })
-    else if (location.pathname === '/ajustes') navigate('/chat?ajustes=1', { replace: true })
-    else if (['/mision', '/misiones', '/atencion', '/automatizaciones', '/agenda'].includes(location.pathname)) navigate('/chat', { replace: true })
-    else if (location.pathname === '/inicio') navigate('/', { replace: true })
-  }, [location.pathname, navigate])
-  useEffect(() => {
     const update = () => setOnline(navigator.onLine)
     const timer = window.setInterval(() => setClock(new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })), 60_000)
     window.addEventListener('online', update); window.addEventListener('offline', update)
