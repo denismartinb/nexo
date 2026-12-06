@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { generateCanvas,htmlDigest,previewHeaders,previewHtml } from '../canvas.ts'
 import { event,Problem,terminal } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
+import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerCanvas(app: Express, context: ApiContext) {
   const { store, browser, selectModel, canvases, projectWorkspace, projectDelivery, requireOwner, id } = context
@@ -23,6 +24,15 @@ export function registerCanvas(app: Express, context: ApiContext) {
     if (!mission?.projectBuild) throw new Problem(404, 'No hay una compilación del proyecto.')
     const { files, logs, html } = await projectWorkspace.read(mission)
     res.json({ ...mission.projectBuild, files, logs, previewHtml: html, preview: mission.projectPreview, release: mission.projectRelease })
+  })
+
+  app.get('/v1/projects/:id/preview', async (req, res) => {
+    await requireOwner(req, res)
+    const mission = await store.read(id.parse(req.params.id))
+    if (!mission?.projectBuild) throw new Problem(404, 'No hay una compilación del proyecto.')
+    const { html } = await projectWorkspace.read(mission)
+    if (!html) throw new Problem(404, 'No hay una vista previa web en este proyecto.')
+    res.set(generatedPreviewHeaders).send(html)
   })
 
   app.get('/v1/projects/:id/screenshot', async (req, res) => {

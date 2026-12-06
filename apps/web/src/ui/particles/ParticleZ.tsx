@@ -1,6 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, type CSSProperties, type Ref, type RefObject } from 'react'
 import { ParticleZState, ParticleZHandle, ParticleZProps, ZACC, Z_FONT, TILTS, TAU, LISTEN_MS, Z_BURST_S, ORB_BURST_S, Z_STILL_TS, ORB_STILL_TS, GlyphPoint, zGlyph, DrawFn, onFontsReady, ZSim, ParticleOrbState, ParticleOrbHandle, ParticleOrbProps, OrbPoint, fib, OrbSim, readToken } from './common'
 import { useFrameLoop } from './useFrameLoop'
+import { useThemePalette } from './useThemePalette'
 
 export function ParticleZ({
   size = 244.8,
@@ -8,7 +9,7 @@ export function ParticleZ({
   char = 'Z',
   anchorRef,
   canvasSize,
-  color = ZACC(),
+  color,
   fontFamily = Z_FONT(),
   burstSignal,
   typingSignal,
@@ -30,6 +31,7 @@ export function ParticleZ({
 
   const drawRef = useRef<DrawFn>(() => {});
   const redrawRef = useFrameLoop(drawRef, Z_STILL_TS, canvasRef);
+  const palette = useThemePalette(redrawRef)
 
   useImperativeHandle(
     ref,
@@ -166,7 +168,7 @@ export function ParticleZ({
 
       out.sort((p, q) => p[2] - q[2]);
       const base = Math.max(1, fs / 72);
-      ctx.fillStyle = color;
+      ctx.fillStyle = color ?? palette.current.ink;
       for (const q of out) {
         const d = Math.max(0, Math.min(1, q[2] / (fs * 0.6) + 0.5));
         ctx.globalAlpha = Math.max(0.15, Math.min(1, 0.35 + 0.65 * d + q[4]));

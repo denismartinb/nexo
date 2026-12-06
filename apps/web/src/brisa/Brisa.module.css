@@ -13,7 +13,7 @@
 .missionHeading { flex:1; min-width:0; }.missionHeading h1 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-18); line-height:1.4; font-weight:600; margin:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }.missionHeading p { margin:var(--br-2) 0 0; font-size:var(--br-12); }
 .chatsButton,.accountButton { min-height:var(--br-44); border:0; border-radius:var(--nx-radius-pill); background:var(--nx-surface); flex:none; }.chatsButton { padding:var(--br-chip-pad); font-weight:600; }.accountButton { min-width:var(--br-44); display:flex; align-items:center; justify-content:center; }
 .chatMain { display:flex; flex:1; min-height:0; gap:var(--br-16); padding:var(--br-chat-main-pad); }
-.chatColumn { display:flex; flex-direction:column; flex:1 1 0; min-width:0; max-width:100%; transition:max-width var(--nx-dur-chat-resize) var(--nx-ease-slide); }
+.chatColumn { display:flex; flex-direction:column; flex:1 1 0; min-width:0; max-width:100%; transition:max-width var(--nx-dur-chat-resize) var(--nx-ease-slide),background-color 200ms,color 200ms,border-color 200ms; }
 .withPanel .chatColumn { max-width:var(--br-500); }.canvasSpace { flex:1.35 1 0; min-width:0; }
 .chatComposer { width:100%; max-width:var(--br-720); margin:0 auto; flex:none; }.chatBackdrop { display:none; }
 .replying { display:flex; align-items:center; justify-content:space-between; gap:var(--br-12); padding:var(--br-8) var(--br-16); max-width:var(--br-720); width:100%; margin:0 auto; font-size:var(--br-12); }.replying span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }.replying button { min-width:var(--br-44); min-height:var(--br-44); border:0; background:transparent; font-size:var(--br-20); }

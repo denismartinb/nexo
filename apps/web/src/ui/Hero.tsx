@@ -6,7 +6,7 @@ import s from './Hero.module.css'
 export type HeroWord = 'HAZLO' | 'HECHO' | 'LISTO'
 export type HeroProps = {
   word: HeroWord; onWord: (word: HeroWord) => void; state: ParticleZState; status: string; clock: string;
-  working: number; pending: number; typingSignal: number; burstSignal: number; loading?: boolean;
+  working: number; pending: number; typingSignal: number; burstSignal: number; loading?: boolean; firstName?: string;
   onChat: () => void; onHome: () => void; onNew: () => void; onSettings: () => void;
 }
 
@@ -15,8 +15,8 @@ export function Hero(props: HeroProps) {
   const particle = useRef<ParticleZHandle>(null)
   const torch = useRef<HTMLDivElement>(null)
   const [flash, setFlash] = useState(false)
-  const hour = new Date().getHours()
-  const greeting = hour < 6 || hour >= 21 ? 'Buenas noches.' : hour < 13 ? 'Buenos días.' : 'Buenas tardes.'
+  const firstName = props.firstName?.trim().normalize('NFC').split(/\s+/)[0]
+  const shortName = firstName && (Array.from(firstName).length > 20 ? Array.from(firstName).slice(0, 20).join('') + '…' : firstName)
   return <section className={s.hero} aria-label="Tu equipo, en marcha" onPointerMove={event => {
     const bounds = event.currentTarget.getBoundingClientRect()
     torch.current?.style.setProperty('--torch-x', event.clientX - bounds.left - bounds.width / 2 + 'px')
@@ -39,7 +39,7 @@ export function Hero(props: HeroProps) {
     <div className={s.selector} aria-label="Palabra del héroe">{(['HAZLO', 'HECHO', 'LISTO'] as const).map(word =>
       <button key={word} onClick={() => props.onWord(word)} aria-pressed={props.word === word}>{word}</button>)}</div>
     <div className={s.intro}><p className={s.status}><span aria-hidden="true" />{props.status}</p>
-      <h1>{greeting}<span className={s.mobileQuestion}> ¿Qué te resuelvo?</span><span className={s.desktopPrompt}> Pide una web, una gestión, un diseño o un dato. Del resto se encarga tu equipo.</span></h1></div>
+      <h1><span>{shortName ? <>Hola, <span className={s.name} title={firstName}>{shortName}</span></> : 'Hola.'}</span>{' '}<span>¿Qué necesitas?</span></h1></div>
     <div className={s.counters}>
       <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas con subagentes</small></button>
       <button className={s.waiting} onClick={props.onChat}><span>{copy.approval}<i aria-hidden="true" /></span><strong>{props.loading ? '…' : props.pending}</strong><small>decisiones</small></button>

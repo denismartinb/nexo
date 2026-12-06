@@ -5,7 +5,7 @@ import type { RequestHandler } from 'express'
 import { asUser, type UserIdentity } from './user-context.ts'
 
 const issuer = 'https://cloud.google.com/iap'
-type Claims = { email?: string; sub?: string } | undefined
+type Claims = { email?: string; sub?: string; name?: string } | undefined
 
 export function localOwnerEnabled(value: string | undefined, nodeEnv: string | undefined, storeMode: string) {
   if (value === undefined) return false
@@ -33,7 +33,7 @@ export class Owner {
       try {
         const claims = await this.verify(assertion, this.audience)
         if (claims?.email && this.allowedEmails.has(claims.email.toLowerCase()) && typeof claims.sub === 'string' && claims.sub && claims.sub.length <= 256)
-          return { uid: claims.sub, email: claims.email.toLowerCase() }
+          return { uid: claims.sub, email: claims.email.toLowerCase(), ...(typeof claims.name === 'string' ? { name: claims.name.slice(0, 100) } : {}) }
       } catch {}
     }
     throw new Problem(403, 'Se requiere la identidad verificada del titular.')

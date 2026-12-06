@@ -1,4 +1,5 @@
 @import './tokens.css';
+@import './tokens-noche.css';
 @import './layout-tokens.css';
 @import '../fonts/fonts.css';
 
@@ -45,3 +46,9 @@ svg { flex:none; }
 .field textarea { min-height:var(--br-96); resize:vertical; }
 .notice { padding:var(--br-16); background:var(--nx-inset); border-radius:var(--nx-radius-14); line-height:var(--br-text-line); }
 .error { background:var(--nx-gate-bg); color:var(--nx-accent-ink); }
+
+.nx-generated { color-scheme:light; background:var(--nx-surface); color:var(--nx-ink); }
+::selection { background:var(--nx-accent-bg); color:var(--nx-accent-ink); }
+html { background:var(--nx-ground); scrollbar-color:var(--nx-muted) var(--nx-inset); }
+input:autofill,textarea:autofill { background:var(--nx-inset); color:var(--nx-ink); }
+@media (prefers-reduced-motion:no-preference) { :where(*) { transition:background-color 200ms,color 200ms,border-color 200ms; } }

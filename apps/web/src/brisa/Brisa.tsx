@@ -16,6 +16,7 @@ import { useBrisaData } from './use-brisa-data'
 import { useBrisaActions } from './use-brisa-actions'
 import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
+import { useThemeSettings } from './use-theme-settings'
 import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
@@ -23,6 +24,7 @@ const Settings = lazy(() => import('./Settings').then(module => ({ default: modu
 const validId = (value?: string | null) => value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
 
 export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
+  const theme = useThemeSettings()
   const location = useLocation(), navigate = useNavigate()
   const [params] = useSearchParams()
   const chat = location.pathname === '/chat'
@@ -102,7 +104,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
     <div className="sr-only" role="status" aria-live="polite">{status}</div>
     <a className={s.skip} href={chat ? selected ? '#chat-goal' : '#chats-list' : '#goal'}>{chat && !selected ? 'Ir a tus chats' : 'Ir al compositor'}</a>
     {!chat ? <main className={s.home}>
-      <Hero loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
+      <Hero firstName={theme.firstName} loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
       <div className={s.presets}>{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); typing(); focusComposer() }}>
@@ -127,7 +129,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
     </>}
     <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
   </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} title={settings ? copy.settings : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
-    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
+    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
       : canvasMission ? <ResultCanvas mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>
 }

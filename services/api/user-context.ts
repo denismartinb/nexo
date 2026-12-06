@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { CollectionReference, Query } from '@google-cloud/firestore'
 import { Problem } from './mission.ts'
 
-export type UserIdentity = { uid: string; email: string }
+export type UserIdentity = { uid: string; email: string; name?: string }
 const users = new AsyncLocalStorage<UserIdentity>()
 export const currentUser = () => users.getStore()
 export const enterTestUser = (user: UserIdentity) => users.enterWith(user)
