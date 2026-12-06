@@ -134,19 +134,22 @@ sustituye el workspace ni los objetos requeridos por `NEXO_PROJECT_DELIVERY`.
 | Titular de Cloud Run y Secret Manager | OIDC de la propia SA de ejecución con audiencia `nexo-agente-browser-worker`, sin claves ni Token Creator adicional. Si falta, `roles/iam.serviceAccountUser` del desplegador sobre las dos SA nuevas. Solo web recibe `roles/secretmanager.secretAccessor` en `nexo-agente-browser-hmac`. Quien sincronice la versión necesita lectura solo de ese secreto y permiso de escribir el Secret del namespace; las KSA y callbacks no acceden a Secret Manager. |
 | Titular de WIF, KMS y GCS | Solo la identidad de sesión full requiere los permisos de perfiles descritos a continuación. |
 
-### Preflight de `claude-deployer` (solo lectura)
+### Preflight y preparación autorizada de `claude-deployer`
 
 Se consultó `projects.testIamPermissions`, los recursos dedicados y
 `SelfSubjectAccessReview` contra el endpoint DNS de `nexo-autopilot`.
-No se creó nada.
+En el corte de preparación se crearon solo el namespace
+`nexo-agente-browser`, el bucket privado de perfiles, su llavero KMS y
+la SA de sesión sin claves de usuario. El namespace está activo y no tiene
+Pods. No se aplicó WIF, RBAC, red ni DNS ni se desplegó ningún servicio.
 
 | Ámbito | Verificado | Pendiente mínimo |
 |---|---|---|
 | IP y DNS | Permisos de proyecto `compute.addresses.createInternal`, `compute.subnetworks.use`, `dns.managedZones.create`, `dns.networks.bindPrivateDNSZone`, `dns.changes.create`, `dns.resourceRecordSets.create/update`. La lista de zonas privadas no contiene `nexo-agente.internal.`. | No se detectó un bloqueo IAM para reservar las IP y crear la zona/registros. Aún hay que verificar el CIDR de salida y el camino privado; un permiso de uso de subred no confirma que exista el rango dedicado. |
 | Kubernetes | SSAR también autoriza crear ValidatingAdmissionPolicy y Binding, pero deniega crear o hacer patch de Role y RoleBinding en `nexo-agente-browser`. | El titular ejecuta el bloque revisado de RBAC. Incluye admisión específica para impedir que el permiso de crear Jobs se use para montar secretos o adoptar otras identidades. |
-| WIF | El pool dedicado y el proveedor devolvieron `404`; no se conceden `iam.workloadIdentityPools.create` ni `iam.workloadIdentityPoolProviders.create`. Sí aparecen `iam.serviceAccounts.create/setIamPolicy`; la SA de sesión aún no existe. | El titular crea pool/proveedor con el script OIDC; el operador vuelve a comprobar el binding WIF sobre la SA de sesión al crearla. No hace falta dar IAM de proyecto a esa SA. |
-| GCS | Se concede `storage.buckets.create`, pero no `storage.buckets.update` ni `storage.buckets.setIamPolicy` a nivel de proyecto. El bucket dedicado responde `404`; todavía no se pueden comprobar permisos efectivos sobre él. | Tras crearlo, comprobar ambos permisos en el bucket. Si siguen ausentes, el titular configura allí el ciclo de vida JPEG y el IAM de la SA de sesión, sin roles de proyecto. No ejecutar el bootstrap completo suponiendo que el operador pueda actualizar el bucket. |
-| KMS | Se conceden `cloudkms.keyRings.create` y `cloudkms.cryptoKeys.create`, no `cloudkms.keyRings.setIamPolicy` ni `cloudkms.cryptoKeys.setIamPolicy`. El llavero aún responde `404`; la prueba de permisos del llavero devolvió solo `cloudkms.cryptoKeys.create`. Tampoco se concede `iam.roles.create` y el rol de creación aún no existe. | El operador crea el llavero; el titular crea el rol personalizado de un permiso y aplica ambos bindings sobre ese llavero. No se necesita IAM por cada clave ni un binding de proyecto. |
+| WIF | El pool dedicado y el proveedor no existen y el operador no tiene permiso para crearlos. La SA de sesión ya existe sin claves de usuario. Sobre **esa SA**, el operador confirmó `iam.serviceAccounts.getIamPolicy` y `iam.serviceAccounts.setIamPolicy`; no aplicó el binding WIF. | El titular crea pool y proveedor. Tras autorización, el operador aplica el binding acotado sobre la SA de sesión, no sobre el proyecto. |
+| GCS | El bucket se creó con UBLA, PAP `enforced` y lifecycle de borrado de `.jpg` tras un día, todo en el INSERT. Sobre el bucket, el operador tiene `storage.buckets.update/getIamPolicy/setIamPolicy` y ya aplicó y releyó `roles/storage.objectUser` solo para la SA de sesión. | **Nada para el titular.** No volver a ejecutar las creaciones del bootstrap F2: el bucket y el llavero ya existen. |
+| KMS | El llavero existe y su lista de CryptoKeys está vacía. Sobre el llavero se confirmó `cloudkms.keyRings.getIamPolicy` y `cloudkms.cryptoKeys.create`, pero no `cloudkms.keyRings.setIamPolicy` ni `cloudkms.cryptoKeys.setIamPolicy`. Tampoco se concede `iam.roles.create` y el rol de creación aún no existe. | El titular crea el rol personalizado de un permiso y aplica ambos bindings en el llavero. No se necesita IAM por clave ni un binding de proyecto. |
 
 El bloque del titular usa `owner-rbac.yaml` renderizado con el mismo digest
 que el ConfigMap del broker. Mantener su orden: política de admisión, binding
@@ -160,7 +163,38 @@ tipado y comprobar como la KSA del broker, mediante dry-run autorizado,
 que la admisión acepte el Job generado y rechace variantes con otro digest,
 otra KSA, un Secret o privilegios. No se hizo esa prueba en este corte.
 
-### Perfiles y preparación
+### Único bloque del titular: WIF y KMS del navegador
+
+Ejecutar solo tras autorizar WIF/KMS, desde la raíz del repo y con
+`gcloud`, `curl` y `jq`. Este bloque no hace despliegues, no modifica
+IAM de proyecto y no incluye GCS ni RBAC de Kubernetes. La definición del
+rol personalizado se registra en el proyecto; su concesión es solo sobre
+el llavero. Si el bloque termina a medias, comprobar primero qué quedó creado
+antes de repetirlo.
+
+```bash
+(
+  set -euo pipefail
+  project=mov-dev19
+  region=europe-west1
+  ring=nexo-agente-browser
+  session_sa="nexo-agente-browser-session@${project}.iam.gserviceaccount.com"
+  creator_role=nexoAgenteBrowserKeyCreate
+
+  bash infra/f2-nexo-agente-browser-wif.sh --apply-owner-wif
+
+  gcloud iam roles create "$creator_role" --project="$project" \
+    --title="Nexo agente browser: crear claves de perfil" \
+    --permissions=cloudkms.cryptoKeys.create --stage=GA
+
+  for role in "projects/$project/roles/$creator_role" roles/cloudkms.cryptoKeyEncrypterDecrypter; do
+    gcloud kms keyrings add-iam-policy-binding "$ring" --project="$project" \
+      --location="$region" --member="serviceAccount:$session_sa" --role="$role"
+  done
+)
+```
+
+### Perfiles y preparación posterior
 
 Bucket privado `gs://nexo-agente-browser-mov-dev19`
 (`europe-west1`, acceso uniforme, prevención pública, solo `.jpg` expira
@@ -179,10 +213,10 @@ pool; **no activar metadata como alternativa**. Para el contrato actual,
 el titular debe crear el pool y proveedor dedicados (operador no puede
 crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
 
-1. En entorno autorizado del titular con `gcloud`, `curl` y `jq`, usar
-   [el script WIF](../infra/f2-nexo-agente-browser-wif.sh) con
-   `--apply-owner-wif`. Crea el pool global `nexo-agente-browser` y su
-   proveedor `nexo-autopilot`. Discovery verificado por REST en
+1. El bloque del titular usa
+   [el script WIF](../infra/f2-nexo-agente-browser-wif.sh) para crear el
+   pool global `nexo-agente-browser` y su proveedor `nexo-autopilot`.
+   Discovery verificado por REST en
    `https://gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog/.well-known/openid-configuration`:
    issuer `https://container.googleapis.com/v1/projects/mov-dev19/locations/europe-west1/clusters/nexo-autopilot`,
    JWKS anunciado `https://10.20.0.2:443/openid/v1/jwks`. El script obtiene
@@ -191,15 +225,12 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    proveedor, sin depender del acceso de STS a esa IP privada. Ante rotación
    del clúster, usar el mismo script con `--rotate-owner-jwks` y volver a
    probar el intercambio antes de habilitar los Jobs.
-2. Crear la SA `nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com`
-   sin clave. En **esa SA** conceder `roles/iam.workloadIdentityUser` solo a
+2. Una vez creado el proveedor y autorizado WIF, el operador concede en
+   **la SA ya existente** `nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com`
+   el rol `roles/iam.workloadIdentityUser` solo a
    `principal://iam.googleapis.com/projects/70678129241/locations/global/workloadIdentityPools/nexo-agente-browser/subject/system:serviceaccount:nexo-agente-browser:nexo-agente-browser-session`.
-   Concederle `roles/storage.objectUser` solo en el bucket de perfiles, y
-   `roles/cloudkms.cryptoKeyEncrypterDecrypter` solo en el llavero. El
-   titular crea el rol personalizado de proyecto `nexoAgenteBrowserKeyCreate`
-   con solo `cloudkms.cryptoKeys.create` y lo concede **en el llavero**;
-   el permiso de crear futuras claves no se puede conceder sobre una clave
-   inexistente. No dar permisos de perfiles, KMS ni WIF al broker.
+   No dar permisos de perfiles, KMS ni WIF al broker. No crear claves de
+   servicio ni una CryptoKey de perfil de prueba en este paso.
 3. Generar `adc.json` sin clave con
    `gcloud iam workload-identity-pools create-cred-config projects/70678129241/locations/global/workloadIdentityPools/nexo-agente-browser/providers/nexo-autopilot
    --service-account=nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com
