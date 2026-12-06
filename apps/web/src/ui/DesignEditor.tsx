@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { post, request, sessionUserKey } from '../client'
 import type { DesignRevision, Mission } from '../mission-types'
 import { CanvasToolbar } from './CanvasPanel'
+import { ParticleOrb } from './ParticleZ'
 import { exportPoster, posterInk, type Layer } from './poster-render'
 import s from './Design.module.css'
 
@@ -76,7 +77,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
           {(['title', 'subtitle', 'action'] as const).map(layer => shown[layer] && <button type="button" key={layer} data-layer={layer}
             aria-pressed={selected === layer} onClick={() => select(layer)}>{shown[layer]}</button>)}
         </div>
-        <p><strong>Nexo</strong> · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
+        <p className={s.note}><ParticleOrb size={20} state="idle" /><span><strong>Nexo</strong> · Toca cualquier capa del cartel o pídeme cambios en el chat.</span></p>
       </div>
       <aside className={s.properties} aria-label="Propiedades">
         <div className={s.selection}><span>Seleccionado</span><strong>{layers[selected]}</strong></div>
@@ -101,7 +102,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
           </div>
         </fieldset>
         <details className={s.more}>
-          <summary aria-label="Más opciones del cartel"><span className={s.export}>Exportar y opciones</span><span className={s.zoom}>{zoom} %</span></summary>
+          <summary aria-label="Más opciones del cartel"><span className={s.export}>Exportar</span><span className={s.zoom}>{zoom} %</span></summary>
           <div className={s.options}>
             <div className={s.toolbar}>
               {!toolbar && <div className={s.detailZoom}>{zoomControls}</div>}

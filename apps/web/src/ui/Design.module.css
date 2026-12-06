@@ -6,6 +6,7 @@
 .layers button[aria-pressed=true] { background: var(--nx-ink); color: var(--nx-ink-inverse); }
 .stage { display: grid; align-content: center; justify-items: center; gap: var(--br-12); padding: var(--br-12); background: var(--nx-inset) var(--nx-canvas-grid-desktop); background-size: var(--br-16) var(--br-16); border-radius: var(--br-12); }
 .stage p { margin: 0; padding: var(--br-8); background: var(--nx-surface); border-radius: var(--br-10); }
+.note canvas { flex:none; }
 .zoomed { position:relative; width:var(--br-250); max-width:100%; height:340px; padding:var(--br-22); display:flex; flex-direction:column; gap:var(--br-10); border-radius:var(--br-6); box-shadow:var(--nx-shadow-poster); transform:scale(var(--poster-zoom,1)); }
 .zoomed button { border:0; background:transparent; padding:0; text-align:left; overflow-wrap:anywhere; }
 .zoomed [data-layer=title] { margin-top:auto; font:600 var(--poster-title-size)/.95 var(--nx-font-display),var(--nx-font-ui); letter-spacing:-.04em; }
@@ -34,10 +35,10 @@
   .layout { grid-template-columns:var(--br-170) minmax(0,1fr) var(--br-200); gap:0; }
   .layers { padding:var(--br-12) var(--br-8); border-right:var(--br-separator); gap:var(--br-2); }
   .layers::before { content:'Capas'; padding:var(--br-4) var(--br-8) var(--br-8); }
-  .layers::before,.selection span { color:var(--nx-muted); font-size:var(--br-11); font-weight:600; letter-spacing:var(--br-label-track); text-transform:uppercase; }
-  .layers button { min-height:var(--br-34); padding:0 var(--br-10); border-radius:var(--nx-radius-10); background:transparent; font-size:var(--br-13); text-align:left; }
+  .layers::before,.selection span { color:var(--nx-muted); font-size:var(--br-11); font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+  .layers button { min-height:var(--br-34); padding:0 var(--br-10); border-radius:var(--nx-radius-9); background:transparent; font-size:var(--br-13); text-align:left; }
   .stage { position:relative; border-radius:0; overflow:hidden; }
-  .stage p { position:absolute; left:var(--br-14); bottom:var(--br-14); max-width:var(--br-240); padding:var(--br-10) var(--br-12); box-shadow:var(--nx-shadow-note); font-size:var(--br-12); line-height:1.4; }
+  .stage .note { position:absolute; left:var(--br-14); bottom:var(--br-14); max-width:var(--br-240); display:flex; gap:var(--br-8); box-sizing:content-box; padding:var(--br-10) var(--br-12); border-radius:var(--br-14) var(--br-14) var(--br-14) var(--br-4); box-shadow:var(--nx-shadow-note); font-size:var(--br-12); line-height:1.4; }
   .properties { padding:var(--br-14); border-left:var(--br-separator); gap:var(--br-14); }
   .selection { display:grid; gap:var(--br-4); }
   .palette>span { display:block; margin-bottom:var(--br-8); color:var(--nx-muted); font-size:var(--br-12); }
