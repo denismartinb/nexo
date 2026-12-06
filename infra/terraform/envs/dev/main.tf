@@ -14,6 +14,18 @@ provider "google" {
 
 variable "alert_emails" { type = set(string) }
 variable "daily_cost_limit_usd" { type = number }
+variable "nexo_opus_input_micros_per_token" {
+  type    = number
+  default = 0
+}
+variable "nexo_opus_output_micros_per_token" {
+  type    = number
+  default = 0
+}
+variable "nexo_vertex_rates" {
+  type    = map(object({ input = number, output = number }))
+  default = {}
+}
 
 module "platform" {
   source                             = "../.."
@@ -33,6 +45,9 @@ module "platform" {
   owner_emails                       = var.owner_emails
   nexo_workspace_image               = var.nexo_workspace_image
   nexo_project_delivery              = var.nexo_project_delivery
+  nexo_opus_input_micros_per_token   = var.nexo_opus_input_micros_per_token
+  nexo_opus_output_micros_per_token  = var.nexo_opus_output_micros_per_token
+  nexo_vertex_rates                  = var.nexo_vertex_rates
 }
 
 output "domain" { value = module.platform.domain }

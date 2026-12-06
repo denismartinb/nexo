@@ -3,6 +3,7 @@ import { performance } from 'node:perf_hooks'
 import { createInterface } from 'node:readline'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { nodeSchema, OutputLimit, Problem, type Node } from './mission.ts'
+import { observeModelUsage, traceHeaders } from './observability.ts'
 import { repairDiagnosis, repairResponseSchema } from './project-repair-schema.ts'
 import type { TestFailure } from './workspace.ts'
 import type { TokenUsage } from './usage.ts'
@@ -261,9 +262,11 @@ export class Vertex extends PromptModel {
     responseSchema?: Record<string, unknown>, context?: ModelCallContext) {
     const jpeg = typeof media === 'string' ? media : undefined
     const client = await this.auth.getClient()
-    const { data } = await client.request<{ candidates?: Exclude<Parameters<typeof completeVertexText>[0], undefined>[] }>({
+    const { data } = await client.request<{ candidates?: Exclude<Parameters<typeof completeVertexText>[0], undefined>[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } }>({
       url: this.url,
       method: 'POST',
+      headers: traceHeaders(),
       timeout: this.pro ? 50_000 : 22_000,
       retry: false,
       signal,
@@ -278,6 +281,8 @@ export class Vertex extends PromptModel {
         },
       },
     })
+    const usage = data.usageMetadata
+    if (usage) await observeModelUsage(this.model, usage.promptTokenCount, (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0))
     return completeVertexText(data.candidates?.[0])
   }
 
@@ -359,6 +364,7 @@ export class AnthropicVertex extends PromptModel {
       }>({
         url: this.url,
         method: 'POST',
+        headers: traceHeaders(),
         timeout: anthropicVertexTimeoutMs(json),
         retry: false,
         signal,
@@ -392,6 +398,8 @@ export class AnthropicVertex extends PromptModel {
       throw attachModelResponseDiagnostic(failure, callDiagnostic)
     } finally {
       await settle?.(usage, attempted)
+      if (!this.meter && usage) await observeModelUsage(this.model,
+        (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens)
       const log: Record<string, unknown> = {
         event: 'anthropic_vertex.model_call',
         model: this.model,
@@ -425,9 +433,11 @@ export class OpenAIOnVertex extends PromptModel {
   async ask(instruction: string, input: unknown, json = false, _media?: Media, signal?: AbortSignal,
     _responseSchema?: Record<string, unknown>, context?: ModelCallContext) {
     const client = await this.auth.getClient()
-    const { data } = await client.request<{ choices?: { finish_reason?: string; message?: { content?: string } }[] }>({
+    const { data } = await client.request<{ choices?: { finish_reason?: string; message?: { content?: string } }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number } }>({
       url: this.url,
       method: 'POST',
+      headers: traceHeaders(),
       timeout: 30_000,
       retry: false,
       signal,
@@ -442,6 +452,7 @@ export class OpenAIOnVertex extends PromptModel {
         ...(json ? { response_format: { type: 'json_object' } } : {}),
       },
     })
+    if (data.usage) await observeModelUsage(this.model, data.usage.prompt_tokens, data.usage.completion_tokens)
     const choice = data.choices?.[0]
     if (choice?.finish_reason === 'length') throw new OutputLimit()
     const text = choice?.message?.content?.trim()

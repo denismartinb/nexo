@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
 import { Problem } from './mission.ts'
+import { runnerTraceEnv, traceHeaders } from './observability.ts'
 
 const namespace = 'nexo-workspace'
 const resources = { cpu: '1', memory: '2Gi', 'ephemeral-storage': '1Gi' }
@@ -87,7 +88,7 @@ export function workspaceJob(name: string, image: string, files: WorkspaceFiles)
         runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: 'nexo-workspace-runner', automountServiceAccountToken: false,
         securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
         containers: [{
-          name: 'workspace', image, env: [{ name: 'NEXO_PROJECT_INPUT', value: JSON.stringify(files) }],
+          name: 'workspace', image, env: [{ name: 'NEXO_PROJECT_INPUT', value: JSON.stringify(files) }, ...runnerTraceEnv()],
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
           resources: { requests: resources, limits: resources },
           volumeMounts: [{ name: 'workspace', mountPath: '/workspace' }],
@@ -111,7 +112,7 @@ export class Workspace {
   get available() { return !!this.url }
   private async request<T>(path: string, method: 'GET' | 'POST' | 'DELETE' = 'GET', data?: unknown, logs = false) {
     try {
-      return (await this.auth.request<T>({ url: this.url + path, method, data, retry: false, timeout: 10_000,
+      return (await this.auth.request<T>({ url: this.url + path, method, data, retry: false, timeout: 10_000, headers: traceHeaders(),
         ...(logs ? { responseType: 'text' } : {}) })).data
     } catch (error) {
       const diagnostic = gkeDiagnostic((error as { response?: { status?: number; data?: unknown } })?.response)

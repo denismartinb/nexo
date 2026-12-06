@@ -4,10 +4,16 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { assertVisible, userQuery, visible } from './user-context.ts'
 import { betaPlan, enforceCount, metered, plans, quotaKey } from './plans.ts'
+import { logMissionSignals } from './observability.ts'
 
 const activeStates = ['queued', 'running', 'waiting']
 const occupiesSlot = (mission?: Mission) => mission !== undefined && !terminal(mission)
 const missionQuota = 'Has alcanzado el límite de 3 misiones simultáneas.'
+
+function recordFirstResponse(previous: Mission | undefined, mission: Mission) {
+  if (previous?.firstResponseRecorded || previous?.chat.some(item => item.role === 'assistant') ||
+    mission.chat.some(item => item.role === 'assistant')) mission.firstResponseRecorded = true
+}
 
 export type MissionPage = { limit: number; before?: { at: number; id: string } }
 export interface Store {
@@ -42,7 +48,10 @@ export class MemoryStore implements Store {
     if (mission && metered(mission.userId) && occupiesSlot(mission) && !occupiesSlot(this.items.get(id)))
       enforceCount([...this.items.values()].filter(item => item.userId === mission.userId && occupiesSlot(item)).length,
         plans[betaPlan].concurrentMissions, missionQuota)
-    if (mission) this.items.set(id, structuredClone(mission))
+    if (mission) {
+      recordFirstResponse(this.items.get(id), mission)
+      this.items.set(id, structuredClone(mission))
+    }
     return value
   }
 }
@@ -50,9 +59,11 @@ export class MemoryStore implements Store {
 export class FirestoreStore implements Store {
   private collection
   private quotas
-  constructor(projectId: string, client = new Firestore({ projectId, databaseId: firestoreDatabaseId() })) {
+  private observationProject?: string
+  constructor(projectId: string, client = new Firestore({ projectId, databaseId: firestoreDatabaseId() }), observe = false) {
     this.collection = client.collection(firestoreCollectionName('missions'))
     this.quotas = client.collection(firestoreCollectionName('accountQuotas'))
+    if (observe) this.observationProject = projectId
   }
   async read(id: string) { return visible((await this.collection.doc(id).get()).data() as Mission | undefined) }
   async list(page?: MissionPage) {
@@ -73,8 +84,9 @@ export class FirestoreStore implements Store {
   }
   async change<T>(id: string, update: (current: Mission | undefined) => { value: T; mission?: Mission }) {
     const doc = this.collection.doc(id)
-    return this.collection.firestore.runTransaction(async tx => {
+    const result = await this.collection.firestore.runTransaction(async tx => {
       const current = (await tx.get(doc)).data() as Mission | undefined
+      const previous = this.observationProject && current ? structuredClone(current) : undefined
       assertVisible(current)
       const { value, mission } = update(current)
       assertVisible(mission)
@@ -88,8 +100,13 @@ export class FirestoreStore implements Store {
         enforceCount(active.size, plans[betaPlan].concurrentMissions, missionQuota)
         tx.set(gate, { userId: mission.userId })
       }
-      if (mission) tx.set(doc, mission)
-      return value
+      if (mission) {
+        if (this.observationProject) recordFirstResponse(previous, mission)
+        tx.set(doc, mission)
+      }
+      return { value, mission, previous }
     })
+    if (this.observationProject && result.mission) logMissionSignals(this.observationProject, result.previous, result.mission)
+    return result.value
   }
 }

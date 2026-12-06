@@ -48,8 +48,11 @@ export class BrowserWorker {
   private auth?: Promise<IdTokenClient>
   private audience: string
   private delegationKey?: string
-  constructor(url?: string, root?: string, audience = 'nexo-browser-worker', delegationKey?: string) {
+  private capture?: (id: string, frame: BrowserView) => Promise<void>
+  constructor(url?: string, root?: string, audience = 'nexo-browser-worker', delegationKey?: string,
+    capture?: (id: string, frame: BrowserView) => Promise<void>) {
     this.url = url; this.root = root; this.audience = audience; this.delegationKey = delegationKey
+    this.capture = capture
   }
   get available() { return !!this.url }
   private async call(path: string, data?: unknown): Promise<unknown> {
@@ -78,8 +81,14 @@ export class BrowserWorker {
     if (status !== 200) throw new Problem(status, 'El operador no completó la acción.')
     return JSON.parse(response)
   }
-  async snapshot(id: string) { return view.parse(await this.call('/sessions/' + id)) }
-  async open(id: string, url: string) { return view.parse(await this.call('/sessions/' + id, { url })) }
+  async snapshot(id: string) { return this.frame(id, await this.call('/sessions/' + id)) }
+  async open(id: string, url: string) { return this.frame(id, await this.call('/sessions/' + id, { url })) }
+  private async frame(id: string, value: unknown) {
+    const frame = view.parse(value)
+    if (frame.id === id && frame.jpeg) await this.capture?.(id, frame)
+      .catch(() => console.warn(JSON.stringify({ event: 'browser.capture_storage_failed' })))
+    return frame
+  }
   async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
   async inspectProject(html: string, checks: ProjectChecks) {
     return projectReport.parse(await this.call('/project-preview', { html, checks }))
@@ -88,7 +97,7 @@ export class BrowserWorker {
     const payload = this.audience === 'nexo-agente-browser-worker'
       ? { action, ...(actor === 'user' ? { delegation: this.delegate(id, action) } : {}) }
       : { actor, action }
-    return this.call('/sessions/' + id + '/action', payload).then(value => view.parse(value))
+    return this.call('/sessions/' + id + '/action', payload).then(value => this.frame(id, value))
   }
   private delegate(id: string, action: unknown) {
     if (!this.delegationKey) throw new Problem(403, 'Delegación de navegador no configurada.')

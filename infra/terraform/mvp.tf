@@ -31,6 +31,7 @@ locals {
   usage_env = {
     NEXO_OPUS_INPUT_MICROS_PER_TOKEN  = tostring(var.nexo_opus_input_micros_per_token)
     NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN = tostring(var.nexo_opus_output_micros_per_token)
+    NEXO_VERTEX_RATES                 = jsonencode(var.nexo_vertex_rates)
   }
 
   runtime_env = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, local.usage_env, {
@@ -58,7 +59,13 @@ module "api" {
     NEXO_EMAIL_SECRET = google_secret_manager_secret.email_sender.id
   })
   secret_environment = local.approval_env
-  depends_on = [google_project_service.api["run.googleapis.com"], google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"], google_secret_manager_secret_iam_member.email_sender]
+  depends_on = [
+    google_project_service.api["run.googleapis.com"],
+    google_project_iam_member.firestore_nexo,
+    google_project_iam_member.runtime["api-vertex"],
+    google_secret_manager_secret_iam_member.email_sender,
+    google_secret_manager_secret_iam_member.agente_web_keys,
+  ]
 }
 
 variable "nexo_opus_input_micros_per_token" {
@@ -69,6 +76,12 @@ variable "nexo_opus_input_micros_per_token" {
 variable "nexo_opus_output_micros_per_token" {
   type    = number
   default = 0
+}
+
+variable "nexo_vertex_rates" {
+  description = "Tarifa de cada modelo en micro-USD por token."
+  type        = map(object({ input = number, output = number }))
+  default     = {}
 }
 
 

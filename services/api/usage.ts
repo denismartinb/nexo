@@ -23,7 +23,8 @@ export class UsageStore {
     this.clock = clock
     if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
   }
-  async begin(mission: Pick<Mission, 'id' | 'userId' | 'routineId'>, estimatedInput: number, maxOutput: number) {
+  async begin(mission: Pick<Mission, 'id' | 'userId' | 'routineId'>, estimatedInput: number, maxOutput: number,
+    observe?: (micros: number) => Promise<void>) {
     const { NEXO_OPUS_INPUT_MICROS_PER_TOKEN: input, NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN: output } = this.config.env
     const inputRate = Number(input), outputRate = Number(output)
     if (!inputRate || !outputRate) throw new Problem(503, 'Nexo todavía no tiene tarifas configuradas para este modelo.')
@@ -54,16 +55,20 @@ export class UsageStore {
         : attempted ? reservation : 0
       const entry: Entry = { userId: mission.userId, day, missionId: mission.id, ...(mission.routineId ? { routineId: mission.routineId } : {}), micros }
       const settle = (totals: Totals) => ({ spent: totals.spent + micros, reserved: Math.max(0, totals.reserved - reservation) })
-      if (db && dayRef && event) await db.runTransaction(async tx => {
+      let recorded = false
+      if (db && dayRef && event) recorded = await db.runTransaction(async tx => {
         const [snapshot, previous] = await tx.getAll(dayRef, event)
-        if (previous.exists || !snapshot.exists) return
+        if (previous.exists || !snapshot.exists) return false
         tx.update(dayRef, settle(snapshot.data() as Totals))
         tx.create(event, entry)
+        return true
       })
       else if (!this.entries.has(id)) {
         this.totals.set(key, settle(this.totals.get(key) ?? zero()))
         this.entries.set(id, entry)
+        recorded = true
       }
+      if (recorded && micros > 0) await observe?.(micros)
     }
   }
   async month(userId: string) {

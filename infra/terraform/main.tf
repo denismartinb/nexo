@@ -22,6 +22,7 @@ locals {
     "compute.googleapis.com",
     "aiplatform.googleapis.com",
     "logging.googleapis.com",
+    "cloudtrace.googleapis.com",
     "artifactregistry.googleapis.com",
     "run.googleapis.com",
     "cloudscheduler.googleapis.com",
@@ -39,6 +40,7 @@ locals {
   }
   project_roles = {
     api-vertex          = { account = "api", role = "roles/aiplatform.user" }
+    api-trace           = { account = "api", role = "roles/cloudtrace.agent" }
     orchestrator-vertex = { account = "orchestrator", role = "roles/aiplatform.user" }
     gke-nodes           = { account = "gke-nodes", role = "roles/container.defaultNodeServiceAccount" }
   }

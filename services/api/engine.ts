@@ -6,6 +6,7 @@ import { BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
+import { runnerMission } from './observability.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
@@ -179,6 +180,8 @@ export class Engine {
     const claimed = await this.store.change<Mission | undefined>(id, m => {
       const now = this.clock()
       if (!m || m.nextRunAt === null || m.nextRunAt > now || (m.lease && m.lease.until > now)) return { value: undefined }
+      if (m.state === 'running' && m.lease && m.activity && m.activity.heartbeatAt < m.lease.until)
+        event(m, 'runner.heartbeat_stale')
       if (++m.attempts > 3) {
         halt(m, { kind: 'recovery', message: 'La ejecución se interrumpió varias veces. Reanuda la misión o cancélala.' })
         m.state = 'waiting'; m.nextRunAt = null; delete m.lease; delete m.activity; delete m.retrying
@@ -197,6 +200,7 @@ export class Engine {
     })
     if (!claimed) return
     const m = claimed
+    runnerMission(m)
     const cancellation = this.controller(id)
     const signal = cancellation.signal
     const model = this.selectModel(m)

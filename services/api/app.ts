@@ -10,6 +10,7 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { registerIdentity } from './identity.ts'
 import { Problem } from './mission.ts'
 import { allowedOrigin } from './origin.ts'
+import { traceRequest } from './observability.ts'
 import { ownerMiddleware } from './owner.ts'
 import { registerAudit } from './routes/audit.ts'
 import { registerAuth } from './routes/auth.ts'
@@ -30,6 +31,8 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   const app = express()
 
   app.disable('x-powered-by')
+  if (config.env.NEXO_COLLECTION_PREFIX === 'agente_')
+    app.use((req, _res, next) => traceRequest(req.get('traceparent'), req.get('X-Cloud-Trace-Context'), next))
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
 

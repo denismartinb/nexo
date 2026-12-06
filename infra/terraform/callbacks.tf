@@ -19,9 +19,9 @@ module "callbacks" {
     google_project_service.api["run.googleapis.com"],
     google_project_iam_member.callbacks_firestore,
     google_project_iam_member.callbacks_vertex,
+    google_project_iam_member.callbacks_trace,
     google_secret_manager_secret_iam_member.callbacks_approval_key,
     google_storage_bucket_iam_member.callbacks_outputs,
-    google_cloud_tasks_queue_iam_member.callbacks_enqueue,
     google_service_account_iam_member.callbacks_task_identity,
     google_pubsub_topic_iam_member.callbacks_publish,
   ]

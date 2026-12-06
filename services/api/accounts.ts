@@ -44,6 +44,7 @@ export class Accounts {
     const objects = [{ bucket: output, prefix: 'outputs/' + id + '/' }]
     if (flags.NEXO_WORKSPACE_BUCKET) objects.push({ bucket: flags.NEXO_WORKSPACE_BUCKET, prefix: 'workspaces/' + id + '/' },
       { bucket: flags.NEXO_WORKSPACE_BUCKET, prefix: 'sites/' + id + '/' })
+    if (flags.NEXO_BROWSER_CAPTURE_BUCKET) objects.push({ bucket: flags.NEXO_BROWSER_CAPTURE_BUCKET, prefix: 'captures/' + id + '/' })
     return objects
   }
   async export(uid: string) {

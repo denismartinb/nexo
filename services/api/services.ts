@@ -8,6 +8,7 @@ import { Audit } from './audit.ts'
 import { eventId,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate } from './browser.ts'
+import { persistBrowserCapture } from './browser-captures.ts'
 import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
 import type { Config } from './config.ts'
@@ -16,9 +17,10 @@ import { ProjectEmail } from './email.ts'
 import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { MissionTasks } from './mission-tasks.ts'
-import { Problem,stepIdPattern,terminal,type Mission } from './mission.ts'
+import { event,Problem,stepIdPattern,terminal,type Mission } from './mission.ts'
 import { ModelCatalog,findVertexModel,vertexModels } from './model-catalog.ts'
 import { AnthropicVertex,OpenAIOnVertex,Vertex,type Model } from './model.ts'
+import { traceMission, withModelUsage } from './observability.ts'
 import { GcsOutputStore,MemoryOutputStore } from './outputs.ts'
 import { Owner } from './owner.ts'
 import { ProjectDelivery } from './project-delivery.ts'
@@ -34,7 +36,8 @@ import { Workspace } from './workspace.ts'
 
 export function createServices(config: Config) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
-  const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
+  const observed = config.env.NEXO_COLLECTION_PREFIX === 'agente_'
+  const store = memoryMode ? new MemoryStore() : new FirestoreStore(project, undefined, observed)
   const usage = new UsageStore(config)
   const storageQuota = new StorageQuota(config)
   const settings = new SettingsStore(config)
@@ -53,8 +56,10 @@ export function createServices(config: Config) {
 
   const fallbackBudget = new FallbackBudget(project, Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 
+  const captures = observed && config.env.NEXO_BROWSER_CAPTURE_BUCKET ? new GcsSiteObjects(config.env.NEXO_BROWSER_CAPTURE_BUCKET) : undefined
   const browser = new BrowserWorker(config.identityMode ? undefined : config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM,
-    config.env.NEXO_BROWSER_AUDIENCE, config.env.NEXO_BROWSER_HMAC_KEY)
+    config.env.NEXO_BROWSER_AUDIENCE, config.env.NEXO_BROWSER_HMAC_KEY,
+    captures ? (id, frame) => persistBrowserCapture(captures, id, frame) : undefined)
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
@@ -71,6 +76,17 @@ export function createServices(config: Config) {
 
   const modelInstances = new Map<string, Model>([['gemini-2.5-flash', gemini]])
 
+  async function recordCost(id: string, micros: number) {
+    if (!observed || !Number.isFinite(micros) || micros <= 0) return
+    await store.change(id, mission => {
+      if (mission) {
+        event(mission, 'usage.updated')
+        mission.events.at(-1)!.costDeltaUsd = micros / 1_000_000
+      }
+      return { value: undefined, mission }
+    }).catch(() => console.warn(JSON.stringify({ event: 'usage.telemetry_failed' })))
+  }
+
   function selectModel(mission: Mission): Model {
     const id = mission.model ?? (mission.execution?.provider === 'claude' ? 'claude' : scriptedMode ? 'scripted' : 'gemini-2.5-flash')
     if (id === 'claude') return new SubscriptionModel(claude, gemini, fallbackBudget, mission)
@@ -80,7 +96,7 @@ export function createServices(config: Config) {
     const config = configureVertex(candidate)
     if (mission.userId.startsWith(identityUidPrefix) && id === identityModel.id)
       return new AnthropicVertex({ project, model: config.model, location: config.location,
-        meter: (input, output) => usage.begin(mission, input, output) })
+        meter: (input, output) => usage.begin(mission, input, output, micros => recordCost(mission.id, micros)) })
     let model = modelInstances.get(id)
     if (!model) {
       model = config.publisher === 'google' ? new Vertex(project, config.model, config.location)
@@ -226,9 +242,20 @@ export function createServices(config: Config) {
   }
 
   async function workAndSchedule(missionId: string) {
-    await engine.work(missionId)
-    const mission = await store.read(missionId)
-    if (mission) await schedule(mission)
+    const work = async () => {
+      await engine.work(missionId)
+      const mission = await store.read(missionId)
+      if (mission) await schedule(mission)
+    }
+    if (observed) await traceMission(project, missionId, () => withModelUsage(async (model, input, output) => {
+      const configured = config.vertexRates[model]
+      const rates = configured ?? (model === 'claude-opus-5-5' ? {
+        input: Number(config.env.NEXO_OPUS_INPUT_MICROS_PER_TOKEN),
+        output: Number(config.env.NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN),
+      } : undefined)
+      if (rates) await recordCost(missionId, input * rates.input + output * rates.output)
+    }, work), !memoryMode)
+    else await work()
   }
   return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, audit, usage, settings, accounts, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }

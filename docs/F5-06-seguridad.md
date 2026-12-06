@@ -64,8 +64,8 @@ de la app y disponer de denuncia, revisión y retirada de sitios.
 
 ## Despliegue (no ejecutado)
 
-1. Infra aprovisiona `nexo-callbacks@mov-dev19.iam.gserviceaccount.com` con acceso
-   a la base Firestore `nexo`, Vertex, escritura/lectura de objetos en
+1. Infra aprovisiona `nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com` con acceso
+   a la base Firestore `nexo-agente`, Vertex, Cloud Trace y escritura/lectura de objetos en
    `nexo-agente-artifacts-mov-dev19`, encolado en las colas de misión y automatización,
    publicación solo al tema `nexo-automation-events` y `actAs` solo sobre
    `nexo-automation`. Invocadores Cloud Run quedan restringidos a Scheduler,
@@ -77,8 +77,8 @@ de la app y disponer de denuncia, revisión y retirada de sitios.
    publicar versiones fuera de Terraform para no almacenar material en el estado.
    Poner `nexo_agente_approval_key_version` y la versión de web en el mismo número fijo.
    Inyectar `NEXO_APPROVAL_HMAC_KEY` en la web nueva y callbacks. Conceder
-   acceso de lectura de ambos secretos solo a la SA de web nueva, indicada por
-   `nexo_agente_web_service_account`; callbacks solo lee el de aprobaciones.
+   acceso de lectura de ambos secretos a la SA dedicada `nexo-agente-api`;
+   callbacks solo lee el de aprobaciones.
    Rotación: coordinar consumidores y volver a pedir las aprobaciones pendientes
    de ejecución firmadas con la clave anterior.
 3. Integrar `services/browser-worker/authorization.mjs` en el servidor aislado de
