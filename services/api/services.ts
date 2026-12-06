@@ -4,6 +4,7 @@ import express from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { Accounts } from './accounts.ts'
+import { Audit } from './audit.ts'
 import { eventId,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate } from './browser.ts'
@@ -37,6 +38,7 @@ export function createServices(config: Config) {
   const usage = new UsageStore(config)
   const storageQuota = new StorageQuota(config)
   const settings = new SettingsStore(config)
+  const audit = new Audit(config)
 
   const threads = new Threads(project, memoryMode)
 
@@ -51,7 +53,8 @@ export function createServices(config: Config) {
 
   const fallbackBudget = new FallbackBudget(project, Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 
-  const browser = new BrowserWorker(config.identityMode ? undefined : config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
+  const browser = new BrowserWorker(config.identityMode ? undefined : config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM,
+    config.env.NEXO_BROWSER_AUDIENCE, config.env.NEXO_BROWSER_HMAC_KEY)
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
@@ -127,7 +130,7 @@ export function createServices(config: Config) {
       await storageQuota.reserve(mission.userId, outputBucket + '/outputs/' + id + '/' + step + '/' + digest, Buffer.byteLength(text))
       return outputs.put(id, step, text)
     },
-  })
+  }, audit, config.env.NEXO_APPROVAL_HMAC_KEY)
 
   const missionTasks = new MissionTasks()
 
@@ -227,6 +230,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, usage, settings, accounts, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, audit, usage, settings, accounts, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

@@ -1,3 +1,4 @@
+import { Audit } from './Audit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { post, request, sessionUserKey } from '../client'
 import { LiveClaude, type ClaudeStatus } from '../live-claude'
@@ -22,6 +23,7 @@ export function Settings({ ownerAccess, signOut, quality, onQuality, provider, o
       {signOut && <button className="button" onClick={() => void signOut().catch(() => setLogoutError(true))}>Cerrar sesión</button>}
       {logoutError && <p role="alert">No se ha podido cerrar la sesión.</p>}</section>
     {signOut && <><Usage /><AccountData deleted={() => window.location.assign('/')} /></>}
+    {ownerAccess !== false && <Audit />}
     <section className="surface stack"><h3>Apariencia</h3><div className="field"><label htmlFor={themeId}>Tema</label><select id={themeId} value={theme.choice} disabled={theme.pending || theme.loading || theme.unavailable} onChange={event => void theme.change(event.target.value as typeof theme.choice)}>
       <option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
       <p className="muted">Sistema sigue el aspecto de tu dispositivo. La elección se guarda en tu cuenta.</p>

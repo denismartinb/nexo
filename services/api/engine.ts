@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
+import type { Audit } from './audit.ts'
+import { signApproval, verifyApproval } from './approval-signature.ts'
 import { BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
@@ -89,10 +91,12 @@ export class Engine {
   private projectDelivery?: ProjectDelivery
   private selectCodeModel?: (m: Mission) => CodeModel
   private outputs: OutputStore
+  private audit?: Audit
+  private approvalKey?: string
   private running = new Map<string, Set<AbortController>>()
   constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission, signal?: AbortSignal) => Promise<string>,
     projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery, selectCodeModel?: (m: Mission) => CodeModel,
-    outputs: OutputStore = new MemoryOutputStore()) {
+    outputs: OutputStore = new MemoryOutputStore(), audit?: Audit, approvalKey?: string) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
@@ -101,6 +105,8 @@ export class Engine {
     this.projectDelivery = projectDelivery
     this.selectCodeModel = selectCodeModel
     this.outputs = outputs
+    this.audit = audit
+    this.approvalKey = approvalKey
   }
 
   private controller(id: string) {
@@ -372,8 +378,12 @@ export class Engine {
       }
       const ready = m.block ? [] : latest(m)!.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node)).slice(0, 3)
       await Promise.all(ready.map(async node => {
-        if (needsDecision(node) && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve')) {
+        const approval = m.decisions.find(d => d.stepId === node.id && d.choice === 'approve' &&
+          (node.tool !== 'project-release' || d.projectSha256 === m.projectPreview?.sha256) &&
+          (!this.approvalKey || verifyApproval(this.approvalKey, m.userId, d, node)))
+        if ((needsDecision(node) || node.tool === 'project-release') && !approval) {
           m.steps[node.id] = { state: 'waiting' }
+          m.decisions = m.decisions.filter(d => d.stepId !== node.id)
           m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, requestedAt: now, expiresAt: now + decisionReminder, chatIndex: m.chat.length,
             ...(node.tool === 'project-release' && m.projectPreview ? { projectSha256: m.projectPreview.sha256 } : {}) })
           event(m, 'decision.requested', node.id)
@@ -423,14 +433,20 @@ export class Engine {
                   : node.tool === 'project-preview'
                     ? await (this.projectDelivery?.check(m, model, signal) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
                     : node.tool === 'project-release'
-                      ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
-                        d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
+                      ? await (this.projectDelivery && m.projectPreview && approval ? this.projectDelivery.release(m)
                         : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
                       : node.tool === 'review'
                         ? await retryReviewOutputLimit(runStep)
                         : await runStep()
             signal.throwIfAborted()
             m.steps[node.id] = { state: 'done', ...await this.packOutput(m.id, node.id, output) }
+            if (node.tool === 'browser' || node.tool === 'project-release') {
+              const approvedBy = approval?.proof?.actor
+              if (node.tool === 'project-release') event(m, 'project.release', approval!.id, approvedBy)
+              await this.audit?.write(node.tool === 'browser' ? 'browser.completed' : 'project.release',
+                approval?.id ?? m.id, 'completed', m.userId, 'nexo', approvedBy)
+                .catch(() => console.error('No se pudo guardar el evento de auditoría.'))
+            }
             if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
               delete m.projectRepairState
             }
@@ -509,6 +525,11 @@ export class Engine {
       delete m.lease
       if (m.block?.kind === 'inactivity') delete m.block
       d.choice = choice
+      if (this.approvalKey) {
+        const node = latest(m)?.nodes.find(node => node.id === stepId)
+        if (!node) throw new Problem(409, 'La acción solicitada ha cambiado.')
+        d.proof = signApproval(this.approvalKey, m.userId, d, node, requireUserId())
+      }
       m.steps[stepId] = { state: choice === 'approve' ? 'queued' : 'rejected' }
       event(m, 'decision.resolved', stepId)
       settle(m, now)

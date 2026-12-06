@@ -11,6 +11,7 @@ import { registerIdentity } from './identity.ts'
 import { Problem } from './mission.ts'
 import { allowedOrigin } from './origin.ts'
 import { ownerMiddleware } from './owner.ts'
+import { registerAudit } from './routes/audit.ts'
 import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
@@ -40,7 +41,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   }))
 
   app.use(async (req, res, next) => {
-    if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
+    if (!allowedEntrypoint(entrypoint, req.path, req.method)) { res.sendStatus(404); return }
     next()
   })
   app.use((_req, res, next) => {
@@ -60,6 +61,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
 
   registerModels(app, context)
   registerSettings(app, context)
+  registerAudit(app, context.audit)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)

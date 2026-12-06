@@ -30,6 +30,9 @@ const schema = z.object({
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),
   NEXO_BROWSER_URL: optionalUrl,
   NEXO_BROWSER_CA_PEM: optional,
+  NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
+  NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
+  NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
   NEXO_OPUS_INPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
   NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
@@ -51,12 +54,14 @@ const schema = z.object({
 
 export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   const env = schema.parse(values)
-  const authConfig = authConfiguration(env)
-  const identityMode = env.NEXO_AUTH_MODE === 'identity'
+  const callbacks = env.NEXO_ENTRYPOINT === 'callbacks'
+  const authConfig = callbacks ? { local: false, allowedEmails: [] } : authConfiguration(env)
+  const identityMode = !callbacks && env.NEXO_AUTH_MODE === 'identity'
   const memoryMode = env.NEXO_STORE === 'memory'
   const scriptedMode = env.NEXO_MODEL === 'scripted'
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
+  if (callbacks && env.NODE_ENV === 'production' && !env.NEXO_APPROVAL_HMAC_KEY) throw new Error('Callbacks requiere NEXO_APPROVAL_HMAC_KEY.')
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
   return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
     memoryMode, scriptedMode, identityMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }

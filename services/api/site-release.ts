@@ -2,6 +2,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
 import { Canvases, htmlDigest, previewHtml } from './canvas.ts'
 import { Problem } from './mission.ts'
+import { assertPublishable } from './publication-policy.ts'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 export const releaseInput = z.object({
@@ -76,13 +77,14 @@ export async function releaseSite(enabled: boolean, request: Input, canvases: Pi
   const { mission, version, bucket, sha256, previousGeneration } = releaseInput.parse(request)
   const canvas = await canvases.read(mission)
   const revision = canvas.revisions.find(item => item.version === version)
-  if (!revision || revision.htmlDigest !== sha256 || revision.checkedAt === undefined ||
-      !canvas.approvals.some(item => item.version === version && item.digest === revision.digest &&
-        item.destination === 'private' && item.result === 'approve')) {
+  const approval = canvas.approvals.findLast(item => item.version === version && item.digest === revision?.digest &&
+    item.destination === 'private' && item.result === 'approve')
+  if (!revision || revision.htmlDigest !== sha256 || revision.checkedAt === undefined || !approval) {
     throw new Problem(409, 'La versión debe estar verificada y haber sido aprobada en el Lienzo.')
   }
   const html = previewHtml(revision)
   if (htmlDigest(html) !== sha256) throw new Problem(409, 'El HTML no coincide con el digest confirmado.')
+  assertPublishable(html)
   const objects = open(bucket)
   const artifact = `sites/${mission}/revisions/${sha256}.html`
   try { await objects.put(artifact, html, 'text/html; charset=utf-8', '0') }
@@ -92,5 +94,5 @@ export async function releaseSite(enabled: boolean, request: Input, canvases: Pi
   }
   const active = `sites/${mission}/active.json`
   const generation = await objects.put(active, JSON.stringify({ version, sha256, artifact }), 'application/json', previousGeneration)
-  return { generation, uri: `gs://${bucket}/${active}` }
+  return { generation, uri: `gs://${bucket}/${active}`, approvedBy: approval.approvedBy }
 }

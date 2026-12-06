@@ -6,31 +6,29 @@ resource "google_cloud_run_v2_service" "callbacks" {
   deletion_protection = true
 
   template {
-    service_account                  = google_service_account.nexo["api"].email
+    service_account                  = google_service_account.callbacks.email
     timeout                          = "370s"
     max_instance_request_concurrency = 12
     scaling {
       min_instance_count = 1
       max_instance_count = 2
     }
-    dynamic "vpc_access" {
-      for_each = var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? [] : [1]
-      content {
-        egress = "PRIVATE_RANGES_ONLY"
-        network_interfaces {
-          network    = google_compute_network.nexo.name
-          subnetwork = google_compute_subnetwork.nexo.name
-        }
-      }
-    }
     containers {
       image = var.nexo_api_image
+      env {
+        name = "NEXO_APPROVAL_HMAC_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.agente_security["approvals-hmac"].secret_id
+            version = var.nexo_agente_approval_key_version
+          }
+        }
+      }
       dynamic "env" {
         for_each = merge(local.automation_env, {
-          GOOGLE_CLOUD_PROJECT    = local.project
-          NEXO_ENTRYPOINT         = "callbacks"
-          NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
-        }, local.claude_env, local.browser_env, local.workspace_env)
+          GOOGLE_CLOUD_PROJECT = local.project
+          NEXO_ENTRYPOINT      = "callbacks"
+        })
         content {
           name  = env.key
           value = env.value
@@ -43,7 +41,14 @@ resource "google_cloud_run_v2_service" "callbacks" {
     }
   }
 
-  depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"]]
+  depends_on = [
+    google_project_iam_member.callbacks_firestore,
+    google_project_iam_member.callbacks_vertex,
+    google_secret_manager_secret_iam_member.callbacks_approval_key,
+    google_storage_bucket_iam_member.callbacks_outputs,
+    google_service_account_iam_member.callbacks_task_identity,
+    google_pubsub_topic_iam_member.callbacks_publish,
+  ]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "callbacks_invoker" {

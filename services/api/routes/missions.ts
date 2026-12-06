@@ -7,7 +7,7 @@ import type { ApiContext } from '../services.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
-  const { config, store, claude, browser, modelCatalog, publicModel, engine, schedule, requireOwner, id, decisionId, input, emit } = context
+  const { config, store, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit } = context
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
@@ -50,8 +50,6 @@ export function registerMissions(app: Express, context: ApiContext) {
     if (config.browserUrl) {
       await requireOwner(req, res)
       if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')
-      const target = new URL(config.browserUrl)
-      if (target.username || target.password || target.search || target.port) throw new Problem(400, 'URL no válida para el navegador.')
     }
     if (selected.provider === 'claude') {
       await requireOwner(req, res)
@@ -126,6 +124,7 @@ export function registerMissions(app: Express, context: ApiContext) {
     const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
     const mission = await engine.resolve(missionId, step, version, choice)
     await schedule(mission)
+    await audit.write('mission.decision', missionId + '.' + step, choice)
     res.json(summary(mission))
   })
 

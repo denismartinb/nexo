@@ -3,10 +3,11 @@ import { z } from 'zod'
 import { generateCanvas,htmlDigest,previewHeaders,previewHtml } from '../canvas.ts'
 import { event,Problem,terminal } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
+import { requireUserId } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerCanvas(app: Express, context: ApiContext) {
-  const { store, browser, selectModel, canvases, projectWorkspace, projectDelivery, requireOwner, id } = context
+  const { store, audit, browser, selectModel, canvases, projectWorkspace, projectDelivery, requireOwner, id } = context
   app.use('/v1/canvas', async (req, res, next) => {
     await requireOwner(req, res)
     next()
@@ -64,9 +65,11 @@ export function registerCanvas(app: Express, context: ApiContext) {
         throw new Problem(409, 'La versión activa ha cambiado.')
       }
       current.projectRelease = mission.projectRelease
-      event(current, 'project.rollback', String(version))
+      event(current, 'project.rollback', String(version), requireUserId())
       return { value: current.projectRelease, mission: current }
     })
+    const user = requireUserId()
+    await audit.write('project.rollback', target, String(version), user, 'nexo', user)
     res.json(release)
   })
 
@@ -87,7 +90,10 @@ export function registerCanvas(app: Express, context: ApiContext) {
 
   app.post('/v1/canvas/:id/resolve', async (req, res) => {
     const { approval, choice } = z.object({ approval: z.uuid(), choice: z.enum(['approve', 'reject']) }).strict().parse(req.body)
-    res.json(await canvases.resolve(id.parse(req.params.id), approval, choice))
+    const key = id.parse(req.params.id)
+    const canvas = await canvases.resolve(key, approval, choice)
+    await audit.write('canvas.decision', key + '.' + approval, choice)
+    res.json(canvas)
   })
 
   app.get('/v1/canvas/:id/:operation/:version', async (req, res, next) => {

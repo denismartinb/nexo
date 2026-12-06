@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from './test-fixture.ts'
 import { Canvases, htmlDigest, previewHeaders, previewHtml } from './canvas.ts'
 import type { Mission } from './mission.ts'
 import type { Store } from './store.ts'
@@ -33,6 +33,7 @@ test('versiones inmutables, aprobaci√≥n de destino privado y vuelta a una versi√
   assert.equal((await canvases.read('m')).active, undefined)
   assert.equal((await canvases.resolve('m', approvals[0].id, 'approve')).active, 2)
   assert.equal((await canvases.read('m')).approvals[0].resolvedAt, 0)
+  assert.equal((await canvases.read('m')).approvals[0].approvedBy, 'test-user')
   await assert.rejects(canvases.resolve('m', approvals[0].id, 'approve'), { status: 409 })
   const rollback = (await canvases.request('m', 1)).approvals.at(-1)!
   const rolled = await canvases.resolve('m', rollback.id, 'approve')
