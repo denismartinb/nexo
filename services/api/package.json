@@ -20,12 +20,14 @@
     "image-size": "^2.0.4",
     "typescript": "^5.8.3",
     "web-push": "^4.0.0",
+    "ws": "^8.18.3",
     "yaml": "^2.8.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
-    "@types/web-push": "^3.6.4"
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.1"
   }
 }

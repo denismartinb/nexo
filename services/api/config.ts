@@ -26,6 +26,9 @@ const schema = z.object({
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),
   NEXO_BROWSER_URL: optionalUrl,
   NEXO_BROWSER_CA_PEM: optional,
+  NEXO_BROWSER_FULL_URL: optionalUrl,
+  NEXO_BROWSER_FULL_CA_PEM: optional,
+  NEXO_BROWSER_HMAC_KEY: optional.refine(value => value === undefined || value.length >= 32, 'Delegación HMAC demasiado corta'),
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
   NEXO_WORKSPACE_BUCKET: optional,
   NEXO_WORKSPACE_ENDPOINT: optional,
@@ -63,6 +66,9 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   const scriptedMode = env.NEXO_MODEL === 'scripted'
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
+  if (env.NODE_ENV === 'production' && env.NEXO_ENTRYPOINT === 'web' && env.NEXO_BROWSER_FULL_URL && !env.NEXO_BROWSER_HMAC_KEY) {
+    throw new Error('El navegador aislado requiere la delegación HMAC de F5.')
+  }
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
   return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
     memoryMode, scriptedMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }

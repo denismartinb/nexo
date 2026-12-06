@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+import { test } from 'node:test'
+import { FullSession } from './full-session.mjs'
+import { job } from './full-jobs.mjs'
+import { BrowserBudget, publicTarget } from './network.mjs'
+
+const site = 'https://shop.example/'
+const html = body => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body })
+const redirect = location => ({ status: 302, headers: { location }, body: '' })
+async function until(read, check) {
+  for (let i = 0; i < 50; i++) {
+    const value = await read()
+    if (check(value)) return value
+    await delay(100)
+  }
+  throw Error('No se observó el estado esperado.')
+}
+function action(session, actor, kind, args = {}) {
+  return session.action(actor, { kind, revision: session.view().revision, ...args })
+}
+function ref(tree, text) {
+  return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
+}
+
+test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-work-')
+  const requests = []
+  const session = new FullSession({ id: 'shop', user: 'a', work, sandbox: false,
+    fetcher: async (url, options) => {
+      requests.push([url.pathname, options.method, options.body?.toString()])
+      if (url.pathname === '/start') return redirect(site)
+      if (url.pathname === '/private') return redirect('https://169.254.169.254/')
+      if (options.method === 'POST') return html('<title>Carrito</title><h1>Añadido al carrito</h1><form action="/pay" method="post"><button>Pagar 20 EUR</button></form>')
+      return html('<title>Tienda</title><main></main><script>document.querySelector("main").innerHTML = \'<h1>Libro de prueba</h1><form action="/cart" method="post"><input name="product" value="Libro" type="hidden"><button>Añadir al carrito</button></form>\'</script>')
+    } })
+  try {
+    await session.open(site + 'start')
+    const observation = await session.observe()
+    assert.equal(observation.title, 'Tienda')
+    assert.match(observation.tree, /Libro de prueba/)
+    assert.ok(observation.jpeg)
+    let current = await action(session, 'agent', 'click', { ref: ref(observation.tree, 'Añadir al carrito') })
+    assert.equal(current.phase, 'approval')
+    const click = session.view().approval
+    await assert.rejects(action(session, 'agent', 'decision', { id: click.id, choice: 'approve' }), { status: 409 })
+    assert.equal(requests.filter(item => item[1] === 'POST').length, 0)
+    current = await action(session, 'user', 'decision', { id: click.id, choice: 'approve' })
+    if (current.phase !== 'approval') current = await until(() => session.view(), view => view.phase === 'approval')
+    assert.equal(current.phase, 'approval')
+    assert.equal(current.approval.label, 'POST')
+    assert.equal(requests.filter(item => item[1] === 'POST').length, 0)
+    await action(session, 'user', 'decision', { id: current.approval.id, choice: 'approve' })
+    const cart = await until(() => session.observe(), view => /Añadido al carrito/.test(view.tree ?? ''))
+    assert.deepEqual(requests.filter(item => item[1] === 'POST'), [['/cart', 'POST', 'product=Libro']])
+    await action(session, 'agent', 'click', { ref: ref(cart.tree, 'Pagar 20 EUR') })
+    assert.equal(session.view().approval.label, 'Pagar 20 EUR')
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'reject' })
+    assert.equal(requests.some(([path]) => path === '/pay'), false)
+    await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'private' }))
+    assert.equal(requests.filter(([path]) => path === '/').length, 1)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('el perfil conserva el login entre misiones y el agente no observa el control manual', async () => {
+  const profiles = new Map()
+  const work = await mkdtemp('/tmp/nexo-test-profile-')
+  const artifacts = { load: uid => profiles.get(uid), save: (uid, state) => profiles.set(uid, state) }
+  const fetcher = async (_url, options) => {
+    if (options.method === 'POST') {
+      assert.match(options.body.toString(), /credential=ficticia/)
+      return { ...html('<title>Cuenta privada</title><h1>Cuenta privada</h1>'),
+        headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'signed-in=yes; Path=/; Secure; HttpOnly' } }
+    }
+    return options.headers.cookie?.includes('signed-in=yes') ? html('<title>Cuenta privada</title><h1>Cuenta privada</h1>') :
+      html('<title>Inicio de sesión</title><form method="post" action="/login"><label>Contraseña<input type="password" name="credential"></label><button>Iniciar sesión</button></form>')
+  }
+  const create = (id, user) => new FullSession({ id, user, work, sandbox: false, artifacts, fetcher })
+  const first = create('first', 'a'), second = create('second', 'a'), other = create('other', 'b')
+  try {
+    await first.open(site)
+    await action(first, 'agent', 'request_user', { reason: 'Inicia sesión para continuar.' })
+    assert.equal(first.view().phase, 'manual')
+    const hidden = await first.observe()
+    assert.equal(hidden.jpeg, undefined)
+    assert.equal(hidden.tree, undefined)
+    await assert.rejects(action(first, 'agent', 'navigate', { url: site }), { status: 409 })
+    await action(first, 'user', 'input', { event: 'click', x: 90, y: 16 })
+    await action(first, 'user', 'input', { event: 'text', text: 'ficticia' })
+    let frame = await action(first, 'user', 'input', { event: 'key', key: 'Enter' })
+    for (let i = 0; i < 2; i++) {
+      if (frame.phase !== 'approval') frame = await until(() => first.view(), next => next.phase === 'approval')
+      assert.equal(frame.phase, 'approval')
+      assert.deepEqual(frame.approval.fields, [])
+      assert.equal(JSON.stringify(frame).includes('ficticia'), false)
+      frame = await action(first, 'user', 'decision', { id: frame.approval.id, choice: 'approve' })
+    }
+    await action(first, 'user', 'resume')
+    await first.close()
+    assert.equal((await second.open(site)).title, 'Cuenta privada')
+    assert.equal((await other.open(site)).title, 'Inicio de sesión')
+  } finally {
+    await Promise.all([first.close(), second.close(), other.close()])
+    await rm(work, { recursive: true, force: true })
+  }
+})
+
+test('destinos bloqueados, cuotas y aislamiento del Job por sesión', () => {
+  const blocked = new Set(['*.corp.example'])
+  for (const url of ['https://169.254.169.254/', 'http://example.com/', 'https://localhost/', 'https://thing.cluster.local/',
+    'https://x.corp.example/', 'https://[::1]/']) assert.throws(() => publicTarget(url, blocked), { status: 403 })
+  const budget = new BrowserBudget()
+  for (let i = 0; i < 2000; i++) budget.chargeRequest()
+  assert.throws(() => budget.chargeRequest(), { status: 429 })
+  assert.throws(() => budget.chargeBytes(200 * 1024 * 1024 + 1), { status: 429 })
+  const { spec } = job('1'.repeat(64), 'user', { NEXO_BROWSER_IMAGE: 'image' })
+  assert.equal(spec.template.spec.serviceAccountName, 'nexo-agente-browser-session')
+  assert.equal(spec.template.spec.automountServiceAccountToken, false)
+  assert.deepEqual(spec.template.spec.containers[0].resources.limits, { cpu: '1', memory: '2Gi', 'ephemeral-storage': '1Gi' })
+})

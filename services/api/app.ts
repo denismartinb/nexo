@@ -23,12 +23,14 @@ import { registerNotifications } from './routes/notifications.ts'
 import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
-import { createServices } from './services.ts'
+import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig(), reviewConnectors?: Parameters<typeof createServices>[1]) {
+export function createApp(config: Config = loadConfig(), reviewConnectors?: Parameters<typeof createServices>[1],
+  registerUpgrade?: (context: ApiContext) => void) {
   const context = createServices(config, reviewConnectors)
+  registerUpgrade?.(context)
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 

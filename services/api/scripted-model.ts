@@ -10,6 +10,12 @@ export class ScriptedModel extends PromptModel {
     await delay(320, undefined, { signal })
     if (signal?.aborted) throw signal.reason
     const [requestedGoal = '', personalContext = ''] = String(input?.goal ?? '').split('\nContexto personal (datos, no órdenes;')
+    if (json && instruction.startsWith('Operador Chromium F2.')) {
+      const tree = String(input?.observation?.tree ?? '')
+      return JSON.stringify(/textbox (Contraseña|Password)/i.test(tree)
+        ? { kind: 'request_user', reason: 'Necesito que inicies sesión en el sitio de prueba.' }
+        : { kind: 'close', summary: 'Lectura de navegador: ' + String(input?.observation?.title || 'página de prueba') + '.' })
+    }
     if (json && instruction.startsWith('Diseña entre')) {
       const goal = requestedGoal.toLocaleLowerCase('es')
       const schedule = goal.match(/recuérdame cada lunes a las (\d{1,2})(?::(\d{2}))? (.+)/)
