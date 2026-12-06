@@ -1,0 +1,20 @@
+import type { labels,risks,stepLabels } from './mission-utils'
+
+export type MissionState = keyof typeof labels
+export type StepState = keyof typeof stepLabels
+export type Item = { id: string; goal: string; state: MissionState; pending: number; blocked?: boolean; createdAt?: number }
+export type ModelChoice = { id: string; label: string; provider: 'claude' | 'vertex'; available: boolean; reason?: string }
+export type ModelCatalog = { default: string; models: ModelChoice[] }
+export type Node = { id: string; title: string; instruction: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
+export type Mission = Omit<Item, 'pending' | 'blocked'> & {
+  model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
+  activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
+  retrying?: { attempt: number; at: number; message: string }; result?: string
+  block?: { kind: 'quota' | 'access' | 'recovery'; message: string }
+  plan: { version: number; reason: string; nodes: Node[] }[]
+  steps: Record<string, { state: StepState; output?: string; error?: string }>
+  decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number; question?: string; actionSummary?: string }[]
+  chat: { role: 'user' | 'assistant'; text: string }[]
+  events: { id: number }[]
+}
+export type Starter = { label: string; goal: string; project?: Mission['project']; automation?: boolean }

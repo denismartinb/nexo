@@ -1,7 +1,8 @@
-import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
-import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronRight, Menu, Plus, X } from 'lucide-react'
-import { Glyph, IconTile, type GlyphName } from './glyph'
+import { ChevronRight,Menu,Plus,X } from 'lucide-react'
+import { LayoutGroup,motion,useReducedMotion } from 'motion/react'
+import { useEffect,useState,type ReactNode } from 'react'
+import { Link,useMatch,useNavigate } from 'react-router-dom'
+import { Glyph,IconTile,type GlyphName } from './glyph'
 
 const pages = [
   { id: 'inicio', name: 'Inicio', icon: 'home' },
@@ -15,19 +16,15 @@ const pages = [
 export type Page = typeof pages[number]['id']
 export const layoutSpring = { type: 'spring', stiffness: 340, damping: 31 } as const
 export function usePage() {
-  const read = () => pages.find(page => page.id === location.hash.slice(1))?.id ?? 'inicio'
-  const [page, setPage] = useState<Page>(read)
-  useEffect(() => {
-    const update = () => setPage(read())
-    window.addEventListener('hashchange', update)
-    return () => window.removeEventListener('hashchange', update)
-  }, [])
-  function navigate(destination: Page) {
-    location.hash = destination
-    setPage(destination)
+  const route = useMatch('/:page/:missionId?')
+  const go = useNavigate()
+  const page: Page = pages.find(page => page.id === route?.params.page)?.id ?? 'inicio'
+  const missionId = page === 'mision' ? route?.params.missionId : undefined
+  function navigate(destination: Page, id?: string) {
+    go('/' + destination + (destination === 'mision' && id ? '/' + encodeURIComponent(id) : ''))
     window.scrollTo({ top: 0 })
   }
-  return { page, navigate }
+  return { page, navigate, missionId }
 }
 
 export function Count({ value }: { value: number }) {
@@ -43,9 +40,9 @@ export function HomeAgenda({ pending, scheduled, missions, children }: { pending
   return <section className="surface agenda-column" aria-label="Agenda">
     <div className="dashboard-heading"><Glyph name="agenda" size={20} /><h2>Agenda</h2></div>
     <div className="agenda-nav">
-      <a className="agenda-row textured" href="#atencion"><Glyph name="attention" size={20} /><span>Necesita tu atención</span><b><Count value={pending} /></b><ChevronRight size={16} /></a>
-      <a className="agenda-row" href="#automatizaciones"><Glyph name="agenda" size={20} /><span>Programadas</span><b><Count value={scheduled} /></b><ChevronRight size={16} /></a>
-      <a className="agenda-row" href="#mision"><Glyph name="mission" size={20} /><span>Todas las misiones</span><b><Count value={missions} /></b><ChevronRight size={16} /></a>
+      <Link className="agenda-row textured" to="/atencion"><Glyph name="attention" size={20} /><span>Necesita tu atención</span><b><Count value={pending} /></b><ChevronRight size={16} /></Link>
+      <Link className="agenda-row" to="/automatizaciones"><Glyph name="agenda" size={20} /><span>Programadas</span><b><Count value={scheduled} /></b><ChevronRight size={16} /></Link>
+      <Link className="agenda-row" to="/mision"><Glyph name="mission" size={20} /><span>Todas las misiones</span><b><Count value={missions} /></b><ChevronRight size={16} /></Link>
     </div>
     {children}
   </section>
@@ -61,9 +58,9 @@ export function AppShell({ page, navigate, pending, children, tools, primaryTool
   const mode = demo ? 'Demo local' : 'Conectado'
   return <div className={'app ' + (liveSidebar ? 'app-live' : '') + (missionOpen ? ' app-live-mission' : '')}>
     {liveSidebar ? <aside className="sidebar live-sidebar">{liveSidebar}</aside> : <aside className={'sidebar ' + (menu ? 'open' : '')}>
-      <a className="brand" aria-label="Nexo · Inicio" href="#inicio" onClick={() => go('inicio')}><Glyph name="nexo" /></a>
+      <a className="brand" aria-label="Nexo · Inicio" href="/inicio" onClick={event => { event.preventDefault(); (() => go('inicio'))() }}><Glyph name="nexo" /></a>
       <LayoutGroup><nav aria-label="Menú principal">{pages.map(item =>
-        <a href={'#' + item.id} key={item.id} onClick={() => go(item.id)} aria-label={item.name} aria-current={item.id === page ? 'page' : undefined} className="nav-item">
+        <a href={'/' + item.id} key={item.id} onClick={event => { event.preventDefault(); (() => go(item.id))() }} aria-label={item.name} aria-current={item.id === page ? 'page' : undefined} className="nav-item">
           {item.id === page && <motion.span layoutId="nav-indicator" className="nav-active" transition={layoutSpring} />}
           <Glyph name={item.icon} /><span className="nav-tooltip" aria-hidden="true">{item.name}</span>
           {item.id === 'atencion' && pending > 0 && <small aria-hidden="true"><Count value={pending} /></small>}

@@ -12,7 +12,7 @@ async function createMission(request: APIRequestContext, goal: string) {
 }
 
 async function openMission(page: Page, goal: string) {
-  await page.goto('/#mision')
+  await page.goto('/mision')
   await page.locator('.nx-list-mission').filter({ hasText: goal }).click()
   await expect(page.getByRole('region', { name: 'Plan de la misión' })).toBeVisible()
 }
@@ -23,7 +23,11 @@ test('una aprobación sigue en Atención durante 15 segundos con el detalle abie
   await expect.poll(async () => (await (await request.get(`/v1/missions/${mission.id}`)).json()).state).toBe('waiting')
   await openMission(page, goal)
   // Keep selected set while navigating away: its 1.2 s detail poll remains active.
-  await page.evaluate(() => { location.hash = 'atencion' })
+  await page.evaluate(() => {
+    history.pushState(null, '', '/atencion')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(page).toHaveURL(/\/atencion$/)
   const card = page.locator('.nx-attention-card').filter({ hasText: goal })
   await expect(card.getByRole('button', { name: 'Aprobar', exact: true })).toBeVisible()
   // Observe every DOM mutation, not just snapshots at the start and end.

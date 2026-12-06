@@ -12,8 +12,8 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
   ],
   webServer: {
-    command: 'node server.ts', cwd: fileURLToPath(new URL('../services/api', import.meta.url)),
-    env: { NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_LOCAL_OWNER: '1', NEXO_WEB_DIR: '../../prototype/dist', PORT: '8080' },
+    command: 'node server.ts', cwd: fileURLToPath(new URL('../../services/api', import.meta.url)),
+    env: { NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_LOCAL_OWNER: '1', NEXO_WEB_DIR: '../../apps/web/dist', PORT: '8080' },
     url: 'http://127.0.0.1:8080/v1/health', reuseExistingServer: false,
   },
 })

@@ -8,5 +8,5 @@
     "erasableSyntaxOnly": true,
     "skipLibCheck": true
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "routes/**/*.ts", "scripts/**/*.ts"]
 }

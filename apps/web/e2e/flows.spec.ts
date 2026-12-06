@@ -7,7 +7,7 @@ async function mission(request: APIRequestContext, goal: string) {
   return response.json()
 }
 async function open(page: Page, goal: string) {
-  await page.goto('/#mision')
+  await page.goto('/mision')
   await page.locator('.nx-list-mission').filter({ hasText: goal }).click()
   await expect(page.getByRole('region', { name: 'Plan de la misión' })).toBeVisible()
 }
@@ -23,6 +23,7 @@ test('crea desde el compositor, entrega y permite corregir por chat', async ({ p
   await accessible(page)
   await page.getByLabel('¿Qué quieres conseguir?', { exact: true }).fill(goal)
   await page.getByRole('button', { name: 'Iniciar misión' }).click()
+  await expect(page).toHaveURL(/\/mision\/[a-f0-9]{64}$/)
   await expect(page.getByText('Resultado preparado y guardado en la misión')).toBeVisible()
   await expect(page.locator('.nx-result')).toContainText('Respuesta del proveedor de pruebas')
   await accessible(page)
@@ -36,6 +37,12 @@ test('crea desde el compositor, entrega y permite corregir por chat', async ({ p
     const detail = await (await request.get('/v1/missions/' + item.id)).json()
     return detail.chat.at(-1)?.role
   }).toBe('assistant')
+  await page.reload()
+  await expect(page.locator('.nx-chat-thread')).toContainText(correction)
+  await page.goto('/atencion')
+  await expect(page).toHaveURL(/\/atencion$/)
+  await page.goBack()
+  await expect(page.locator('.nx-chat-thread')).toContainText(correction)
 })
 
 for (const choice of ['approve', 'reject'] as const) test(`una decisión explícita ${choice === 'approve' ? 'continúa' : 'detiene'} la acción`, async ({ page, request }) => {
@@ -55,7 +62,7 @@ for (const choice of ['approve', 'reject'] as const) test(`una decisión explíc
 
 test('crea una rutina real y permite pausarla', async ({ page, request }) => {
   const title = 'Lectura diaria ' + crypto.randomUUID().slice(0, 8)
-  await page.goto('/#automatizaciones')
+  await page.goto('/automatizaciones')
   await page.getByRole('button', { name: 'Nueva automatización', exact: true }).click()
   await page.getByLabel('Nombre', { exact: true }).fill(title)
   await page.getByLabel('Intervalo en minutos', { exact: true }).fill('1440')
@@ -73,7 +80,7 @@ test('crea una rutina real y permite pausarla', async ({ page, request }) => {
 
 for (const [hash, heading] of [['actividad', 'Actividad'], ['ajustes', 'Ajustes'], ['atencion', 'Atención'], ['mision', 'Misiones']] as const) {
   test(`accesibilidad de ${heading}`, async ({ page }) => {
-    await page.goto('/#' + hash)
+    await page.goto('/' + hash)
     await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible()
     await accessible(page)
   })
