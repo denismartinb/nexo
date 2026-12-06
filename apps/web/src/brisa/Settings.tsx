@@ -1,3 +1,4 @@
+import { Audit } from './Audit'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { post, request, sessionUserKey } from '../client'
 import { LiveClaude, type ClaudeStatus } from '../live-claude'
@@ -15,6 +16,7 @@ export function Settings({ ownerAccess, quality, onQuality, provider, onProvider
   const claude = useQuery({ queryKey: key, queryFn: ({ signal }) => request<ClaudeStatus>('claude', { signal }), refetchInterval: 5000, gcTime: 0 })
   return <div className="stack">
     <section className="surface stack"><h3>Tu cuenta</h3><p>Tu identidad está protegida al entrar. Las conversaciones y los resultados son solo tuyos.</p></section>
+    {ownerAccess !== false && <Audit />}
     <section className="surface stack"><h3>Apariencia</h3><div className="field"><label htmlFor={themeId}>Tema</label><select id={themeId} value={theme.choice} disabled={theme.pending || theme.loading || theme.unavailable} onChange={event => void theme.change(event.target.value as typeof theme.choice)}>
       <option value="system">Sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></div>
       <p className="muted">Sistema sigue el aspecto de tu dispositivo. La elección se guarda en tu cuenta.</p>

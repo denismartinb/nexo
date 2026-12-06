@@ -1,3 +1,4 @@
+import { Audit } from './audit.ts'
 import { Canvases } from './canvas.ts'
 import { Problem } from './mission.ts'
 import { GcsSiteObjects, releaseInput, releaseSite } from './site-release.ts'
@@ -9,8 +10,12 @@ try {
   const input = releaseInput.parse({ mission, version, bucket, sha256, previousGeneration })
   const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
   if (project !== 'mov-dev19' || bucket !== 'nexo-sites-mov-dev19') throw new Problem(403, 'Destino no autorizado.')
+  const store = new FirestoreStore(project)
+  const owner = (await store.read(mission))?.userId
+  if (!owner) throw new Problem(404, 'Misión inexistente.')
   const result = await releaseSite(process.env.NEXO_ENABLE_SITE_RELEASE === 'true', input,
-    new Canvases(new FirestoreStore(project)), target => new GcsSiteObjects(target))
+    new Canvases(store), target => new GcsSiteObjects(target))
+  await new Audit({ project, memoryMode: false }).write('site.release', mission, String(input.version), owner, 'nexo')
   console.log(JSON.stringify(result))
 } catch (error) {
   console.error(error instanceof Problem ? error.message : 'No se pudo confirmar la publicación. Usa misión, versión, bucket, SHA-256 HTML y generación anterior.')

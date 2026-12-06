@@ -4,7 +4,7 @@ import { Problem,terminal } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
 
 export function registerBrowser(app: Express, context: ApiContext) {
-  const { store, browser, requireOwner, id, emit } = context
+  const { store, audit, browser, requireOwner, id, emit } = context
   app.get('/v1/browser', async (req, res) => {
     await requireOwner(req, res)
     res.json({ available: browser.available })
@@ -38,6 +38,9 @@ export function registerBrowser(app: Express, context: ApiContext) {
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
     if (!mission?.browserUrl || terminal(mission) || Date.now() - mission.createdAt >= 600_000) throw new Problem(409, 'Misión de navegador no activa.')
-    res.json(await browser.action(key, 'user', browserAction.parse(req.body)))
+    const action = browserAction.parse(req.body)
+    const frame = await browser.action(key, 'user', action)
+    if (action.kind === 'decision') await audit.write('browser.decision', key + '.' + action.id, action.choice)
+    res.json(frame)
   })
 }

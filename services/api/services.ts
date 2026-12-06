@@ -2,6 +2,7 @@ import type { Response } from 'express'
 import express from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { Audit } from './audit.ts'
 import { eventId,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate } from './browser.ts'
@@ -28,6 +29,7 @@ import { Workspace } from './workspace.ts'
 export function createServices(config: Config) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
+  const audit = new Audit(config)
 
   const threads = new Threads(project, memoryMode)
 
@@ -42,7 +44,8 @@ export function createServices(config: Config) {
 
   const fallbackBudget = new FallbackBudget(project, Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 
-  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
+  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM,
+    config.env.NEXO_BROWSER_AUDIENCE, config.env.NEXO_BROWSER_HMAC_KEY)
 
   const vertexConfigs = vertexModels.map(candidate => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
@@ -87,7 +90,8 @@ export function createServices(config: Config) {
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),
-    memoryMode ? new MemoryOutputStore() : new GcsOutputStore(config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project))
+    memoryMode ? new MemoryOutputStore() : new GcsOutputStore(config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project),
+    audit, config.env.NEXO_APPROVAL_HMAC_KEY)
 
   const missionTasks = new MissionTasks()
 
@@ -182,6 +186,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, audit, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import type { Rule } from './automation-types.ts'
+import { publicHttpsTarget } from './outbound-policy.ts'
 
 const denied = new BlockList()
 for (const [subnet, mask] of [
@@ -13,9 +14,8 @@ for (const [subnet, mask] of [
 export function publicAddress(value: string) { return isIP(value) === 4 && !denied.check(value) }
 
 export function monitorUrl(value: string) {
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.hash ||
-      !url.hostname.includes('.') || url.hostname.endsWith('.') || isIP(url.hostname)) throw new Error('URL HTTPS pública no válida')
+  const url = publicHttpsTarget(value)
+  if (url.hash) throw new Error('URL HTTPS pública no válida')
   return url
 }
 

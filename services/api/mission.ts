@@ -19,7 +19,7 @@ export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; outputRef?: OutputReference; error?: string; retries?: number }
-export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number; proof?: { actor: string; mac: string } }
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
 export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
@@ -99,8 +99,8 @@ export function dependencies(m: Mission, node: Node) { return node.dependsOn.eve
 export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
-    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures, ...visible } = m
-  return visible
+    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures, decisions, ...visible } = m
+  return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision) }
 }
 
 export function settle(m: Mission, now: number) {

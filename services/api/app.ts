@@ -10,6 +10,7 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { Problem } from './mission.ts'
 import { allowedOrigin } from './origin.ts'
 import { ownerMiddleware } from './owner.ts'
+import { registerAudit } from './routes/audit.ts'
 import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
@@ -38,7 +39,7 @@ export function createApp(config: Config = loadConfig()) {
   }))
 
   app.use(async (req, res, next) => {
-    if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
+    if (!allowedEntrypoint(entrypoint, req.path, req.method)) { res.sendStatus(404); return }
     next()
   })
   app.use((_req, res, next) => {
@@ -56,6 +57,7 @@ export function createApp(config: Config = loadConfig()) {
 
   registerModels(app, context)
   registerSettings(app, config)
+  registerAudit(app, context.audit)
   registerMissions(app, context)
   registerThreads(app, context)
   registerAutomations(app, context)

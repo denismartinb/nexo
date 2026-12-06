@@ -2,6 +2,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
 import { Canvases, htmlDigest, previewHtml } from './canvas.ts'
 import { Problem } from './mission.ts'
+import { assertPublishable } from './publication-policy.ts'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 export const releaseInput = z.object({
@@ -59,6 +60,7 @@ export async function releaseSite(enabled: boolean, request: Input, canvases: Pi
   }
   const html = previewHtml(revision)
   if (htmlDigest(html) !== sha256) throw new Problem(409, 'El HTML no coincide con el digest confirmado.')
+  assertPublishable(html)
   const objects = open(bucket)
   const artifact = `sites/${mission}/revisions/${sha256}.html`
   try { await objects.put(artifact, html, 'text/html; charset=utf-8', '0') }
