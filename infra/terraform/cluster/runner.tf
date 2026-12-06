@@ -34,6 +34,11 @@ resource "kubernetes_network_policy_v1" "runner_egress" {
     policy_types = ["Ingress", "Egress"]
     egress {
       to {
+        ip_block {
+          cidr = "169.254.20.10/32"
+        }
+      }
+      to {
         namespace_selector {
           match_labels = { "kubernetes.io/metadata.name" = "kube-system" }
         }
