@@ -12,9 +12,9 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   retrying?: { attempt: number; at: number; message: string }; result?: string
   block?: { kind: 'quota' | 'access' | 'recovery'; message: string }
   plan: { version: number; reason: string; nodes: Node[] }[]
-  steps: Record<string, { state: StepState; output?: string; error?: string }>
+  steps: Record<string, { state: StepState; output?: string; outputRef?: { sha256: string; bytes: number }; error?: string }>
   decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number; question?: string; actionSummary?: string }[]
-  chat: { role: 'user' | 'assistant'; text: string }[]
+  chat: { role: 'user' | 'assistant'; text: string; outputRef?: { sha256: string; bytes: number } }[]
   events: { id: number }[]
 }
 export type Starter = { label: string; goal: string; project?: Mission['project']; automation?: boolean }

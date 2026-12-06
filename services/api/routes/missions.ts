@@ -6,6 +6,27 @@ import type { ApiContext } from '../services.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit } = context
+  app.get('/v1/day', async (_req, res) => {
+    const active = await store.active()
+    const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
+    const pending = active.reduce((sum, mission) => sum + mission.decisions.filter(decision => !decision.choice).length + Number(!!mission.block), 0)
+    const missions = active.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)).slice(0, 3)
+    res.set('Cache-Control', 'private, no-store').json({ working, pending, missions: missions.map(summary) })
+  })
+  app.get('/v1/timeline', async (req, res) => {
+    const limit = z.coerce.number().int().min(1).max(50).default(30).parse(req.query.limit)
+    const cursor = z.string().max(200).transform((value, context) => {
+      try { return JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as unknown }
+      catch { context.addIssue({ code: 'custom', message: 'Punto de conversación no válido.' }); return z.NEVER }
+    }).pipe(z.object({ at: z.number().int().nonnegative(), id })).optional().parse(req.query.before)
+    const found = await store.list({ limit: limit + 1, before: cursor })
+    const missions = found.slice(0, limit)
+    const last = missions.at(-1)
+    const nextCursor = found.length > limit && last
+      ? Buffer.from(JSON.stringify({ at: last.createdAt, id: last.id })).toString('base64url') : null
+    res.set('Cache-Control', 'private, no-store').json({ missions: missions.map(summary), nextCursor })
+  })
+
   app.get('/v1/missions', async (_req, res) => {
     res.json((await store.list()).map(({ id, goal, state, createdAt, decisions, block }) => ({
       id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0,
@@ -69,7 +90,7 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions/:id/chat', async (req, res) => {
     const key = id.parse(req.params.id)
     if ((await store.read(key))?.execution?.provider === 'claude') await requireOwner(req, res)
-    const { text } = z.object({ text: z.string().trim().min(1).max(900) }).strict().parse(req.body)
+    const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
     res.json(summary(await engine.chat(key, text)))
   })
 

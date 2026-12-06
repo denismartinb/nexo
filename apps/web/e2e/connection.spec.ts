@@ -11,5 +11,5 @@ test('un fallo de conexión nunca activa la demo y permite reintentar', async ({
   await expect(page.getByLabel('¿Qué quieres conseguir?', { exact: true })).toHaveCount(0)
   unavailable = false
   await page.getByRole('button', { name: 'Reintentar conexión' }).click()
-  await expect(page.getByLabel('¿Qué quieres conseguir?', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toBeVisible()
 })

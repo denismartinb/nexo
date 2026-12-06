@@ -1,0 +1,29 @@
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { request, sessionUserKey } from '../client'
+import type { Mission, ModelCatalog } from '../mission-types'
+import type { Rule, Agenda } from '../live-automations'
+
+type TimelinePage = { missions: Mission[]; nextCursor: string | null }
+type Day = { working: number; pending: number; missions: Mission[] }
+export function useBrisaData() {
+  const client = useQueryClient()
+  const scope = ['brisa', sessionUserKey()] as const
+  const day = useQuery({ queryKey: [...scope, 'day'], queryFn: ({ signal }) => request<Day>('day', { signal }),
+    refetchInterval: query => query.state.data?.working ? 1200 : 5000, gcTime: 0 })
+  const timeline = useInfiniteQuery({
+    queryKey: [...scope, 'timeline'], initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => request<TimelinePage>('timeline' + (pageParam ? '?before=' + encodeURIComponent(pageParam) : ''), { signal }),
+    getNextPageParam: page => page.nextCursor,
+    refetchInterval: query => query.state.data?.pages.some(page => page.missions.some(mission => ['queued', 'running'].includes(mission.state))) ? 1200 : 5000,
+    gcTime: 0,
+  })
+  const models = useQuery({ queryKey: [...scope, 'models'], queryFn: ({ signal }) => request<ModelCatalog>('models', { signal }), refetchInterval: 15_000, gcTime: 0 })
+  const routines = useQuery({ queryKey: [...scope, 'routines'], queryFn: ({ signal }) => request<Rule[]>('automations', { signal }), refetchInterval: 5000, gcTime: 0 })
+  const agenda = useQuery({ queryKey: [...scope, 'agenda'], queryFn: ({ signal }) => request<Agenda>('agenda', { signal }), refetchInterval: 5000, gcTime: 0 })
+  const missions = Array.from(new Map(timeline.data?.pages.flatMap(page => page.missions).map(mission => [mission.id, mission])).values())
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
+  const refresh = () => client.invalidateQueries({ queryKey: scope })
+  return { missions, day: day.data, models: models.data, rules: routines.data ?? [], agenda: agenda.data,
+    loading: timeline.isPending, error: timeline.error ?? day.error ?? routines.error ?? agenda.error ?? models.error,
+    more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh }
+}

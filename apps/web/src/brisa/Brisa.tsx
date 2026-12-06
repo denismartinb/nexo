@@ -1,0 +1,119 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { request, sessionUserKey } from '../client'
+import { mergeSnapshot } from '../live-sync'
+import type { Mission } from '../mission-types'
+import { copy } from '../copy/es'
+import { Hero, type HeroWord } from '../ui/Hero'
+import { ParticleOrb, type ParticleZState } from '../ui/ParticleZ'
+import { Composer } from '../ui/Composer'
+import { DaySection } from '../ui/DaySection'
+import { Thread } from '../ui/Thread'
+import { CanvasPanel } from '../ui/CanvasPanel'
+import type { ResultKind } from '../ui/MissionBlock'
+import { useBrisaData } from './use-brisa-data'
+import { useBrisaActions } from './use-brisa-actions'
+import { preference, savePreference } from './preferences'
+import s from './Brisa.module.css'
+
+const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
+const Settings = lazy(() => import('./Settings').then(module => ({ default: module.Settings })))
+const validId = (value?: string | null) => value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
+
+export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
+  const location = useLocation(), navigate = useNavigate()
+  const [params] = useSearchParams()
+  const chat = location.pathname === '/chat'
+  const selected = validId(params.get('m'))
+  const canvasParts = params.get('lienzo')?.split(':')
+  const canvasId = validId(canvasParts?.[1] ?? canvasParts?.[0])
+  const canvasKind: ResultKind = canvasParts?.[0] === 'web' ? 'web' : canvasParts?.[0] === 'browser' ? 'browser' : 'document'
+  const settings = params.has('ajustes')
+  const hasPanel = settings || !!canvasId
+  const canvasAnchor = useRef<HTMLDivElement>(null)
+  const [draft, setDraft] = useState(''), [project, setProject] = useState(false), [replyTo, setReplyTo] = useState<string>()
+  const [browser, setBrowser] = useState(false)
+  const [word, setWord] = useState<HeroWord>(() => preference('word', ['HAZLO', 'HECHO', 'LISTO'], 'HAZLO'))
+  const [quality, setQuality] = useState(() => preference('quality', ['fast', 'balanced', 'maximum'], 'balanced'))
+  const [provider, setProvider] = useState(() => preference('provider', ['automatic', 'claude', 'project'], 'automatic'))
+  const [clock, setClock] = useState(() => new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))
+  const [online, setOnline] = useState(navigator.onLine), [listening, setListening] = useState(false)
+  const [typingSignal, setTypingSignal] = useState(0), [burstSignal, setBurstSignal] = useState(0)
+  const listeningTimer = useRef<number | undefined>(undefined)
+  const data = useBrisaData()
+  const targetId = canvasId ?? selected
+  const targeted = useQuery({ queryKey: ['brisa', sessionUserKey(), 'mission', targetId],
+    enabled: !!targetId && !data.missions.some(mission => mission.id === targetId),
+    queryFn: ({ signal }) => request<Mission>('missions/' + targetId, { signal }), gcTime: 0,
+    refetchInterval: query => query.state.data && ['queued', 'running'].includes(query.state.data.state) ? 1200 : false })
+  const snapshots = new Map<string, Mission>()
+  for (const mission of [...(data.day?.missions ?? []), ...data.missions, ...(targeted.data ? [targeted.data] : [])]) snapshots.set(mission.id, mergeSnapshot(snapshots.get(mission.id), mission))
+  const missions = [...snapshots.values()]
+    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
+  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser,
+    refresh: data.refresh, replyTo, clearReply: () => { setReplyTo(undefined); setProject(false); setBrowser(false); setBurstSignal(value => value + 1) }, openChat })
+  const working = data.day?.working ?? 0
+  const pending = (data.day?.pending ?? 0) + (data.agenda?.pendingEmail.length ?? 0)
+  const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
+  const loading = data.loading || !data.day || !!data.error && !missions.length
+  const status = !online ? 'Sin conexión' : loading ? 'Abriendo tu día…' : listening ? 'Te escucho…' : working
+    ? `Trabajando en ${working} ${working === 1 ? 'tarea' : 'tareas'}` : pending ? `Necesito tu OK en ${pending} ${pending === 1 ? 'cosa' : 'cosas'}` : 'Todo al día'
+  const canvasMission = missions.find(mission => mission.id === canvasId)
+  const reply = missions.find(mission => mission.id === replyTo)
+  const error = actions.error || (data.error instanceof Error ? data.error.message : '') || (targeted.error instanceof Error ? targeted.error.message : '')
+  useEffect(() => {
+    const legacyMission = location.pathname.match(/^\/mision\/([a-f0-9]{64})$/)?.[1]
+    if (legacyMission) navigate('/chat?m=' + legacyMission, { replace: true })
+    else if (location.pathname === '/ajustes') navigate('/chat?ajustes=1', { replace: true })
+    else if (['/mision', '/misiones', '/atencion', '/automatizaciones', '/agenda'].includes(location.pathname)) navigate('/chat', { replace: true })
+    else if (location.pathname === '/inicio') navigate('/', { replace: true })
+  }, [location.pathname, navigate])
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine)
+    const timer = window.setInterval(() => setClock(new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })), 60_000)
+    const viewport = window.visualViewport
+    const resize = () => document.documentElement.style.setProperty('--br-viewport-height', (viewport && viewport.scale === 1 ? viewport.height : window.innerHeight) + 'px')
+    resize(); viewport?.addEventListener('resize', resize); window.addEventListener('resize', resize)
+    window.addEventListener('online', update); window.addEventListener('offline', update)
+    return () => { clearInterval(timer); clearTimeout(listeningTimer.current); viewport?.removeEventListener('resize', resize); window.removeEventListener('resize', resize); window.removeEventListener('online', update); window.removeEventListener('offline', update) }
+  }, [])
+  function openChat(id?: string) { navigate('/chat' + (id ? '?m=' + id : '')) }
+  function openResult(mission: Mission, kind: ResultKind) { navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id)) }
+  function closePanel() { const next = new URLSearchParams(params); next.delete('lienzo'); next.delete('ajustes'); navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true }) }
+  function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
+  function startNew() { setDraft(''); setReplyTo(undefined); setProject(false); setBrowser(false); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
+  function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
+  function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
+  const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send(chat)} busy={actions.busy} chat={chat} typing={typing} ready={online && !!data.models?.models.some(model => model.available)} />
+  return <><div className={s.app} data-brisa-main>
+    <div className="sr-only" role="status" aria-live="polite">{status}</div>
+    <a className={s.skip} href={chat ? '#chat-goal' : '#goal'}>Ir al compositor</a>
+    {!chat ? <main className={s.home}>
+      <Hero loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
+        onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
+      <div className={s.homeComposer}>{composer}</div>
+      <div className={s.presets}>{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); typing(); focusComposer() }}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
+      {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
+      {!online && <p className={s.notice} role="status">{copy.offline}</p>}
+      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} open={openChat} toggle={actions.toggle} busy={actions.busy} />}
+    </main> : <>
+      <div className={s.chatBackdrop} aria-hidden="true" />
+      <header className={s.chatHeader}><button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>
+        <button className={s.chatBrand} onClick={() => navigate('/chat?ajustes=1')} aria-label="Cuenta y ajustes"><ParticleOrb size={22} state={state} typingSignal={typingSignal} burstSignal={burstSignal} /><span><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span></button>
+      </header>
+      <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><h1 className="sr-only">Tu conversación con Nexo</h1><div className={s.chatColumn}>
+        {!online && <p className={s.notice} role="status">{copy.offline}</p>}{error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
+        <Thread missions={missions} selected={selected} state={state} actions={{ openResult, resolve: actions.resolve, reply: mission => { setReplyTo(mission.id); focusComposer() }, cancel: actions.cancel, retry: actions.retry, busy: actions.busy }} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} loadMore={data.loadMore} />
+        {data.agenda?.pendingEmail.map(email => <section className={s.email} key={email.id}><p>¿Envío la entrega de «{email.title}» a {email.delivery?.to}?</p><div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy}>{copy.approve}</button></div></section>)}
+        {reply && <div className={s.replying}><span>Respondiendo a: {reply.goal}</span><button onClick={() => setReplyTo(undefined)} aria-label="Dejar de responder a este encargo">×</button></div>}
+        <div className={s.chatComposer}>{composer}</div>
+      </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
+    </>}
+    <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
+  </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} title={settings ? copy.settings : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
+    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
+      : canvasMission ? <ResultCanvas mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
+  </CanvasPanel>}</>
+}

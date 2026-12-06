@@ -1,6 +1,7 @@
+import { memo } from 'react'
 import { richBlocks } from './rich-content'
 
-export function RichResponse({ text }: { text: string }) {
+export const RichResponse = memo(function RichResponse({ text }: { text: string }) {
   return <div className="rich-response">{richBlocks(text).map((block, i) => {
     if (block.kind === 'table') return <div className="rich-table" key={i}><table>
       <thead><tr>{block.headings.map((cell, j) => <th key={j} scope="col">{cell}</th>)}</tr></thead>
@@ -8,7 +9,7 @@ export function RichResponse({ text }: { text: string }) {
     </table></div>
     return block.kind === 'heading' ? <h3 key={i}>{block.text}</h3> : <p key={i}>{block.text}</p>
   })}</div>
-}
+})
 
 export function BarChart({ title, points }: { title: string; points: { label: string; value: number }[] }) {
   const max = Math.max(1, ...points.map(point => point.value))

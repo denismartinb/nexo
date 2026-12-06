@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
+    "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build --quiet",
     "dev:demo": "vite --config vite.demo.config.ts",
     "build:demo": "tsc --noEmit -p tsconfig.demo.json && vite build --config vite.demo.config.ts",
     "check:structure": "node scripts/check-structure.mjs",
@@ -22,13 +24,17 @@
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.18.7"
   },
+  "overrides": { "glob": "14.0.6" },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.2",
+    "@storybook/addon-a11y": "10.6.10",
+    "@storybook/react-vite": "10.6.10",
     "@tailwindcss/vite": "^4.1.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.5.0",
+    "storybook": "10.6.10",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
