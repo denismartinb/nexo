@@ -272,6 +272,22 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    acceso STS de la sesión full y lectura/escritura de un perfil de prueba.
    No usar la SA compartida como alternativa.
 
+### Importación del HMAC antes de aplicar Terraform
+
+El arranque aislado de legacy y preview creó el contenedor
+`projects/mov-dev19/secrets/nexo-agente-browser-hmac`, la versión numérica
+`1` y la concesión `roles/secretmanager.secretAccessor` solo a
+`nexo-agente-api@mov-dev19.iam.gserviceaccount.com` sobre ese secreto.
+Antes del próximo `terraform apply` en `infra/terraform`, importar a su
+estado el contenedor en `google_secret_manager_secret.agente_security["browser-hmac"]`
+y la concesión en `google_secret_manager_secret_iam_member.agente_web_keys["browser-hmac"]`,
+si aún no están en el estado. La versión y el Secret homónimo de GKE,
+cuya clave se llama `value`, se gestionan fuera de Terraform; no almacenar
+el valor en el estado ni crear otra versión durante la importación.
+La KSA, el ConfigMap, las NetworkPolicies y los Services/Deployments de
+legacy y preview siguen gestionados por sus manifiestos. Si pasan a
+Terraform, importar los objetos existentes antes de aplicarlo.
+
 ### Red privada preparada: browser y Claude
 
 La subred `nexo-agente-run-subnet` (`10.23.0.0/24`, Private Google Access
