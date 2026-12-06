@@ -7,6 +7,7 @@ import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
 import { copy } from '../copy/es'
 import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
+import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
 export type ResultKind = 'document' | 'web' | 'browser'
@@ -72,7 +73,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
-      {mission.block && <section className={s.approval}><p>{mission.block.message}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
+      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
       {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
       <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>{active && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>

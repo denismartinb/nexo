@@ -4,6 +4,7 @@ import type { Mission } from '../mission-types'
 import type { Rule } from '../live-automations'
 import { activeNodes } from '../mission-utils'
 import { approvalDetails } from '../brisa/approval'
+import { missionBlockMessage } from '../brisa/mission-message'
 import s from './DaySection.module.css'
 
 export function DaySection({ missions, rules, open, toggle, busy }: {
@@ -31,7 +32,7 @@ export function DaySection({ missions, rules, open, toggle, busy }: {
         const waiting = mission.decisions.some(decision => !decision.choice) || !!mission.block
         const nodes = activeNodes(mission)
         const decision = mission.decisions.find(decision => !decision.choice)
-        const description = (decision && approvalDetails(mission, decision).node?.instruction) ?? mission.block?.message ?? mission.plan.at(-1)?.reason ?? copy.thinking
+        const description = (decision && approvalDetails(mission, decision).node?.instruction) ?? missionBlockMessage(mission.block) ?? mission.plan.at(-1)?.reason ?? copy.thinking
         return <article className={s.card} key={mission.id}><span className={`${s.tag} ${waiting ? s.waiting : s.active}`}>{waiting ? copy.approval : copy.working}</span>
           <h3>{mission.goal}</h3><p>{description}</p><div className={s.progress}>{nodes.slice(0, 3).map(node =>
             <div key={node.id}><span>{node.title}</span><progress aria-label={node.title} max={1} value={mission.steps[node.id]?.state === 'done' ? 1 : 0} /></div>)}</div>

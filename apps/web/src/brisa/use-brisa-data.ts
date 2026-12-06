@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { request, sessionUserKey } from '../client'
 import type { Mission, ModelCatalog } from '../mission-types'
 import type { Rule, Agenda } from '../live-automations'
@@ -24,7 +25,16 @@ export function useBrisaData(timelineEnabled = true) {
   const missions = Array.from(new Map(timeline.data?.pages.flatMap(page => page.missions).map(mission => [mission.id, mission])).values())
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
   const refresh = () => client.invalidateQueries({ queryKey: scope })
+  const currentError = (timelineEnabled ? timeline.error : null) ?? day.error ?? routines.error ?? agenda.error ?? models.error
+  const [error, setError] = useState<Error | null>(null)
+  const recovered = [day, routines, agenda, models, ...(timelineEnabled ? [timeline] : [])].every(query => query.isSuccess)
+  // An unsuccessful query clears its error while refetching. Keep the notice
+  // until recovery is confirmed, rather than resizing the chat every poll.
+  useEffect(() => {
+    if (currentError) setError(currentError)
+    else if (recovered) setError(null)
+  }, [currentError, recovered])
   return { missions, day: day.data, models: models.data, rules: routines.data ?? [], agenda: agenda.data,
-    loading: day.isPending || timelineEnabled && timeline.isPending, error: (timelineEnabled ? timeline.error : null) ?? day.error ?? routines.error ?? agenda.error ?? models.error,
+    loading: day.isPending || timelineEnabled && timeline.isPending, error,
     more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh }
 }
