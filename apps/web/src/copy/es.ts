@@ -5,6 +5,7 @@ export const copy = {
   emptyDay: 'Nada en marcha. Pide algo arriba.', day: 'Tu día',
   working: 'En curso', approval: 'Necesita tu OK', all: 'Todo', topics: 'Temas', routines: 'Rutinas',
   openChat: 'Abrir en el chat', thinking: 'Entendiendo lo que necesitas', agents: 'Subagentes en paralelo',
+  workingActivity: 'Tu equipo está trabajando', checkingActivity: 'Comprobando el resultado',
   approve: 'Aprobar', reject: 'Todavía no', close: 'Cerrar', respond: 'Responder', cancel: 'Cancelar tarea',
   document: 'Documento', openCanvas: 'Abrir lienzo', download: 'Descargar', settings: 'Ajustes',
   connectionError: 'No he podido conectar. Tu encargo sigue aquí; vuelve a intentarlo.',
@@ -17,6 +18,7 @@ export const copy = {
   browserLoading: 'Esperando la primera captura…', browserTake: 'Tomar el control', browserOpen: 'Abrir navegador',
   browserPhase: { agent: 'Estoy trabajando en esta página.', manual: 'Tienes el control.', approval: 'Necesito tu OK para seguir.', finished: 'Terminé en esta página.' },
   insightChange: 'Variación respecto al primer dato', insightChart: 'Evolución en el tiempo', insightSource: 'Fuente',
+  webViewport: 'Tamaño de la vista previa', webDesktop: 'Escritorio', webMobile: 'Móvil',
   presets: [
     { id: 'web', label: 'Web', text: 'Crea la web de mi estudio y publícala' },
     { id: 'browser', label: 'Tarea en una web', text: 'Entra en la web del taller y pídeme cita para el jueves' },

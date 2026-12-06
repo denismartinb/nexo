@@ -1,7 +1,9 @@
 import { ArrowRight,ArrowUp,ChevronDown } from 'lucide-react'
 import { AppShell } from './app-shell'
 import { AttentionDescription } from './attention-description'
+import { missionBlockMessage } from './brisa/mission-message'
 import { ownerAccessMessage,post,request } from './client'
+import { copy } from './copy/es'
 import { Glyph } from './glyph'
 import { HomeGreeting } from './home-greeting'
 import { attentionCardSummary,attentionCardTitle,missionAttention,type AttentionCardKind } from './live-attention'
@@ -119,8 +121,8 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
           <OrbGlyph /><div><span className="eyebrow">MISIÓN</span><h1>{missionTitle(mission.goal)}</h1><p>Respuesta en línea</p></div>
           <span className={'nx-status-pill ' + statusClass(mission.state)}>{missionStatus(mission)}</span>
         </header>
-        {mission.retrying && <p className="nx-retry-message" role="status">{mission.retrying.message}</p>}
-        {mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{mission.block.message}</p>
+        {mission.retrying && <p className="nx-retry-message" role="status">{copy.workingActivity}</p>}
+        {mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{missionBlockMessage(mission.block)}</p>
           <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reanudar misión</button></section>}
         {mission.projectBuild && !restricted && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />}
         {canvasAvailable && !restricted && <LiveCanvas id={mission.id} request={request} post={post} completed={mission.state === 'completed'} project={mission.project === 'web'} />}
@@ -231,10 +233,11 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         const blockedStepId = detail?.activity?.stepIds.at(-1)
         const node = detail?.plan.at(-1)?.nodes.find(value => value.id === blockedStepId) ??
           detail?.plan.at(-1)?.nodes.find(value => detail?.steps[value.id]?.state === 'waiting')
+        const publicBlock = missionBlockMessage(detail?.block) ?? ''
         if (detail?.block) return [<article className="nx-attention-card" key={item.id}>
           <span className="nx-attention-kind is-bloqueo">Bloqueo</span>
-          <h2>{attentionCardTitle('Bloqueo', detail.block.message, node?.title)}</h2>
-          <AttentionDescription text={attentionCardSummary(detail.block.message, 'Resuelve el bloqueo para reanudar la misión.')} />
+          <h2>{attentionCardTitle('Bloqueo', publicBlock, node?.title)}</h2>
+          <AttentionDescription text={attentionCardSummary(publicBlock, 'Resuelve el bloqueo para reanudar la misión.')} />
           <small className="nx-attention-meta">{missionTitle(item.goal)} · {node?.title ?? 'Bloqueo'}</small>
           <div className="nx-attention-actions"><button className="button secondary" onClick={() => void openMission(item.id)}>Ver progreso</button>
             <button className="button primary" disabled={busy} onClick={() => void perform(async () => {

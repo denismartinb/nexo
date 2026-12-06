@@ -64,6 +64,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
+  const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
+    : mission.activity?.phase === 'verifying' ? copy.checkingActivity : copy.thinking
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
@@ -75,7 +77,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   messages.splice(boundary, 0, <Fragment key="mission-context">
-      {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
+      {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}

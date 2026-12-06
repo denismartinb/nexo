@@ -150,6 +150,19 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
   await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toBeVisible()
 })
 
+test('un reintento interno muestra solo actividad pública', async ({ page, request }) => {
+  const mission = await createMission(request, 'Resultado con recuperación en curso ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, mission.id, 'completed')
+  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
+  const diagnostic = 'RETRY_INTERNAL_REASON: prueba interna del verificador'
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: {
+    ...detail, state: 'running', retrying: { attempt: 2, at: Date.now(), message: diagnostic },
+  } }))
+  const article = await openMission(page, mission)
+  await expect(article.getByRole('status')).toHaveText('Tu equipo está trabajando')
+  await expect(page.locator('body')).not.toContainText('RETRY_INTERNAL_REASON')
+})
+
 test('enviar desde una posición anterior muestra el turno nuevo al final', async ({ page, request }) => {
   const goal = 'Informe extenso ' + crypto.randomUUID().slice(0, 8) + ': ' + 'Texto de referencia para analizar. '.repeat(45)
   const mission = await createMission(request, goal)
