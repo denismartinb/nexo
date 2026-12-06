@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { request, sessionUserKey } from '../client'
+import { preference, savePreference } from './preferences'
 import { applyTheme, savedTheme, type ThemeChoice } from './theme'
 
-type Profile = { theme: ThemeChoice; firstName?: string }
+export type Quality = 'rapida' | 'equilibrada' | 'maxima'
+type Profile = { theme?: ThemeChoice; firstName?: string; quality?: Quality }
 export function useThemeSettings() {
   const uid = sessionUserKey(), cache = useQueryClient(), key = ['brisa', uid, 'settings']
   const profile = useQuery({ queryKey: key, queryFn: ({ signal }) => request<Profile>('me/settings', { signal }), gcTime: 0 })
   const [choice, setChoice] = useState(savedTheme), [pending, setPending] = useState(false), [error, setError] = useState('')
+  const qualityKey = 'quality'
+  const [localQuality, setLocalQuality] = useState<Quality>(() => preference(qualityKey, ['rapida', 'equilibrada', 'maxima'], 'equilibrada'))
+  const [qualityPending, setQualityPending] = useState(false), [qualityError, setQualityError] = useState('')
   const saving = useRef(false)
   useEffect(() => {
-    if (!profile.data || saving.current) return
+    if (!profile.data?.theme || saving.current) return
     setChoice(profile.data.theme); applyTheme(profile.data.theme)
   }, [profile.data])
   async function change(theme: ThemeChoice) {
@@ -19,10 +24,26 @@ export function useThemeSettings() {
     saving.current = true; setPending(true); setError(''); setChoice(theme); applyTheme(theme)
     try {
       const result = await request<Profile>('me/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme }) })
-      if (sessionUserKey() === uid) cache.setQueryData(key, result)
+      if (sessionUserKey() === uid) cache.setQueryData<Profile>(key, current => ({ ...current, theme, ...result }))
     } catch {
       if (sessionUserKey() === uid) { setChoice(previous); applyTheme(previous); setError('No se ha guardado el tema. Vuelve a intentarlo.') }
     } finally { saving.current = false; setPending(false) }
   }
-  return { choice, change, pending, error, firstName: profile.data?.firstName, loading: profile.isPending, unavailable: profile.isError, retry: () => void profile.refetch() }
+  async function changeQuality(quality: Quality) {
+    if (saving.current) return
+    if (profile.data?.quality === undefined) {
+      setLocalQuality(quality); savePreference(qualityKey, quality)
+      return
+    }
+    saving.current = true; setQualityPending(true); setQualityError('')
+    try {
+      const result = await request<Profile>('me/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quality }) })
+      if (sessionUserKey() === uid) cache.setQueryData<Profile>(key, current => ({ ...current, quality, ...result }))
+    } catch (reason) {
+      if (sessionUserKey() === uid) setQualityError(reason instanceof Error ? reason.message : 'No se ha guardado la calidad.')
+    } finally { saving.current = false; setQualityPending(false) }
+  }
+  return { choice, change, pending, error, firstName: profile.data?.firstName, loading: profile.isPending, unavailable: profile.isError,
+    quality: profile.data?.quality ?? localQuality, qualityIsServerSetting: profile.data?.quality !== undefined,
+    changeQuality, qualityPending, qualityError, retry: () => void profile.refetch() }
 }
