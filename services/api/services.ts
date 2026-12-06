@@ -145,7 +145,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     },
   } : undefined
 
-  const projectWorkspace = new ProjectWorkspace(new Workspace(config.env.NEXO_WORKSPACE_ENDPOINT, config.env.NEXO_WORKSPACE_IMAGE),
+  const projectWorkspace = new ProjectWorkspace(new Workspace(config.env.NEXO_WORKSPACE_ENDPOINT, config.env.NEXO_WORKSPACE_IMAGE, config.env.NEXO_WORKSPACE_NAMESPACE, project),
     projectObjects)
 
   const projectDelivery = workspaceBucket && projectObjects && browser.legacyAvailable && config.env.NEXO_PROJECT_DELIVERY === 'true'

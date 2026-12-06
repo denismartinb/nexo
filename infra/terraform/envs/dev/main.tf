@@ -100,6 +100,9 @@ module "platform" {
   domain                             = var.domain
   owner_emails                       = var.owner_emails
   nexo_workspace_image               = var.nexo_workspace_image
+  nexo_workspace_cluster             = var.nexo_workspace_cluster
+  nexo_workspace_namespace           = var.nexo_workspace_namespace
+  nexo_private_vpc                   = var.nexo_private_vpc
   nexo_project_delivery              = var.nexo_project_delivery
   nexo_opus_input_micros_per_token   = var.nexo_opus_input_micros_per_token
   nexo_opus_output_micros_per_token  = var.nexo_opus_output_micros_per_token

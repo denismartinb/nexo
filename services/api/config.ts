@@ -51,6 +51,7 @@ const schema = z.object({
   NEXO_WORKSPACE_BUCKET: optional,
   NEXO_WORKSPACE_ENDPOINT: optional,
   NEXO_WORKSPACE_IMAGE: optional,
+  NEXO_WORKSPACE_NAMESPACE: optional,
   NEXO_PROJECT_DELIVERY: z.enum(['true', 'false']).default('false'),
   NEXO_OUTPUT_BUCKET: optional,
   NEXO_EMAIL_SECRET: optional,

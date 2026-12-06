@@ -68,9 +68,24 @@ variable "nexo_workspace_image" {
   type    = string
   default = null
   validation {
-    condition     = var.nexo_workspace_image == null || can(regex("^${var.region}-docker[.]pkg[.]dev/${var.project}/nexo-agente/nexo-workspace@sha256:[a-f0-9]{64}$", var.nexo_workspace_image))
+    condition     = var.nexo_workspace_image == null || can(regex("^${var.region}-docker[.]pkg[.]dev/${var.project}/(nexo|nexo-agente)/nexo-workspace@sha256:[a-f0-9]{64}$", var.nexo_workspace_image))
     error_message = "El workspace requiere el digest de su imagen privada de Nexo."
   }
+}
+
+variable "nexo_workspace_cluster" {
+  type    = object({ name = string, endpoint = string })
+  default = null
+}
+
+variable "nexo_workspace_namespace" {
+  type    = string
+  default = "nexo-agente-workspace"
+}
+
+variable "nexo_private_vpc" {
+  type    = object({ network = string, subnetwork = string })
+  default = null
 }
 
 variable "nexo_project_delivery" {

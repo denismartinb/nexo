@@ -61,3 +61,25 @@ run "private_preview" {
     error_message = "Solo el agente de IAP recibe el binding de invocación del preview."
   }
 }
+
+run "existing_workspace_cluster" {
+  command = plan
+
+  variables {
+    nexo_workspace_image   = "europe-west1-docker.pkg.dev/test-nexo/nexo/nexo-workspace@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    nexo_workspace_cluster = { name = "nexo-autopilot", endpoint = "cluster.europe-west1.gke.goog" }
+    nexo_private_vpc       = { network = "existing-network", subnetwork = "existing-subnet" }
+  }
+
+  assert {
+    condition = (
+      local.workspace_env.NEXO_WORKSPACE_ENDPOINT == "cluster.europe-west1.gke.goog" &&
+      local.workspace_env.NEXO_WORKSPACE_NAMESPACE == "nexo-agente-workspace" &&
+      local.workspace_env.NEXO_WORKSPACE_BUCKET == "nexo-artifacts-test-nexo" &&
+      local.vpc_access.subnetwork == "existing-subnet" &&
+      length(google_project_iam_member.workspace_connect) == 2 &&
+      length(google_storage_bucket_iam_member.workspace_outputs) == 4
+    )
+    error_message = "Usa el plano privado existente y conserva el bucket histórico para ambas identidades."
+  }
+}

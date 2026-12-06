@@ -9,6 +9,11 @@ variable "nexo_api_image" {
   }
 }
 
+variable "nexo_private_vpc" {
+  type    = object({ network = string, subnetwork = string })
+  default = null
+}
+
 resource "google_project_iam_member" "firestore_nexo" {
   for_each = toset(["api", "orchestrator"])
   project  = local.project
@@ -24,7 +29,7 @@ resource "google_project_iam_member" "firestore_nexo" {
 
 locals {
   live_database = "nexo"
-  vpc_access = var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? null : {
+  vpc_access = var.nexo_private_vpc != null ? var.nexo_private_vpc : var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? null : {
     network    = google_compute_network.nexo.name
     subnetwork = google_compute_subnetwork.nexo.name
   }

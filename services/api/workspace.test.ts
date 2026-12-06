@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { gkeDiagnostic } from './workspace.ts'
+import { gkeDiagnostic, Workspace, workspaceJob } from './workspace.ts'
+
+test('workspace admite ambos repositorios fijados por digest y usa el namespace configurado', () => {
+  const endpoint = 'cluster.europe-west1.gke.goog'
+  const image = (repo: string) => 'europe-west1-docker.pkg.dev/mov-dev19/' + repo + '/nexo-workspace@sha256:' + 'a'.repeat(64)
+  const files = { 'src/App.jsx': 'export default () => null', 'test/app.test.js': '// test' }
+  assert.equal(new Workspace(endpoint, image('nexo')).available, true)
+  assert.equal(workspaceJob('build', image('nexo'), files).metadata.namespace, 'nexo-workspace')
+  assert.equal(new Workspace(endpoint, image('nexo-agente'), 'nexo-agente-workspace').available, true)
+  const job = workspaceJob('build', image('nexo-agente'), files, undefined, 'nexo-agente-workspace')
+  assert.equal(job.metadata.namespace, 'nexo-agente-workspace')
+  assert.equal(job.spec.template.spec.serviceAccountName, 'nexo-agente-workspace-runner')
+  assert.equal(new Workspace(endpoint, image('nexo'), 'nexo').available, false)
+  assert.equal(new Workspace(endpoint, image('nexo'), '../nexo-agente-workspace').available, false)
+  assert.equal(new Workspace(endpoint, image('other'), 'nexo-agente-workspace').available, false)
+  assert.equal(new Workspace(endpoint, image('nexo').replace('mov-dev19', 'other-project')).available, false)
+  assert.equal(new Workspace(endpoint, image('nexo').replace('europe-west1', 'europe-west4')).available, false)
+})
 
 test('registra mensajes seguros de IAM, RBAC y admisión sin copiar el cuerpo de GKE', () => {
   const secret = 'Bearer token-ficticio-no-imprimible'
