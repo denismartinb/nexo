@@ -9,7 +9,6 @@ export function ParticleZ({
   anchorRef,
   canvasSize,
   color = ZACC(),
-  waitRgb = readToken('--nx-accent-rgb'),
   fontFamily = Z_FONT(),
   burstSignal,
   typingSignal,
@@ -118,19 +117,6 @@ export function ParticleZ({
         !still && since >= 0 && since < Z_BURST_S
           ? Math.sin((since / Z_BURST_S) * Math.PI) * (1 - since / Z_BURST_S)
           : 0;
-
-      if (mode === 'wait') {
-        const p = (Math.sin(t * 2.4) + 1) / 2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, fs * (0.6 + p * 0.04), 0, TAU);
-        ctx.strokeStyle = 'rgba(' + waitRgb + ',' + (0.25 + p * 0.4).toFixed(3) + ')';
-        ctx.lineWidth = Math.max(1.5, fs / 90);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cx, cy, fs * (0.68 + p * 0.08), 0, TAU);
-        ctx.strokeStyle = 'rgba(' + waitRgb + ',' + (0.12 * (1 - p)).toFixed(3) + ')';
-        ctx.stroke();
-      }
 
       const key = ch + '|' + Math.round(fs) + '|' + fontFamily;
       if (Z.key !== key) {

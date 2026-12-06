@@ -34,8 +34,6 @@ export interface ParticleZProps {
   canvasSize?: number;
   /** Color de las partículas. Fuente: ZACC = '#FF4A1C'. */
   color?: string;
-  /** Componentes RGB del anillo de espera. Fuente: '255,74,28'. */
-  waitRgb?: string;
   /** Pila tipográfica con la que se rasteriza el glifo. */
   fontFamily?: string;
   /** Cambiar este valor dispara un pulso (equivale a handle.burst()). */
