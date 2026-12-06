@@ -7,6 +7,7 @@ import { OAuth2Client } from 'google-auth-library'
 import { Session, WorkerError } from './session.mjs'
 import { readModelResult } from './model-result.mjs'
 import { isWorkerCaller, workerCallers } from './callers.mjs'
+import { createMessagesRelay } from './messages.mjs'
 
 const cli = process.env.NEXO_CLAUDE_CLI ?? '/opt/nexo/node_modules/.bin/claude'
 const profile = process.env.NEXO_CLAUDE_HOME ?? '/profile'
@@ -15,21 +16,25 @@ const audience = process.env.NEXO_CLAUDE_AUDIENCE
 const callers = workerCallers(process.env.NEXO_WORKER_ALLOWED_CALLERS, process.env.NEXO_CLAUDE_CALLER)
 const tlsDir = process.env.NEXO_CLAUDE_TLS_DIR
 const localPreview = process.env.NEXO_LOCAL_PREVIEW === 'true'
+const enableMessagesRelay = process.env.NEXO_ENABLE_MESSAGES_RELAY === '1'
+const ownerUid = process.env.NEXO_CLAUDE_OWNER_UID
 if (!isAbsolute(cli) || !isAbsolute(profile) || (!localPreview && (!audience || !callers.size || !tlsDir)) || (localPreview && allowCodes)) throw Error('Configuración de worker inválida.')
+if (enableMessagesRelay && (localPreview || !/^[\w-]{1,128}$/.test(ownerUid ?? ''))) throw Error('Configuración del relay inválida.')
 
 const verify = new OAuth2Client()
 const session = new Session({ command: cli, profile, allowCodes })
+const relay = enableMessagesRelay ? createMessagesRelay({ profile, ownerUid }) : undefined
 function json(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
   res.end(JSON.stringify(data))
 }
-async function body(req) {
+async function body(req, max = 48_000) {
   if (req.headers['content-type'] !== 'application/json' || req.headers['content-encoding']) throw new WorkerError(415, 'Se requiere JSON.')
   const chunks = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > (req.url === '/model' ? 512_000 : 48_000)) throw new WorkerError(413, 'Solicitud demasiado grande.')
+    if (size > max) throw new WorkerError(413, 'Solicitud demasiado grande.')
     chunks.push(chunk)
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')) }
@@ -83,8 +88,14 @@ async function handle(req, res) {
       return json(res, 202, { state: 'connecting' })
     }
     if (req.method === 'POST' && req.url === '/session/disconnect') return json(res, 200, await session.disconnect())
+    if (req.method === 'POST' && req.url === '/v1/messages' && relay) {
+      const connection = new AbortController()
+      res.once('close', () => connection.abort())
+      const signal = AbortSignal.any([connection.signal, AbortSignal.timeout(300_000)])
+      return await session.run(() => relay(req.headers['x-nexo-owner-uid'], () => body(req, 2_000_000), res, signal), { profileOnly: true })
+    }
     if (req.method === 'POST' && req.url === '/model') {
-      const input = (await body(req)) ?? {}
+      const input = (await body(req, 512_000)) ?? {}
       const connection = new AbortController()
       res.once('close', () => connection.abort())
       if (req.headers.accept !== 'application/x-ndjson') return json(res, 200, await model(input, connection.signal))
@@ -109,6 +120,8 @@ async function handle(req, res) {
     }
     return json(res, 404, { error: 'Ruta inexistente.' })
   } catch (err) {
+    if (res.destroyed) return
+    if (res.headersSent) { res.destroy(); return }
     if (req.url === '/model') console.warn(JSON.stringify({ event: 'claude.model.failed', status: err instanceof WorkerError ? err.status : 502 }))
     if (err instanceof WorkerError) return json(res, err.status, { error: err.message })
     return json(res, 502, { error: 'El worker no completó la solicitud.' })
