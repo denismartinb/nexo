@@ -18,6 +18,8 @@ import { currentOutput,formats,missionStatus,risks,running,starters,statusClass,
 import { OrbGlyph } from './orb-glyph'
 import { removeHtmlDocumentFence } from './web-preview'
 import { HtmlPreview } from './web-preview-view'
+import { latestWebArtifact } from './project-artifact'
+import { VersionedProject } from './versioned-project'
 
 import { useLive } from './use-live'
 
@@ -122,7 +124,11 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         {mission.retrying && <p className="nx-retry-message" role="status">{mission.retrying.message}</p>}
         {mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{mission.block.message}</p>
           <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reanudar misión</button></section>}
-        {mission.projectBuild && !restricted && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />}
+        {!restricted && (() => {
+          const event = latestWebArtifact(mission.events)
+          return event ? <VersionedProject key={event.artifact.id} id={event.artifact.id} updated={event.seq} />
+            : mission.projectBuild && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />
+        })()}
         {canvasAvailable && !restricted && <LiveCanvas id={mission.id} request={request} post={post} completed={mission.state === 'completed'} project={mission.project === 'web'} />}
         {mission.browserUrl && !restricted && browserAvailable && <LiveBrowser key={mission.id} id={mission.id} post={post} active={running(mission.state)} />}
         {mission.decisions.filter(decision => !decision.choice).map(decision => {

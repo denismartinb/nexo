@@ -1,0 +1,14 @@
+import type { MissionEvent } from '../../../packages/contracts/src/events.ts'
+
+type ProjectEvent = Extract<MissionEvent, { type: 'artifact.created' | 'artifact.updated' }>
+export type ResultEvent = { id: number } | MissionEvent
+
+export function latestWebArtifact(events: ResultEvent[] = []) {
+  return events.reduce<ProjectEvent | undefined>((latest, event) =>
+    'type' in event && (event.type === 'artifact.created' || event.type === 'artifact.updated') &&
+    event.artifact.kind === 'web' && event.seq > (latest?.seq ?? -1) ? event : latest, undefined)
+}
+
+export function selectedProjectVersion(versions: { version: number }[], selected: number | null) {
+  return selected !== null && versions.some(item => item.version === selected) ? selected : versions[0]?.version
+}

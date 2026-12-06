@@ -1,4 +1,5 @@
 import type { labels,risks,stepLabels } from './mission-utils'
+import type { ResultEvent } from './project-artifact'
 
 export type MissionState = keyof typeof labels
 export type StepState = keyof typeof stepLabels
@@ -16,6 +17,6 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   steps: Record<string, { state: StepState; output?: string; outputRef?: { sha256: string; bytes: number }; error?: string }>
   decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number; projectSha256?: string; question?: string; actionSummary?: string; chatIndex?: number }[]
   chat: { role: 'user' | 'assistant'; text: string; outputRef?: { sha256: string; bytes: number } }[]
-  events: { id: number }[]
+  events: ResultEvent[]
 }
 export type Starter = { label: string; goal: string; project?: Mission['project']; automation?: boolean }

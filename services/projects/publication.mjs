@@ -1,0 +1,205 @@
+import { newId, projectKey, requireValue, sha256, validSlug } from './projects.mjs'
+
+const hostName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+const approvalId = /^[0-9a-f-]{36}$/
+const siteKey = slug => 'nexo_sites_v1/' + slug
+const receiptKey = (project, id) => project + '/publicationRequests/' + id
+
+export class Publications {
+  constructor({ projects, publicObjects, sitesDomain, ask, purge, now = Date.now }) {
+    requireValue(!sitesDomain || hostName.test(sitesDomain), 500, 'Dominio público no válido.')
+    Object.assign(this, { db: projects.db, projects, publicObjects, sitesDomain, ask, purge, now })
+  }
+
+  enabled() {
+    requireValue(this.sitesDomain, 503, 'No hay dominio público configurado. Solo está disponible la vista privada.')
+  }
+
+  async propose({ uid, id, version, slug, action = 'publish', missionId }) {
+    this.enabled()
+    requireValue(action === 'publish' || action === 'rollback', 400, 'Acción no válida.')
+    const key = projectKey(uid, id)
+    const [project, build] = await Promise.all([this.db.get(key), this.projects.version(uid, id, version)])
+    requireValue(project && build.verified && build.screenshot, 409, 'La versión no tiene una captura verificada.')
+    if (action === 'rollback') requireValue(project.public && project.public.version !== version, 409, 'Elige otra versión para volver atrás.')
+    const name = slug ?? project.public?.slug
+    requireValue(validSlug(name), 400, 'Elige un nombre de sitio válido.')
+    const site = await this.db.get(siteKey(name))
+    requireValue(!site || (site.project === key && !site.withdrawn), 409, 'El sitio no está disponible.')
+    const idRequest = newId()
+    const url = 'https://' + name + '.' + this.sitesDomain
+    const approval = { id: idRequest, uid, project: key, version, digest: build.digest, slug: name, url, action,
+      previous: project.public?.release ?? null, state: 'requested', expiresAt: this.now() + 24 * 60 * 60 * 1000 }
+    await this.db.transaction(async tx => tx.set(receiptKey(key, idRequest), approval))
+    const screenshotHref = `/v1/projects/${id}/versions/${version}/screenshot`
+    if (missionId) await this.ask({ uid, missionId, approvalId: idRequest, action, url, screenshotHref, version, digest: build.digest })
+    return { approvalId: idRequest, url, screenshotHref, version, digest: build.digest, action }
+  }
+
+  async approve(uid, id, { approvalId: requestId, version, digest }) {
+    this.enabled()
+    requireValue(typeof requestId === 'string' && approvalId.test(requestId), 400, 'Aprobación no válida.')
+    const key = receiptKey(projectKey(uid, id), requestId)
+    return this.db.transaction(async tx => {
+      const receipt = await tx.get(key)
+      requireValue(receipt?.uid === uid && receipt.version === version && receipt.digest === digest &&
+        (receipt.state === 'published' || receipt.expiresAt > this.now()), 409, 'No hay autorización para esta huella.')
+      if (receipt.state === 'requested') tx.set(key, { ...receipt, state: 'approved', approvedBy: uid, approvedAt: this.now() })
+    })
+  }
+
+  async publish(uid, id, { approvalId: requestId, version, digest, action = 'publish' }) {
+    this.enabled()
+    requireValue(typeof requestId === 'string' && approvalId.test(requestId), 400, 'Aprobación no válida.')
+    const key = projectKey(uid, id)
+    const receiptPath = receiptKey(key, requestId)
+    const receipt = await this.db.get(receiptPath)
+    requireValue(receipt?.approvedBy === uid && receipt.version === version && receipt.digest === digest && receipt.action === action &&
+      (receipt.state === 'published' || receipt.state === 'approved' && receipt.expiresAt > this.now()),
+    409, 'Esta versión y huella no tienen una aprobación explícita.')
+    if (receipt.state === 'published') {
+      await this.cleanup(receipt)
+      return receipt.public
+    }
+    const build = await this.projects.version(uid, id, version)
+    requireValue(build.digest === digest, 409, 'La huella aprobada no coincide con la versión.')
+    const { slug, url } = receipt
+    const prefix = slug + '/' + requestId + '/'
+    for (const [name, sha] of Object.entries(build.files)) {
+      await this.publicObjects.put(prefix + name, await this.projects.distFile(uid, id, version, name, sha))
+    }
+    const result = await this.db.transaction(async tx => {
+      const [current, project, site] = await Promise.all([tx.get(receiptPath), tx.get(key), tx.get(siteKey(slug))])
+      if (current.state === 'published') return current
+      requireValue(current.state === 'approved' && current.expiresAt > this.now() &&
+        (project.public?.release ?? null) === receipt.previous, 409, 'El sitio cambió; solicita una nueva aprobación.')
+      requireValue(!site || (site.project === key && !site.withdrawn), 409, 'El sitio no está disponible.')
+      const previous = project.public
+      const oldSite = previous && previous.slug !== slug ? await tx.get(siteKey(previous.slug)) : null
+      const publication = { slug, url, version, digest, release: requestId }
+      tx.set(siteKey(slug), { ...publication, uid, project: key, withdrawn: false, prefix })
+      if (oldSite) tx.set(siteKey(previous.slug), { ...oldSite, prefix: null })
+      tx.set(key, { ...project, public: publication })
+      const published = { ...current, state: 'published', public: publication, publishedAt: this.now(),
+        cleanupPrefix: previous ? previous.slug + '/' + previous.release + '/' : null, previousSlug: previous?.slug ?? null }
+      tx.set(receiptPath, published)
+      return published
+    })
+    await this.cleanup(result)
+    return result.public
+  }
+
+  async cleanup({ slug, previousSlug, cleanupPrefix }) {
+    if (cleanupPrefix) await this.publicObjects.remove(cleanupPrefix)
+    await this.purge(slug)
+    if (previousSlug && previousSlug !== slug) await this.purge(previousSlug)
+  }
+
+  async unpublish(uid, id, withdraw = false, overrideSlug) {
+    this.enabled()
+    const key = projectKey(uid, id)
+    const site = await this.db.transaction(async tx => {
+      const project = await tx.get(key)
+      const removalKey = key + '/publicationRequests/removal'
+      const removal = await tx.get(removalKey)
+      const slug = overrideSlug ?? project?.public?.slug
+      if (!slug && removal) return removal
+      requireValue(project && slug, 404, 'No hay sitio publicado.')
+      const current = await tx.get(siteKey(slug))
+      requireValue(current?.project === key, 404, 'No hay sitio publicado.')
+      if (project.public?.slug === slug) tx.set(key, { ...project, public: null })
+      const removed = { slug, cleanupPrefix: current.prefix ?? current.removedPrefix ?? null }
+      tx.set(siteKey(slug), { ...current, prefix: null, withdrawn: current.withdrawn || withdraw, removedPrefix: removed.cleanupPrefix })
+      tx.set(removalKey, removed)
+      return removed
+    })
+    await this.cleanup(site)
+  }
+
+  async withdraw(slug) {
+    const site = await this.site(slug)
+    await this.unpublish(site.uid, site.project.split('/').at(-1), true, slug)
+  }
+
+  async site(slug) {
+    this.enabled()
+    requireValue(validSlug(slug), 404, 'Sitio no encontrado.')
+    const site = await this.db.get(siteKey(slug))
+    requireValue(site, 404, 'Sitio no encontrado.')
+    return site
+  }
+}
+
+export function cdnPurge({ auth, project, urlMap, sitesDomain }) {
+  return async slug => {
+    const response = await auth.request({ method: 'POST', timeout: 10_000, retry: false,
+      url: `https://compute.googleapis.com/compute/v1/projects/${encodeURIComponent(project)}/global/urlMaps/${encodeURIComponent(urlMap)}/invalidateCache`,
+      data: { host: slug + '.' + sitesDomain, path: '/*' } })
+    return response.data.name
+  }
+}
+
+export class SiteForms {
+  constructor({ db, publications, captcha, notify, clientKey, now = Date.now }) {
+    Object.assign(this, { db, publications, captcha, notify, clientKey, now })
+  }
+
+  async submit(slug, name, body, request) {
+    const site = await this.publications.site(slug)
+    requireValue(site.prefix && !site.withdrawn, 404, 'Sitio no encontrado.')
+    requireValue(validSlug(name) && typeof body.token === 'string' && body.token.length > 0 && body.token.length <= 4096 &&
+      body.fields && Object.getPrototypeOf(body.fields) === Object.prototype, 400, 'Formulario no válido.')
+    const fields = Object.entries(body.fields)
+    requireValue(fields.length > 0 && fields.length <= 32 && fields.every(([key, value]) => validSlug(key) &&
+      typeof value === 'string' && value.length <= 4000), 400, 'Campos de formulario no válidos.')
+    const client = await this.clientKey(request)
+    requireValue(client, 503, 'No se pudo verificar el origen del formulario.')
+    const at = this.now()
+    const id = sha256(body.token)
+    const key = siteKey(slug) + '/formSubmissions/' + id
+    const limitKey = siteKey(slug) + '/rate/' + sha256(client + ':' + Math.floor(at / 60_000))
+    await this.db.transaction(async tx => {
+      const rate = await tx.get(limitKey)
+      requireValue((rate?.count ?? 0) < 5, 429, 'Has enviado demasiados formularios. Inténtalo en un minuto.')
+      tx.set(limitKey, { count: (rate?.count ?? 0) + 1, expiresAt: new Date(at + 120_000) })
+    })
+    let saved = await this.db.get(key)
+    if (!saved) {
+      requireValue(await this.captcha({ token: body.token, hostname: new URL(site.url).hostname, action: 'contact' }),
+        403, 'No se ha podido verificar el captcha.')
+      saved = await this.db.transaction(async tx => {
+        const previous = await tx.get(key)
+        if (previous) return previous
+        const item = { id, uid: site.uid, name, fields: Object.fromEntries(fields), at, notified: false }
+        tx.set(key, item)
+        return item
+      })
+    }
+    if (!saved.notified) {
+      await this.notify({ ...saved, slug })
+      await this.db.transaction(async tx => tx.set(key, { ...saved, notified: true }))
+    }
+  }
+
+  async report(slug, { token, reason }, request) {
+    const site = await this.publications.site(slug)
+    requireValue(site.prefix && !site.withdrawn, 404, 'Sitio no encontrado.')
+    requireValue(typeof token === 'string' && token.length > 0 && token.length <= 4096 &&
+      typeof reason === 'string' && reason.trim() && reason.length <= 2000, 400, 'Denuncia no válida.')
+    requireValue(await this.clientKey(request) && await this.captcha({ token, hostname: new URL(site.url).hostname, action: 'report' }),
+      403, 'No se ha podido verificar el captcha.')
+    const key = siteKey(slug) + '/reports/' + sha256(token)
+    await this.db.transaction(async tx => tx.set(key, { slug, release: site.release, reason, at: this.now(), state: 'open' }))
+  }
+}
+
+export function verifyCaptcha(secret, fetcher = fetch) {
+  return async ({ token, hostname, action }) => {
+    if (!secret) return false
+    const result = await fetcher('https://www.google.com/recaptcha/api/siteverify', { method: 'POST',
+      body: new URLSearchParams({ secret, response: token }), signal: AbortSignal.timeout(5000) })
+    if (!result.ok) return false
+    const data = await result.json()
+    return data.success === true && data.hostname === hostname && data.action === action && data.score >= 0.5
+  }
+}
