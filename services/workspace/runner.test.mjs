@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import { buildProject } from './runner.mjs'
+import { buildProject, writeInputs } from './runner.mjs'
 
 const modules = fileURLToPath(new URL('../../apps/web/node_modules', import.meta.url))
+test('materializa los bytes de los adjuntos y rechaza rutas fuera de inputs', async () => {
+  const temp = await mkdtemp(join(tmpdir(), 'nexo-inputs-'))
+  try {
+    const file = { name: 'informe.pdf', data: 'AP8=' }
+    await assert.rejects(writeInputs([{ ...file, name: '../informe.pdf' }], temp), /Adjunto no válido/)
+    await writeInputs([file], temp)
+    assert.deepEqual(await readFile(join(temp, 'inputs', file.name)), Buffer.from([0, 255]))
+  } finally { await rm(temp, { recursive: true, force: true }) }
+})
 const files = {
   'src/App.jsx': "import './styles.css'; export default function App() { return <h1>Cafetería Bruma</h1> }",
   'src/styles.css': 'h1 { color: rebeccapurple }',

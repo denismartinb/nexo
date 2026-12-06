@@ -1,0 +1,396 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
+import { basename, join, resolve, sep } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium } from 'playwright'
+import { BrowserBudget, fetchPinned, publicTarget, Rejected } from './network.mjs'
+
+const read = new Set(['GET', 'HEAD', 'OPTIONS'])
+const redirects = new Set([301, 302, 303, 307, 308])
+const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
+const safeUrl = (value, origin = false) => {
+  try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
+  catch { return '' }
+}
+const input = 'input,textarea,select,[contenteditable],[role=textbox]'
+const jpegHash = buffer => createHash('sha256').update(buffer).digest('hex')
+
+export class FullSession {
+  phase = 'agent'
+  revision = 1
+  frameSequence = 0
+  budget = new BrowserBudget()
+  tabs = new Map()
+  downloads = new Map()
+  refs = new Set()
+  constructor({ id, user, work = '/work', blocked, artifacts, sandbox = true, fetcher = fetchPinned,
+    idle = 900_000, onClose = () => {} }) {
+    Object.assign(this, { id, user, work, blocked, artifacts, sandbox, fetcher, idle, onClose })
+  }
+  touch() {
+    clearTimeout(this.expiry)
+    this.expiresAt = Date.now() + this.idle
+    this.expiry = setTimeout(() => void this.close().catch(() => {}), this.idle).unref()
+  }
+  async open(target) {
+    const url = publicTarget(target, this.blocked)
+    this.touch()
+    try {
+      this.home = await mkdtemp('/tmp/nexo-full-browser-')
+      const downloadsPath = join(this.work, 'downloads')
+      await mkdir(downloadsPath, { recursive: true, mode: 0o700 })
+      const storageState = await this.artifacts?.load(this.user)
+      this.browser = await chromium.launch({
+        chromiumSandbox: this.sandbox, timeout: 12_000, downloadsPath,
+        proxy: { server: 'http://127.0.0.1:1', bypass: '<-loopback>' },
+        args: ['--disable-quic', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND',
+          '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+        env: { PATH: process.env.PATH, HOME: this.home, XDG_CONFIG_HOME: this.home, XDG_CACHE_HOME: this.home },
+      })
+      this.context = await this.browser.newContext({ viewport: { width: 960, height: 600 }, acceptDownloads: true,
+        serviceWorkers: 'block', javaScriptEnabled: true, storageState })
+      await this.context.routeWebSocket('**/*', socket => socket.close())
+      await this.context.route('**/*', route => this.route(route))
+      this.context.on('page', page => this.addTab(page))
+      this.page = await this.context.newPage()
+      await this.run(() => this.goto(url.href))
+      await this.capture(true)
+      this.timer = setInterval(() => {
+        if (!this.busy && this.phase !== 'finished') void this.capture().catch(() => {})
+      }, 500).unref()
+      return this.view()
+    } catch (error) {
+      await this.close({ save: false }).catch(() => {})
+      throw error
+    }
+  }
+  addTab(page) {
+    const key = randomUUID()
+    this.tabs.set(key, page)
+    page.setDefaultTimeout(3500)
+    if (this.tabs.size > 12) { void page.close().catch(() => {}); return }
+    page.on('framenavigated', frame => {
+      if (page === this.page && frame === page.mainFrame()) { this.refs.clear(); this.revision++ }
+    })
+    page.on('close', () => {
+      this.tabs.delete(key)
+      if (page === this.page) this.page = [...this.tabs.values()].at(-1)
+    })
+    page.on('download', download => {
+      const id = randomUUID()
+      const name = basename(download.suggestedFilename()).replace(/[^\w.-]/g, '_').slice(0, 100)
+      const path = join(this.work, 'downloads', id + '-' + name)
+      void download.saveAs(path).then(() => this.downloads.set(id, { id, name, path })).catch(() => {})
+    })
+  }
+  async route(route) {
+    try {
+      const req = route.request()
+      let url = publicTarget(req.url(), this.blocked)
+      let method = req.method()
+      const headers = await req.allHeaders()
+      let body = req.postDataBuffer()
+      if (body && body.length > 24 * 1024 * 1024) return await route.abort()
+      for (let hop = 0; hop <= 8; hop++) {
+        if (!read.has(method)) {
+          const approved = await this.ask({
+            target: safeUrl(url.href), label: method,
+            fields: this.phase === 'manual' ? [] : this.formFields(body, headers['content-type']),
+          })
+          if (!approved) return await route.abort()
+        }
+        const response = await this.fetcher(url, { method, headers, body, budget: this.budget })
+        if (!redirects.has(response.status) || !response.headers.location) return await route.fulfill(response)
+        const next = publicTarget(new URL(response.headers.location, url).href, this.blocked)
+        if (response.status === 303 || ([301, 302].includes(response.status) && method === 'POST')) {
+          method = 'GET'; body = null; delete headers['content-type']
+        }
+        if (req.isNavigationRequest() && method === 'GET') {
+          // A browser redirect would skip Playwright's route on the next hop.
+          // Refresh starts a new, intercepted navigation and lets Chromium apply Set-Cookie.
+          if (next.href === url.href) return await route.abort()
+          const hopBudget = this.navigationHops ?? 0
+          if (hopBudget >= 8) return await route.abort()
+          this.navigationHops = hopBudget + 1
+          return await route.fulfill({ status: 200, body: '', headers: {
+            'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'",
+            ...(response.headers['set-cookie'] ? { 'set-cookie': response.headers['set-cookie'] } : {}),
+            refresh: '0;url=' + next.href,
+          } })
+        }
+        // Do not fulfill a cross-origin response under the original URL's origin.
+        if (next.origin !== url.origin || !read.has(method)) return await route.abort()
+        url = next
+      }
+      await route.abort()
+    } catch { await route.abort().catch(() => {}) }
+  }
+  formFields(body, contentType) {
+    if (!body || !/^application\/x-www-form-urlencoded\b/i.test(contentType ?? '')) return []
+    return [...new URLSearchParams(body.toString('utf8').slice(0, 5000))]
+      .slice(0, 20).map(([name, value]) => ({ name: text(name, 80), value: /pass|pwd|secret|token|auth|csrf|otp|card|cvc|cvv|iban/i.test(name)
+        ? '••••' : text(value, 160) }))
+  }
+  ask(details) {
+    if (this.pending || this.closing || !['agent', 'manual'].includes(this.phase)) return Promise.resolve(false)
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        if (this.pending?.resolve === done) {
+          delete this.pending
+          this.revision++
+          done(false)
+        }
+      }, 180_000).unref()
+      const done = approved => { clearTimeout(timer); resolve(approved) }
+      this.pending = { ...details, id: randomUUID(), resolve: done }
+      this.revision++
+      this.notifyPending?.()
+    })
+  }
+  async run(action) {
+    let notify
+    const pending = new Promise(resolve => { notify = resolve })
+    this.notifyPending = notify
+    let stopped = false
+    const operation = Promise.resolve().then(action).finally(() => { stopped = true })
+    this.operation = operation
+    try { await Promise.race([operation, pending]); if (!stopped) void operation.catch(() => {}) }
+    finally { if (this.notifyPending === notify) delete this.notifyPending }
+  }
+  async goto(address) {
+    this.navigationHops = 0
+    const response = await this.page.goto(publicTarget(address, this.blocked).href, { waitUntil: 'domcontentloaded', timeout: 12_000 })
+    if (response && !response.ok()) throw new Rejected(502, 'No se pudo leer la página.')
+    if (response?.headers().refresh) {
+      await this.page.waitForURL(url => url.href !== response.url(), { waitUntil: 'domcontentloaded', timeout: 8000 })
+    }
+  }
+  async capture(force = false) {
+    if (!this.page || this.capturing || (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
+    this.capturing = true
+    const page = this.page
+    const manual = this.phase === 'manual'
+    try {
+      const jpeg = await page.screenshot({ type: 'jpeg', quality: 55, timeout: 3000,
+        mask: page.frames().map(frame => frame.locator(input)), maskColor: '#e5e7eb' })
+      const hash = jpegHash(jpeg)
+      this.capturedAt = Date.now()
+      const url = safeUrl(page.url())
+      if (manual !== (this.phase === 'manual') || page !== this.page) return
+      const title = manual ? 'Control manual' : text(await page.title())
+      if (this.frame?.hash === hash && this.frame.url === url && this.frame.title === title &&
+          this.frame.manual === manual) return
+      const reference = await this.artifacts?.frame?.(this.id, this.user, jpeg)
+      this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64'), reference }
+      this.frameSequence++
+    } finally { this.capturing = false }
+  }
+  view(agent = false) {
+    const { jpeg, reference, title, url, manual } = this.frame ?? {}
+    const { resolve: _resolve, ...approval } = this.pending ?? {}
+    const phase = this.pending ? 'approval' : this.phase
+    return { id: this.id, revision: this.revision, frameSequence: this.frameSequence, phase, expiresAt: this.expiresAt,
+      title: title ?? '', url: url ?? '', width: 960, height: 600,
+      ...(jpeg && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
+      ...(reference && !agent ? { reference } : {}),
+      ...(approval.id && !agent ? { approval } : {}),
+      ...(this.reason && !agent ? { reason: this.reason } : {}),
+      ...(this.summary ? { summary: this.summary } : {}),
+    }
+  }
+  async observe() {
+    if (this.phase !== 'agent' || this.pending || this.busy || !this.page) return this.view(true)
+    await this.capture()
+    if (this.phase !== 'agent' || this.pending || this.busy) return this.view(true)
+    const revision = this.revision
+    const cdp = await this.context.newCDPSession(this.page)
+    try {
+      const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+      if (this.phase !== 'agent' || this.pending || this.busy || revision !== this.revision) return this.view(true)
+      const levels = new Map()
+      const fieldDescendants = new Set()
+      this.refs.clear()
+      const tree = []
+      let size = 0
+      for (const node of nodes) {
+        const depth = levels.get(node.parentId) ?? 0
+        if (fieldDescendants.has(node.parentId)) {
+          fieldDescendants.add(node.nodeId)
+          continue
+        }
+        levels.set(node.nodeId, depth + Number(!node.ignored))
+        if (['textbox', 'searchbox'].includes(node.role?.value)) fieldDescendants.add(node.nodeId)
+        if (node.ignored || node.role?.value === 'InlineTextBox') continue
+        const ref = node.backendDOMNodeId
+        const filled = ['textbox', 'searchbox'].includes(node.role?.value) && node.value?.value
+        const line = ' '.repeat(Math.min(depth, 10)) + node.role?.value + ' ' + text(node.name?.value, 180) +
+          (ref ? ' [ref=' + ref + ']' : '') + (filled ? ' [campo relleno; valor oculto]' : '')
+        size += line.length
+        if (size > 9500) break
+        if (ref) this.refs.add(ref)
+        tree.push(line)
+      }
+      const tabs = await Promise.all([...this.tabs].map(async ([id, page]) => ({ id, url: safeUrl(page.url()), title: text(await page.title().catch(() => '')) })))
+      if (this.phase !== 'agent' || this.pending || this.busy || revision !== this.revision) return this.view(true)
+      return { ...this.view(true), tree: tree.join('\n'), tabs, downloads: [...this.downloads.values()] }
+    } finally { await cdp.detach().catch(() => {}) }
+  }
+  async element(ref, callback) {
+    if (!Number.isSafeInteger(ref) || !this.refs.has(ref)) throw new Rejected(409, 'Referencia de página no vigente.')
+    const cdp = await this.context.newCDPSession(this.page)
+    try { return await callback(cdp, { backendNodeId: ref }) }
+    finally { await cdp.detach().catch(() => {}) }
+  }
+  async coordinates(cdp, node) {
+    await cdp.send('DOM.scrollIntoViewIfNeeded', node)
+    const { model: { border } } = await cdp.send('DOM.getBoxModel', node)
+    return [Math.round((border[0] + border[4]) / 2), Math.round((border[1] + border[5]) / 2)]
+  }
+  async describeAt(x, y) {
+    return this.page.evaluate(({ x, y }) => {
+      const hit = document.elementFromPoint(x, y)
+      const target = hit?.closest('button,a,input,select,textarea,[role=button],[contenteditable]') ?? hit
+      const form = target?.form ?? target?.closest('form')
+      const editable = !!target && target.matches('textarea,select,[contenteditable],input:not([type=button]):not([type=submit]):not([type=image]):not([type=reset]):not([type=file])')
+      return { editable, label: target?.getAttribute('aria-label') || target?.innerText || target?.getAttribute('value') || target?.tagName,
+        target: form?.action || target?.href || location.href,
+        fields: form && !editable ? [...form.elements].slice(0, 20).filter(el => el.name && !el.disabled).map(el => ({
+          name: el.name,
+          value: ['password', 'hidden', 'file'].includes(el.type) || /pass|pwd|secret|token|auth|csrf|otp|card|cvc|cvv|iban/i.test(el.name) ? '••••' : el.value,
+        })) : [] }
+    }, { x, y })
+  }
+  async click(x, y) {
+    const details = await this.describeAt(x, y)
+    if (!details.editable && !await this.ask({ label: text(details.label), target: safeUrl(details.target),
+      fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) })) return
+    // A pending page can change while the user is deciding; don't click a different target.
+    if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) await this.page.mouse.click(x, y)
+  }
+  async press(key) {
+    if (!/^(?:[A-Za-z0-9]|Enter|Tab|Escape|Backspace|Delete|Arrow(Up|Down|Left|Right)|Space|Home|End|PageUp|PageDown|Shift\+Tab)$/.test(key)) {
+      throw new Rejected(400, 'Tecla no admitida.')
+    }
+    if (['Enter', 'Space'].includes(key) && !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
+    await this.page.keyboard.press(key)
+  }
+  async action(actor, action) {
+    if (this.closing || this.busy || action.revision !== this.revision) {
+      throw new Rejected(409, 'La sesión de navegador cambió.')
+    }
+    this.touch()
+    this.busy = true
+    try {
+      if (action.kind === 'close' && actor === 'user') await this.close()
+      else if (action.kind === 'decision' && actor === 'user') {
+        const pending = this.pending
+        if (pending?.id !== action.id) throw new Rejected(409, 'La aprobación ya no está pendiente.')
+        delete this.pending
+        const operation = this.operation
+        pending.resolve(action.choice === 'approve')
+        await this.run(() => Promise.race([operation?.catch(() => {}), delay(400)]))
+      } else if (this.pending) throw new Rejected(409, 'El navegador está esperando aprobación.')
+      else if (action.kind === 'take' && actor === 'user' && this.phase === 'agent') this.phase = 'manual'
+      else if (action.kind === 'resume' && actor === 'user' && this.phase === 'manual') {
+        await this.saveProfile()
+        this.phase = 'agent'
+        delete this.reason
+      } else {
+        if (this.phase !== (actor === 'agent' ? 'agent' : 'manual')) throw new Rejected(409, 'El navegador no está bajo tu control.')
+        await this.run(() => this.execute(actor, action))
+      }
+      this.revision++
+      if (this.phase !== 'finished') await this.capture().catch(() => {})
+      return this.view(actor === 'agent')
+    } finally { this.busy = false }
+  }
+  async execute(actor, action) {
+    switch (action.kind) {
+      case 'navigate': return this.goto(action.url)
+      case 'snapshot': case 'download': return
+      case 'scroll': return this.page.mouse.wheel(0, action.delta)
+      case 'press': return this.press(action.key)
+      case 'wait': {
+        if (action.text) await this.page.getByText(action.text, { exact: true }).first().waitFor()
+        else await delay(action.ms)
+        return
+      }
+      case 'tabs': {
+        if (action.operation === 'list') return
+        if (action.operation === 'new') { this.page = await this.context.newPage(); return action.url ? this.goto(action.url) : undefined }
+        const page = this.tabs.get(action.tab)
+        if (!page) throw new Rejected(404, 'Pestaña inexistente.')
+        if (action.operation === 'close') { if (this.tabs.size > 1) await page.close(); return }
+        this.page = page
+        return
+      }
+      case 'click': return this.element(action.ref, async (cdp, node) => this.click(...await this.coordinates(cdp, node)))
+      case 'type': return this.element(action.ref, async (cdp, node) => {
+        const { node: { nodeName, attributes = [] } } = await cdp.send('DOM.describeNode', node)
+        const attrs = Object.fromEntries(Array.from({ length: attributes.length / 2 }, (_, i) => attributes.slice(i * 2, i * 2 + 2)))
+        if (!['INPUT', 'TEXTAREA'].includes(nodeName) || /password|hidden|file/i.test(attrs.type ?? '') ||
+            /pass|pwd|otp|secret|token|cvc|cvv/i.test((attrs.name ?? '') + ' ' + (attrs.autocomplete ?? ''))) {
+          throw new Rejected(400, 'La entrada sensible requiere control manual.')
+        }
+        await cdp.send('DOM.focus', node)
+        await this.page.keyboard.press('ControlOrMeta+a')
+        await this.page.keyboard.insertText(action.text)
+      })
+      case 'select': return this.element(action.ref, async (cdp, node) => {
+        const { object } = await cdp.send('DOM.resolveNode', node)
+        const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, arguments: [{ value: action.value }],
+          returnByValue: true, functionDeclaration: `function(value) {
+            if (this.tagName !== 'SELECT' || !Array.from(this.options).some(option => option.value === value && !option.disabled)) return false
+            this.value = value
+            this.dispatchEvent(new Event('input', { bubbles: true }))
+            this.dispatchEvent(new Event('change', { bubbles: true }))
+            return true
+          }` })
+        if (!result.value) throw new Rejected(400, 'Opción no disponible.')
+      })
+      case 'upload': return this.element(action.ref, async (cdp, node) => {
+        const root = await realpath(this.work)
+        const file = await realpath(resolve(root, action.path)).catch(() => '')
+        if (!file.startsWith(root + sep) || !(await stat(file)).isFile() || (await stat(file)).size > 24 * 1024 * 1024) {
+          throw new Rejected(400, 'Archivo de trabajo no disponible.')
+        }
+        if (await this.ask({ label: 'Adjuntar ' + basename(file), target: safeUrl(this.page.url()), fields: [] })) {
+          await cdp.send('DOM.setFileInputFiles', { ...node, files: [file] })
+        }
+      })
+      case 'input':
+        if (actor !== 'user') break
+        if (action.event === 'click') return this.click(action.x, action.y)
+        if (action.event === 'key') return this.press(action.key)
+        if (action.event === 'text') return this.page.keyboard.insertText(action.text)
+        break
+      case 'request_user':
+        if (actor !== 'agent') break
+        this.reason = text(action.reason, 250)
+        this.phase = 'manual'
+        return
+      case 'close':
+        this.summary = text(action.summary, 1200)
+        return this.close()
+    }
+    throw new Rejected(400, 'Acción no disponible.')
+  }
+  async saveProfile() {
+    if (this.context && this.artifacts) await this.artifacts.save(this.user, await this.context.storageState({ indexedDB: true }))
+  }
+  async close({ save = true } = {}) {
+    if (this.closing) return
+    this.closing = true
+    clearInterval(this.timer)
+    clearTimeout(this.expiry)
+    this.pending?.resolve(false)
+    delete this.pending
+    try { if (save) await this.saveProfile() }
+    finally {
+      this.phase = 'finished'
+      this.revision++
+      try { await this.browser?.close(); if (this.home) await rm(this.home, { recursive: true, force: true }) }
+      finally { this.onClose() }
+    }
+  }
+}

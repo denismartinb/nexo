@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { Problem,summary } from '../mission.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
+import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
@@ -57,13 +58,15 @@ export function registerMissions(app: Express, context: ApiContext) {
       const status = await claude.status()
       if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
     }
-    const mission = await engine.create(key, {
+    const created = await engine.create(key, {
       ...config,
+      notificationEmail: context.config.env.NEXO_NOTIFICATION_ORIGIN ? currentUser()?.email : undefined,
       model: modelId,
       execution: selected.provider === 'claude'
         ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
         : { provider: 'gemini' },
     })
+    const mission = await engine.rememberUserMessage(created, config.goal)
     await schedule(mission)
     res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
   })
@@ -98,7 +101,16 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.type).send(image.data)
   })
 
-  app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
+  app.post('/v1/missions/:id/cancel', async (req, res) => {
+    const key = id.parse(req.params.id)
+    const mission = await engine.cancel(key)
+    if (browser.full && mission.browserUrl) {
+      await browser.operation(key, 'status')
+        .then(frame => browser.operation(key, 'control', { kind: 'close', revision: frame.revision }))
+        .catch(() => {})
+    }
+    res.json(summary(mission))
+  })
 
   app.get('/v1/missions/:id/outputs/:sha256', async (req, res) => {
     await requireOwner(req, res)
@@ -122,9 +134,14 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {
     const [missionId, step] = decisionId.parse(req.params.id).split('.')
-    const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
-    const mission = await engine.resolve(missionId, step, version, choice)
+    const { choice, version, fromNotification } = z.object({
+      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
+    }).strict().parse(req.body)
+    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
+    if (mission.state === 'completed' || mission.state === 'failed') {
+      await context.notifications.capture(mission).catch(() => console.warn(JSON.stringify({ event: 'notification.capture_failed' })))
+    }
     res.json(summary(mission))
   })
 

@@ -99,7 +99,7 @@ test('dos envíos en el mismo turno de eventos generan una única petición de c
   await page.goto('/')
   const form = page.getByRole('form', { name: 'Nuevo encargo' })
   await form.locator('textarea').fill('Informe de envío único ' + crypto.randomUUID().slice(0, 8))
-  await expect(form.getByRole('button')).toBeEnabled()
+  await expect(form.getByRole('button', { name: 'Pedir', exact: true })).toBeEnabled()
   const posts: string[] = []
   page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/v1/missions')) posts.push(req.postData()!) })
   await form.evaluate(element => { (element as HTMLFormElement).requestSubmit(); (element as HTMLFormElement).requestSubmit() })

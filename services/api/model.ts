@@ -20,7 +20,7 @@ export type ProjectFileRequest = {
 }
 export type ProjectSplitRequest = { manifest: ProjectFile[]; file: ProjectFile; slots: number; retry?: boolean }
 export type ModelCallKind = 'plan' | 'step' | 'review'
-export type ModelCallContext = { missionId?: string; kind?: ModelCallKind; final?: boolean; signal?: AbortSignal }
+export type ModelCallContext = { missionId?: string; kind?: ModelCallKind; final?: boolean; signal?: AbortSignal; routine?: 'available' | 'required' }
 export type ModelResponseDiagnostic = { stop_reason?: string; text_preview: string }
 
 export const reviewVerdictSchema = z.object({
@@ -64,6 +64,7 @@ export interface Model {
 
 const shape = 'Devuelve un array JSON de nodos con id (slug ASCII breve, máximo 64 caracteres), title, instruction, tool, dependsOn (array de ids) y risks (array).'
 const tools = 'Herramientas: research (análisis sin fuentes externas), draft (borrador), review (validación), expand (descubrir y añadir un paso, máximo uno), authorize (pedir permiso; no ejecuta la acción externa). Riesgos: cost, publication, personal_data, irreversible. Los pasos sensibles deben declararlos.'
+const routineTool = 'Si el usuario pide explícitamente una rutina, vigilancia o acción recurrente, devuelve un único nodo con tool "routine.create" y el campo adicional routine: {title,instruction,timezone,trigger}. instruction es lo que se hará en cada disparo, no una orden para volver a crear la rutina. timezone es una zona IANA; si no se indica, Europe/Madrid. trigger debe ser {kind:"cron",expression:"0 9 * * 1"} (cinco campos, lunes es 1), {kind:"interval",everyMinutes}, {kind:"webhook"}, {kind:"watch",url,everyMinutes} (HTTPS pública; 15 minutos si no se indica) o {kind:"event",source:"gmail"|"calendar",filter?}. No inventes un destino o horario que falte; pide el dato mediante draft. El servidor pedirá autorización.'
 const projectClock = 'Regla obligatoria para fechas y tiempo: los validadores reciben el reloj (now o clock) explícitamente como argumento, sin leer Date.now() ni new Date() sin argumentos dentro del validador. Obtén el reloj real fuera de la lógica, en su llamador. En pruebas inyecta un reloj fijo y calcula las fechas válidas e inválidas como diferencias relativas a ese reloj; no uses fechas absolutas como si siempre fueran futuras.'
 
 export function sanitizeModelDiagnosticText(text: string) {
@@ -121,7 +122,8 @@ export abstract class PromptModel implements Model {
     return this.responseDiagnostics.run({}, async () => {
     try {
       return normalizeModelPlan(parseModelJson(await this.ask(
-        'Diseña entre 2 y 6 pasos ejecutables. Paraleliza los independientes. El último paso debe devolver el entregable completo, no solo comentarios de revisión. ' + shape + ' ' + tools,
+        'Diseña entre 2 y 6 pasos ejecutables. Paraleliza los independientes. El último paso debe devolver el entregable completo, no solo comentarios de revisión. ' + shape + ' ' + tools +
+          (context?.routine ? ' ' + routineTool + (context.routine === 'required' ? ' Esta petición procede del formulario de creación de rutinas.' : '') : ''),
         { goal }, true, undefined, context?.signal, undefined, callContext(context, 'plan'),
       )))
     } catch (error) {
@@ -267,7 +269,7 @@ export class Vertex extends PromptModel {
       retry: false,
       signal,
       data: {
-        systemInstruction: { parts: [{ text: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
+        systemInstruction: { parts: [{ text: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : [])] }],
         generationConfig: {
           maxOutputTokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
@@ -355,7 +357,7 @@ export class AnthropicVertex extends PromptModel {
         data: {
           anthropic_version: 'vertex-2023-10-16',
           max_tokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
-          system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
+          system: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
             (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
           ...(json ? { output_config: { effort: 'low' } }
             : context?.kind === 'step' || context?.kind === 'review' ? { output_config: { effort: 'medium' } } : {}),

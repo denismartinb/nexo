@@ -43,7 +43,7 @@ export function LocalAgenda({ pending, runningCount, missionCount, agenda, rules
       <div className="nx-schedules">
         <h3>Horarios activos <span className="nx-count">{activeRules.length}</span></h3>
         {activeRules.length ? activeRules.slice(0, 3).map(rule => <button key={rule.id} onClick={() => navigate('automatizaciones')}>
-          <strong>{rule.title}</strong><small>{rule.trigger.kind === 'schedule' ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor' ? 'Monitor activo' : 'Webhook activo'}</small>
+          <strong>{rule.title}</strong><small>{rule.humanSchedule}</small>
         </button>) : <p className="nx-empty">No hay horarios activos.</p>}
       </div>
     </section>

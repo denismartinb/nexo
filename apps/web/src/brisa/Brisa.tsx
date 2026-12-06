@@ -18,6 +18,8 @@ import { useVisualViewport } from './use-visual-viewport'
 import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
 import { useThemeSettings } from './use-theme-settings'
+import { MissionNotificationPrompt } from './MissionNotifications'
+import { HomeSuggestions } from './MemoryReview'
 import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
@@ -39,6 +41,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const hasPanel = settings || !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({}), [project, setProject] = useState(false)
+  const [files, setFiles] = useState<File[]>([])
   const draftKey = chat && selected ? selected : 'new'
   const draft = drafts[draftKey] ?? ''
   const setDraft = (change: string | ((current: string) => string)) => setDrafts(current => ({ ...current, [draftKey]: typeof change === 'function' ? change(current[draftKey] ?? '') : change }))
@@ -60,8 +63,8 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   for (const mission of [...(data.day?.missions ?? []), ...data.missions, ...(targeted.data ? [targeted.data] : [])]) snapshots.set(mission.id, mergeSnapshot(snapshots.get(mission.id), mission))
   const missions = [...snapshots.values()]
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
-  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser,
-    refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { setProject(false); setBrowser(false); setBurstSignal(value => value + 1) }, openChat })
+  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser, files,
+    refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { if (!selected) setFiles([]); setProject(false); setBrowser(false); setBurstSignal(value => value + 1) }, openChat })
   const working = data.day?.working ?? 0
   const pending = (data.day?.pending ?? 0) + (data.agenda?.pendingEmail.length ?? 0)
   const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
@@ -95,10 +98,12 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   function openResult(mission: Mission, kind: ResultKind) { navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id)) }
   function closePanel() { const next = new URLSearchParams(params); next.delete('lienzo'); next.delete('ajustes'); navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true }) }
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
-  function startNew() { setDrafts(current => ({ ...current, new: '' })); setProject(false); setBrowser(false); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
+  function startNew() { setDrafts(current => ({ ...current, new: '' })); setFiles([]); setProject(false); setBrowser(false); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
-  const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing} ready={online && (!chat || !selected || !!activeMission) && !!data.models?.models.some(model => model.available)} />
+  const composer = <Composer key={draftKey} value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing}
+    {...(!chat && !browser ? { files, onFiles: setFiles } : {})}
+    ready={online && (!chat || !selected || !!activeMission) && !!data.models?.models.some(model => model.available)} />
   return <><div className={s.app} data-brisa-main>
     <div className="sr-only" role="status" aria-live="polite">{status}</div>
     <a className={s.skip} href={chat ? selected ? '#chat-goal' : '#chats-list' : '#goal'}>{chat && !selected ? 'Ir a tus chats' : 'Ir al compositor'}</a>
@@ -106,10 +111,12 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
       <Hero firstName={theme.firstName} loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
-      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); typing(); focusComposer() }}>
+      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); if (preset.id === 'browser') setFiles([]); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
+      <MissionNotificationPrompt waiting={missions.some(mission => mission.state === 'waiting')} />
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {!online && <p className={s.notice} role="status">{copy.offline}</p>}
+      <HomeSuggestions open={openChat} active={online && ownerAccess !== false} />
       {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} open={openChat} toggle={actions.toggle} busy={actions.busy} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
@@ -120,6 +127,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
       </header>
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={s.chatColumn}>
         {!online && <p className={s.notice} role="status">{copy.offline}</p>}{error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
+        <MissionNotificationPrompt waiting={activeMission?.state === 'waiting' || !selected && missions.some(mission => mission.state === 'waiting')} />
         {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, reply: () => focusComposer(), cancel: actions.cancel, retry: actions.retry, busy: actions.busy }} loading={!activeMission && targeted.isPending} />
           : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} create={startNew} loadMore={data.loadMore} />}
         {data.agenda?.pendingEmail.filter(email => !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id}><p>¿Envío la entrega de «{email.title}» a {email.delivery?.to}?</p><div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy}>{copy.approve}</button></div></section>)}

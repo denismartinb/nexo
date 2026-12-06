@@ -14,17 +14,23 @@ import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
+import { registerConnections } from './routes/connections.ts'
 import { registerInternal } from './routes/internal.ts'
+import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
+import { registerNotifications } from './routes/notifications.ts'
+import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
-import { createServices } from './services.ts'
+import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig()) {
-  const context = createServices(config)
+export function createApp(config: Config = loadConfig(), reviewConnectors?: Parameters<typeof createServices>[1],
+  registerUpgrade?: (context: ApiContext) => void) {
+  const context = createServices(config, reviewConnectors)
+  registerUpgrade?.(context)
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 
@@ -46,21 +52,27 @@ export function createApp(config: Config = loadConfig()) {
     next()
   })
 
+  const regularBody = express.json({ limit: '16kb' })
+  const missionBody = express.json({ limit: '100kb' })
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
-    if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
+    if (['POST', 'PATCH', 'DELETE'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
-  }, express.json({ limit: '16kb' }))
+  }, (req, res, next) => (req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody)(req, res, next))
 
   registerModels(app, context)
+  registerNotifications(app, context)
   registerSettings(app, config)
+  registerMemory(app, context)
+  registerReview(app, context)
   registerMissions(app, context)
   registerThreads(app, context)
   registerAutomations(app, context)
   registerCanvas(app, context)
   registerBrowser(app, context)
+  registerConnections(app, context)
   registerAuth(app, context)
   registerInternal(app, context)
 
