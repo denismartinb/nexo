@@ -6,13 +6,14 @@ export type Control = 'pause' | 'cancel'
 export type MissionMessage = { id: string; text: string; createdAt: number; deliveredAt?: number }
 export type Checkpoint = { id: string; object: string }
 export type MissionRecord = {
-  goal: string; state: MissionState; seq?: number; usage?: Usage; checkpoint?: Checkpoint
-  pendingAttentionId?: string; control?: Control; controlId?: string; handledControlId?: string; heartbeatAt?: number
+  goal: string; state: MissionState; eventSeq?: number; launchSeq?: number; usage?: Usage; checkpoint?: Checkpoint
+  pendingAttentionId?: string | null; control?: Control | null; controlId?: string; handledControlId?: string; heartbeatAt?: number
 }
 export type ToolResult = { text: string; error?: boolean }
 export type Claim = { state: 'new' | 'pending' } | { state: 'done'; result: ToolResult }
 
 type ArtifactRecord = Artifact & { gcsPath: string }
+type StoredAttention = AttentionItem & { budgetScope?: 'mission' }
 
 export interface RunnerStore {
   mission(): Promise<MissionRecord>
@@ -24,6 +25,7 @@ export interface RunnerStore {
   deliver(id: string): Promise<void>
   attention(id: string): Promise<AttentionItem | undefined>
   setAttention(item: AttentionItem): Promise<void>
+  openAttention(item: StoredAttention): Promise<void>
   claim(id: string): Promise<Claim>
   complete(id: string, result: ToolResult): Promise<void>
   artifact(value: ArtifactRecord): Promise<void>
@@ -53,9 +55,9 @@ export class MemoryRunnerStore implements RunnerStore {
     for (const handle of this.onMission) handle(value)
   }
   async emit(payload: EventPayload, fields?: Partial<MissionRecord>) {
-    const event = missionEvent(this.id, (this.record.seq ?? 0) + 1, payload)
+    const event = missionEvent(this.id, (this.record.eventSeq ?? 0) + 1, payload)
     this.events.push(event)
-    await this.patch({ ...fields, seq: event.seq })
+    await this.patch({ ...fields, eventSeq: event.seq })
     return event
   }
   async messages() {
@@ -82,6 +84,10 @@ export class MemoryRunnerStore implements RunnerStore {
   }
   async attention(id: string) { return structuredClone(this.decisions.get(id)) }
   async setAttention(item: AttentionItem) { this.decisions.set(item.id, structuredClone(item)) }
+  async openAttention(item: StoredAttention) {
+    await this.setAttention(item)
+    await this.emit({ type: 'attention.requested', item }, { state: 'waiting_user', pendingAttentionId: item.id })
+  }
   async claim(id: string): Promise<Claim> {
     const existing = this.claims.get(id)
     if (existing) return existing
@@ -95,28 +101,53 @@ export class MemoryRunnerStore implements RunnerStore {
 
 export class FirestoreRunnerStore implements RunnerStore {
   private readonly ref
+  private readonly user
   private readonly db: Firestore
   private readonly id: string
+  private readonly launchSeq: number | undefined
 
-  constructor(db: Firestore, uid: string, id: string, usersCollection = 'users') {
+  constructor(db: Firestore, uid: string, id: string, usersCollection = 'users', launchSeq?: number) {
     this.db = db
     this.id = id
-    this.ref = db.collection(usersCollection).doc(uid).collection('missions').doc(id)
+    this.user = db.collection(usersCollection).doc(uid)
+    this.ref = this.user.collection('missions').doc(id)
+    this.launchSeq = launchSeq
   }
 
-  async mission() {
-    const row = (await this.ref.get()).data()
-    if (!row || typeof row.goal !== 'string') throw new Error('Misión no disponible.')
-    return row as MissionRecord
+  private decode(row: FirebaseFirestore.DocumentData) {
+    const ref = typeof row.sessionRef === 'string' ? row.sessionRef : ''
+    const index = ref.indexOf(':')
+    return { ...row, ...(index >= 0 ? { checkpoint: { id: ref.slice(0, index), object: ref.slice(index + 1) } } : {}) } as MissionRecord
   }
-  async patch(fields: Partial<MissionRecord>) { await this.ref.update({ ...fields, updatedAt: Date.now() }) }
+  private valid(row: FirebaseFirestore.DocumentSnapshot) {
+    if (!row.exists || (this.launchSeq !== undefined && row.get('launchSeq') !== this.launchSeq)) throw new Error('Ejecución no vigente.')
+  }
+  private encode({ checkpoint, ...fields }: Partial<MissionRecord>) {
+    return { ...fields, ...(checkpoint ? { sessionRef: checkpoint.id + ':' + checkpoint.object } : {}) }
+  }
+  async mission() {
+    const row = await this.ref.get()
+    this.valid(row)
+    return this.decode(row.data()!)
+  }
+  async patch(fields: Partial<MissionRecord>) {
+    await this.db.runTransaction(async tx => {
+      this.valid(await tx.get(this.ref))
+      tx.update(this.ref, { ...this.encode(fields), updatedAt: Date.now() })
+    })
+  }
   async emit(payload: EventPayload, fields?: Partial<MissionRecord>) {
     return this.db.runTransaction(async tx => {
       const row = await tx.get(this.ref)
-      if (!row.exists) throw new Error('Misión no disponible.')
-      const event = missionEvent(this.id, (row.get('seq') ?? 0) + 1, payload)
-      tx.create(this.ref.collection('events').doc(String(event.seq)), event)
-      tx.update(this.ref, { ...fields, seq: event.seq, updatedAt: event.at })
+      this.valid(row)
+      const state = row.get('state')
+      if (fields?.state && (state === 'paused' || state === 'cancelled') && state !== fields.state) throw new Error('Ejecución no vigente.')
+      const event = missionEvent(this.id, (row.get('eventSeq') ?? 0) + 1, payload)
+      tx.create(this.ref.collection('events').doc(String(event.seq).padStart(16, '0')), event)
+      tx.update(this.ref, { ...this.encode(fields ?? {}), eventSeq: event.seq, updatedAt: event.at,
+        ...(payload.type === 'status.changed' ? { statusPhrase: payload.phrase } : {}),
+        ...(payload.type === 'plan.updated' ? { plan: payload.steps } : {}),
+      })
       return event
     })
   }
@@ -138,12 +169,27 @@ export class FirestoreRunnerStore implements RunnerStore {
   watchMission(handle: (row: MissionRecord) => void, error: (error: Error) => void) {
     return this.ref.onSnapshot(snapshot => {
       const data = snapshot.data()
-      if (data) handle(data as MissionRecord)
+      if (data) handle(this.decode(data))
     }, error)
   }
   async deliver(id: string) { await this.ref.collection('messages').doc(id).update({ deliveredAt: Date.now() }) }
   async attention(id: string) { return (await this.ref.collection('attention').doc(id).get()).data() as AttentionItem | undefined }
   async setAttention(item: AttentionItem) { await this.ref.collection('attention').doc(item.id).create(item) }
+  async openAttention(item: StoredAttention) {
+    await this.db.runTransaction(async tx => {
+      const row = await tx.get(this.ref)
+      this.valid(row)
+      if (!['queued', 'running'].includes(row.get('state')) && !(item.budgetScope && row.get('state') === 'paused')) throw new Error('Ejecución no vigente.')
+      const event = missionEvent(this.id, (row.get('eventSeq') ?? 0) + 1, { type: 'attention.requested', item })
+      tx.create(this.ref.collection('attention').doc(item.id), item)
+      tx.create(this.user.collection('attention').doc(item.id), { missionId: this.id })
+      tx.create(this.ref.collection('events').doc(String(event.seq).padStart(16, '0')), event)
+      tx.update(this.ref, { state: 'waiting_user', pendingAttentionId: item.id, updatedAt: event.at, eventSeq: event.seq,
+        attentionCount: (row.get('attentionCount') ?? 0) + 1,
+        attentionSweepAt: Math.min(row.get('attentionSweepAt') ?? Infinity, event.at + 86_400_000),
+      })
+    })
+  }
   async claim(id: string): Promise<Claim> {
     const ref = this.ref.collection('toolUses').doc(id)
     return this.db.runTransaction(async tx => {

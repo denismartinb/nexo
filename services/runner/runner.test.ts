@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import { emptyUsage } from './budget.ts'
+import { runMission } from './runner.ts'
+import { ScriptedAgent } from './scripted-model.ts'
+import type { AgentSession } from './session.ts'
+import { MemoryRunnerStore } from './store.ts'
+import { LocalRunnerWorkspace } from './workspace.ts'
+
+async function fixture(t: TestContext, goal: string, budget = 500) {
+  const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
+  t.after(() => rm(work, { recursive: true, force: true }))
+  const store = new MemoryRunnerStore('m1', { goal, state: 'queued', usage: emptyUsage(budget) })
+  const workspace = new LocalRunnerWorkspace({ root: work,
+    uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }),
+  })
+  const run = (session: AgentSession = new ScriptedAgent()) => runMission({
+    store, workspace, session, missionId: 'm1', signal: new AbortController().signal,
+    search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') },
+  })
+  return { store, run }
+}
+
+test('incorpora y confirma una corrección que llegó durante el turno', async t => {
+  const { store, run } = await fixture(t, 'Compara varias opciones')
+  const scripted = new ScriptedAgent()
+  await run({
+    async turn(input, ctx) {
+      const result = await scripted.turn(input, ctx)
+      if (!store.inbox.size) await store.addMessage({ id: 'c1', text: 'solo opciones gratuitas', createdAt: 1 })
+      return result
+    },
+    restore: id => scripted.restore(id), checkpoint: () => scripted.checkpoint(),
+  })
+  const plan = store.events.filter(event => event.type === 'plan.updated')
+  assert.equal(plan.length, 2)
+  assert.equal(plan.at(-1)?.steps[0].title, 'Comparar solo opciones gratuitas')
+  assert.ok(store.inbox.get('c1')?.deliveredAt)
+  assert.equal((await store.mission()).state, 'completed')
+  assert.deepEqual(store.events.map(event => event.seq), store.events.map((_, i) => i + 1))
+})
+
+test('suspende el envío simulado y aplica el texto exacto aprobado al reanudar', async t => {
+  const { store, run } = await fixture(t, 'Envía un correo')
+  await run()
+  assert.equal((await store.mission()).state, 'waiting_user')
+  const item = await store.attention('scripted-send')
+  assert.equal(item?.preview?.type, 'text')
+  assert.ok(!store.events.some(event => event.type === 'tool.completed' && event.tool === 'scripted_send'))
+  assert.ok(item)
+  await store.setAttention({ ...item, state: 'resolved', resolution: { choice: 'approve', edit: 'Texto editado', by: 'user' } })
+  await run()
+  const sends = store.events.filter(event => event.type === 'tool.completed' && event.tool === 'scripted_send')
+  assert.equal(sends.length, 1)
+  assert.equal(sends[0].type === 'tool.completed' && sends[0].summary, 'Texto editado')
+  assert.equal((await store.mission()).state, 'completed')
+})
+
+test('publica el coste por turno y se detiene al alcanzar el presupuesto', async t => {
+  const { store, run } = await fixture(t, 'Prueba con tope de presupuesto', 20)
+  await run()
+  assert.equal((await store.mission()).state, 'waiting_user')
+  assert.equal((await store.attention('m1-budget-20'))?.state, 'open')
+  assert.ok(store.events.some(event => event.type === 'usage.updated' && event.usage.costCents >= 20))
+  assert.ok(store.events.some(event => event.type === 'mission.paused' && event.reason === 'budget'))
+})
+
+test('los fallos internos no incluyen datos técnicos en los eventos de usuario', async t => {
+  const { store, run } = await fixture(t, 'Prueba un fallo')
+  await run({ async restore() {}, async checkpoint() { return undefined },
+    async turn() { throw new Error('Diagnóstico técnico que no debería aparecer') },
+  })
+  assert.equal((await store.mission()).state, 'failed')
+  assert.ok(!JSON.stringify(store.events).includes('Diagnóstico técnico'))
+})
