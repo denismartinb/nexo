@@ -353,3 +353,32 @@ test('acepta la web local detrás del proxy Cloud Run y rechaza peticiones de ot
   assert.equal(allowedOrigin('http://localhost:8080', host, 'cross-site'), false)
   assert.equal(allowedOrigin('https://otro.example', host, 'same-origin'), false)
 })
+
+test('conserva el modelo elegido durante los pasos y las respuestas de una misión', async () => {
+  const { store, model, clock, advance } = fixture()
+  const calls: string[] = []
+  const selected: Model = {
+    async plan(goal) { calls.push('plan'); return model.plan(goal) },
+    async run(goal, task, inputs, progress) { calls.push('run'); return model.run(goal, task, inputs, progress) },
+    async expand(goal, task, inputs) { calls.push('expand'); return model.expand(goal, task, inputs) },
+    async reply(goal, question, context) { calls.push('reply'); return model.reply(goal, question, context) },
+    async verify(goal, result) { calls.push('verify'); return model.verify(goal, result) },
+  }
+  const engine = new Engine(store, mission => {
+    assert.equal(mission.model, 'gemini-2.5-pro')
+    return selected
+  }, clock)
+  const { id } = await engine.create('chosen-model-mission', { goal: 'Resumen', model: 'gemini-2.5-pro' })
+  assert.equal((await store.read(id))?.model, 'gemini-2.5-pro')
+  for (let attempt = 0; attempt < 10 && (await store.read(id))?.state !== 'completed'; attempt++) {
+    await engine.work(id)
+    advance(5_000)
+  }
+  assert.equal((await store.read(id))?.state, 'completed')
+  await engine.chat(id, 'Añade una nota')
+  assert.ok(calls.includes('plan'))
+  assert.ok(calls.includes('run'))
+  assert.ok(calls.includes('verify'))
+  assert.ok(calls.includes('reply'))
+  await assert.rejects(engine.create('chosen-model-mission', { goal: 'Resumen', model: 'gemini-2.5-flash' }), { status: 409 })
+})

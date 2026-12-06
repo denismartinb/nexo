@@ -14,25 +14,56 @@ import { Workspace } from './workspace.ts'
 import { ProjectWorkspace } from './project.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { GcsSiteObjects } from './site-release.ts'
-import { Vertex } from './model.ts'
+import { AnthropicVertex, OpenAIOnVertex, Vertex, type Model } from './model.ts'
 import { allowedOrigin } from './origin.ts'
-import { FirestoreStore } from './store.ts'
-import { Automations, FirestoreAutomations, GoogleTriggers } from './automations.ts'
+import { FirestoreStore, MemoryStore } from './store.ts'
+import { Automations, FirestoreAutomations, GoogleTriggers, MemoryAutomations } from './automations.ts'
 import { eventId, eventKey, exposedRule, ruleId, ruleInput } from './automation-types.ts'
 import { ProjectEmail } from './email.ts'
 import { ClaudeWorker, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
 import { Owner } from './owner.ts'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
+import { ModelCatalog, vertexModels } from './model-catalog.ts'
+import { modelCatalogRoute } from './models-route.ts'
+import { ScriptedModel } from './scripted-model.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
-const store = new FirestoreStore(project)
+const storeMode = process.env.NEXO_STORE ?? 'firestore'
+const modelMode = process.env.NEXO_MODEL
+if (!['firestore', 'memory'].includes(storeMode)) throw new Error('NEXO_STORE debe ser firestore o memory.')
+if (modelMode && modelMode !== 'scripted') throw new Error('NEXO_MODEL solo admite scripted como proveedor local.')
+if (process.env.NODE_ENV === 'production' && storeMode === 'memory') throw new Error('NEXO_STORE=memory no está permitido en producción.')
+if (process.env.NODE_ENV === 'production' && modelMode === 'scripted') throw new Error('NEXO_MODEL=scripted no está permitido en producción.')
+const memoryMode = storeMode === 'memory'
+const scriptedMode = modelMode === 'scripted'
+if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
+const localMode = memoryMode && scriptedMode
+const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
 const threads = new Threads(project)
-const gemini = new Vertex(project)
+const gemini = new Vertex(project, 'gemini-2.5-flash', 'europe-west1')
 const owner = new Owner(process.env.NEXO_OWNER_IAP_AUDIENCE)
 const claude = new ClaudeWorker(process.env.NEXO_CLAUDE_URL, process.env.NEXO_CLAUDE_AUDIENCE,
   process.env.NEXO_ENABLE_CLAUDE_CODES === 'true' && !!process.env.NEXO_OWNER_IAP_AUDIENCE, process.env.NEXO_CLAUDE_CA_PEM)
 const fallbackBudget = new FallbackBudget(project, Number(process.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 const browser = new BrowserWorker(process.env.NEXO_BROWSER_URL, process.env.NEXO_BROWSER_CA_PEM)
+const modelCatalog = new ModelCatalog({ project, claudeStatus: () => claude.status(), scripted: scriptedMode })
+const scripted = scriptedMode ? new ScriptedModel() : undefined
+const modelInstances = new Map<string, Model>([['gemini-2.5-flash', gemini]])
+function selectModel(mission: Mission): Model {
+  const id = mission.model ?? (mission.execution?.provider === 'claude' ? 'claude' : scriptedMode ? 'scripted' : 'gemini-2.5-flash')
+  if (id === 'claude') return new SubscriptionModel(claude, gemini, fallbackBudget, mission)
+  if (id === 'scripted' && scripted) return scripted
+  const config = vertexModels.find(candidate => candidate.id === id)
+  if (!config) throw new Problem(400, 'El modelo de la misión no está configurado.')
+  let model = modelInstances.get(id)
+  if (!model) {
+    model = config.publisher === 'google' ? new Vertex(project, config.model, config.location)
+      : config.publisher === 'anthropic' ? new AnthropicVertex({ project, model: config.model, location: config.location })
+        : new OpenAIOnVertex({ project, model: config.model, location: config.location })
+    modelInstances.set(id, model)
+  }
+  return model
+}
 const canvases = new Canvases(store)
 const workspaceBucket = process.env.NEXO_WORKSPACE_BUCKET
 const projectObjects = workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined
@@ -40,21 +71,40 @@ const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WOR
   projectObjects)
 const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
   ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
-const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
+const engine = new Engine(store, selectModel,
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
-    return operate(browser, gemini, mission.id, mission.browserUrl!, mission.goal)
+    return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal)
   }, projectWorkspace, projectDelivery)
 const missionTasks = new MissionTasks()
+const localRuns = new Set<string>()
 async function schedule(m: Mission) {
+  if (localMode) {
+    if (m.nextRunAt === null || terminal(m) || localRuns.has(m.id)) return
+    localRuns.add(m.id)
+    void (async () => {
+      try {
+        for (let attempt = 0; attempt < 24; attempt++) {
+          const current = await store.read(m.id)
+          if (!current || current.nextRunAt === null || terminal(current)) break
+          await delay(Math.min(Math.max(0, current.nextRunAt - Date.now()), 400))
+          await engine.work(m.id)
+        }
+      } catch {
+        console.warn(JSON.stringify({ event: 'mission.local_worker_failed' }))
+      } finally { localRuns.delete(m.id) }
+    })()
+    return
+  }
   try { await missionTasks.enqueue(m) }
   catch { console.warn(JSON.stringify({ event: 'mission.enqueue_failed' })) }
 }
-const automations = new Automations(new FirestoreAutomations(project), { async create(key, input) {
-  const mission = await engine.create(key, input)
+const automations = new Automations(memoryMode ? new MemoryAutomations() : new FirestoreAutomations(project), { async create(key, input) {
+  const model = input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
+  const mission = await engine.create(key, { ...input, model })
   await schedule(mission)
   return mission
-} }, new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
+} }, memoryMode ? { async enqueue() {}, async publish() {} } : new GoogleTriggers(), new ProjectEmail(process.env.NEXO_EMAIL_SECRET))
 const app = express()
 app.disable('x-powered-by')
 const entrypoint = process.env.NEXO_ENTRYPOINT
@@ -67,15 +117,17 @@ app.use(async (req, res, next) => {
   next()
 })
 const requireOwner = (req: express.Request, res: express.Response) =>
-  res.locals.ownerVerified ? undefined : owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
+  localMode || res.locals.ownerVerified ? undefined : owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
 const id = z.string().regex(/^[a-f0-9]{64}$/)
 const decisionId = z.string().regex(new RegExp('^[a-f0-9]{64}\\.' + stepIdPattern + '$'))
 const input = z.object({
   goal: z.string().trim().min(1).max(900),
   recipe: z.literal('review-brief').optional(),
   params: z.record(z.string(), z.string().trim().min(1).max(200)).optional(),
+  model: z.string().trim().min(1).max(100).optional(),
   execution: execution.optional(),
   browserUrl: browserUrl.optional(),
+  project: z.enum(['web']).optional(),
 }).strict().refine(value => (value.recipe || !value.params) && (!value.browserUrl || (!value.recipe && value.execution?.provider !== 'claude')))
 
 app.use('/v1', (req, res, next) => {
@@ -92,8 +144,9 @@ app.get('/v1/health', async (req, res) => {
   if (!ownerAccess && assertion) {
     try { await requireOwner(req, res); ownerAccess = true } catch (error) { if (!(error instanceof Problem) || error.status !== 403) throw error }
   }
-  res.json({ service: 'nexo', version: 1, ownerAccess })
+  res.json({ service: 'nexo', version: 1, ownerAccess: ownerAccess || localMode })
 })
+app.get('/v1/models', modelCatalogRoute(modelCatalog, requireOwner))
 app.use('/v1/canvas', async (req, res, next) => {
   await requireOwner(req, res)
   next()
@@ -145,8 +198,10 @@ app.post('/v1/canvas/:id/generate', async (req, res) => {
   const key = id.parse(req.params.id)
   const mission = await store.read(key)
   if (!mission || mission.state !== 'completed') throw new Problem(409, 'Completa la misión para preparar un entregable.')
-  const content = await generateCanvas(mission, gemini.ask.bind(gemini), browser.inspect.bind(browser))
-  res.status(201).json(await canvases.save(key, content, 'Gemini', Date.now()))
+  const model = selectModel(mission)
+  if (!model.prompt) throw new Problem(503, 'El modelo seleccionado no admite entregables web.')
+  const content = await generateCanvas(mission, model.prompt.bind(model), browser.inspect.bind(browser))
+  res.status(201).json(await canvases.save(key, content, mission.model ?? 'Gemini', Date.now()))
 })
 app.post('/v1/canvas/:id/request', async (req, res) => {
   const { version } = z.object({ version: z.number().int().positive() }).strict().parse(req.body)
@@ -277,18 +332,31 @@ app.get('/v1/missions', async (_req, res) => {
 app.post('/v1/missions', async (req, res) => {
   const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
   const config = input.parse(req.body)
+  const defaultModel = (await modelCatalog.list()).default
+  const modelId = config.model ?? (config.execution?.provider === 'claude' ? 'claude' : defaultModel)
+  const selected = await modelCatalog.resolve(modelId)
+  if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {
+    throw new Problem(400, 'El modelo seleccionado no coincide con el proveedor de ejecución.')
+  }
+  if (config.browserUrl && selected.provider === 'claude') throw new Problem(400, 'El operador de navegador no admite Claude.')
   if (config.browserUrl) {
     await requireOwner(req, res)
     if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')
     const target = new URL(config.browserUrl)
     if (target.username || target.password || target.search || target.port) throw new Problem(400, 'URL no válida para el navegador.')
   }
-  if (config.execution?.provider === 'claude') {
+  if (selected.provider === 'claude') {
     await requireOwner(req, res)
     const status = await claude.status()
     if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
   }
-  const mission = await engine.create(key, config)
+  const mission = await engine.create(key, {
+    ...config,
+    model: modelId,
+    execution: selected.provider === 'claude'
+      ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
+      : { provider: 'gemini' },
+  })
   await schedule(mission)
   res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
 })
