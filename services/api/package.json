@@ -6,6 +6,8 @@
   "engines": { "node": ">=24" },
   "scripts": {
     "start": "node server.ts",
+    "local": "NEXO_MODEL=scripted node local.ts",
+    "local:vertex": "NEXO_MODEL= node local.ts",
     "test": "node --test *.test.ts",
     "check": "tsc --noEmit"
   },

@@ -14,7 +14,15 @@ La suite comprueba creación y entrega, aprobar/rechazar, corrección por chat, 
 
 ## Aplicación real
 
-Node 24. Ejecuta `npm ci` y `npm run dev -- --host 0.0.0.0 --port 5173`; `/v1` se reenvía a la API local en el puerto 8080. Para probar sin nube, inicia la API con `NEXO_STORE=memory NEXO_MODEL=scripted node server.ts` desde `services/api` tras instalar sus dependencias.
+Con Node 24, ejecuta desde la raíz del repositorio:
+
+```sh
+npm ci --prefix apps/web && npm ci --prefix services/api && npm run build --prefix apps/web && npm run local --prefix services/api
+```
+
+Abre http://localhost:8080. El servidor sirve la API y la web, con memoria, una identidad local de prueba y el proveedor guionizado. Cada tester debe ejecutar su propia instancia; no publiques el puerto ni uses datos reales. Los datos se pierden al detener el proceso.
+
+Para Vertex, con acceso autorizado y Application Default Credentials ya configuradas para un proyecto con Opus 5.5 habilitado, sustituye el último comando por `GOOGLE_CLOUD_PROJECT=tu-proyecto NEXO_ANTHROPIC_VERTEX_LOCATION=global npm run local:vertex --prefix services/api`. En Ajustes selecciona «Conexión de Nexo» y calidad «Máxima» para elegir Opus si está disponible en el catálogo. No distribuyas credenciales con el repositorio.
 
 `npm run build` comprueba TypeScript y genera `dist/index.html`, que sirve la API. El Dockerfile de la API construye esta web desde el código fuente. El bundle no contiene ni carga la simulación; si no hay API, muestra un error recuperable, nunca resultados ficticios. `?demo` no activa una demo en producción.
 
