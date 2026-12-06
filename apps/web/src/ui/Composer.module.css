@@ -9,6 +9,11 @@
 .chat button { min-height:var(--br-44); padding:var(--br-submit-chat-pad); }
 .composer button:disabled { opacity:var(--br-disabled); cursor:default; }
 .composer svg { display:none; width:var(--br-18); height:var(--br-18); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.composer .tool { background:transparent; color:var(--nx-ink); padding:0; width:32px; }
+.composer .tool[aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
+.composer .tool svg { display:block; }
+.files { display:flex; flex-wrap:wrap; gap:var(--br-8); padding:0; list-style:none; }
+.files li { display:flex; align-items:center; gap:var(--br-8); overflow-wrap:anywhere; }
 @media (max-width:767px) {
   .composer { gap:var(--br-8); border:var(--br-frost-border); box-shadow:var(--nx-shadow-composer-home-mobile); padding:var(--br-composer-mobile-pad); }
   .chat { padding:var(--br-composer-chat-mobile-pad); box-shadow:var(--nx-shadow-frost-mobile); }

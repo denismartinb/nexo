@@ -17,12 +17,16 @@ import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
+import { registerConnections } from './routes/connections.ts'
 import { registerInternal } from './routes/internal.ts'
+import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
+import { registerNotifications } from './routes/notifications.ts'
+import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
-import { createServices } from './services.ts'
+import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
@@ -51,6 +55,8 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
     next()
   })
 
+  const regularBody = express.json({ limit: '16kb' })
+  const missionBody = express.json({ limit: '100kb' })
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
@@ -59,16 +65,20 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
       ? origin !== config.env.NEXO_PUBLIC_ORIGIN
       : origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site')))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
-  }, express.json({ limit: '16kb' }))
+  }, (req, res, next) => (req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody)(req, res, next))
 
   registerModels(app, context)
   registerSettings(app, context)
   registerAudit(app, context.audit)
+  registerNotifications(app, context)
+  registerMemory(app, context)
+  registerReview(app, context)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)
   registerCanvas(app, context)
   registerBrowser(app, context)
+  registerConnections(app, context)
   if (!config.identityMode) registerAuth(app, context)
   registerInternal(app, context)
 

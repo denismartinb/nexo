@@ -34,6 +34,8 @@ const schema = z.object({
   NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
   NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
   NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),
+  NEXO_BROWSER_FULL_URL: optionalUrl,
+  NEXO_BROWSER_FULL_CA_PEM: optional,
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
   NEXO_OPUS_INPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
   NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
@@ -52,11 +54,24 @@ const schema = z.object({
   NEXO_PROJECT_DELIVERY: z.enum(['true', 'false']).default('false'),
   NEXO_OUTPUT_BUCKET: optional,
   NEXO_EMAIL_SECRET: optional,
+  NEXO_NOTIFICATION_ORIGIN: optionalUrl,
+  NEXO_VAPID_PUBLIC_KEY: optional,
+  NEXO_VAPID_PRIVATE_KEY: optional,
+  NEXO_VAPID_SUBJECT: optional,
+  NEXO_GOOGLE_OAUTH_CLIENT_ID: optional,
+  NEXO_GOOGLE_OAUTH_CLIENT_SECRET: optional,
+  NEXO_GOOGLE_OAUTH_REDIRECT_URI: optionalUrl,
+  NEXO_SLACK_OAUTH_CLIENT_ID: optional,
+  NEXO_SLACK_OAUTH_CLIENT_SECRET: optional,
+  NEXO_SLACK_OAUTH_REDIRECT_URI: optionalUrl,
+  NEXO_CONNECTOR_STATE_SECRET: optional,
+  NEXO_OAUTH_STATE_SECRET: optional,
   NEXO_SERVICE_URL: optionalUrl,
   NEXO_TASK_INVOKER: optional,
   NEXO_TASK_QUEUE: optional,
   NEXO_MISSION_QUEUE: optional,
   NEXO_WEBHOOK_TOPIC: optional,
+  NEXO_ROUTINE_WEBHOOK_SECRET: optional,
   NEXO_ENABLE_SITE_RELEASE: z.enum(['true', 'false']).default('false'),
   NEXO_WEB_DIR: z.string().default('web'),
   NEXO_MAX_OUTPUT_TOKENS: count('16000', 1),
@@ -72,6 +87,9 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (callbacks && env.NODE_ENV === 'production' && !env.NEXO_APPROVAL_HMAC_KEY) throw new Error('Callbacks requiere NEXO_APPROVAL_HMAC_KEY.')
+  if (env.NODE_ENV === 'production' && env.NEXO_ENTRYPOINT === 'web' && env.NEXO_BROWSER_FULL_URL && !env.NEXO_BROWSER_HMAC_KEY) {
+    throw new Error('El navegador aislado requiere la delegación HMAC de F5.')
+  }
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
   return { env, vertexRates, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
     memoryMode, scriptedMode, identityMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }

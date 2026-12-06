@@ -9,6 +9,9 @@ export const firestoreCollections = {
   betaAdmissions: 'nexo_beta_admissions_v1',
   accountQuotas: 'nexo_account_quotas_v1',
   usageEvents: 'nexo_usage_events_v1',
+  notificationProfiles: 'nexo_notification_profiles_v1',
+  notificationOutbox: 'nexo_notification_outbox_v1',
+  userConnections: 'nexo_user_connections_v1',
   threadArtifacts: 'artifacts',
 } as const
 

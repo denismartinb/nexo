@@ -1,15 +1,136 @@
 import type { Express } from 'express'
-import { browserAction } from '../browser.ts'
+import type { IncomingMessage, Server } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
+import { WebSocketServer } from 'ws'
+import { z } from 'zod'
+import { browserAction,browserInput,fullBrowserControl } from '../browser.ts'
 import { event,Problem,terminal } from '../mission.ts'
+import { allowedOrigin } from '../origin.ts'
 import type { ApiContext } from '../services.ts'
-import { requireUserId } from '../user-context.ts'
+import { asUser,requireUserId } from '../user-context.ts'
+
+async function browserMission(context: ApiContext, key: string, active = false) {
+  const uid = requireUserId()
+  const mission = await context.store.read(key)
+  if (mission?.userId !== uid || !mission.browserUrl) throw new Problem(404, 'Misión sin navegador.')
+  if (active && terminal(mission)) throw new Problem(409, 'Misión de navegador no activa.')
+  return mission
+}
+
+const input = z.object({ revision: z.number().int().positive(), input: browserInput }).strict()
+async function manualInput(context: ApiContext, key: string, data: unknown) {
+  await browserMission(context, key, true)
+  const action = input.parse(data)
+  return context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
+}
+
+async function browserControl(context: ApiContext, key: string, body: unknown) {
+  await browserMission(context, key, true)
+  const action = fullBrowserControl.parse(body)
+  if (action.kind === 'decision') {
+    const frame = await context.browser.operation(key, 'status')
+    if (frame.approval?.id !== action.id || frame.revision !== action.revision) throw new Problem(409, 'La aprobación ya no está pendiente.')
+    await context.store.change(key, mission => {
+      if (!mission || terminal(mission)) throw new Problem(409, 'Misión no activa.')
+      const detail = 'browser:' + action.id + ':' + action.choice
+      if (mission.events.some(item => item.type === 'attention.resolved' && item.detail?.startsWith('browser:' + action.id + ':'))) {
+        throw new Problem(409, 'La aprobación ya se decidió.')
+      }
+      event(mission, 'attention.resolved', detail)
+      return { value: undefined, mission }
+    })
+  }
+  return context.browser.operation(key, 'control', action)
+}
+
+function header(req: IncomingMessage, name: string) {
+  const value = req.headers[name]
+  return typeof value === 'string' ? value : undefined
+}
+export function registerBrowserSocket(server: Server, context: ApiContext) {
+  if (!context.browser.full || context.config.env.NEXO_ENTRYPOINT === 'callbacks') return
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
+  server.on('upgrade', async (req, socket, head) => {
+    const match = /^\/v1\/missions\/([a-f0-9]{64})\/browser\/socket$/.exec(req.url ?? '')
+    const origin = header(req, 'origin')
+    if (!match || !origin || !allowedOrigin(origin, header(req, 'host'), header(req, 'sec-fetch-site'))) return socket.destroy()
+    try {
+      const user = context.localAccess ? { uid: 'local-owner', email: 'local@localhost' }
+        : await context.owner.require(header(req, 'x-goog-iap-jwt-assertion'))
+      const key = match[1]
+      await asUser(user, () => browserMission(context, key, true))
+      if (socket.destroyed) return
+      sockets.handleUpgrade(req, socket, head, ws => {
+        let busy = false
+        const expiry = setTimeout(() => ws.close(1000), 600_000).unref()
+        ws.on('error', () => ws.close())
+        ws.once('close', () => clearTimeout(expiry))
+        ws.on('message', async (raw, isBinary) => {
+          if (ws.readyState !== ws.OPEN) return
+          if (busy || isBinary) { ws.send(JSON.stringify({ error: 'Entrada no disponible.' })); return }
+          busy = true
+          try {
+            const frame = await asUser(user, () => manualInput(context, key, JSON.parse(raw.toString())))
+            if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ frame }))
+          } catch {
+            if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ error: 'Entrada no disponible.' }))
+          } finally { busy = false }
+        })
+      })
+    } catch { socket.destroy() }
+  })
+}
 
 export function registerBrowser(app: Express, context: ApiContext) {
   const { store, audit, browser, requireOwner, id, emit } = context
   app.get('/v1/browser', async (req, res) => {
     await requireOwner(req, res)
-    res.json({ available: browser.available })
+    res.json({ available: browser.available, ...(browser.full ? { full: true } : {}) })
   })
+
+  if (browser.full) {
+    app.get('/v1/missions/:id/browser', async (req, res) => {
+      const key = id.parse(req.params.id)
+      await browserMission(context, key)
+      res.json(await browser.operation(key, 'status'))
+    })
+    for (const [route, kind] of [['takeover', 'take'], ['release', 'resume']] as const) {
+      app.post('/v1/missions/:id/browser/' + route, async (req, res) => {
+        res.json(await browserControl(context, id.parse(req.params.id), { revision: req.body?.revision, kind }))
+      })
+    }
+    app.post('/v1/missions/:id/browser/input', async (req, res) => {
+      res.json(await manualInput(context, id.parse(req.params.id), req.body))
+    })
+    app.post('/v1/missions/:id/browser/control', async (req, res) => {
+      res.json(await browserControl(context, id.parse(req.params.id), req.body))
+    })
+    app.get('/v1/browser/:id/frames', async (req, res) => {
+      const key = id.parse(req.params.id)
+      await browserMission(context, key)
+      res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }).flushHeaders()
+      const end = Date.now() + 20_000
+      let revision = 0, frameSequence = 0
+      while (!res.destroyed && Date.now() < end) {
+        try {
+          const frame = await browser.operation(key, 'status')
+          if (frame.frameSequence !== frameSequence && frame.reference &&
+              !emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
+          if (frame.revision !== revision || frame.frameSequence !== frameSequence) {
+            if (!emit(res, 'frame', frame)) break
+            revision = frame.revision
+            frameSequence = frame.frameSequence
+          }
+          if (frame.phase === 'finished') break
+        } catch (error) {
+          if (!(error instanceof Problem) || ![404, 409, 425].includes(error.status)) break
+        }
+        await delay(500)
+      }
+      res.end()
+    })
+    return
+  }
 
   app.get('/v1/browser/:id/frames', async (req, res) => {
     await requireOwner(req, res)
