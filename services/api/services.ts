@@ -169,7 +169,7 @@ export function createServices(config: Config) {
   }
 
   const routineStore = memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project)
-  const accounts = new Accounts(config, settings, usage, storageQuota, store instanceof MemoryStore && routineStore instanceof MemoryAutomations &&
+  const accounts = new Accounts(config, settings, usage, storageQuota, audit, store instanceof MemoryStore && routineStore instanceof MemoryAutomations &&
     outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined)
   const automations = new Automations(routineStore, { async create(key, input) {
     const publicRoutine = currentUser()?.uid.startsWith(identityUidPrefix)

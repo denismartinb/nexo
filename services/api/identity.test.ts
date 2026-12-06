@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
 import { Problem } from './mission.ts'
+import { createServices } from './services.ts'
 
 test('la web pública verifica sesión, admite al titular y canjea cada invitación una sola vez', async () => {
   const config = loadConfig({
@@ -13,13 +14,14 @@ test('la web pública verifica sesión, admite al titular y canjea cada invitaci
     NEXO_PUBLIC_ORIGIN: 'https://nexo.example.org', NEXO_ALLOWED_EMAILS: 'owner@example.org',
     NEXO_INVITE_HASHES: createHash('sha256').update('invitación-piloto').digest('hex'),
   })
+  const context = createServices(config)
   const server = createApp(config, {
     async exchange(credential) { return credential },
     async verify(token) {
       if (!['owner', 'ana', 'luis'].includes(token)) throw new Problem(401, 'Identidad no válida.')
       return { uid: 'identity:' + token, email: token + '@example.org', name: token }
     },
-  }).listen(0, '127.0.0.1')
+  }, context).listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
   const headers = { 'Content-Type': 'application/json', Origin: config.env.NEXO_PUBLIC_ORIGIN! }
@@ -55,6 +57,9 @@ test('la web pública verifica sesión, admite al titular y canjea cada invitaci
     const mission = await api('ana', 'missions', { goal: 'Mi primer encargo' })
     assert.equal(mission.status, 202)
     const { id } = await mission.json()
+    await context.audit.write('mission.decision', id, 'approve', 'identity:ana')
+    await context.audit.write('mission.decision', 'otro', 'reject', 'identity:owner')
+    assert.equal((await (await api('ana', 'audit')).json()).entries[0].resource, id)
     assert.equal((await api('owner', 'missions/' + id)).status, 404)
     assert.deepEqual(await (await api('ana', 'me')).json(), { name: 'ana', onboarded: false })
     assert.equal((await api('ana', 'me/onboarding', { name: 'Ana', timezone: 'Europe/Madrid' })).status, 200)
@@ -80,13 +85,18 @@ test('la web pública verifica sesión, admite al titular y canjea cada invitaci
       assert.equal((await api('owner', 'automations/' + routineId + '/' + action, body)).status, 404)
     const exported = await api('ana', 'me/export')
     assert.equal(exported.headers.get('content-disposition'), 'attachment; filename=nexo-datos.json')
-    assert.equal((await exported.json()).missions[0].id, id)
+    const data = await exported.json()
+    assert.equal(data.missions[0].id, id)
+    assert.deepEqual(data.audit.map((entry: { resource: string }) => entry.resource), [id])
     assert.deepEqual((await (await api('owner', 'me/export')).json()).missions, [])
     assert.equal((await api('ana', 'me/delete', { confirm: 'no' })).status, 400)
     const removed = await api('ana', 'me/delete', { confirm: 'BORRAR' })
     assert.equal(removed.status, 200)
     assert.match(removed.headers.get('set-cookie')!, /__Host-nexo-session=;/)
     assert.equal((await api('ana', 'me/export')).status, 403)
+    await context.audit.write('mission.decision', id, 'approve', 'identity:ana')
+    assert.deepEqual(await context.audit.exportUser('identity:ana'), [])
+    assert.equal((await context.audit.exportUser('identity:owner')).length, 1)
     assert.equal((await api('owner', 'health')).status, 200)
   } finally {
     server.closeAllConnections()

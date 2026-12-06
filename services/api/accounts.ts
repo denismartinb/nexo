@@ -1,4 +1,5 @@
 import { Firestore } from '@google-cloud/firestore'
+import type { Audit } from './audit.ts'
 import type { Config } from './config.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
@@ -26,8 +27,10 @@ export class Accounts {
   private settings: SettingsStore
   private usage: UsageStore
   private storage: StorageQuota
-  constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, memory?: Memory) {
+  private audit: Audit
+  constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, audit: Audit, memory?: Memory) {
     this.config = config; this.settings = settings; this.usage = usage; this.storage = storage; this.memory = memory
+    this.audit = audit
     if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
   }
   private collection(name: Collection) { return this.db!.collection(firestoreCollectionName(name, this.config.env)) }
@@ -48,10 +51,11 @@ export class Accounts {
     const profile = await this.settings.profile()
     const preferences = await this.settings.read()
     const usage = await this.usage.month(uid)
+    const audit = await this.audit.exportUser(uid)
     if (!this.db && this.memory) {
       const missions = await this.memory.missions.list()
       const { routines, occurrences } = this.memory.routines.exportUser(uid)
-      return { profile, preferences, usage, missions, routines: routines.map(exposedRule), occurrences,
+      return { profile, preferences, usage, audit, missions, routines: routines.map(exposedRule), occurrences,
         files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
     }
     const [missions, routines, occurrences] = await Promise.all([
@@ -63,7 +67,7 @@ export class Accounts {
       for (const { name, generation } of await objects.listVersions(prefix))
         files.push({ key: name, generation, text: await objects.read(name, generation) })
     }
-    return { profile, preferences, usage, files, missions: missions.map(doc => doc.data()), routines: routines.map(doc => exposedRule(doc.data() as Rule)),
+    return { profile, preferences, usage, audit, files, missions: missions.map(doc => doc.data()), routines: routines.map(doc => exposedRule(doc.data() as Rule)),
       occurrences: occurrences.map(doc => doc.data()) }
   }
   async erase(uid: string) {
@@ -77,6 +81,7 @@ export class Accounts {
         return !terminal(mission) && mission.lease && mission.lease.until > Date.now()
       })) throw new Problem(409, 'Hay un encargo terminando. Vuelve a intentar borrar la cuenta cuando se detenga.')
       for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
+      await this.audit.eraseUser(uid)
       for (const name of collections) {
         const docs = name === 'missions' ? missions : await this.docs(name, uid)
         if (name === 'threads') {
@@ -90,6 +95,7 @@ export class Accounts {
       return
     }
     this.deleted.add(uid)
+    await this.audit.eraseUser(uid)
     if (this.memory) {
       for (const mission of await this.memory.missions.list()) this.memory.outputs.eraseMission(mission.id)
       this.memory.missions.eraseUser(uid)

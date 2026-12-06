@@ -3,6 +3,8 @@ import { FieldPath, Firestore } from '@google-cloud/firestore'
 import { z } from 'zod'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
+import { metered, quotaKey } from './plans.ts'
 import { requireUserId } from './user-context.ts'
 
 export type AuditAction = 'mission.decision' | 'canvas.decision' | 'project.release' | 'project.rollback' |
@@ -19,6 +21,7 @@ export function auditCollection(userId: string) {
 export class Audit {
   private db?: Firestore
   private memory = new Map<string, Entry[]>()
+  private erased = new Set<string>()
 
   constructor(config: Pick<Config, 'memoryMode' | 'project'>) {
     if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId() })
@@ -27,8 +30,24 @@ export class Audit {
   async write(action: AuditAction, resource: string, result: string,
     userId = requireUserId(), actor = userId, approvedBy?: string) {
     const entry = { id: randomUUID(), at: Date.now(), actor, action, resource, result, ...(approvedBy ? { approvedBy } : {}) }
-    if (this.db) await this.db.collection(auditCollection(userId)).doc(entry.id).create(entry)
-    else this.memory.set(userId, [...(this.memory.get(userId) ?? []), entry])
+    if (this.db) {
+      const ref = this.db.collection(auditCollection(userId)).doc(entry.id)
+      if (metered(userId)) await this.db.runTransaction(async tx => {
+        const marker = this.db!.collection(firestoreCollectionName('accountQuotas')).doc('deleted-' + quotaKey(userId))
+        if (!(await tx.get(marker)).exists) tx.create(ref, entry)
+      })
+      else await ref.create(entry)
+    } else if (!this.erased.has(userId)) this.memory.set(userId, [...(this.memory.get(userId) ?? []), entry])
+  }
+
+  async exportUser(uid: string) {
+    return this.db ? (await this.db.collection(auditCollection(uid)).get()).docs.map(doc => doc.data() as Entry)
+      : [...(this.memory.get(uid) ?? [])]
+  }
+
+  async eraseUser(uid: string) {
+    if (this.db) await this.db.recursiveDelete(this.db.collection(auditCollection(uid)))
+    else { this.erased.add(uid); this.memory.delete(uid) }
   }
 
   async read(limit: number, before?: Cursor) {
