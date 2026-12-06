@@ -14,6 +14,7 @@ import { CanvasPanel } from '../ui/CanvasPanel'
 import type { ResultKind } from '../ui/MissionBlock'
 import { useBrisaData } from './use-brisa-data'
 import { useBrisaActions } from './use-brisa-actions'
+import { useVisualViewport } from './use-visual-viewport'
 import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
 import s from './Brisa.module.css'
@@ -23,6 +24,7 @@ const Settings = lazy(() => import('./Settings').then(module => ({ default: modu
 const validId = (value?: string | null) => value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
 
 export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
+  useVisualViewport()
   const location = useLocation(), navigate = useNavigate()
   const [params] = useSearchParams()
   const chat = location.pathname === '/chat'
@@ -78,11 +80,8 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
     const timer = window.setInterval(() => setClock(new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })), 60_000)
-    const viewport = window.visualViewport
-    const resize = () => document.documentElement.style.setProperty('--br-viewport-height', (viewport && viewport.scale === 1 ? viewport.height : window.innerHeight) + 'px')
-    resize(); viewport?.addEventListener('resize', resize); window.addEventListener('resize', resize)
     window.addEventListener('online', update); window.addEventListener('offline', update)
-    return () => { clearInterval(timer); clearTimeout(listeningTimer.current); viewport?.removeEventListener('resize', resize); window.removeEventListener('resize', resize); window.removeEventListener('online', update); window.removeEventListener('offline', update) }
+    return () => { clearInterval(timer); clearTimeout(listeningTimer.current); window.removeEventListener('online', update); window.removeEventListener('offline', update) }
   }, [])
   function openChat(id?: string) {
     const next = new URLSearchParams()
@@ -105,7 +104,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
       <Hero loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
-      <div className={s.presets}>{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); typing(); focusComposer() }}>
+      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {!online && <p className={s.notice} role="status">{copy.offline}</p>}

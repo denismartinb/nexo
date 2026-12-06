@@ -13,12 +13,14 @@ export function useBrisaActions(options: Options) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const requestKey = useRef<{ payload: string; key: string } | null>(null)
+  const inFlight = useRef(false)
   async function perform(work: () => Promise<unknown>) {
-    if (busy) return
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true); setError('')
     try { await work(); await options.refresh() }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'No he podido completar la operación.') }
-    finally { setBusy(false) }
+    finally { inFlight.current = false; setBusy(false) }
   }
   function send() {
     const text = options.draft.trim()
