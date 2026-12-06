@@ -144,8 +144,9 @@ export class ProjectWorkspace {
   }
   get available() { return this.workspace.available && !!this.objects }
   private path(id: string, digest: string) { return 'workspaces/' + id + '/' + digest + '.json' }
-  private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal: string) {
-    const signal = AbortSignal.timeout(125_000)
+  private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal: string, cancellation?: AbortSignal) {
+    const timeout = AbortSignal.timeout(125_000)
+    const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout
     let previous: z.infer<typeof draft> | undefined
     if (mission.projectDraft) {
       const stored = await this.objects!.read(this.path(mission.id, mission.projectDraft))
@@ -237,11 +238,11 @@ export class ProjectWorkspace {
     mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files: validated })))
     return validated
   }
-  async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal = mission.goal) {
+  async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal = mission.goal, cancellation?: AbortSignal) {
     if (!this.available || !model.projectManifest || !model.projectFile || !model.projectRepair) {
       throw new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')
     }
-    const files = await this.prepare(mission, model, design, progress, goal)
+    const files = await this.prepare(mission, model, design, progress, goal, cancellation)
     const result = await this.workspace.run(files, progress).catch(error => {
       if (error instanceof Problem) throw new ProjectProblem(error.status, error.message)
       throw error

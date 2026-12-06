@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Canvas } from './canvas.ts'
+import type { OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
@@ -17,10 +18,10 @@ export const nodeSchema = z.object({
 export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
-export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; error?: string; retries?: number }
+export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; outputRef?: OutputReference; error?: string; retries?: number }
 export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string }
 export type Event = { id: number; type: string; at: number; detail?: string }
-export type Chat = { role: 'user' | 'assistant'; text: string }
+export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
 export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
 export type Activity = {
   phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;

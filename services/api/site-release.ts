@@ -21,7 +21,7 @@ export class GcsSiteObjects implements Objects {
   private auth: GoogleAuth
   private bucket: string
   constructor(bucket: string, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/devstorage.read_write' })) {
-    this.bucket = z.string().regex(/^nexo-(?:sites|artifacts)-[a-z0-9-]{1,48}$/).parse(bucket)
+    this.bucket = z.string().regex(/^nexo-(?:sites|artifacts|agente-artifacts)-[a-z0-9-]{1,48}$/).parse(bucket)
     this.auth = auth
   }
 

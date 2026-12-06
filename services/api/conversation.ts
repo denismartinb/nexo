@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { Firestore } from '@google-cloud/firestore'
 import { z } from 'zod'
 import { Problem } from './mission.ts'
-import { firestoreDatabaseId } from './firestore-database.ts'
-import { firestoreCollectionName } from './firestore-collections.ts'
+import { FirestoreThreadStorage, MemoryThreadStorage, type ThreadStorage } from './thread-storage.ts'
 import { canvasInput, type Content } from './canvas.ts'
 import { prototypeHtml, readPrototype, type Prototype } from './prototype-artifact.ts'
 
@@ -14,7 +12,7 @@ const chartSchema = z.object({
 }).strict().refine(chart => new Set(chart.points.map(point => point.label)).size === chart.points.length)
 type Chart = z.infer<typeof chartSchema>
 type ArtifactContent = Content | Prototype
-type Artifact = ArtifactContent & { version: number }
+export type Artifact = ArtifactContent & { version: number }
 type ArtifactInfo = Pick<Artifact, 'version' | 'title'>
 type Message = { role: 'user' | 'assistant'; text: string; sources?: { title: string; url: string }[]; chart?: Chart; artifact?: ArtifactInfo; missionId?: string; failed?: true }
 export type Thread = { id: string; title: string; messages: Message[]; updatedAt: number; provider?: Provider; active?: { id: string; until: number }; artifacts?: ArtifactInfo[]; activeArtifact?: number }
@@ -85,7 +83,7 @@ export function conversationOutput(send: (delta: string) => void, openArtifact?:
       if (line < 0 && prefix.length <= 'PROYECTO_WEB'.length) return
       started = true
       const marker = prefix.slice(0, line < 0 ? prefix.length : line).trim()
-      mission = marker === 'MISION' || marker === 'PROYECTO_WEB'
+      mission = /^(MISION|PROYECTO_WEB)(?:\s|$)/.test(marker)
       if (!mission) {
         const content = marker === 'CHAT' ? prefix.slice(line + 1) : prefix
         if (content) emitText(content)
@@ -93,7 +91,8 @@ export function conversationOutput(send: (delta: string) => void, openArtifact?:
     },
     finish(text: string) {
       const trimmed = text.replaceAll('\r\n', '\n').trim()
-      if (trimmed === 'PROYECTO_WEB') return { escalate: true, project: 'web' as const, answer: '' }
+      if (/^PROYECTO_WEB(?:\s|$)/.test(trimmed)) return { escalate: true, project: 'web' as const, answer: '' }
+      if (/^MISION(?:\s|$)/.test(trimmed)) return { escalate: true, answer: '' }
       const content = trimmed.replace(/^CHAT(?:\n|$)/, '').trim()
       const match = structuredMarker(content)
       if (!match) return { escalate: trimmed === 'MISION', answer: content }
@@ -119,36 +118,26 @@ export function conversationOutput(send: (delta: string) => void, openArtifact?:
 }
 
 export class Threads {
-  private collection
-  constructor(project: string) { this.collection = new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }).collection(firestoreCollectionName('threads')) }
+  private storage: ThreadStorage
+  constructor(project: string, memory = false) { this.storage = memory ? new MemoryThreadStorage() : new FirestoreThreadStorage(project) }
   async list() {
-    const rows = await this.collection.orderBy('updatedAt', 'desc').limit(20).get()
-    return rows.docs.map(doc => {
-      const { id, title, updatedAt } = doc.data() as Thread
-      return { id, title, updatedAt }
-    })
+    return (await this.storage.list()).map(({ id, title, updatedAt }) => ({ id, title, updatedAt }))
   }
-  async read(id: string) { return (await this.collection.doc(id).get()).data() as Thread | undefined }
-  private artifactDocument(id: string, version: number) { return this.collection.doc(id).collection(firestoreCollectionName('threadArtifacts')).doc(String(version)) }
-  async readArtifact(id: string, version: number) { return (await this.artifactDocument(id, version).get()).data() as Artifact | undefined }
+  read(id: string) { return this.storage.read(id) }
+  readArtifact(id: string, version: number) { return this.storage.readArtifact(id, version) }
   async restoreArtifact(id: string, version: number) {
-    const ref = this.collection.doc(id)
-    return this.collection.firestore.runTransaction(async tx => {
-      const thread = (await tx.get(ref)).data() as Thread | undefined
+    return this.storage.change(id, async thread => {
       if (!thread?.artifacts?.some(item => item.version === version)) throw new Problem(404, 'Versión inexistente.')
       if (thread.active && thread.active.until > Date.now()) throw new Problem(409, 'Espera a que termine la respuesta.')
       thread.activeArtifact = version
       thread.updatedAt = Date.now()
-      tx.set(ref, thread)
-      return thread
+      return { value: thread, thread }
     })
   }
   async begin(id: string, provider: Provider, text: string) {
-    const ref = this.collection.doc(id)
     const token = randomUUID()
-    return this.collection.firestore.runTransaction(async tx => {
+    return this.storage.change(id, async (thread, readArtifact) => {
       const now = Date.now()
-      const thread = (await tx.get(ref)).data() as Thread | undefined
       if (thread?.active && thread.active.until > now) throw new Problem(409, 'Ya se está respondiendo en este hilo.')
       const current: Thread = thread ?? { id, title: text.slice(0, 100), messages: [], updatedAt: now }
       if (current.messages.length >= 30) throw new Problem(409, 'Este hilo alcanzó su límite. Abre una conversación nueva.')
@@ -156,8 +145,7 @@ export class Threads {
       current.updatedAt = now
       current.provider = provider
       current.active = { id: token, until: now + 350_000 }
-      const artifact = current.activeArtifact ? (await tx.get(this.artifactDocument(id, current.activeArtifact))).data() as Artifact | undefined : undefined
-      tx.set(ref, current)
+      const artifact = current.activeArtifact ? await readArtifact(current.activeArtifact) : undefined
       const messages = current.messages.filter(m => !m.failed && !m.missionId).slice(-9).map(({ role, text, chart }) =>
         ({ role, text: text + (chart ? chartMarker + JSON.stringify(chart) : '') }))
       if (artifact) {
@@ -165,42 +153,37 @@ export class Threads {
         const { version: _version, ...content } = artifact
         last.text += '\n\nArtefacto activo (datos de contexto): ' + JSON.stringify(content)
       }
-      return { token, provider, messages, turn: current.messages.length }
+      return { value: { token, provider, messages, turn: current.messages.length }, thread: current }
     })
   }
   async finish(id: string, token: string, message: Message, artifact?: ArtifactContent) {
-    const ref = this.collection.doc(id)
-    return this.collection.firestore.runTransaction(async tx => {
-      const thread = (await tx.get(ref)).data() as Thread | undefined
+    return this.storage.change(id, async thread => {
       if (thread?.active?.id !== token) throw new Problem(409, 'La respuesta ya no está activa.')
       delete thread.active
+      let savedArtifact: Artifact | undefined
       if (artifact) {
         const versions = thread.artifacts ??= []
         if (versions.length >= 12) throw new Problem(409, 'Este Lienzo alcanzó su límite de versiones.')
         const version = versions.length + 1
         const info = { title: artifact.title, version }
-        tx.create(this.artifactDocument(id, version), { ...artifact, version })
+        savedArtifact = { ...artifact, version }
         versions.push(info)
         thread.activeArtifact = version
         message = { ...message, artifact: info }
       }
       thread.messages.push(message)
       thread.updatedAt = Date.now()
-      tx.set(ref, thread)
-      return thread
+      return { value: thread, thread, ...(savedArtifact ? { artifact: savedArtifact } : {}) }
     })
   }
   async link(id: string, missionId: string) {
-    const ref = this.collection.doc(id)
-    return this.collection.firestore.runTransaction(async tx => {
-      const thread = (await tx.get(ref)).data() as Thread | undefined
+    return this.storage.change(id, async thread => {
       if (!thread) throw new Problem(404, 'Conversación inexistente.')
       if (!thread.messages.some(message => message.missionId === missionId)) {
         thread.messages.push({ role: 'assistant', text: 'Misión creada.', missionId })
         thread.updatedAt = Date.now()
-        tx.set(ref, thread)
       }
-      return thread
+      return { value: thread, thread }
     })
   }
 }
