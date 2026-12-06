@@ -10,6 +10,16 @@
 .modal .closeLabel { display:inline; font-size:var(--br-13); }.modal>header>button { padding:0 var(--br-14); }
 .modal>header { position:relative; padding-top:var(--br-24); }
 .handle { position:absolute; top:var(--br-10); left:50%; transform:translateX(-50%); width:var(--br-40); height:var(--br-5); border-radius:var(--nx-radius-pill); background:var(--nx-grid-dot); }
+@media (max-width:767px) {
+  .designBackdrop { background:transparent; }
+  .modal.design { border:0; }
+  .design>header { border:0; min-height:0; padding:var(--br-25) var(--br-14) var(--br-10); gap:var(--br-8); }
+  .design>header>button { order:-1; min-height:var(--br-40); background:var(--nx-sheet-btn); }
+  .design>header>button>span:first-child { display:none; }
+  .design h2 { flex:1; margin:0; text-align:center; font:600 var(--br-14) var(--nx-font-ui); }
+  .design>header::after { content:''; width:var(--br-64); }
+  .design .body { padding:0; }
+}
 .closing { animation:br-panel-close var(--nx-dur-fade) var(--nx-ease-out) forwards; }.modal.closing { animation-name:br-sheet-close; }
 .body :global(.nx-web-frame) { width:100%; min-height:var(--br-350); border:var(--br-line); border-radius:var(--nx-radius-14); background:var(--nx-surface); }
 .body :global(.nx-project-frame) { width:100%; height:auto; display:block; border-radius:var(--nx-radius-14); }

@@ -18,7 +18,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
     enabled: !!mission.design && mission.state === 'completed' })
   const [selected, select] = useState<Layer>('title')
   const [older, setOlder] = useState<number>()
-  const [zoom, setZoom] = useState(100)
+  const [zoom, setZoom] = useState(62)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [draft, setDraft] = useState<DesignRevision>()
@@ -44,17 +44,6 @@ export function DesignEditor({ mission }: { mission: Mission }) {
 
   if (!mission.design || mission.state !== 'completed') return <p>El diseño todavía no está disponible.</p>
   return <section className={s.editor} aria-label="Editor de diseño">
-    <div className={s.toolbar}>
-      <button type="button" aria-label="Alejar" onClick={() => setZoom(zoom - 10)} disabled={zoom <= 50}>−</button>
-      <output aria-label="Zoom">{zoom}%</output>
-      <button type="button" aria-label="Acercar" onClick={() => setZoom(zoom + 10)} disabled={zoom >= 140}>+</button>
-      {latest && <label>Versión <select value={older ?? latest.version} disabled={busy} onChange={event => {
-        const version = Number(event.target.value)
-        setOlder(version === latest.version ? undefined : version)
-      }}>
-        {(versions.data?.revisions ?? [latest]).map(item => <option key={item.version} value={item.version}>{item.version}</option>)}
-      </select></label>}
-    </div>
     {(error || versions.error) && <p role="alert">{error || versions.error?.message}</p>}
     {!shown ? <button className="button primary" onClick={() => void save({})} disabled={busy || versions.isPending}>
       {busy ? 'Preparando el cartel…' : 'Preparar el cartel'}
@@ -62,7 +51,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
       <nav className={s.layers} aria-label="Capas">{Object.entries(layers).map(([layer, title]) =>
         <button type="button" key={layer} aria-pressed={selected === layer} onClick={() => select(layer as Layer)}>{title}</button>)}</nav>
       <div className={s.stage}>
-        <div className={s.zoomed} style={{ '--poster-zoom': zoom / 100 } as CSSProperties}><Poster design={shown} selected={selected} choose={select} /></div>
+        <div className={s.zoomed} style={{ '--poster-zoom': zoom / 62 } as CSSProperties}><Poster design={shown} selected={selected} choose={select} /></div>
         <p>Nexo · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
       </div>
       <aside className={s.properties} aria-label="Propiedades">
@@ -74,11 +63,8 @@ export function DesignEditor({ mission }: { mission: Mission }) {
               disabled={busy || !!older} onClick={() => void save({ background })} />
           })}
         </div>
-        <fieldset disabled={busy || !!older}>
-          <legend>Propiedades</legend>
-          <label>Color de fondo <input type="color" value={shown.background} onChange={event => {
-            if (event.target.value.toLowerCase() !== latest?.background.toLowerCase()) void save({ background: event.target.value })
-          }} /></label>
+        <fieldset className={s.titleControls} disabled={busy || !!older}>
+          <legend>Tamaño del título</legend>
           <div className={s.toolbar}><span>Tamaño del título</span>
             <button type="button" aria-label="Reducir tamaño del título" disabled={shown.titleSize <= 18}
               onClick={() => void save({ titleSize: shown.titleSize - 1 })}>−</button>
@@ -87,8 +73,27 @@ export function DesignEditor({ mission }: { mission: Mission }) {
               onClick={() => void save({ titleSize: shown.titleSize + 1 })}>+</button>
           </div>
         </fieldset>
-        {(['png', 'pdf'] as const).map(format => <button className="button secondary" key={format} disabled={busy}
-          onClick={() => void exportPoster(shown, format).catch(() => setError('No se ha podido exportar el cartel.'))}>Exportar {format.toUpperCase()}</button>)}
+        <details className={s.more}>
+          <summary aria-label="Más opciones del cartel"><span>{zoom} %</span></summary>
+          <div className={s.options}>
+            <div className={s.toolbar}>
+              <button type="button" aria-label="Alejar" onClick={() => setZoom(Math.max(32, zoom - 10))} disabled={zoom <= 32}>−</button>
+              <output aria-label="Zoom">{zoom} %</output>
+              <button type="button" aria-label="Acercar" onClick={() => setZoom(Math.min(82, zoom + 10))} disabled={zoom >= 82}>+</button>
+              {latest && <label>Versión <select value={older ?? latest.version} disabled={busy} onChange={event => {
+                const version = Number(event.target.value)
+                setOlder(version === latest.version ? undefined : version)
+              }}>
+                {(versions.data?.revisions ?? [latest]).map(item => <option key={item.version} value={item.version}>{item.version}</option>)}
+              </select></label>}
+            </div>
+            <label>Color de fondo <input type="color" value={shown.background} disabled={busy || !!older} onChange={event => {
+              if (event.target.value.toLowerCase() !== latest?.background.toLowerCase()) void save({ background: event.target.value })
+            }} /></label>
+            {(['png', 'pdf'] as const).map(format => <button className="button secondary" key={format} disabled={busy}
+              onClick={() => void exportPoster(shown, format).catch(() => setError('No se ha podido exportar el cartel.'))}>Exportar {format.toUpperCase()}</button>)}
+          </div>
+        </details>
       </aside>
     </div>}
   </section>

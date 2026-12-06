@@ -13,6 +13,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   await article.getByRole('button', { name: 'Abrir diseño' }).click()
   const editor = page.getByRole('region', { name: 'Editor de diseño' })
   await editor.getByRole('button', { name: 'Preparar el cartel' }).click()
+  await editor.getByLabel('Más opciones del cartel').click()
   const versions = editor.getByLabel('Versión')
   await expect(versions).toHaveValue('1')
   const title = editor.getByRole('navigation', { name: 'Capas' }).getByRole('button', { name: 'Título', exact: true })
@@ -23,6 +24,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await expect(swatch).toBeVisible()
     const poster = editor.getByRole('img')
     await expect(poster).toHaveCSS('width', '230px')
+    await geometry(poster, [80, 257, 230, 312], '6px')
   }
   await editor.getByRole('button', { name: 'Aumentar tamaño del título' }).click()
   await expect(versions).toHaveValue('2')
@@ -34,6 +36,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   await composer.getByRole('button', { name: 'Pedir' }).click()
   await expect(article.getByText('He guardado la versión 4 del cartel.')).toBeVisible()
   await article.getByRole('button', { name: 'Abrir diseño' }).click()
+  await editor.getByLabel('Más opciones del cartel').click()
   await expect(versions).toHaveValue('4')
   await expect(editor.getByLabel('Color de fondo')).toHaveValue('#bb0000')
   await versions.selectOption('3')

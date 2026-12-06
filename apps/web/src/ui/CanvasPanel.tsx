@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import { copy } from '../copy/es'
 import s from './CanvasPanel.module.css'
 
-export function CanvasPanel({ title, anchor, close, children }: {
-  title: string; anchor: RefObject<HTMLDivElement | null>; close: () => void; children: ReactNode;
+export function CanvasPanel({ title, anchor, close, children, design }: {
+  title: string; anchor: RefObject<HTMLDivElement | null>; close: () => void; children: ReactNode; design?: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -41,7 +41,7 @@ export function CanvasPanel({ title, anchor, close, children }: {
       if (document.querySelector('dialog[open]')) return
       if (event.key === 'Escape') { event.preventDefault(); beginRef.current() }
       if (modal && event.key === 'Tab') {
-        const elements = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]') ?? [])
+        const elements = Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]),summary,a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex="0"]') ?? [])
           .filter(element => element.getClientRects().length && !element.closest('[hidden], [inert]'))
         const first = elements[0], last = elements.at(-1)
         if (event.shiftKey && (document.activeElement === first || document.activeElement === heading.current)) { event.preventDefault(); last?.focus() }
@@ -57,9 +57,9 @@ export function CanvasPanel({ title, anchor, close, children }: {
     if (target?.isConnected) target.focus({ preventScroll: true })
     else Array.from(document.querySelectorAll<HTMLElement>('[aria-label$="Cuenta y ajustes"],#chat-goal')).find(element => element.getClientRects().length)?.focus({ preventScroll: true })
   }, [])
-  return createPortal(<div className={s.layer}>{modal && <div className={s.backdrop} onClick={beginClose} aria-hidden="true" />}
+  return createPortal(<div className={s.layer}>{modal && <div className={`${s.backdrop} ${design ? s.designBackdrop : ''}`} onClick={beginClose} aria-hidden="true" />}
     <div ref={panel} role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined} aria-labelledby="canvas-title"
-      className={`${s.panel} ${modal ? s.modal : ''} ${closing ? s.closing : ''}`}
+      className={`${s.panel} ${modal ? s.modal : ''} ${design ? s.design : ''} ${closing ? s.closing : ''}`}
       style={modal || !rect ? undefined : { top: rect.top, left: rect.left, width: rect.width, height: rect.height }}>
       <header role="presentation">{modal && <span className={s.handle} aria-hidden="true" />}<h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2><button onClick={beginClose} aria-label="Cerrar lienzo"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
       <div className={s.body}>{children}</div>
