@@ -9,7 +9,8 @@ import { FirestoreProjects, Projects } from './projects.mjs'
 import { Publications, SiteForms, verifyCaptcha } from './publication.mjs'
 
 const env = process.env
-const db = new FirestoreProjects(new Firestore({ projectId: env.GOOGLE_CLOUD_PROJECT, databaseId: env.NEXO_FIRESTORE_DATABASE || 'nexo' }))
+const db = new FirestoreProjects(new Firestore({ projectId: env.GOOGLE_CLOUD_PROJECT, databaseId: env.NEXO_FIRESTORE_DATABASE || 'nexo' }),
+  (env.NEXO_COLLECTION_PREFIX || '') + 'users')
 const onError = () => console.error('Falló una operación de la pasarela de proyectos.')
 let handler
 if (env.NEXO_PROJECT_GATEWAY === 'preview') {

@@ -1,6 +1,8 @@
 # Proyectos web · F3-04 a F3-06
 
-La aplicación de Fable monta `projectApplication(...).handler` en las rutas de proyectos de su mismo origen, sin sustituir ni modificar `nexo-api`. El adaptador `authenticate(Request)` debe resolver la sesión verificada (y, solo para moderadores, `canModerate`). No se acepta un UID del cuerpo ni cabeceras aportadas por el cliente como identidad. Las mutaciones comprueban también el origen.
+El host web de nexo-agente monta `projectApplication(...).handler` con el motor runner al configurar el bucket privado de builds. El adaptador usa la identidad verificada por el middleware IAP; no confía en un UID del cuerpo ni en cabeceras sin verificar. Las mutaciones comprueban también el origen. La app no concede permisos de moderación a los titulares.
+
+La lectura compartida no usa la sesión de IAP en la aplicación. Para hacerla accesible desde fuera, el perímetro debe dejar pasar únicamente la página `/entregables/compartidos`, sus recursos públicos y la lectura `GET /v1/shared/artifacts` sin IAP, conservando el host de la app y la cabecera `Authorization` que lleva el token del enlace. No se debe desactivar IAP para la app completa.
 
 ## Runner y datos
 
@@ -21,8 +23,8 @@ La aplicación de Fable monta `projectApplication(...).handler` en las rutas de 
 
 | Componente | Configuración |
 |---|---|
-| Host F1 | `GOOGLE_CLOUD_PROJECT`, `NEXO_FIRESTORE_DATABASE` (por defecto `nexo`), `NEXO_APP_ORIGIN`, `NEXO_PREVIEW_ORIGIN`, `NEXO_PREVIEW_SIGNING_KEY` (32+ bytes, Secret Manager), `NEXO_PROJECT_BUILDS_BUCKET`, `NEXO_RUNNER_UPLOADS_BUCKET`. Para publicar: `NEXO_SITES_DOMAIN`, `NEXO_SITES_BUCKET`, `NEXO_SITES_URL_MAP` (por defecto `nexo-public-sites`). |
-| Pasarela de vista previa | `NEXO_PROJECT_GATEWAY=preview`, mismo proyecto/base de datos, origen de la app, bucket de builds y clave HMAC que el host. |
+| Host F1 | `GOOGLE_CLOUD_PROJECT`, `NEXO_FIRESTORE_DATABASE` (por defecto `nexo`), `NEXO_COLLECTION_PREFIX=agente_`, `NEXO_APP_ORIGIN`, `NEXO_PREVIEW_ORIGIN`, `NEXO_PREVIEW_SIGNING_KEY` (32+ bytes, Secret Manager), `NEXO_PROJECT_BUILDS_BUCKET`, `NEXO_RUNNER_ARTIFACT_BUCKET`. Para publicar: `NEXO_SITES_DOMAIN`, `NEXO_SITES_BUCKET`, `NEXO_SITES_URL_MAP` (por defecto `nexo-public-sites`). |
+| Pasarela de vista previa | `NEXO_PROJECT_GATEWAY=preview`, mismo proyecto/base de datos, prefijo de Firestore, origen de la app, bucket de builds y clave HMAC que el host. |
 | Pasarela pública | `NEXO_PROJECT_GATEWAY=public`, proyecto/base de datos, `NEXO_SITES_DOMAIN`, `NEXO_SITES_BUCKET`, `NEXO_SITES_CAPTCHA_SECRET`, `NEXO_PROJECT_NOTIFICATIONS_URL`; `NEXO_PROJECT_NOTIFICATIONS_AUDIENCE` opcional si la audiencia OIDC difiere de la URL. |
 
 Terraform define el bucket privado de builds y pasarelas Cloud Run independientes (imagen de este directorio por digest: `project_gateway_image`). Para preview, dar `project_app_origin` y el ID `project_preview_signing_secret`; usar la salida `project_preview_origin` en F1. **Dejar `sites_domain=null` en dev19**: no se crea CDN, certificado, balanceador ni pasarela pública, y el backend rechaza publicar. Con un dominio aprobado, configurar además `sites_captcha_secret` y `project_notifications_url`, aplicar los registros DNS emitidos (`sites_dns`: A comodín y autorización de certificado) y registrar el dominio en reCAPTCHA. El bucket de sitios sigue privado; Cloud CDN usa el gateway y un TTL máximo efectivo de 15 s, además de invalidar el host tras cambiarlo. El backend de F1 necesita permisos sobre su base Firestore, lectura del bucket de uploads, escritura en buckets de builds y sitios, e invalidación del mapa de URLs. Autorizar a la cuenta de la pasarela pública como invocador del notificador F2.

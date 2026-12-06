@@ -32,13 +32,16 @@ const objectPrefix = (key, version) => key + '/v' + version + '/'
 const artifactRef = (id, version) => `/v1/projects/${id}/versions/${version}`
 
 export class FirestoreProjects {
-  constructor(firestore) { this.firestore = firestore }
-  async get(key) { return (await this.firestore.doc(key).get()).data() }
-  async list(key) { return (await this.firestore.collection(key).get()).docs.map(doc => doc.data()) }
+  constructor(firestore, usersCollection = 'users') {
+    this.firestore = firestore
+    this.path = key => key.startsWith('users/') ? usersCollection + key.slice('users'.length) : key
+  }
+  async get(key) { return (await this.firestore.doc(this.path(key)).get()).data() }
+  async list(key) { return (await this.firestore.collection(this.path(key)).get()).docs.map(doc => doc.data()) }
   async transaction(work) {
     return this.firestore.runTransaction(tx => work({
-      get: async key => (await tx.get(this.firestore.doc(key))).data(),
-      set: (key, value) => { tx.set(this.firestore.doc(key), value) },
+      get: async key => (await tx.get(this.firestore.doc(this.path(key)))).data(),
+      set: (key, value) => { tx.set(this.firestore.doc(this.path(key)), value) },
     }))
   }
 }

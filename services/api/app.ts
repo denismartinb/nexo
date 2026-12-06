@@ -17,6 +17,7 @@ import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerRunner } from './routes/runner.ts'
+import { anonymousProjectRequest, projectsMiddleware } from './routes/projects.ts'
 import { registerModels } from './routes/models.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
@@ -24,7 +25,7 @@ import { createServices } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig()) {
+export function createApp(config: Config = loadConfig(), createProjects?: Parameters<typeof projectsMiddleware>[1]) {
   const context = createServices(config)
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
@@ -32,11 +33,14 @@ export function createApp(config: Config = loadConfig()) {
   app.disable('x-powered-by')
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
+  const projectHost = entrypoint === 'web' && config.engineMode === 'runner' && !!config.env.NEXO_PROJECT_BUILDS_BUCKET
 
-  app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
+  const verifyOwner = ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
     ...(!memoryMode && config.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
       new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), config.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
-  }))
+  })
+  app.use((req, res, next) => projectHost && anonymousProjectRequest(req.method, req.path)
+    ? next() : verifyOwner(req, res, next))
 
   app.use(async (req, res, next) => {
     if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
@@ -46,6 +50,8 @@ export function createApp(config: Config = loadConfig()) {
     if (res.locals.user) res.set('X-Nexo-User', res.locals.user.uid)
     next()
   })
+
+  if (projectHost) app.use(projectsMiddleware(config.env, createProjects))
 
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -69,7 +75,8 @@ export function createApp(config: Config = loadConfig()) {
   let policy: string | undefined
   app.use((_req, res, next) => {
     if (!policy) { try { policy = webDocumentPolicy(readFileSync(resolve(config.env.NEXO_WEB_DIR, 'index.html'), 'utf8')) } catch {} }
-    if (policy) res.set('Content-Security-Policy', policy)
+    if (policy) res.set('Content-Security-Policy', projectHost
+      ? policy.replace("frame-src 'self'", "frame-src 'self' " + new URL(config.env.NEXO_PREVIEW_ORIGIN!).origin) : policy)
     next()
   })
   app.use(express.static(resolve(config.env.NEXO_WEB_DIR), { index: 'index.html' }))

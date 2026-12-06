@@ -11,9 +11,9 @@ import { publicationAsk } from './runner.ts'
 export function projectApplication({ authenticate, allowedUploadPrefix, verifiedBuild, env = process.env }) {
   const auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
   const firestore = new Firestore({ projectId: env.GOOGLE_CLOUD_PROJECT, databaseId: env.NEXO_FIRESTORE_DATABASE || 'nexo' })
-  const db = new FirestoreProjects(firestore)
   const prefix = env.NEXO_COLLECTION_PREFIX || ''
   const usersCollection = prefix + 'users'
+  const db = new FirestoreProjects(firestore, usersCollection)
   const events = firestoreProjectEvents(db, Date.now, usersCollection)
   const uploadsBucket = env.NEXO_RUNNER_UPLOADS_BUCKET || env.NEXO_RUNNER_ARTIFACT_BUCKET
   const deliverables = uploadsBucket ? deliverableService({ db: firestore, usersCollection,
