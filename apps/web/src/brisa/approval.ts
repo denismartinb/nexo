@@ -9,5 +9,6 @@ export function approvalDetails(mission: Mission, decision: Mission['decisions']
   const internal = described && preparation.has(node?.tool ?? '')
   const release = described && node?.tool === 'project-release' && !!decision.projectSha256 &&
     decision.projectSha256 === mission.projectPreview?.sha256 && !!mission.projectBuild?.digest && mission.projectBuild.digest === mission.projectPreview?.digest
-  return { node, internal, release, canApprove: !!(internal || release) }
+  const routine = described && node?.tool === 'routine.create'
+  return { node, internal, release, canApprove: !!(internal || release || routine) }
 }

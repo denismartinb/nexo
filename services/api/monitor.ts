@@ -19,7 +19,7 @@ export function monitorUrl(value: string) {
   return url
 }
 
-async function safeFetch(value: string) {
+export async function safeFetch(value: string) {
   const url = monitorUrl(value)
   const signal = AbortSignal.timeout(7000)
   const addresses = await Promise.race([

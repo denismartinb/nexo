@@ -38,6 +38,7 @@ const schema = z.object({
   NEXO_TASK_QUEUE: optional,
   NEXO_MISSION_QUEUE: optional,
   NEXO_WEBHOOK_TOPIC: optional,
+  NEXO_ROUTINE_WEBHOOK_SECRET: optional,
   NEXO_ENABLE_SITE_RELEASE: z.enum(['true', 'false']).default('false'),
   NEXO_WEB_DIR: z.string().default('web'),
   NEXO_MAX_OUTPUT_TOKENS: count('16000', 1),

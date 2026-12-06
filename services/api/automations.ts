@@ -1,30 +1,40 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
 import { GoogleAuth } from 'google-auth-library'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
-import { type Occurrence, type Rule, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
+import { type Occurrence, type Rule, asRoutine, eventId, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
 import { type EmailProvider } from './email.ts'
 import { type Engine } from './engine.ts'
-import { Problem } from './mission.ts'
-import { evaluate, monitorUrl } from './monitor.ts'
+import { Problem, terminal } from './mission.ts'
+import { evaluate, monitorUrl, safeFetch } from './monitor.ts'
+import { type RoutineInput } from './routine-schedule.ts'
 import type { z } from 'zod'
 import { asUser, assertVisible, currentUser, requireUserId, userQuery, visible } from './user-context.ts'
 
-export type TriggerJob = { ruleId: string; revision: number; key: number | string }
-type Change<T> = { value: T; rule?: Rule | null; run?: Occurrence }
+export type TriggerJob = { ruleId: string; revision: number; key: number | string; context?: string; manual?: true }
+type Change<T> = { value: T; rule?: Rule | null; run?: Occurrence; count?: boolean }
+type Limit = { uid: string; active?: true; day?: number }
+type ChangeRule<T> = (rule?: Rule, run?: Occurrence, limit?: number) => Change<T>
+type RoutineOptions = {
+  signingMaster?: string
+  watch: (rule: RoutineInput, previous: string, current: string) => Promise<string | undefined>
+  readMission: (id: string) => Promise<import('./mission.ts').Mission | undefined>
+  fetchWatch?: (url: string) => Promise<string>
+}
 export interface AutomationStore {
   list(): Promise<Rule[]>
   upcoming(at: number): Promise<Rule[]>
   history(): Promise<Occurrence[]>
   pendingEmail(): Promise<Occurrence[]>
   read(id: string): Promise<Rule | undefined>
-  change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>): Promise<T>
+  change<T>(id: string, key: string, update: ChangeRule<T>, limit?: Limit): Promise<T>
 }
 
 export class MemoryAutomations implements AutomationStore {
   private rules = new Map<string, Rule>()
   private runs = new Map<string, Occurrence>()
+  private counts = new Map<string, { day: number; runs: number }>()
   constructor(scripted = false) {
     if (!scripted) return
     const now = Date.now()
@@ -50,13 +60,18 @@ export class MemoryAutomations implements AutomationStore {
     return structuredClone([...this.runs.values()].filter(run => visible(run) && run.delivery?.state === 'pending').sort((a, b) => b.at - a.at).slice(0, 40))
   }
   async read(id: string) { return structuredClone(visible(this.rules.get(id))) }
-  async change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>) {
+  async change<T>(id: string, key: string, update: ChangeRule<T>, limit?: Limit) {
     assertVisible(this.rules.get(id)); assertVisible(this.runs.get(key))
-    const { value, rule, run } = update(structuredClone(this.rules.get(id)), structuredClone(this.runs.get(key)))
+    const previous = limit && this.counts.get(limit.uid)
+    const total = limit?.active
+      ? [...this.rules.values()].filter(rule => rule.userId === limit.uid && rule.active).length
+      : previous && previous.day === limit?.day ? previous.runs : 0
+    const { value, rule, run, count } = update(structuredClone(this.rules.get(id)), structuredClone(this.runs.get(key)), total)
     assertVisible(rule ?? undefined); assertVisible(run)
     if (rule === null) this.rules.delete(id)
     else if (rule) this.rules.set(id, structuredClone(rule))
     if (run) this.runs.set(key, structuredClone(run))
+    if (count && limit?.day !== undefined) this.counts.set(limit.uid, { day: limit.day, runs: total + 1 })
     return structuredClone(value)
   }
 }
@@ -72,7 +87,7 @@ export class FirestoreAutomations implements AutomationStore {
   }
   async list() { return (await userQuery(this.rules).orderBy('createdAt', 'desc').get()).docs.map(d => d.data() as Rule) }
   async upcoming(at: number) {
-    return (await this.rules.where('nextAt', '>=', 0).where('nextAt', '<=', at).limit(20).get()).docs.map(d => d.data() as Rule)
+    return (await this.rules.where('nextAt', '>=', 0).where('nextAt', '<=', at).get()).docs.map(d => d.data() as Rule)
   }
   async history() { return (await userQuery(this.runs).orderBy('at', 'desc').limit(40).get()).docs.map(d => d.data() as Occurrence) }
   async pendingEmail() {
@@ -80,17 +95,24 @@ export class FirestoreAutomations implements AutomationStore {
     return runs.sort((a, b) => b.at - a.at).slice(0, 40)
   }
   async read(id: string) { return visible((await this.rules.doc(id).get()).data() as Rule | undefined) }
-  change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>) {
+  change<T>(id: string, key: string, update: ChangeRule<T>, limit?: Limit) {
     return this.db.runTransaction(async tx => {
       const doc = this.rules.doc(id)
       const event = this.runs.doc(key)
       const [rule, run] = await tx.getAll(doc, event)
       assertVisible(rule.data() as Rule | undefined); assertVisible(run.data() as Occurrence | undefined)
-      const result = update(rule.data() as Rule | undefined, run.data() as Occurrence | undefined)
+      const counter = limit && this.rules.doc('_limits').collection('users').doc(occurrenceKey(limit.uid, 0, 'limits'))
+      const counts = counter ? (await tx.get(counter)).data() : undefined
+      const total = limit?.active
+        ? (await tx.get(this.rules.where('userId', '==', limit.uid))).docs.filter(doc => doc.data().active).length
+        : counts && counts.day === limit?.day ? Number(counts.runs) : 0
+      const result = update(rule.data() as Rule | undefined, run.data() as Occurrence | undefined, total)
       assertVisible(result.rule ?? undefined); assertVisible(result.run)
       if (result.rule === null) tx.delete(doc)
       else if (result.rule) tx.set(doc, result.rule)
       if (result.run) tx.set(event, result.run)
+      if (counter && result.rule && limit?.active) tx.set(counter, { activeChecked: true }, { merge: true })
+      if (counter && result.count && limit?.day !== undefined) tx.set(counter, { day: limit.day, runs: total + 1 }, { merge: true })
       return result.value
     })
   }
@@ -98,7 +120,7 @@ export class FirestoreAutomations implements AutomationStore {
 
 export class GoogleTriggers {
   private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
-  async enqueue(job: TriggerJob) {
+  async enqueue(job: TriggerJob, repair?: number) {
     const queue = process.env.NEXO_TASK_QUEUE
     const service = process.env.NEXO_SERVICE_URL
     const identity = process.env.NEXO_TASK_INVOKER
@@ -106,10 +128,11 @@ export class GoogleTriggers {
     const client = await this.auth.getClient()
     try {
       await client.request({ method: 'POST', url: 'https://cloudtasks.googleapis.com/v2/' + queue + '/tasks', data: { task: {
-        name: queue + '/tasks/' + occurrenceKey(job.ruleId, job.revision, job.key),
-        dispatchDeadline: '30s',
+        name: queue + '/tasks/' + occurrenceKey(job.ruleId, job.revision, job.key) + (repair === undefined ? '' : '-' + repair),
+        ...(typeof job.key === 'number' ? { scheduleTime: new Date(Math.max(Date.now(), job.key)).toISOString() } : {}),
+        dispatchDeadline: '120s',
         httpRequest: {
-          url: service + '/internal/automation/task', httpMethod: 'POST',
+          url: service + '/internal/routines/fire', httpMethod: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: Buffer.from(JSON.stringify(job)).toString('base64'),
           oidcToken: { serviceAccountEmail: identity, audience: service },
@@ -135,9 +158,11 @@ export class Automations {
   private email: EmailProvider
   private monitor: typeof evaluate
   private now: typeof Date.now
+  private routines?: RoutineOptions
   constructor(
     store: AutomationStore, engine: Pick<Engine, 'create'>, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
     email: EmailProvider, monitor = evaluate, now = Date.now,
+    routines?: RoutineOptions,
   ) {
     this.store = store
     this.engine = engine
@@ -145,33 +170,77 @@ export class Automations {
     this.email = email
     this.monitor = monitor
     this.now = now
+    this.routines = routines
   }
   list() { return this.store.list() }
   history() { return this.store.history() }
   pendingEmail() { return this.store.pendingEmail() }
+  read(id: string) { return this.store.read(id) }
+  private signingKey(rule: Rule) {
+    return rule.signingKey ?? (this.routines?.signingMaster
+      ? createHmac('sha256', this.routines.signingMaster).update(JSON.stringify([rule.id, rule.userId])).digest('hex')
+      : undefined)
+  }
+  webhookKey(rule: Rule) { return rule.trigger.kind === 'webhook' ? this.signingKey(rule) : undefined }
+
+  private async schedule(rule: Rule) {
+    if (!this.routines || rule.nextAt === null || rule.nextAt - this.now() > 24 * 86_400_000) return
+    try { await this.triggers.enqueue({ ruleId: rule.id, revision: rule.revision, key: rule.nextAt }) }
+    catch { console.warn(JSON.stringify({ event: 'routine.enqueue_failed' })) }
+  }
+
+  async saveRoutine(input: RoutineInput, id: string = randomUUID(), mode: 'create' | 'replace' | 'idempotent' = 'create') {
+    if (input.trigger.kind === 'watch') {
+      try { monitorUrl(input.trigger.url) } catch { throw new Problem(400, 'Usa una URL HTTPS pública sin credenciales ni puerto.') }
+    }
+    if (input.trigger.kind === 'webhook' && !this.routines?.signingMaster) throw new Problem(503, 'Webhooks no configurados.')
+    const uid = requireUserId()
+    const rule = await this.store.change<Rule>(id, id, (current, _run, active = 0) => {
+      if (current && mode === 'idempotent') return { value: current }
+      if (!current && mode === 'replace') throw new Problem(404, 'Rutina inexistente.')
+      if (!current && active >= 20) throw new Problem(409, 'Se permiten hasta 20 rutinas activas.')
+      const now = this.now()
+      const rule: Rule = { ...input, id, userId: uid, revision: (current?.revision ?? 0) + 1, createdAt: current?.createdAt ?? now,
+        active: current?.active ?? true, nextAt: null, action: { kind: 'mission', goal: input.instruction },
+        ...(current?.running ? { running: current.running } : {}),
+        ...(current?.lastRunAt !== undefined ? { lastRunAt: current.lastRunAt } : {}),
+        ...(input.trigger.kind === 'webhook' && current?.signingKey ? { signingKey: current.signingKey } : {}) }
+      rule.nextAt = scheduledAt(rule, now)
+      return { value: rule, rule }
+    }, { uid, active: true })
+    await this.schedule(rule)
+    return rule
+  }
   async save(input: z.infer<typeof ruleInput>, id: string = randomUUID(), replace = false) {
     if (input.trigger.kind === 'monitor') {
       try { monitorUrl(input.trigger.url) } catch { throw new Problem(400, 'Usa una URL HTTPS pública sin credenciales ni puerto.') }
     }
-    const result = await this.store.change(id, id, current => {
+    const result = await this.store.change(id, id, (current, _run, total = 0) => {
       if (replace && !current) throw new Problem(404, 'Automatización inexistente.')
+      if (!current && total >= 20) throw new Problem(409, 'Se permiten hasta 20 rutinas activas.')
       const now = this.now()
       const rule: Rule = { ...input, id, userId: current?.userId ?? requireUserId(), revision: (current?.revision ?? 0) + 1, createdAt: current?.createdAt ?? now,
-        active: current?.active ?? true, nextAt: null }
-      if (input.trigger.kind === 'webhook') rule.signingKey = current?.signingKey ?? randomBytes(32).toString('hex')
+        active: current?.active ?? true, nextAt: null, ...(current?.running ? { running: current.running } : {}) }
+      if (input.trigger.kind === 'webhook' && !this.routines) rule.signingKey = current?.signingKey ?? randomBytes(32).toString('hex')
+      if (input.trigger.kind === 'webhook' && !this.signingKey(rule) && !current?.signingKey) throw new Problem(503, 'Webhooks no configurados.')
+      if (input.trigger.kind === 'webhook' && current?.signingKey) rule.signingKey = current.signingKey
       rule.nextAt = scheduledAt(rule, now)
-      return { value: { rule, newKey: current?.signingKey ? undefined : rule.signingKey }, rule }
-    })
+      return { value: { rule, newKey: input.trigger.kind === 'webhook' && current?.trigger.kind !== 'webhook' ? this.signingKey(rule) : undefined }, rule }
+    }, { uid: requireUserId(), active: true })
+    await this.schedule(result.rule)
     return result
   }
   async enable(id: string, active: boolean) {
-    return this.store.change(id, id, current => {
+    const rule = await this.store.change<Rule>(id, id, (current, _run, total = 0) => {
       if (!current) throw new Problem(404, 'Automatización inexistente.')
       if (current.active === active) return { value: current }
+      if (active && total >= 20) throw new Problem(409, 'Se permiten hasta 20 rutinas activas.')
       const rule: Rule = { ...current, active, revision: current.revision + 1, nextAt: null, matched: false }
       rule.nextAt = scheduledAt(rule, this.now())
       return { value: rule, rule }
-    })
+    }, active ? { uid: requireUserId(), active: true } : undefined)
+    await this.schedule(rule)
+    return rule
   }
   async remove(id: string) {
     return this.store.change(id, id, current => {
@@ -180,24 +249,113 @@ export class Automations {
     })
   }
   async sweep() {
-    const due = await this.store.upcoming(this.now())
+    const now = this.now()
+    const due = await this.store.upcoming(now + (this.routines ? 900_000 : 0))
     const results = await Promise.allSettled(due.filter(rule => rule.userId && rule.nextAt !== null)
-      .map(rule => this.triggers.enqueue({ ruleId: rule.id, revision: rule.revision, key: rule.nextAt! })))
+      .map(rule => this.triggers.enqueue({ ruleId: rule.id, revision: rule.revision, key: rule.nextAt! },
+        this.routines && rule.nextAt! <= now ? Math.floor(now / 900_000) : undefined)))
     const errors = results.filter(result => result.status === 'rejected')
     if (errors.length) throw errors[0].reason
   }
   async webhook(id: string, timestamp: string, event: string, body: Buffer, signature: string) {
     const rule = await this.store.read(id)
-    if (!rule?.active || rule.trigger.kind !== 'webhook' || !rule.signingKey ||
-        !verifySignature(rule.signingKey, timestamp, event, body, signature, this.now())) throw new Problem(401, 'Webhook no autorizado.')
-    await this.triggers.publish({ ruleId: id, revision: rule.revision, key: event })
+    const key = rule && this.signingKey(rule)
+    if (!rule?.active || rule.trigger.kind !== 'webhook' || !key ||
+        !verifySignature(key, timestamp, event, body, signature, this.now())) throw new Problem(401, 'Webhook no autorizado.')
+    const context = body.toString('utf8')
+    try { JSON.parse(context) } catch { throw new Problem(400, 'Cuerpo JSON no válido.') }
+    const job = { ruleId: id, revision: rule.revision, key: event, context }
+    if (this.routines) await this.triggers.enqueue(job)
+    else await this.triggers.publish(job)
   }
+  async runNow(id: string) {
+    const rule = await this.store.read(id)
+    if (!rule) throw new Problem(404, 'Rutina inexistente.')
+    if (!rule.active) throw new Problem(409, 'La rutina está en pausa.')
+    await this.triggers.enqueue({ ruleId: id, revision: rule.revision, key: randomUUID(), manual: true })
+  }
+
+  async connectorEvent(input: { userId: string; ruleId: string; source: 'gmail' | 'calendar'; eventId: string; data: unknown }) {
+    return asUser({ uid: input.userId, email: '' }, async () => {
+      const rule = await this.store.read(input.ruleId)
+      if (!rule?.active || rule.trigger.kind !== 'event' || rule.trigger.source !== input.source) return false
+      const key = eventId.parse(input.eventId)
+      const context = JSON.stringify(input.data)
+      if (!context || Buffer.byteLength(context) > 16_384) throw new Problem(413, 'Evento demasiado grande.')
+      await this.triggers.enqueue({ ruleId: rule.id, revision: rule.revision, key, context })
+      return true
+    })
+  }
+
+  private async processRoutine(rule: Rule & RoutineInput, job: TriggerJob, id: string) {
+    const now = this.now()
+    const prior = rule.running
+    const previousMission = prior?.missionId ? await this.routines?.readMission(prior.missionId) : undefined
+    const eligible = (current: Rule) => current.active && current.revision === job.revision && (job.manual ||
+      (typeof job.key === 'number' ? current.nextAt === job.key && job.key <= now :
+        (current.trigger.kind === 'webhook' || current.trigger.kind === 'event') && job.context !== undefined))
+    const claimed = await this.store.change<Rule | undefined>(rule.id, id, (current, run, runs = 0) => {
+      if (!current || !current.active || current.revision !== job.revision) return { value: undefined }
+      if (run && !(run.state === 'dispatching' && current.running?.id === id && current.running.until <= now)) return { value: undefined }
+      if (!run && !eligible(current)) return { value: undefined }
+      const lock = current.running
+      const overlap = lock && (!run || lock.id !== id) && (lock.missionId
+        ? prior?.missionId !== lock.missionId || (!!previousMission && !terminal(previousMission)) : lock.until > now)
+      const reason = overlap ? 'overlap' : !run && runs >= 200 ? 'daily-limit' : undefined
+      const next = { ...current, nextAt: !run && typeof job.key === 'number' ? scheduledAt(current, now) : current.nextAt }
+      if (!reason) {
+        next.running = { id, until: now + 120_000 }
+        next.lastRunAt = run?.at ?? now
+      }
+      return { value: next, rule: next, count: !run && !reason, run: {
+        id, userId: current.userId, ruleId: current.id, title: current.title, kind: rule.trigger.kind, at: run?.at ?? now,
+        state: reason ? 'ignored' : 'dispatching', ...(reason ? { reason } : {}),
+      } }
+    }, { uid: rule.userId, day: Math.floor(now / 86_400_000) })
+    if (!claimed) return
+    await this.schedule(claimed)
+    if (claimed.running?.id !== id || claimed.running.until !== now + 120_000) return
+    let missionId: string | undefined
+    let notice: string | undefined
+    let snapshot: string | undefined
+    let state: Occurrence['state'] = 'fired'
+    try {
+      if (rule.trigger.kind === 'watch' && this.routines) {
+        snapshot = (await (this.routines.fetchWatch ?? safeFetch)(rule.trigger.url)).slice(0, 24_000)
+        if (rule.snapshot !== undefined && snapshot !== rule.snapshot) notice = await this.routines.watch(rule, rule.snapshot, snapshot)
+        if (!notice) state = 'ignored'
+      } else if (rule.action.kind === 'notice') {
+        notice = rule.action.text
+      } else {
+        const mission = await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, {
+          goal: rule.instruction, routineRun: true, ...(job.context === undefined ? {} : { routineContext: job.context }),
+        }))
+        missionId = mission.id
+      }
+    } catch {
+      state = 'failed'
+      snapshot = undefined
+    }
+    await this.store.change(rule.id, id, (current, run) => {
+      if (run?.state !== 'dispatching' || current?.running?.id !== id || current.running.until !== claimed.running?.until) return { value: undefined }
+      const updated = { ...current }
+      if (missionId) updated.running = { ...current.running, missionId }
+      else delete updated.running
+      if (snapshot !== undefined && current.revision === rule.revision) updated.snapshot = snapshot
+      if (notice && rule.trigger.kind === 'watch' && current.revision === rule.revision) updated.lastNotice = notice
+      const email = notice && rule.action.kind === 'notice' ? rule.action.email : undefined
+      return { value: undefined, rule: updated, run: { ...run, state, ...(missionId ? { missionId } : {}), ...(notice ? { notice } : {}),
+        ...(email ? { delivery: { to: email, state: 'pending' } } : {}) } }
+    })
+  }
+
   async process(job: TriggerJob) {
-    const id = occurrenceKey(job.ruleId, job.revision, job.key)
+    const id = occurrenceKey(job.ruleId, job.revision, job.manual ? 'manual:' + job.key : job.key)
     const eligible = (rule?: Rule) => rule?.active && rule.revision === job.revision &&
       (typeof job.key === 'string' ? rule.trigger.kind === 'webhook' : rule.nextAt === job.key && job.key <= this.now())
     const rule = await this.store.read(job.ruleId)
     if (!rule?.active || !rule.userId || rule.revision !== job.revision) return
+    if (this.routines || 'instruction' in rule) return this.processRoutine(asRoutine(rule), job, id)
     let matched = false
     let failed = false
     if (rule.trigger.kind === 'monitor' && eligible(rule)) {
@@ -217,7 +375,10 @@ export class Automations {
     })
     if (!pending) return
     const goal = rule.action.kind === 'mission' ? rule.action.goal : undefined
-    const mission = goal ? await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, { goal })) : undefined
+    const latestRule = await this.store.read(rule.id)
+    if (latestRule?.revision === rule.revision) await this.schedule(latestRule)
+    const mission = goal ? await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, { goal, routineRun: true,
+      ...(job.context === undefined ? {} : { routineContext: job.context }) })) : undefined
     await this.store.change(rule.id, id, (_current, run) => {
       if (run?.state !== 'dispatching') return { value: undefined }
       return { value: undefined, run: { ...run, state: 'fired',
