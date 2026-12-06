@@ -162,8 +162,8 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
       <header className={s.chatHeader}>{!selected && !routine && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
         {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}><span aria-hidden="true">‹</span> Chats</button>}
         <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
-        <button className={`${s.accountButton} ${selected ? s.chatBrand : ''}`} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} aria-label="Cuenta y ajustes" title="Cuenta y ajustes"><ParticleOrb size={22} state={selected ? missionState : state} typingSignal={typingSignal} burstSignal={burstSignal} />
-          {selected && <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>}
+        <button className={`${s.accountButton} ${selected ? s.chatBrand : ''}`} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} aria-label={selected ? undefined : 'Cuenta y ajustes'} title="Cuenta y ajustes"><ParticleOrb size={22} state={selected ? missionState : state} typingSignal={typingSignal} burstSignal={burstSignal} />
+          {selected && <><span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span><span className={s.accountLabel}>Cuenta y ajustes</span></>}
         </button>
       </header>
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={`${s.chatColumn} ${!selected ? s.chatList : ''}`}>

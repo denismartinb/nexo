@@ -106,10 +106,19 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
   const mobile = info.project.name === 'mobile'
-  if (!mobile) await geometry(page.locator('header').filter({ has: page.getByRole('heading', { name: mission.goal, exact: true }) }), [12, 12, 1416, 64], '20px')
+  if (!mobile) {
+    const header = page.locator('header').filter({ has: page.getByRole('heading', { name: mission.goal, exact: true }) })
+    await geometry(header, [12, 12, 1416, 64], '20px')
+    await expect(header.getByRole('button', { name: /^Nexo .*Cuenta y ajustes$/ })).toBeVisible()
+    await expect(header.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+    const send = page.getByRole('button', { name: 'Pedir', exact: true })
+    await expect(send).toBeDisabled()
+    await expect(send).toHaveCSS('background-color', 'rgb(20, 20, 20)')
+    await expect(send).toHaveCSS('opacity', '1')
+  }
   else {
     await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
-    await expect(page.getByRole('button', { name: 'Cuenta y ajustes' })).toContainText('Nexo')
+    await expect(page.getByRole('button', { name: /^Nexo .*Cuenta y ajustes$/ })).toContainText('Nexo')
     await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
   }
   await article.getByRole('button', { name: 'Abrir documento' }).click()
