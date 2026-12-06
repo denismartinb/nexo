@@ -6,6 +6,7 @@ import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
+import { bindScriptedSend, matchesRunnerPolicy, type BoundPolicy } from './runner-action.ts'
 
 const day = 86_400_000
 const stale = 180_000
@@ -208,6 +209,31 @@ export class RunnerService {
     return items.flat().sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  async requestScriptedSend(launch: RunnerLaunch, token: string, id: string, body: string) {
+    if (!this.runLocally) throw new Problem(403, 'Acción guionizada no permitida.')
+    const { args, binding } = bindScriptedSend({ body })
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      this.authorize(m, launch.seq, token)
+      const location = path + '/attention/' + id
+      if (await tx.get(location)) throw new Problem(409, 'El elemento de atención ya existe.')
+      const policy = await tx.get<BoundPolicy>(this.store.user(m.userId) + '/policies/' + binding.policyId)
+      const item: StoredAttention = {
+        kind: 'approval', id, missionId: m.id, state: 'open', createdAt: at, title: '¿Envío este correo a Ana?',
+        action: binding.action, canRemember: true,
+        preview: { type: 'text', content: args.body, editable: true },
+        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }],
+      }
+      if (matchesRunnerPolicy(binding, policy)) {
+        const resolution = { choice: 'approve', by: 'policy' as const }
+        tx.set(location, { ...item, state: 'resolved', resolvedAt: at, resolution })
+        this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
+        return { ...item, resolution, state: 'resolved' as const }
+      }
+      this.openAttention(tx, path, m, at, item)
+      return item
+    })
+  }
+
   async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }) {
     const link = await this.store.get<{ missionId: string }>(this.store.user(uid) + '/attention/' + id)
     const missionId = link?.missionId ?? (await this.attention(uid)).find(item => item.id === id)?.missionId
@@ -221,13 +247,12 @@ export class RunnerService {
         throw new Problem(409, 'La opción no está disponible.')
       if (input.edit !== undefined && !(item.preview?.type === 'text' && item.preview.editable))
         throw new Problem(400, 'Este contenido no se puede editar.')
-      if (input.remember && (item.kind !== 'approval' || !item.action || !['approve', 'edit'].includes(input.choice)))
-        throw new Problem(400, 'Solo puedes recordar una acción aprobada.')
-      if (input.remember && item.action) {
-        const action = item.action
-        const risks = [...action.risks].sort()
-        const policyId = createHash('sha256').update(JSON.stringify([action.verb, action.target, risks])).digest('hex')
-        tx.set(this.store.user(uid) + '/policies/' + policyId, { id: policyId, verb: action.verb, target: action.target, risks, createdAt: at })
+      if (input.remember) {
+        if (!item.canRemember || !this.runLocally || input.choice !== 'approve' || item.preview?.type !== 'text')
+          throw new Problem(400, 'Solo puedes recordar una acción verificada y aprobada.')
+        const { binding: { policyId, tool, argsDigest, action: { verb, target, risks } } } =
+          bindScriptedSend({ body: input.edit ?? item.preview.content })
+        tx.set<BoundPolicy>(this.store.user(uid) + '/policies/' + policyId, { id: policyId, tool, argsDigest, verb, target, risks, createdAt: at })
       }
       if (item.budgetScope === 'mission') m.usage.budgetCents += this.missionBudget
       if (item.budgetScope === 'daily') {
@@ -338,7 +363,9 @@ export class RunnerService {
           case 'mission.started':
           case 'mission.resumed': m.state = 'running'; break
           case 'attention.requested': {
-            const item = { ...event.item, missionId: m.id, createdAt: at, state: 'open' as const }
+            const { id, kind, title, action, preview, options } = event.item
+            const item = { id, kind, title, ...(action ? { action } : {}), ...(preview ? { preview } : {}), options,
+              missionId: m.id, createdAt: at, state: 'open' as const }
             if (await tx.get(path + '/attention/' + item.id) || await tx.get(this.store.user(m.userId) + '/attention/' + item.id))
               throw new Problem(409, 'El elemento de atención ya existe.')
             this.openAttention(tx, path, m, at, item)

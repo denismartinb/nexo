@@ -1,5 +1,6 @@
 import { Firestore, type Query, type Transaction } from '@google-cloud/firestore'
-import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission, RunnerPolicy } from '@nexo/contracts'
+import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission } from '@nexo/contracts'
+import type { BoundPolicy } from './runner-action.ts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 
@@ -16,7 +17,7 @@ export type F1Mission = RunnerMission & {
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
-export type StoredAttention = AttentionItem & { reminder?: 1 | 3 | 14; budgetScope?: 'mission' | 'daily' }
+export type StoredAttention = AttentionItem & { reminder?: 1 | 3 | 14; budgetScope?: 'mission' | 'daily'; canRemember?: true }
 export const eventKey = (seq: number) => String(seq).padStart(16, '0')
 
 export interface RunnerTransaction {
@@ -161,7 +162,9 @@ export class RunnerStore {
     })
   }
 
-  policies(uid: string) { return this.list<RunnerPolicy>(this.user(uid) + '/policies') }
+  async policies(uid: string) {
+    return (await this.list<BoundPolicy>(this.user(uid) + '/policies')).filter(policy => policy.tool && policy.argsDigest)
+  }
 
   private memoryWatch(path: string, next: () => void) {
     const listener = (keys: Set<string>) => {

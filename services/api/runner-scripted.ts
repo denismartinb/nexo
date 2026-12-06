@@ -15,15 +15,9 @@ export async function runScriptedMission(runner: RunnerService, launch: RunnerLa
   const { mission, attention, messages } = await snapshot()
 
   const itemId = 'send-' + mission.id
-  const send = attention.find(item => item.id === itemId)
+  let send = attention.find(item => item.id === itemId)
   if (/\b(?:env[ií]a|enviar)\b/iu.test(mission.goal) && !send) {
-    await save([{ type: 'attention.requested', item: {
-      kind: 'approval', id: itemId, missionId: mission.id, state: 'open', createdAt: Date.now(), title: '¿Envío este correo a Ana?',
-      action: { verb: 'send', target: 'ana@example.org', summary: 'Enviar un correo a Ana', risks: ['send'] },
-      preview: { type: 'text', content: 'Hola Ana, el borrador está listo.', editable: true },
-      options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }],
-    } }])
-    return
+    send = await runner.requestScriptedSend(launch, token, itemId, messages.at(-1)?.text ?? 'Hola Ana, el borrador está listo.')
   }
   if (send?.state === 'open') return
 

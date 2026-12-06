@@ -11,7 +11,8 @@ export function ApprovalCard({ item, actions }: {
   const [edit, setEdit] = useState<string>()
   const [remember, setRemember] = useState(false)
   const safeToApprove = !!(action?.verb.trim() && action.target.trim() && action.summary.trim())
-  const canRemember = item.kind === 'approval' && safeToApprove && item.options.some(option => option.style === 'primary')
+  const canRemember = 'canRemember' in item && item.canRemember === true &&
+    item.kind === 'approval' && safeToApprove && item.options.some(option => option.style === 'primary')
   return <section className={s.approval} aria-label="Decisión pendiente">
     <strong>{item.title}</strong>
     {action && <><p>{action.verb} · {action.target}</p><p className={s.actionText}>{action.summary}</p></>}

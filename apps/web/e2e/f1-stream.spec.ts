@@ -10,8 +10,9 @@ const missions: MissionSummary[] = ['Comparar opciones', 'Preparar un correo', '
   id: 'mission-' + (i + 1), title, state: 'running', origin: 'user', attentionCount: 0, createdAt: now + i, updatedAt: now + i,
 }))
 const correction = 'Céntrate solo en opciones gratuitas.'
-const item: AttentionItem = {
+const item: AttentionItem & { canRemember: true } = {
   id: 'approve-mail', missionId: missions[1].id, kind: 'approval', title: '¿Envío este correo a Ana?',
+  canRemember: true,
   action: { verb: 'Enviar correo', target: 'ana@example.com', summary: 'Enviar a Ana el correo con asunto «Reunión del jueves».', risks: ['send'] },
   preview: { type: 'text', content: 'Hola Ana, ¿puedes el jueves a las 10?', editable: true },
   options: [{ id: 'reject', label: 'Todavía no', style: 'secondary' }, { id: 'approve', label: 'Enviar', style: 'primary' }],

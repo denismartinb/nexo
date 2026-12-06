@@ -211,6 +211,21 @@ test('modelo guionizado aplica mensajes, solicita edición y se detiene al agota
   await until(approval.id, 'completed')
   assert.ok((await runner.store.events(uid, approval.id)).some(e => e.type === 'tool.completed' && e.summary === 'Hola Ana, revisa el borrador.'))
   assert.deepEqual((await runner.store.policies(uid)).map(policy => [policy.verb, policy.target]), [['send', 'ana@example.org']])
+  assert.match((await runner.store.policies(uid))[0].argsDigest, /^[a-f0-9]{64}$/)
+
+  const different = await runner.create(uid, 'otra-aprobación', { ...input, goal: 'Enviar otro correo a Ana' })
+  await until(different.id, 'waiting_user')
+  const [newItem] = await runner.attention(uid)
+  assert.deepEqual(newItem.action, item.action)
+  assert.notEqual(newItem.preview?.type === 'text' && newItem.preview.content, 'Hola Ana, revisa el borrador.')
+  await runner.resolve(uid, newItem.id, { choice: 'reject' })
+  await until(different.id, 'completed')
+
+  const same = await runner.create(uid, 'misma-aprobación', { ...input, goal: 'Enviar el correo aprobado a Ana' })
+  await runner.message(uid, same.id, { text: 'Hola Ana, revisa el borrador.', attachments: [] })
+  await until(same.id, 'completed')
+  assert.ok((await runner.store.events(uid, same.id)).some(event =>
+    event.type === 'attention.resolved' && event.resolution.by === 'policy'))
 
   const budget = await runner.create(uid, 'coste', { ...input, goal: 'Comprueba presupuesto inflado' })
   assert.equal((await until(budget.id, 'waiting_user')).usage.costCents, runner.missionBudget)
@@ -234,8 +249,11 @@ test('atención recuerda a las 24 h y 3 días, pausa a los 14 días y no rechaza
   await assert.rejects(runner.runnerSnapshot({ ...launch, seq: 2 }, m.jobToken!), /no está activa/)
   await assert.rejects(runner.runnerSnapshot(launch, '0'.repeat(64)), /no autorizada/)
   const item = { missionId: m.id, id: 'send', kind: 'approval' as const, title: '¿Envío este correo?', state: 'open' as const,
-    createdAt: now, options: [{ id: 'approve', label: 'Aprobar', style: 'primary' as const }] }
+    createdAt: now, canRemember: true, action: { verb: 'send', target: 'ana@example.org', summary: 'Enviar un correo a Ana', risks: ['send' as const] },
+    options: [{ id: 'approve', label: 'Aprobar', style: 'primary' as const }] }
   await runner.checkpoint(launch, m.jobToken!, { checkpointId: 'turno-1', events: [{ type: 'attention.requested', item }] })
+  await assert.rejects(runner.resolve(uid, item.id, { choice: 'approve', remember: true }), /acción verificada/)
+  assert.deepEqual(await runner.store.policies(uid), [])
   for (const days of [1, 3, 14]) {
     now = 1 + days * 86_400_000
     await runner.sweep()
