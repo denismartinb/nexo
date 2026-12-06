@@ -89,3 +89,47 @@ test('genera archivos en paralelo, continúa tras el límite y cambia solo el ar
   assert.deepEqual(calls.slice(before), ['src/App.jsx'])
   assert.equal(working.projectRepair, undefined)
 })
+
+test('la cafetería llega al Job aunque el CSS exceda el límite y Gemini repita código con vallas y texto', async () => {
+  const working = structuredClone(mission)
+  const sheet = { path: 'src/styles.css', purpose: 'Estilos de la cafetería' }
+  const layout = { path: 'src/layout.css', purpose: 'Layout, importado desde styles.css' }
+  const known = [...entries, sheet]
+  const objects = new Map<string, string>()
+  const css = '.menu { color: brown; }'
+  const attempts: Array<[string, boolean]> = []
+  let split = false
+  const runner = new ProjectWorkspace({ available: true, async run(submitted) {
+    assert.deepEqual(submitted, { ...files, [sheet.path]: '@import "./layout.css";', [layout.path]: css + '\n.reservas { display: grid; }' })
+    return { ok: true, html: '<html>Cafetería</html>', logs: '# pass 1' }
+  } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  const fenced = (body: string, language: string) => '\x60\x60\x60' + language + '\n' + body + '\n\x60\x60\x60'
+  await runner.build(working, {
+    ...model,
+    projectManifest: async () => known,
+    async projectSplit({ file, manifest, slots }) {
+      assert.deepEqual(file, sheet)
+      assert.deepEqual(manifest, known)
+      assert.ok(slots > 0)
+      split = true
+      return [{ ...sheet, purpose: 'Importar layout.css' }, layout]
+    },
+    async projectFile({ file, prefix, manifest, compact }) {
+      attempts.push([file.path, !!compact])
+      if (file.path === sheet.path && !split) return { code: '/* Reserva */\n'.repeat(500), done: false }
+      if (file.path === sheet.path) {
+        assert.ok(manifest.some(piece => piece.path === layout.path))
+        return 'Aquí va el CSS.\n' + fenced('@import "./layout.css";', 'css') + '\nListo.'
+      }
+      if (file.path === layout.path) {
+        if (!prefix) return { code: css, done: false }
+        const next = { code: fenced(css + '\n.reservas { display: grid; }', 'css'), done: true }
+        return 'Continuación:\n' + fenced(JSON.stringify(next), 'json') + '\nFin.'
+      }
+      return { code: files[file.path as keyof typeof files], done: true }
+    },
+  }, [], () => {})
+  assert.ok(working.projectBuild)
+  assert.deepEqual(attempts.filter(([path]) => path === sheet.path), [[sheet.path, false], [sheet.path, true], [sheet.path, false]])
+  for (const file of entries) assert.equal(attempts.filter(([path]) => path === file.path).length, 1)
+})

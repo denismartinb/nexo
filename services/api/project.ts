@@ -1,21 +1,62 @@
 import { z } from 'zod'
 import { htmlDigest } from './canvas.ts'
 import { OutputLimit, Problem, type Mission } from './mission.ts'
-import { ModelFormatError, type Model, type ProjectFile, type ProjectFileRequest } from './model.ts'
+import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest } from './model.ts'
 import type { GcsSiteObjects } from './site-release.ts'
 import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
 
 const snapshot = z.object({ files: workspaceFiles, html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict()
-const manifest = z.array(z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(300) }).strict())
-  .min(2).max(6).refine(entries => {
+const entry = z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(300) }).strict()
+const manifest = z.array(entry).min(2).max(12).refine(entries => {
     const paths = new Set(entries.map(entry => entry.path))
     return paths.size === entries.length && paths.has('src/App.jsx') && paths.has('test/app.test.js')
   })
-const draft = z.object({ manifest, files: workspaceFiles }).strict().refine(value =>
-  Object.keys(value.files).length === value.manifest.length && value.manifest.every(file => Object.hasOwn(value.files, file.path)))
-const chunk = z.object({ code: z.string(), done: z.boolean() }).strict()
+const draft = z.object({ manifest, files: z.record(workspacePath, z.string().min(1).max(18_000)),
+  pending: z.array(workspacePath).max(12).optional() }).strict().refine(value => {
+  const paths = new Set(value.manifest.map(file => file.path))
+  const pending = new Set(value.pending)
+  return Object.keys(value.files).every(path => paths.has(path)) && [...pending].every(path => paths.has(path)) &&
+    [...paths].every(path => pending.has(path) || Object.hasOwn(value.files, path))
+})
+const chunk = z.object({ code: z.string(), done: z.boolean() })
 const maxFileBytes = 6500
 export class ProjectProblem extends Problem {}
+class SplitFile extends Error {}
+
+function unfence(code: string) {
+  const blocks = [...code.matchAll(/^[ \t]*\x60{3,}(?:jsx?|javascript|css)?[ \t]*\r?\n([\s\S]*?)^[ \t]*\x60{3,}[ \t]*\r?$/gim)]
+  return blocks.length === 1 ? blocks[0][1] : code
+}
+
+function readChunk(response: unknown) {
+  if (typeof response !== 'string') return chunk.parse(response)
+  try { return chunk.parse(parseModelJson(response)) } catch {}
+  const start = /\{\s*"(?:code|done)"\s*:/.exec(response)
+  if (start) {
+    let quoted = false
+    let depth = 0
+    for (let i = start.index; i < response.length; i++) {
+      const char = response[i]
+      if (quoted && char === '\\') i++
+      else if (char === '"') quoted = !quoted
+      else if (!quoted && char === '{') depth++
+      else if (!quoted && char === '}' && --depth === 0) return chunk.parse(parseModelJson(response.slice(start.index, i + 1)))
+    }
+  }
+  const fenced = unfence(response)
+  if (fenced !== response) return { code: fenced, done: true }
+  throw new ModelFormatError('El modelo no devolvió un fragmento de código válido.')
+}
+
+function appendChunk(prefix: string, code: string) {
+  for (let length = Math.min(prefix.length, code.length); length > 0; length--) {
+    const head = code.slice(0, length)
+    if ((head.trim().length >= 8 || head.includes('\n') && /\w/.test(head)) && prefix.endsWith(head)) {
+      return prefix + code.slice(length)
+    }
+  }
+  return prefix + (prefix && code && !/\s$/.test(prefix) && !/^\s/.test(code) ? '\n' : '') + code
+}
 
 async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<ProjectFileRequest, 'prefix' | 'maxChars'>, signal: AbortSignal) {
   let prefix = ''
@@ -23,24 +64,25 @@ async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<P
     const remaining = maxFileBytes - Buffer.byteLength(JSON.stringify(prefix))
     if (remaining <= 0) break
     let maxChars = Math.min(2000, remaining)
-    while (true) {
+    for (let attempt = 0; ; attempt++) {
       try {
-        const part = chunk.parse(await ask({ ...request, prefix, maxChars }, signal))
-        if ((!part.done && part.code.length > maxChars) || Buffer.byteLength(JSON.stringify(prefix + part.code)) > maxFileBytes ||
-          (!part.done && (!part.code.trim() || !part.code.endsWith('\n')))) {
-          throw new ModelFormatError('El fragmento de código no respeta el límite o la continuación.')
-        }
-        prefix += part.code
+        const part = readChunk(await ask({ ...request, prefix, maxChars, ...(attempt ? { compact: true } : {}) }, signal))
+        const next = appendChunk(prefix, unfence(part.code).replace(/\r\n/g, '\n'))
+        if (Buffer.byteLength(JSON.stringify(next)) > maxFileBytes) throw new SplitFile()
+        if (!part.done && next.trim() === prefix.trim()) throw new ModelFormatError('El fragmento no continúa el archivo.')
+        prefix = next
         if (part.done && prefix.trim()) return prefix
         if (part.done) throw new ModelFormatError('El archivo generado está vacío.')
         break
       } catch (error) {
-        if (!(error instanceof OutputLimit || error instanceof ModelFormatError || error instanceof z.ZodError) || maxChars <= 500) throw error
-        maxChars = Math.max(500, Math.floor(maxChars / 2))
+        if (error instanceof SplitFile && attempt) throw error
+        if (!(error instanceof SplitFile || error instanceof OutputLimit || error instanceof ModelFormatError || error instanceof z.ZodError)) throw error
+        if (attempt >= 2) throw new SplitFile()
+        maxChars = Math.min(maxChars, Math.max(500, Math.floor(maxChars / 2)))
       }
     }
   }
-  throw new ProjectProblem(422, 'El archivo ' + request.file.path + ' superó el límite de código. Divide su responsabilidad entre archivos.')
+  throw new SplitFile()
 }
 
 export class ProjectWorkspace {
@@ -59,36 +101,57 @@ export class ProjectWorkspace {
       const stored = await this.objects!.read(this.path(mission.id, mission.projectDraft))
       if (htmlDigest(stored) !== mission.projectDraft) throw new ProjectProblem(409, 'El borrador no coincide con el registro de la misión.')
       previous = draft.parse(JSON.parse(stored))
-      if (!mission.projectRepair) return previous.files
+      if (!mission.projectRepair && !previous.pending?.length) return workspaceFiles.parse(previous.files)
     }
     progress(previous ? 'Localizando los archivos que hay que corregir.\n' : 'Preparando el manifiesto de archivos.\n')
-    const entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(mission.goal, design, signal))
+    let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(mission.goal, design, signal))
     const diagnostic = mission.projectRepair
-    let pending: ProjectFile[] = entries
-    if (previous && diagnostic) {
+    let pending = previous?.pending ? entries.filter(file => previous.pending!.includes(file.path)) : entries
+    if (previous && diagnostic && !previous.pending) {
       const targets = z.array(workspacePath).min(1).max(entries.length).parse(await model.projectRepair!(entries, diagnostic, signal))
       if (targets.some(path => !Object.hasOwn(previous.files, path))) throw new ModelFormatError('La corrección indica un archivo fuera del manifiesto.')
       pending = entries.filter(file => targets.includes(file.path))
     }
     const files = { ...previous?.files }
-    for (let i = 0; i < pending.length; i += 3) {
-      const batch = await Promise.allSettled(pending.slice(i, i + 3).map(async file => {
-        const source = await writeFile(model.projectFile!.bind(model), {
+    try {
+      while (pending.length) {
+        const group = pending.slice(0, 3)
+        const batch = await Promise.allSettled(group.map(file => writeFile(model.projectFile!.bind(model), {
           goal: mission.goal, manifest: entries, design, file,
           ...(diagnostic ? { diagnostic, previous: previous?.files[file.path] } : {}),
-        }, signal)
-        progress('Archivo preparado: ' + file.path + '.\n')
-        return [file.path, source] as const
-      }))
-      for (const item of batch) {
-        if (item.status === 'rejected') throw item.reason
-        files[item.value[0]] = item.value[1]
+        }, signal)))
+        for (const [index, item] of batch.entries()) {
+          if (item.status !== 'fulfilled') continue
+          const file = group[index]
+          files[file.path] = item.value
+          pending = pending.filter(other => other.path !== file.path)
+          progress('Archivo preparado: ' + file.path + '.\n')
+        }
+        for (const [index, item] of batch.entries()) {
+          if (item.status !== 'rejected') continue
+          if (!(item.reason instanceof SplitFile)) throw item.reason
+          const file = group[index]
+          const slots = Math.min(2, 12 - entries.length)
+          if (!model.projectSplit || !slots) throw new ProjectProblem(422, 'No se pudo dividir el archivo ' + file.path + ' dentro del límite del workspace.')
+          progress('Dividiendo el archivo ' + file.path + ' en módulos más pequeños.\n')
+          const response = await model.projectSplit({ manifest: entries, file, slots }, signal)
+          const pieces = z.array(entry).min(2).max(slots + 1).parse(typeof response === 'string' ? parseModelJson(response) : response)
+          if (!pieces.some(piece => piece.path === file.path) ||
+            pieces.some(piece => piece.path !== file.path && entries.some(old => old.path === piece.path))) {
+            throw new ModelFormatError('La división debe conservar la ruta original y añadir solo rutas nuevas.')
+          }
+          entries = manifest.parse(entries.flatMap(old => old.path === file.path ? pieces : [old]))
+          pending = [...pieces, ...pending.filter(old => old.path !== file.path)]
+        }
       }
+    } catch (error) {
+      mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files, pending: pending.map(file => file.path) })))
+      throw error
     }
-    const validated = draft.parse({ manifest: entries, files })
-    mission.projectDraft = await this.save(mission.id, JSON.stringify(validated))
+    const validated = workspaceFiles.parse(files)
+    mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files: validated })))
     delete mission.projectRepair
-    return validated.files
+    return validated
   }
   async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
     if (!this.available || !model.projectManifest || !model.projectFile || !model.projectRepair) {
