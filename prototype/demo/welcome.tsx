@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { ArrowLeft, ArrowRight, Check, ChevronRight, X } from 'lucide-react'
-import { Glyph, IconTile } from './glyph'
+import { Glyph, IconTile } from '../src/glyph'
 import { demos } from './mission-plan'
 import type { AutomationKind, Permissions } from './simulation'
 
