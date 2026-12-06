@@ -12,6 +12,7 @@ export type ToolContext = {
   project?: ProjectTooling
   missionId: string
   search(query: string): Promise<SearchResult>
+  fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   addSearchUsage(usage: Usage): void
   signal: AbortSignal

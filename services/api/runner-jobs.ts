@@ -1,7 +1,6 @@
 import { GoogleAuth } from 'google-auth-library'
 import type { RunnerLaunch } from '@nexo/contracts'
 import type { Config } from './config.ts'
-import { firestoreDatabaseId } from './firestore-database.ts'
 import { Problem } from './mission.ts'
 import type { F1Mission } from './runner-store.ts'
 
@@ -15,10 +14,8 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
   const name = runnerJobName(mission.id, mission.launchSeq)
   const inputs = {
     USER_ID: mission.userId, MISSION_ID: mission.id, NEXO_RUNNER_SEQ: String(mission.launchSeq), NEXO_RUNNER_MODEL: mission.model,
-    GOOGLE_CLOUD_PROJECT: config.project, NEXO_FIRESTORE_DATABASE: firestoreDatabaseId(env),
-    NEXO_COLLECTION_PREFIX: env.NEXO_COLLECTION_PREFIX,
     ...(env.NEXO_RUNNER_STORE_URL ? { NEXO_RUNNER_STORE_URL: env.NEXO_RUNNER_STORE_URL } : {}),
-    ...(env.NEXO_RUNNER_ARTIFACT_BUCKET ? { NEXO_RUNNER_ARTIFACT_BUCKET: env.NEXO_RUNNER_ARTIFACT_BUCKET } : {}),
+    ...(env.NEXO_RUNNER_PROXY_CA ? { NEXO_RUNNER_PROXY_CA: env.NEXO_RUNNER_PROXY_CA } : {}),
     ...(env.NPM_REGISTRY ? { NPM_REGISTRY: env.NPM_REGISTRY } : {}),
     ...(mission.jobToken ? { NEXO_RUNNER_TOKEN: mission.jobToken } : {}),
   }

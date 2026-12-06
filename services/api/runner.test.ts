@@ -1,14 +1,59 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { gzipSync } from 'node:zlib'
 import { test } from 'node:test'
+import express from 'express'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
 import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerService } from './runner-service.ts'
+import { createServices } from './services.ts'
+import { registerRunner } from './routes/runner.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
   NPM_REGISTRY: 'https://nexo-npm-proxy.nexo.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efectos al reanudar', async t => {
+  const settings = loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local' })
+  const context = createServices(settings)
+  const runner = context.runner!
+  const app = express()
+  registerRunner(app, runner, context)
+  app.use((error: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.sendStatus(error.status ?? 400)
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/internal/runner/'
+  const userId = 'test-user'
+  const mission = await runner.create(userId, 'objects', input)
+  const launch = { userId, missionId: mission.id, seq: 1 }
+  const readToken = async () => (await runner.read(userId, mission.id))!.jobToken!
+  const call = (route: string, body: BodyInit | undefined, token: string, type = 'application/json') =>
+    fetch(base + route, { method: 'POST', headers: { 'content-type': type, 'x-nexo-runner-token': token }, body })
+  const effect = (payload: object, token: string, seq = 1) =>
+    call('effect', JSON.stringify({ launch: { ...launch, seq }, payload }), token)
+  const token = await readToken()
+  assert.equal((await effect({ id: 'save' }, '0'.repeat(64))).status, 403)
+  const claims = await Promise.all([effect({ id: 'save' }, token), effect({ id: 'save' }, token)])
+  assert.deepEqual((await Promise.all(claims.map(response => response.json()))).map(({ state }) => state).sort(), ['new', 'pending'])
+  assert.equal((await effect({ id: 'other', result: { text: 'Sin reserva' } }, token)).status, 409)
+  const id = crypto.randomUUID()
+  const archive = new Uint8Array(gzipSync('perfil del SDK'))
+  const object = (seq: number) => 'object?' + new URLSearchParams({ userId, missionId: mission.id, seq: String(seq), id, kind: 'sessions' })
+  assert.equal((await call(object(1), archive, token, 'application/gzip')).status, 200)
+  assert.equal((await call(object(1), undefined, token)).status, 404)
+  assert.equal((await call('checkpoint', JSON.stringify({ launch, payload: { checkpointId: 'checkpoint', sessionRef: 'session:' + id } }), token)).status, 200)
+  await runner.control(userId, mission.id, 'pause')
+  await runner.control(userId, mission.id, 'resume')
+  const resumed = await readToken()
+  assert.equal((await call(object(2), undefined, token)).status, 403)
+  assert.deepEqual(new Uint8Array(await (await call(object(2), undefined, resumed)).arrayBuffer()), archive)
+  assert.deepEqual(await (await effect({ id: 'save' }, resumed, 2)).json(), { state: 'pending' })
+  assert.deepEqual(await (await effect({ id: 'save', result: { text: 'Guardado' } }, resumed, 2)).json(), { state: 'done', result: { text: 'Guardado' } })
+})
 
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
   let now = 0

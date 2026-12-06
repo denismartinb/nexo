@@ -9,6 +9,8 @@ export type Tokens = {
 
 const rates: Record<string, { input: number; output: number; read: number; write: number }> = {
   'claude-opus-5-5': { input: 5, output: 25, read: 0.5, write: 6.25 },
+  'claude-sonnet-5-5': { input: 3, output: 15, read: 0.3, write: 3.75 },
+  'claude-haiku-5-5': { input: 1, output: 5, read: 0.1, write: 1.25 },
   'gemini-2.5-flash': { input: 0.30, output: 2.50, read: 0.03, write: 0.30 },
   scripted: { input: 5, output: 25, read: 0.5, write: 6.25 },
 }

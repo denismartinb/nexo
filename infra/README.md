@@ -2,7 +2,9 @@
 
 ## Runner F1
 
-La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo_runner_image` en ambos stacks. Configure `nexo_runner_store_url` para el proxy interno del runner y `nexo_runner_npm_registry` para `https://nexo-npm-proxy.nexo.svc.cluster.local:8443`. La política selecciona en `nexo` los pods `nexo-model-proxy`, `nexo-search-proxy`, `nexo-runner-api` y `nexo-npm-proxy` por su etiqueta `app` y puerto TCP 8443. Estos servicios deben estar instalados antes de activar runner; la política no crea sus procesos. También se permite DNS de clúster para resolver los servicios. No se da acceso directo a Internet, a metadatos o a Firestore al pod.
+La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo_runner_image` en ambos stacks. En el stack de clúster, configurar `nexo_runner_callbacks_url` con la URI de Cloud Run de callbacks y `nexo_runner_broker_tls_secret` con un Secret TLS existente en el namespace `nexo`. El certificado debe cubrir el nombre DNS usado por el Job. Los servicios `nexo-model-proxy`, `nexo-search-proxy` y `nexo-runner-api` apuntan al mismo broker en el puerto 8443. Configurar `nexo_runner_store_url` como `https://nexo-runner-api.nexo.svc.cluster.local:8443` y `nexo_runner_proxy_ca` con el certificado de la CA si es privada.
+
+El proxy npm se provisiona por separado; si se usa, configurar `nexo_runner_npm_registry` como `https://nexo-npm-proxy.nexo.svc.cluster.local:8443`. La política permite esos destinos y DNS de clúster. El Job no tiene acceso directo a Internet, metadatos, Cloud Storage ni Firestore.
 
 Cada Job solicita y limita 4 GiB de memoria; la cuota compartida permite hasta cuatro pods de ese tamaño. Cloud Tasks despacha a `nexo-callbacks`; el barrido de latidos se habilita cada cinco minutos al seleccionar runner.
 

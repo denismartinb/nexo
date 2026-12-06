@@ -76,4 +76,4 @@ export async function fetchPublic(raw: string, signal: AbortSignal) {
 
 export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS pública y devuelve el texto de la página como Markdown.',
   ({ url }) => 'Consultando: ' + new URL(url).hostname,
-  async ({ signal }, { url }) => json(await fetchPublic(url, signal)))
+  async ({ signal, fetchPage = fetchPublic }, { url }) => json(await fetchPage(url, signal)))

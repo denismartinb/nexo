@@ -11,7 +11,7 @@ export function googleCredentials(raw?: string) {
   return JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'))
 }
 
-export async function startVertex(auth: GoogleAuth, project: string) {
+export async function startVertex(auth: GoogleAuth, project: string, model = opus) {
   const client = await auth.getClient()
   const key = randomBytes(32).toString('base64url')
   const server = createServer(async (req, res) => {
@@ -45,7 +45,7 @@ export async function startVertex(auth: GoogleAuth, project: string) {
       input.max_tokens = Math.min(input.max_tokens, 4096)
       const method = input.stream ? 'streamRawPredict?alt=sse' : 'rawPredict'
       const response = await client.request<Readable>({
-        url: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/anthropic/models/${opus}:${method}`,
+        url: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/anthropic/models/${model}:${method}`,
         method: 'POST', data: input, responseType: 'stream', signal: controller.signal, timeout: 90_000, retry: false,
       })
       res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' })

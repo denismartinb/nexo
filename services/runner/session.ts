@@ -34,7 +34,7 @@ const prefix = 'mcp__nexo__'
 export class SdkSession implements AgentSession {
   private id?: string
   private readonly options: {
-    profile: string; cwd: string; objects: RunnerObjects; proxy: { url: string; key: string }; allowShell?: boolean
+    profile: string; cwd: string; objects: RunnerObjects; proxy: { url: string; key: string }; allowShell?: boolean; model?: string
   }
   constructor(options: SdkSession['options']) { this.options = options }
 
@@ -50,7 +50,7 @@ export class SdkSession implements AgentSession {
   }
 
   async turn(text: string, ctx: ToolContext, remainingCents: number, controller: AbortController) {
-    const { cwd, profile, proxy, allowShell } = this.options
+    const { cwd, profile, proxy, allowShell, model = opus } = this.options
     await mkdir(profile, { recursive: true, mode: 0o700 })
     const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
     const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions : instructions
@@ -73,7 +73,7 @@ export class SdkSession implements AgentSession {
       yield { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }
     }
     const sdk = query({ prompt: user(), options: {
-      abortController: controller, cwd, model: opus, maxTurns: 30, maxBudgetUsd: Math.max(0.01, remainingCents / 100),
+      abortController: controller, cwd, model, maxTurns: 30, maxBudgetUsd: Math.max(0.01, remainingCents / 100),
       ...(this.id ? { resume: this.id } : {}),
       systemPrompt, tools: ['Agent'], agents: { investigator }, settingSources: [], strictMcpConfig: true,
       skills: [], permissionMode: 'default', mcpServers: { nexo: mcp }, persistSession: true,
@@ -135,7 +135,7 @@ export class SdkSession implements AgentSession {
         if (frame.type === 'result') {
           if (frame.is_error || frame.subtype !== 'success' || frame.result.startsWith('API Error:')) throw new Error('El modelo no completó el turno.')
           this.id = frame.session_id
-          final = { text: latestText || frame.result, usage: frame.usage, model: opus }
+          final = { text: latestText || frame.result, usage: frame.usage, model }
         }
       }
     } finally { sdk.close() }
