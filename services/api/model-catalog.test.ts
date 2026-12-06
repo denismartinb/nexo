@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { GoogleAuth } from 'google-auth-library'
-import { ModelCatalog, probeVertexModel, type VertexModelConfig } from './model-catalog.ts'
+import { ModelCatalog, findVertexModel, probeVertexModel, type VertexModelConfig } from './model-catalog.ts'
+
+test('el catálogo no oferta los modelos históricos, pero sigue resolviendo misiones guardadas', async () => {
+  const catalog = new ModelCatalog({ project: 'test', claudeStatus: async () => ({}), async probe() { return { available: true } } })
+  assert.deepEqual((await catalog.list()).models.map(({ id }) => id), ['claude', 'gemini-2.5-flash', 'gemini-2.5-pro', 'claude-opus-5-5'])
+  await assert.rejects(catalog.resolve('gpt-oss'), { status: 400 })
+  assert.equal(findVertexModel('gpt-oss')?.model, 'gpt-oss')
+})
 
 const candidates: VertexModelConfig[] = [
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },

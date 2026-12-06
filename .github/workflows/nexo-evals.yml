@@ -1,0 +1,56 @@
+name: Nexo · evaluaciones nocturnas
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: nexo-agente-release
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 58
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: evals/package-lock.json
+      - run: npm ci --prefix evals
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_EVAL_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ vars.IAP_OAUTH_CLIENT_ID }}
+          id_token_include_email: true
+      - name: Evaluar misiones dev
+        env:
+          EVAL_GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          EVAL_GCP_REGION: ${{ vars.GCP_REGION }}
+          EVAL_IAP_TOKEN: ${{ steps.auth.outputs.id_token }}
+        run: node evals/dev.mjs > report.json
+      - name: Resumen
+        if: always()
+        run: |
+          if [[ -s report.json ]]; then
+            jq -r '"### Nexo · dev\n- Éxito: \(.successes)/\(.total) (\(.successRate * 100)%)\n- Coste estimado: USD \(.estimatedCostUsd) (cobertura \(.costCoverage)/\(.total))\n- Duración: \(.durationMs / 1000) s\n- Digest: \(.digest)"' report.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nexo-dev-eval
+          path: report.json
+          if-no-files-found: error
+          retention-days: 90

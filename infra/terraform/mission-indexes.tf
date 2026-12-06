@@ -1,6 +1,6 @@
 resource "google_firestore_index" "agente_missions_due" {
   project     = local.project
-  database    = google_firestore_database.nexo.name
+  database    = module.data.database
   collection  = "agente_nexo_missions_v1"
   query_scope = "COLLECTION"
 

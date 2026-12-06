@@ -1,0 +1,76 @@
+name: Nexo · promoción por digest
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        required: true
+        options: [dev, prod]
+      digest:
+        type: string
+        description: Digest sha256 de la imagen nexo-api ya publicada en el repositorio de Nexo Agente
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+concurrency:
+  group: nexo-agente-release
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    env:
+      DIGEST: ${{ inputs.digest }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validar configuración
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$GCP_PROJECT" =~ ^[a-z][a-z0-9-]{4,29}$ && "$GCP_REGION" =~ ^[a-z]+-[a-z]+[0-9]+$ ]]
+      - name: Verificar regresión antes de autenticarse en prod
+        if: inputs.environment == 'prod'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ vars.EVAL_BASELINE_RUN_ID }}
+        run: |
+          [[ "$BASELINE" =~ ^[1-9][0-9]*$ ]]
+          # No se usa un informe anterior si la última ejecución ha fallado.
+          candidate=$(gh run list --workflow nexo-evals.yml --branch main --status completed --limit 1 --json databaseId --jq '.[0].databaseId')
+          [[ "$candidate" =~ ^[1-9][0-9]*$ ]]
+          for run in "$BASELINE" "$candidate"; do
+            gh run view "$run" --json conclusion,headBranch,workflowName,event |
+              jq -e '.conclusion == "success" and .headBranch == "main" and .workflowName == "Nexo · evaluaciones nocturnas" and (.event == "schedule" or .event == "workflow_dispatch")' > /dev/null
+          done
+          gh run download "$candidate" --name nexo-dev-eval --dir candidate
+          gh run download "$BASELINE" --name nexo-dev-eval --dir baseline
+          node evals/gate.mjs candidate/report.json baseline/report.json "$DIGEST"
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Actualizar exclusivamente Nexo Agente
+        run: |
+          image="$GCP_REGION-docker.pkg.dev/$GCP_PROJECT/nexo-agente/nexo-api@$DIGEST"
+          gcloud artifacts docker images describe "$image" --project "$GCP_PROJECT" --quiet > /dev/null
+          for service in nexo-agente-callbacks nexo-agente; do
+            gcloud run services describe "$service" --project "$GCP_PROJECT" --region "$GCP_REGION" --quiet > /dev/null
+          done
+          for service in nexo-agente-callbacks nexo-agente; do
+            revision=$(gcloud run services update "$service" --image "$image" --no-traffic --project "$GCP_PROJECT" --region "$GCP_REGION" --quiet --format='value(status.latestCreatedRevisionName)')
+            [[ "$revision" =~ ^$service-[a-z0-9-]+$ ]]
+            deployed=$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(spec.containers[0].image)')
+            [[ "$deployed" == "$image" ]]
+            gcloud run services update-traffic "$service" --to-revisions "$revision=100" --project "$GCP_PROJECT" --region "$GCP_REGION" --quiet
+          done

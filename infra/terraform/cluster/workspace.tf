@@ -51,15 +51,15 @@ variable "nexo_workspace_image" {
   type    = string
   default = null
   validation {
-    condition     = var.nexo_workspace_image == null || can(regex("^europe-west1-docker[.]pkg[.]dev/mov-dev19/nexo/nexo-workspace@sha256:[a-f0-9]{64}$", var.nexo_workspace_image))
+    condition     = var.nexo_workspace_image == null || can(regex("^${var.region}-docker[.]pkg[.]dev/${var.project}/nexo-agente/nexo-workspace@sha256:[a-f0-9]{64}$", var.nexo_workspace_image))
     error_message = "El workspace requiere el digest de su imagen privada de Nexo."
   }
 }
 
 locals {
   workspace_api_principals = [
-    "nexo-api@mov-dev19.iam.gserviceaccount.com",
-    "114618150459490981558",
+    "nexo-agente-api@${var.project}.iam.gserviceaccount.com",
+    var.api_service_account_unique_id,
   ]
 }
 
@@ -149,3 +149,5 @@ resource "kubernetes_role_binding_v1" "workspace_api" {
   }
   depends_on = [kubernetes_manifest.workspace_job_policy_binding, kubernetes_network_policy_v1.workspace]
 }
+
+variable "api_service_account_unique_id" { type = string }

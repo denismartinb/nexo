@@ -7,11 +7,9 @@
     "dev": "vite",
     "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
     "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build --quiet",
-    "dev:demo": "vite --config vite.demo.config.ts",
-    "build:demo": "tsc --noEmit -p tsconfig.demo.json && vite build --config vite.demo.config.ts",
     "check:structure": "node scripts/check-structure.mjs && node scripts/check-colors.mjs",
     "build": "npm run check:structure && tsc --noEmit && vite build",
-    "test": "node --test src/*.test.ts demo/*.test.ts",
+    "test": "node --test src/*.test.ts",
     "test:e2e": "npm run build && playwright test --grep-invert @screenshots",
     "screenshots": "npm run build && NEXO_SCREENSHOTS=1 playwright test screenshots.spec.ts --workers=1"
   },

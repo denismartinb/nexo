@@ -4,9 +4,10 @@ import { z } from 'zod'
 import { eventKey,exposedRule,ruleId,ruleInput } from '../automation-types.ts'
 import { Problem } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
+import { requireUserId } from '../user-context.ts'
 
 export function registerAutomations(app: Express, context: ApiContext) {
-  const { automations, id } = context
+  const { automations, audit, id } = context
   app.get('/v1/automations', async (_req, res) => { res.json((await automations.list()).map(exposedRule)) })
 
   app.get('/v1/agenda', async (_req, res) => {
@@ -36,7 +37,13 @@ export function registerAutomations(app: Express, context: ApiContext) {
 
   app.post('/v1/agenda/:id/email', async (req, res) => {
     const { choice } = z.object({ choice: z.enum(['approve', 'reject']) }).strict().parse(req.body)
-    res.json(await automations.resolveEmail(eventKey.parse(req.params.id), choice))
+    const key = eventKey.parse(req.params.id)
+    const result = await automations.resolveEmail(key, choice)
+    await audit.write('email.decision', key, choice)
+    if (choice === 'approve' && result.delivery) {
+      await audit.write('email.delivery', key, result.delivery.state, result.userId, 'nexo', requireUserId())
+    }
+    res.json(result)
   })
 
   app.post('/hooks/v1/:id', express.raw({ type: 'application/json', limit: '16kb', inflate: false }), async (req, res) => {

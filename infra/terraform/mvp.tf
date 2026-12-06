@@ -4,7 +4,7 @@ variable "nexo_api_image" {
   description = "Imagen por digest en el repositorio nexo."
 
   validation {
-    condition     = can(regex("^europe-west1-docker[.]pkg[.]dev/mov-dev19/nexo/nexo-api@sha256:[a-f0-9]{64}$", var.nexo_api_image))
+    condition     = can(regex("^${var.region}-docker[.]pkg[.]dev/${var.project}/nexo-agente/nexo-api@sha256:[a-f0-9]{64}$", var.nexo_api_image))
     error_message = "Usa el digest de la imagen nexo-api en el Artifact Registry de Nexo."
   }
 }
@@ -18,98 +18,90 @@ resource "google_project_iam_member" "firestore_nexo" {
   condition {
     title       = "nexo_named_database_only"
     description = "Permitir acceso únicamente a la base de Nexo."
-    expression  = "resource.name == 'projects/${local.project}/databases/nexo'"
+    expression  = "resource.name == 'projects/${local.project}/databases/${module.data.database}'"
   }
 }
 
-resource "google_cloud_run_v2_service" "api" {
-  name                = "nexo-api"
-  location            = local.region
-  ingress             = "INGRESS_TRAFFIC_ALL"
-  custom_audiences    = [local.legacy_task_audience]
-  iap_enabled         = var.nexo_enable_iap
-  deletion_protection = true
-
-  template {
-    service_account                  = google_service_account.nexo["api"].email
-    timeout                          = "370s"
-    max_instance_request_concurrency = 12
-    scaling {
-      min_instance_count = 1
-      max_instance_count = 2
-    }
-    dynamic "vpc_access" {
-      for_each = var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? [] : [1]
-      content {
-        egress = "PRIVATE_RANGES_ONLY"
-        network_interfaces {
-          network    = google_compute_network.nexo.name
-          subnetwork = google_compute_subnetwork.nexo.name
-        }
-      }
-    }
-    containers {
-      image = var.nexo_api_image
-      env {
-        name  = "GOOGLE_CLOUD_PROJECT"
-        value = local.project
-      }
-      env {
-        name  = "NEXO_EMAIL_SECRET"
-        value = google_secret_manager_secret.email_sender.id
-      }
-      dynamic "env" {
-        for_each = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, {
-          NEXO_ENTRYPOINT         = var.nexo_enable_iap ? "web" : "migration"
-          NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
-        })
-        content {
-          name  = env.key
-          value = env.value
-        }
-      }
-      resources {
-        limits   = { cpu = "1", memory = "512Mi" }
-        cpu_idle = true
-      }
-    }
+locals {
+  vpc_access = var.nexo_claude_url == null && var.nexo_browser_endpoint == null ? null : {
+    network    = google_compute_network.nexo.name
+    subnetwork = google_compute_subnetwork.nexo.name
   }
 
-  depends_on = [google_project_iam_member.firestore_nexo, google_project_iam_member.runtime["api-vertex"], google_secret_manager_secret_iam_member.email_sender]
-  lifecycle {
-    precondition {
-      condition     = !var.nexo_enable_claude_codes || (var.nexo_claude_url != null && var.nexo_enable_iap)
-      error_message = "Los códigos reales requieren una audiencia IAP verificada y un worker privado."
-    }
+  usage_env = {
+    NEXO_OPUS_INPUT_MICROS_PER_TOKEN  = tostring(var.nexo_opus_input_micros_per_token)
+    NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN = tostring(var.nexo_opus_output_micros_per_token)
+    NEXO_VERTEX_RATES                 = jsonencode(var.nexo_vertex_rates)
   }
+
+  runtime_env = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, local.usage_env, {
+    GOOGLE_CLOUD_PROJECT        = var.project
+    NEXO_FIRESTORE_DATABASE     = module.data.database
+    NEXO_COLLECTION_PREFIX      = "agente_"
+    NEXO_OWNER_IAP_AUDIENCE     = local.owner_iap_audience
+    NEXO_ALLOWED_EMAILS         = join(",", sort(tolist(local.web_emails)))
+    NEXO_OUTPUT_BUCKET          = google_storage_bucket.agente_outputs.name
+    NEXO_BROWSER_CAPTURE_BUCKET = module.data.browser_captures_bucket
+  })
 }
+
+module "api" {
+  source          = "./modules/api"
+  name            = "nexo-agente"
+  region          = var.region
+  audience        = local.legacy_task_audience
+  iap             = true
+  service_account = google_service_account.nexo["api"].email
+  vpc             = local.vpc_access
+  image           = var.nexo_api_image
+  environment = merge(local.runtime_env, {
+    NEXO_ENTRYPOINT   = "web"
+    NEXO_EMAIL_SECRET = google_secret_manager_secret.email_sender.id
+  })
+  secret_environment = local.approval_env
+  depends_on = [
+    google_project_service.api["run.googleapis.com"],
+    google_project_iam_member.firestore_nexo,
+    google_project_iam_member.runtime["api-vertex"],
+    google_secret_manager_secret_iam_member.email_sender,
+    google_secret_manager_secret_iam_member.agente_web_keys,
+  ]
+}
+
+variable "nexo_opus_input_micros_per_token" {
+  type    = number
+  default = 0
+}
+
+variable "nexo_opus_output_micros_per_token" {
+  type    = number
+  default = 0
+}
+
+variable "nexo_vertex_rates" {
+  description = "Tarifa de cada modelo en micro-USD por token."
+  type        = map(object({ input = number, output = number }))
+  default     = {}
+}
+
 
 resource "google_service_account" "scheduler" {
-  account_id   = "nexo-scheduler"
+  account_id   = "nexo-agente-scheduler"
   display_name = "Nexo · Recuperación de misiones"
 }
 
-resource "google_cloud_run_v2_service_iam_member" "invite" {
-  for_each = toset(["scheduler", "deployer"])
-  project  = local.project
-  location = local.region
-  name     = google_cloud_run_v2_service.api.name
-  role     = "roles/run.invoker"
-  member   = each.key == "scheduler" ? google_service_account.scheduler.member : "serviceAccount:nexo-deployer@${local.project}.iam.gserviceaccount.com"
-}
-
 resource "google_cloud_scheduler_job" "recovery" {
-  name             = "nexo-recovery"
+  name             = "nexo-agente-recovery"
   region           = local.region
   schedule         = "* * * * *"
   attempt_deadline = "360s"
 
   http_target {
-    uri         = "${google_cloud_run_v2_service.callbacks.uri}/internal/tick"
+    uri         = "${module.callbacks.url}/internal/tick"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.callbacks.uri
+      audience              = module.callbacks.url
     }
   }
 
@@ -117,5 +109,5 @@ resource "google_cloud_scheduler_job" "recovery" {
 }
 
 output "api_url" {
-  value = google_cloud_run_v2_service.api.uri
+  value = module.api.url
 }

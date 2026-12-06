@@ -24,7 +24,7 @@ const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ defau
 const Settings = lazy(() => import('./Settings').then(module => ({ default: module.Settings })))
 const validId = (value?: string | null) => value && /^[a-f0-9]{64}$/.test(value) ? value : undefined
 
-export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
+export function Brisa({ ownerAccess, signOut }: { ownerAccess?: boolean; signOut?: () => Promise<void> }) {
   const theme = useThemeSettings()
   useVisualViewport()
   const location = useLocation(), navigate = useNavigate()
@@ -60,7 +60,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   for (const mission of [...(data.day?.missions ?? []), ...data.missions, ...(targeted.data ? [targeted.data] : [])]) snapshots.set(mission.id, mergeSnapshot(snapshots.get(mission.id), mission))
   const missions = [...snapshots.values()]
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
-  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser,
+  const actions = useBrisaActions({ missions, models: data.models, quality, provider: signOut ? 'project' : provider, draft, setDraft, project, browser,
     refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { setProject(false); setBrowser(false); setBurstSignal(value => value + 1) }, openChat })
   const working = data.day?.working ?? 0
   const pending = (data.day?.pending ?? 0) + (data.agenda?.pendingEmail.length ?? 0)
@@ -72,13 +72,6 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const activeMission = missions.find(mission => mission.id === selected)
   const missionState: ParticleZState = activeMission && ['queued', 'running'].includes(activeMission.state) ? 'work' : activeMission?.state === 'waiting' ? 'wait' : 'idle'
   const error = actions.error || (data.error instanceof Error ? data.error.message : '') || (targeted.error instanceof Error ? targeted.error.message : '')
-  useEffect(() => {
-    const legacyMission = location.pathname.match(/^\/mision\/([a-f0-9]{64})$/)?.[1]
-    if (legacyMission) navigate('/chat?m=' + legacyMission, { replace: true })
-    else if (location.pathname === '/ajustes') navigate('/chat?ajustes=1', { replace: true })
-    else if (['/mision', '/misiones', '/atencion', '/automatizaciones', '/agenda'].includes(location.pathname)) navigate('/chat', { replace: true })
-    else if (location.pathname === '/inicio') navigate('/', { replace: true })
-  }, [location.pathname, navigate])
   useEffect(() => {
     const update = () => setOnline(navigator.onLine)
     const timer = window.setInterval(() => setClock(new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })), 60_000)
@@ -128,7 +121,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
     </>}
     <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
   </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} title={settings ? copy.settings : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
-    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
+    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} ownerAccess={ownerAccess} signOut={signOut} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
       : canvasMission ? <ResultCanvas mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>
 }
