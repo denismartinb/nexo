@@ -6,11 +6,11 @@ import type { Control, MissionMessage, MissionRecord, RunnerStore } from './stor
 import type { ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
 
-type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search'> & {
-  session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal
+type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'project'> & {
+  session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number
 }
 
-export async function runMission({ store, session, workspace, missionId, search, signal }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, project, signal, dailyBudgetCents = 2500 }: Settings) {
   const initial = await store.mission()
   if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -49,12 +49,12 @@ export async function runMission({ store, session, workspace, missionId, search,
     const checkpoint = await session.checkpoint()
     if (checkpoint) await store.patch({ checkpoint, heartbeatAt: Date.now() })
   }
-  async function ask(id: string, details: Parameters<ToolContext['ask']>[1], budgetScope?: 'mission') {
+  async function ask(id: string, details: Parameters<ToolContext['ask']>[1], budgetScope?: 'mission' | 'daily') {
     const previous = await store.attention(id)
     if (previous?.resolution && previous.state === 'resolved') return previous.resolution
     waiting = true
     if (!previous) {
-      const item: AttentionItem & { budgetScope?: 'mission' } =
+      const item: AttentionItem & { budgetScope?: 'mission' | 'daily' } =
         { ...details, missionId, id, state: 'open', createdAt: Date.now(), ...(budgetScope ? { budgetScope } : {}) }
       await store.openAttention(item)
     }
@@ -81,9 +81,14 @@ export async function runMission({ store, session, workspace, missionId, search,
       if ((command as Control | undefined) === 'cancel') { await cancel(); return }
       if (command === 'pause') { await pause('user'); return }
       if (listeningFailed) throw new Error('Se perdió la conexión de la misión.')
-      if (usage.costCents >= usage.budgetCents) {
-        await ask(missionId + '-budget-' + usage.budgetCents, { kind: 'decision', title: '¿Quieres ampliar el presupuesto para continuar?',
-          options: [{ id: 'increase', label: 'Ampliar presupuesto', style: 'primary' }] }, 'mission')
+      const daily = await store.dailyUsage(Date.now())
+      const dailyLeft = dailyBudgetCents + daily.extraCents - daily.costCents
+      const missionLeft = usage.budgetCents - usage.costCents
+      if (missionLeft <= 0 || dailyLeft <= 0) {
+        const scope = missionLeft <= 0 ? 'mission' : 'daily'
+        const suffix = scope === 'mission' ? 'budget-' + usage.budgetCents : 'daily-' + new Date().toISOString().slice(0, 10) + '-' + daily.extraCents
+        await ask(missionId + '-' + suffix, { kind: 'decision', title: '¿Quieres ampliar el presupuesto para continuar?',
+          options: [{ id: 'increase', label: 'Ampliar presupuesto', style: 'primary' }] }, scope)
         await store.emit({ type: 'mission.paused', reason: 'budget' })
         return
       }
@@ -96,11 +101,16 @@ export async function runMission({ store, session, workspace, missionId, search,
       const timeout = setTimeout(() => controller?.abort(), 480_000)
       try {
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store, workspace, missionId, search, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal },
-          usage.budgetCents - usage.costCents, controller)
+          { store, workspace, missionId, search, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal },
+          Math.min(dailyLeft, missionLeft), controller)
         usage = addUsage(usage, turn.model, turn.usage, extraCents)
         await save()
         await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
+        const updatedDaily = await store.dailyUsage(Date.now())
+        const dailyLimit = dailyBudgetCents + updatedDaily.extraCents
+        if (daily.costCents < dailyLimit * 0.8 && updatedDaily.costCents >= dailyLimit * 0.8) {
+          await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: 'Me estoy acercando al límite de presupuesto diario.' })
+        }
         for (const message of delivered) {
           await store.deliver(message.id)
           inbox.delete(message.id)
@@ -123,7 +133,8 @@ export async function runMission({ store, session, workspace, missionId, search,
       if (terminated) { await save(); return }
       if (waiting) { await save(); return }
       if (command === 'pause') { await pause('user'); return }
-      if (usage.costCents >= usage.budgetCents) continue
+      const currentDaily = await store.dailyUsage(Date.now())
+      if (usage.costCents >= usage.budgetCents || currentDaily.costCents >= dailyBudgetCents + currentDaily.extraCents) continue
       if (!inbox.size && !(await store.messages()).length) {
         await store.emit({ type: 'mission.completed', summary: output.slice(0, 700) || 'Terminé tu objetivo.', artifactIds: await store.artifacts() },
           { state: 'completed' })

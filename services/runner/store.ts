@@ -13,7 +13,9 @@ export type ToolResult = { text: string; error?: boolean }
 export type Claim = { state: 'new' | 'pending' } | { state: 'done'; result: ToolResult }
 
 type ArtifactRecord = Artifact & { gcsPath: string }
-type StoredAttention = AttentionItem & { budgetScope?: 'mission' }
+type StoredAttention = AttentionItem & { budgetScope?: 'mission' | 'daily' }
+type DailyUsage = { costCents: number; extraCents: number }
+const usageDay = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 export interface RunnerStore {
   mission(): Promise<MissionRecord>
@@ -30,6 +32,7 @@ export interface RunnerStore {
   complete(id: string, result: ToolResult): Promise<void>
   artifact(value: ArtifactRecord): Promise<void>
   artifacts(): Promise<string[]>
+  dailyUsage(at: number): Promise<DailyUsage>
 }
 
 export class MemoryRunnerStore implements RunnerStore {
@@ -38,6 +41,7 @@ export class MemoryRunnerStore implements RunnerStore {
   readonly decisions = new Map<string, AttentionItem>()
   readonly deliveries = new Map<string, ArtifactRecord>()
   private readonly claims = new Map<string, Claim>()
+  private readonly daily = new Map<string, DailyUsage>()
   private readonly onMessage = new Set<(messages: MissionMessage[]) => void>()
   private readonly onMission = new Set<(mission: MissionRecord) => void>()
   private record: MissionRecord
@@ -57,6 +61,11 @@ export class MemoryRunnerStore implements RunnerStore {
   async emit(payload: EventPayload, fields?: Partial<MissionRecord>) {
     const event = missionEvent(this.id, (this.record.eventSeq ?? 0) + 1, payload)
     this.events.push(event)
+    if (payload.type === 'usage.updated') {
+      const daily = this.daily.get(usageDay(event.at)) ?? { costCents: 0, extraCents: 0 }
+      this.daily.set(usageDay(event.at), { ...daily, costCents: daily.costCents +
+        Math.max(0, payload.usage.costCents - (this.record.usage?.costCents ?? 0)) })
+    }
     await this.patch({ ...fields, eventSeq: event.seq })
     return event
   }
@@ -97,6 +106,7 @@ export class MemoryRunnerStore implements RunnerStore {
   async complete(id: string, result: ToolResult) { this.claims.set(id, { state: 'done', result }) }
   async artifact(value: ArtifactRecord) { this.deliveries.set(value.id, value) }
   async artifacts() { return [...this.deliveries.keys()] }
+  async dailyUsage(at: number) { return this.daily.get(usageDay(at)) ?? { costCents: 0, extraCents: 0 } }
 }
 
 export class FirestoreRunnerStore implements RunnerStore {
@@ -143,6 +153,12 @@ export class FirestoreRunnerStore implements RunnerStore {
       const state = row.get('state')
       if (fields?.state && (state === 'paused' || state === 'cancelled') && state !== fields.state) throw new Error('Ejecución no vigente.')
       const event = missionEvent(this.id, (row.get('eventSeq') ?? 0) + 1, payload)
+      if (payload.type === 'usage.updated') {
+        const dailyRef = this.user.collection('usageDays').doc(usageDay(event.at))
+        const daily = (await tx.get(dailyRef)).data()
+        tx.set(dailyRef, { costCents: (daily?.costCents ?? 0) +
+          Math.max(0, payload.usage.costCents - (row.get('usage')?.costCents ?? 0)), extraCents: daily?.extraCents ?? 0 }, { merge: true })
+      }
       tx.create(this.ref.collection('events').doc(String(event.seq).padStart(16, '0')), event)
       tx.update(this.ref, { ...this.encode(fields ?? {}), eventSeq: event.seq, updatedAt: event.at,
         ...(payload.type === 'status.changed' ? { statusPhrase: payload.phrase } : {}),
@@ -206,4 +222,8 @@ export class FirestoreRunnerStore implements RunnerStore {
     await this.ref.collection('artifacts').doc(value.id).set({ ...value, createdAt: Date.now() })
   }
   async artifacts() { return (await this.ref.collection('artifacts').select().get()).docs.map(doc => doc.id) }
+  async dailyUsage(at: number) {
+    return (await this.user.collection('usageDays').doc(usageDay(at)).get()).data() as DailyUsage | undefined ??
+      { costCents: 0, extraCents: 0 }
+  }
 }

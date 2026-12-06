@@ -32,7 +32,8 @@ async function main() {
   const missionId = identifier('MISSION_ID', local ? 'local' : undefined)
   const project = identifier('GOOGLE_CLOUD_PROJECT', 'mov-dev19')
   const budget = Number(process.env.NEXO_RUNNER_BUDGET_CENTS ?? 500)
-  if (!Number.isFinite(budget) || budget <= 0) throw new Error('Presupuesto de ejecución no válido.')
+  const dailyBudgetCents = Number(process.env.NEXO_RUNNER_DAILY_BUDGET_CENTS ?? 2500)
+  if (![budget, dailyBudgetCents].every(value => Number.isFinite(value) && value > 0)) throw new Error('Presupuesto de ejecución no válido.')
   const credentials = googleCredentials(process.env.GCP_DEV19_SA_KEY)
   const auth = new GoogleAuth({ credentials, scopes: ['https://www.googleapis.com/auth/cloud-platform'] })
   const scratch = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -63,7 +64,7 @@ async function main() {
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       proxy: proxy = await startVertex(auth, project),
     })
-    await runMission({ store, session, workspace, missionId, signal: stop.signal,
+    await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } }) : search.search({ query }),
     })

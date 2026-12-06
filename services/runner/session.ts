@@ -52,7 +52,8 @@ export class SdkSession implements AgentSession {
   async turn(text: string, ctx: ToolContext, remainingCents: number, controller: AbortController) {
     const { cwd, profile, proxy, allowShell } = this.options
     await mkdir(profile, { recursive: true, mode: 0o700 })
-    const systemPrompt = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
+    const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
+    const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions : instructions
     const permissions = new Map<string, string[]>()
     const admitted = new Map<string, string>()
     const names = (Object.keys(definitions) as ToolName[]).filter(name => decide(name, { allowShell }).decision === 'allow')

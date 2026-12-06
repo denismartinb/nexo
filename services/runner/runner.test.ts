@@ -10,7 +10,7 @@ import type { AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 
-async function fixture(t: TestContext, goal: string, budget = 500) {
+async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
   t.after(() => rm(work, { recursive: true, force: true }))
   const store = new MemoryRunnerStore('m1', { goal, state: 'queued', usage: emptyUsage(budget) })
@@ -18,7 +18,7 @@ async function fixture(t: TestContext, goal: string, budget = 500) {
     uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }),
   })
   const run = (session: AgentSession = new ScriptedAgent()) => runMission({
-    store, workspace, session, missionId: 'm1', signal: new AbortController().signal,
+    store, workspace, session, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
     search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') },
   })
   return { store, run }
@@ -75,4 +75,13 @@ test('los fallos internos no incluyen datos técnicos en los eventos de usuario'
   })
   assert.equal((await store.mission()).state, 'failed')
   assert.ok(!JSON.stringify(store.events).includes('Diagnóstico técnico'))
+})
+
+test('el saldo diario también detiene una misión que aún tiene presupuesto propio', async t => {
+  const { store, run } = await fixture(t, 'Prueba con tope de presupuesto', 500, 20)
+  await run()
+  const usage = (await store.mission()).usage!
+  assert(usage.costCents < usage.budgetCents)
+  assert.equal((await store.mission()).state, 'waiting_user')
+  assert(store.events.some(event => event.type === 'attention.requested' && event.item.id.startsWith('m1-daily-')))
 })

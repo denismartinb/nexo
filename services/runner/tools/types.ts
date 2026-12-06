@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { AttentionItem, Usage } from '../../../packages/contracts/src/events.ts'
 import type { SearchResult } from '../search.ts'
+import type { ProjectTooling } from '../projects.ts'
 import type { RunnerStore, ToolResult } from '../store.ts'
 import type { LocalRunnerWorkspace } from '../workspace.ts'
 
@@ -8,6 +9,7 @@ export type AttentionRequest = Pick<AttentionItem, 'kind' | 'title' | 'options' 
 export type ToolContext = {
   store: RunnerStore
   workspace: LocalRunnerWorkspace
+  project?: ProjectTooling
   missionId: string
   search(query: string): Promise<SearchResult>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
