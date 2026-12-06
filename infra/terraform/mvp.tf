@@ -1,3 +1,15 @@
+variable "nexo_imagen_model" {
+  type    = string
+  default = null
+  validation {
+    condition = var.nexo_imagen_model == null || contains([
+      "imagen-4.0-generate-001", "imagen-4.0-fast-generate-001",
+      "imagen-4.0-ultra-generate-001", "imagen-3.0-generate-002"
+    ], coalesce(var.nexo_imagen_model, "disabled"))
+    error_message = "Configura un identificador de Imagen compatible o deja la generación desactivada."
+  }
+}
+
 variable "nexo_api_image" {
   type        = string
   nullable    = false
@@ -62,7 +74,7 @@ resource "google_cloud_run_v2_service" "api" {
         for_each = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, {
           NEXO_ENTRYPOINT         = var.nexo_enable_iap ? "web" : "migration"
           NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
-        })
+        }, var.nexo_imagen_model == null ? {} : { NEXO_IMAGEN_MODEL = var.nexo_imagen_model })
         content {
           name  = env.key
           value = env.value

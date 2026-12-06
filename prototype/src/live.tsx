@@ -70,20 +70,21 @@ function post<T>(path: string, body: unknown, extra?: Record<string, string>) {
 
 export function Connected({ demo }: { demo: ReactNode }) {
   const [ownerAccess, setOwnerAccess] = useState<boolean>()
+  const [imagesAvailable, setImagesAvailable] = useState(false)
   const [mode, setMode] = useState<'loading' | 'demo' | 'live'>(() => new URLSearchParams(location.search).has('demo') || location.protocol === 'file:' ? 'demo' : 'loading')
   useEffect(() => {
     if (mode !== 'loading') return
     const controller = new AbortController()
-    request<{ service: string; ownerAccess?: boolean }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
-      .then(res => { setOwnerAccess(res.ownerAccess); setMode(res.service === 'nexo' ? 'live' : 'demo') })
+    request<{ service: string; ownerAccess?: boolean; images?: boolean }>('health', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]) })
+      .then(res => { setOwnerAccess(res.ownerAccess); setImagesAvailable(res.images === true); setMode(res.service === 'nexo' ? 'live' : 'demo') })
       .catch(() => { if (!controller.signal.aborted) setMode('demo') })
     return () => controller.abort()
   }, [mode])
   if (mode === 'loading') return <div className="content" role="status">Abriendo Nexo…</div>
-  return mode === 'demo' ? demo : <Live ownerAccess={ownerAccess} />
+  return mode === 'demo' ? demo : <Live ownerAccess={ownerAccess} imagesAvailable={imagesAvailable} />
 }
 
-function Live({ ownerAccess }: { ownerAccess?: boolean }) {
+function Live({ ownerAccess, imagesAvailable }: { ownerAccess?: boolean; imagesAvailable: boolean }) {
   const [thread, setThread] = useState<Thread>()
   const [threads, setThreads] = useState<ThreadItem[]>([])
   const [preview, setPreview] = useState('')
@@ -251,6 +252,14 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
     } catch (error) { setError(error instanceof Error ? error.message : 'No se pudo responder.') }
     finally { setResponding(false); setPreview(''); setDraftingArtifact(false); setArtifactDraft('') }
   }
+  async function generateImage(text: string) {
+    if (!imagesAvailable || restricted || responding || busy) return
+    const id = thread?.id ?? crypto.randomUUID()
+    await perform(async () => {
+      setThread(await post<Thread>('threads/' + id + '/images', { text }))
+      setGoal('')
+    })
+  }
   function restoreArtifact(version: number) {
     if (!thread) return
     void perform(async () => setThread(await post<Thread>('threads/' + thread.id + '/artifacts/restore', { version })))
@@ -297,7 +306,7 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
           </HomeAgenda>
           <section className="surface dashboard-main">
             <div className="dashboard-heading"><Glyph name="target" /><h1>Mis objetivos</h1></div>
-            {thread && <LiveConversation key={thread.id} thread={thread} preview={preview} busy={responding || busy} draftingArtifact={draftingArtifact} artifactDraft={artifactDraft} send={text => void ask(text)} openMission={openMission} convert={convert} reset={() => setThread(undefined)} restoreArtifact={restoreArtifact} />}
+            {thread && <LiveConversation key={thread.id} thread={thread} preview={preview} busy={responding || busy} draftingArtifact={draftingArtifact} artifactDraft={artifactDraft} send={text => void ask(text)} generateImage={imagesAvailable && !restricted ? text => void generateImage(text) : undefined} openMission={openMission} convert={convert} reset={() => setThread(undefined)} restoreArtifact={restoreArtifact} />}
             <form className="composer" onSubmit={launch} hidden={!!thread}>
               <label htmlFor="goal" className="sr-only">¿Qué quieres conseguir?</label>
               <motion.div layout="size" transition={layoutSpring} className="quick-entry textured"><Plus size={23} strokeWidth={1.5} aria-hidden="true" /><textarea id="goal" rows={1} value={goal} maxLength={900} onChange={event => setGoal(event.target.value)} onKeyDown={event => {
@@ -307,6 +316,8 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
                 }
               }} placeholder="Pregunta o pide algo…" required /><span className="enter-hint" aria-hidden="true"><kbd>↵</kbd> ENTER</span></motion.div>
               <div className="compose-actions"><div className="mission-options">
+                {imagesAvailable && !restricted && <button type="button" className="button secondary compact" title="La descripción se envía a Imagen en EE. UU.; la imagen queda privada en Bélgica."
+                  disabled={busy || !goal.trim()} onClick={() => void generateImage(goal.trim())}>Generar imagen</button>}
                 <label>Modelo <select value={provider} onChange={event => setProvider(event.target.value === 'claude' ? 'claude' : 'gemini')}>
                   <option value="gemini">Gemini</option><option value="claude" disabled={!claude.canSubmit || !['connected', 'quota_exhausted'].includes(claude.state)}>Claude Pro</option>
                 </select></label>

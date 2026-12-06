@@ -16,6 +16,7 @@ import { ProjectWorkspace } from './project.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { Vertex } from './model.ts'
+import { Images, imageId, imagePrompt } from './images.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
 import { Automations, FirestoreAutomations, GoogleTriggers } from './automations.ts'
@@ -40,6 +41,7 @@ const canvases = new Canvases(store)
 const workspaceBucket = process.env.NEXO_WORKSPACE_BUCKET
 const projectObjects = workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined
 const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WORKSPACE_ENDPOINT, process.env.NEXO_WORKSPACE_IMAGE),
+const images = new Images(project, process.env.NEXO_IMAGEN_MODEL, projectObjects)
   projectObjects)
 const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
   ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
@@ -96,7 +98,7 @@ app.get('/v1/health', async (req, res) => {
   if (!ownerAccess && assertion) {
     try { await requireOwner(req, res); ownerAccess = true } catch (error) { if (!(error instanceof Problem) || error.status !== 403) throw error }
   }
-  res.json({ service: 'nexo', version: 1, ownerAccess })
+  res.json({ service: 'nexo', version: 1, ownerAccess, images: ownerAccess && images.available })
 })
 app.use('/v1/canvas', async (req, res, next) => {
   await requireOwner(req, res)
@@ -370,6 +372,26 @@ app.post('/v1/threads/:id/artifacts/restore', async (req, res) => {
   res.json({ ...thread, active: undefined })
 })
 app.post('/v1/threads/:id/mission', async (req, res) => {
+app.post('/v1/threads/:id/images', async (req, res) => {
+  if (!images.available) throw new Problem(503, 'La generación de imágenes no está disponible.')
+  const key = threadId.parse(req.params.id)
+  const { text } = z.object({ text: imagePrompt }).strict().parse(req.body)
+  const { token } = await threads.begin(key, undefined, text)
+  try { await images.generate(key, token, text) }
+  catch (error) {
+    await threads.finish(key, token, { role: 'assistant', text: 'No se pudo generar la imagen privada.', failed: true }).catch(() => {})
+    throw error
+  }
+  const thread = await threads.finish(key, token, { role: 'assistant', text: 'Imagen generada y guardada en privado.', image: token })
+  res.status(201).json({ ...thread, active: undefined })
+})
+app.get('/v1/threads/:id/images/:image', async (req, res) => {
+  const key = threadId.parse(req.params.id)
+  const image = imageId.parse(req.params.image)
+  const thread = await threads.read(key)
+  if (!thread?.messages.some(message => message.image === image)) throw new Problem(404, 'Imagen privada inexistente.')
+  res.type('jpeg').send(await images.read(key, image))
+})
   const key = threadId.parse(req.params.id)
   const { provider, fallbackCents } = z.object({ provider: conversationProvider, fallbackCents: z.number().int().min(10).max(10000).optional() }).strict().parse(req.body)
   const thread = await threads.read(key)

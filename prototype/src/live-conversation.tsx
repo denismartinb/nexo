@@ -4,7 +4,7 @@ import { BarChart, RichResponse } from './rich-response'
 
 type Source = { title: string; url: string }
 type Artifact = { title: string; version: number }
-export type Answer = { text: string; sources?: Source[]; chart?: { title: string; points: { label: string; value: number }[] }; artifact?: Artifact }
+export type Answer = { text: string; sources?: Source[]; chart?: { title: string; points: { label: string; value: number }[] }; artifact?: Artifact; image?: string }
 type Message = Answer & { role: 'user' | 'assistant'; missionId?: string; failed?: boolean }
 export type Thread = { id: string; title: string; messages: Message[]; provider?: 'gemini' | 'claude'; artifacts?: Artifact[]; activeArtifact?: number }
 export type ThreadItem = Pick<Thread, 'id' | 'title'>
@@ -35,31 +35,38 @@ export async function readConversation(response: Response, receive: (event: stri
   } finally { reader.releaseLock() }
 }
 
-export function LiveConversation({ thread, preview, busy, draftingArtifact, artifactDraft, send, openMission, convert, reset, restoreArtifact }: {
+export function LiveConversation({ thread, preview, busy, draftingArtifact, artifactDraft, send, generateImage, openMission, convert, reset, restoreArtifact }: {
   thread: Thread; preview: string; busy: boolean; draftingArtifact: boolean; artifactDraft: string; send(text: string): void; openMission(id: string): void;
-  convert(): void; reset(): void; restoreArtifact(version: number): void
+  generateImage?(text: string): void; convert(): void; reset(): void; restoreArtifact(version: number): void
 }) {
   const [question, setQuestion] = useState('')
   const [version, setVersion] = useState<number>()
   const [compare, setCompare] = useState(false)
+  const [pickedImage, setPickedImage] = useState<string>()
   const shown = version ?? thread.activeArtifact
   const artifactPath = '/v1/threads/' + thread.id + '/artifacts/'
+  const imagePath = '/v1/threads/' + thread.id + '/images/'
+  const currentImage = pickedImage ?? (!draftingArtifact && !shown ? [...thread.messages].reverse().find(message => message.image)?.image : undefined)
+  function description(index: number) { return thread.messages[index - 1]?.text ?? 'Imagen generada por Nexo' }
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!question.trim() || busy) return
     setVersion(undefined)
+    setPickedImage(undefined)
     send(question.trim())
     setQuestion('')
   }
   return <section className="panel outputs" aria-label="Conversación">
     <div className="outputs-head"><h2>Conversación</h2><button className="button secondary compact" disabled={busy} onClick={reset}>Nueva conversación</button></div>
-    <div className={'output-body' + (shown || draftingArtifact ? ' demo-columns' : '')}>
+    <div className={'output-body' + (shown || draftingArtifact || currentImage ? ' demo-columns' : '')}>
     <div className="mission-chat stack">
       {thread.messages.map((message, index) => <article key={index}>
         <span>{message.role === 'user' ? 'Tú' : 'Nexo'}</span>
         {message.role === 'assistant' && !message.failed ? <RichResponse text={message.text} /> : <p className="live-text" role={message.failed ? 'alert' : undefined}>{message.text}</p>}
         {message.chart && <BarChart {...message.chart} />}
-        {message.artifact && <button className="button secondary compact" onClick={() => setVersion(message.artifact!.version)}>Ver {message.artifact.title} · v{message.artifact.version}</button>}
+        {message.artifact && <button className="button secondary compact" onClick={() => { setPickedImage(undefined); setVersion(message.artifact!.version) }}>Ver {message.artifact.title} · v{message.artifact.version}</button>}
+        {message.image && <><img src={imagePath + message.image} alt={description(index)} loading="lazy" />
+          <button type="button" className="button secondary compact" onClick={() => setPickedImage(message.image)}>Ver imagen en el Lienzo</button></>}
         {message.sources?.length ? <ul>{message.sources.map(source => <li key={source.url}>
           <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
         </li>)}</ul> : null}
@@ -69,14 +76,18 @@ export function LiveConversation({ thread, preview, busy, draftingArtifact, arti
       <form className="form-stack" onSubmit={submit}>
         <label>Continúa la conversación<textarea rows={2} maxLength={900} value={question} onChange={event => setQuestion(event.target.value)} required /></label>
         <div className="card-top"><button className="button primary" disabled={busy}>Enviar</button>
+          {generateImage && <button type="button" className="button secondary" disabled={busy || !question.trim()}
+            title="La descripción se envía a Imagen en EE. UU.; la imagen queda privada en Bélgica."
+            onClick={() => { generateImage(question.trim()); setPickedImage(undefined); setQuestion('') }}>Generar imagen</button>}
           <button type="button" className="button secondary" disabled={busy} onClick={convert}>Convertir en misión</button></div>
       </form>
     </div>
-    {(shown || draftingArtifact) && <aside className="stack" aria-label="Lienzo de la conversación">
-      <div className="card-top"><h3>Lienzo</h3>{thread.activeArtifact && <span className="badge">v{thread.activeArtifact} activa</span>}</div>
+    {(shown || draftingArtifact || currentImage) && <aside className="stack" aria-label="Lienzo de la conversación">
+      <div className="card-top"><h3>Lienzo</h3>{!currentImage && thread.activeArtifact && <span className="badge">v{thread.activeArtifact} activa</span>}</div>
+      {currentImage && <img src={imagePath + currentImage} alt={description(thread.messages.findIndex(message => message.image === currentImage))} />}
       {draftingArtifact && <p role="status">Generando artefacto…</p>}
       {artifactDraft && <iframe className="demo-preview" title="Borrador del artefacto" sandbox="" srcDoc={artifactDraft} />}
-      {shown && <>
+      {shown && !currentImage && <>
         <label>Versión <select value={shown} onChange={event => setVersion(Number(event.target.value))}>
           {thread.artifacts?.map(item => <option key={item.version} value={item.version}>v{item.version} · {item.title}</option>)}
         </select></label>

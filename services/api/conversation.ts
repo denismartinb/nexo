@@ -14,7 +14,7 @@ type Chart = z.infer<typeof chartSchema>
 type ArtifactContent = Content | Prototype
 type Artifact = ArtifactContent & { version: number }
 type ArtifactInfo = Pick<Artifact, 'version' | 'title'>
-type Message = { role: 'user' | 'assistant'; text: string; sources?: { title: string; url: string }[]; chart?: Chart; artifact?: ArtifactInfo; missionId?: string; failed?: true }
+type Message = { role: 'user' | 'assistant'; text: string; sources?: { title: string; url: string }[]; chart?: Chart; artifact?: ArtifactInfo; image?: string; missionId?: string; failed?: true }
 export type Thread = { id: string; title: string; messages: Message[]; updatedAt: number; provider?: Provider; active?: { id: string; until: number }; artifacts?: ArtifactInfo[]; activeArtifact?: number }
 
 const chartMarker = '\nNEXO_CHART\n'
@@ -141,7 +141,7 @@ export class Threads {
       return thread
     })
   }
-  async begin(id: string, provider: Provider, text: string) {
+  async begin(id: string, provider: Provider | undefined, text: string) {
     const ref = this.collection.doc(id)
     const token = randomUUID()
     return this.collection.firestore.runTransaction(async tx => {
@@ -152,7 +152,7 @@ export class Threads {
       if (current.messages.length >= 30) throw new Problem(409, 'Este hilo alcanzó su límite. Abre una conversación nueva.')
       current.messages.push({ role: 'user', text })
       current.updatedAt = now
-      current.provider = provider
+      if (provider) current.provider = provider
       current.active = { id: token, until: now + 350_000 }
       const artifact = current.activeArtifact ? (await tx.get(this.artifactDocument(id, current.activeArtifact))).data() as Artifact | undefined : undefined
       tx.set(ref, current)

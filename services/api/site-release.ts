@@ -25,11 +25,15 @@ export class GcsSiteObjects implements Objects {
     this.auth = auth
   }
 
-  async put(name: string, data: string, contentType: string, generation: string) {
+  put(name: string, data: string, contentType: string, generation: string) {
+    return this.putBytes(name, Buffer.from(data), contentType, generation)
+  }
+
+  async putBytes(name: string, data: Buffer, contentType: string, generation: string) {
     const url = new URL('/upload/storage/v1/b/' + this.bucket + '/o', root)
     url.search = new URLSearchParams({ uploadType: 'media', name, ifGenerationMatch: generation }).toString()
     try {
-      const response = await this.auth.request({ url: url.href, method: 'POST', data: Buffer.from(data),
+      const response = await this.auth.request({ url: url.href, method: 'POST', data,
         headers: { 'Content-Type': contentType }, timeout: 15_000, retry: false })
       return z.object({ generation: z.string().regex(/^[1-9][0-9]*$/) }).parse(response.data).generation
     } catch (error) {
@@ -44,6 +48,12 @@ export class GcsSiteObjects implements Objects {
     const url = new URL('/storage/v1/b/' + this.bucket + '/o/' + encodeURIComponent(name) + '?alt=media', root)
     const response = await this.auth.request<string>({ url: url.href, responseType: 'text', timeout: 15_000, retry: false })
     return response.data
+  }
+
+  async readBytes(name: string) {
+    const url = new URL('/storage/v1/b/' + this.bucket + '/o/' + encodeURIComponent(name) + '?alt=media', root)
+    const { data } = await this.auth.request<ArrayBuffer>({ url: url.href, responseType: 'arraybuffer', timeout: 15_000, retry: false })
+    return Buffer.from(data)
   }
 }
 
