@@ -66,7 +66,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       : <RichResponse key={'chat-' + index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla en el lienzo.' : message.text} />)
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.
-  const boundary = Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
+  const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
+  const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
+    : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   messages.splice(boundary, 0, <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
