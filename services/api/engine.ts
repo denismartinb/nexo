@@ -231,7 +231,7 @@ export class Engine {
     let defer = 0
     const recover = (error: unknown, node?: Node, provider = m.execution?.provider, retryKind?: 'plan' | 'step' | 'review') => {
       if (signal.aborted) return
-      if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
+      if (error instanceof BrowserWaiting) { defer = Math.max(defer, error.delay); return }
       const claude = provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
       const vertexQuota = error instanceof VertexQuotaError

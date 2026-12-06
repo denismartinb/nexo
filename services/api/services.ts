@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { eventId,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
-import { browserUrl,BrowserWorker,operate } from './browser.ts'
+import { browserUrl,BrowserWorker,operate,operateFull } from './browser.ts'
 import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
 import type { Config } from './config.ts'
@@ -42,7 +42,8 @@ export function createServices(config: Config) {
 
   const fallbackBudget = new FallbackBudget(project, Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 
-  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
+  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM,
+    config.env.NEXO_BROWSER_FULL_URL, config.env.NEXO_BROWSER_FULL_CA_PEM, localAccess, config.env.NEXO_BROWSER_HMAC_KEY)
 
   const vertexConfigs = vertexModels.map(candidate => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
@@ -79,11 +80,12 @@ export function createServices(config: Config) {
   const projectWorkspace = new ProjectWorkspace(new Workspace(config.env.NEXO_WORKSPACE_ENDPOINT, config.env.NEXO_WORKSPACE_IMAGE),
     projectObjects)
 
-  const projectDelivery = workspaceBucket && projectObjects && browser.available && config.env.NEXO_PROJECT_DELIVERY === 'true'
+  const projectDelivery = workspaceBucket && projectObjects && browser.legacyAvailable && config.env.NEXO_PROJECT_DELIVERY === 'true'
     ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 
   const engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
+      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),

@@ -27,7 +27,68 @@ export function allowed(value, hosts) {
   return url
 }
 
+export function publicTarget(value, blocked = new Set()) {
+  let url
+  try { url = new URL(value) } catch { throw new Rejected(400, 'URL no válida.') }
+  const host = url.hostname.replace(/\.$/, '')
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || isIP(host) || host.startsWith('[') ||
+      !host.includes('.') || /\.(localhost|local|internal|test|invalid|svc|cluster\.local|onion)$/.test(host) ||
+      hostAllowed(host, blocked) || url.href.length > 4096) {
+    throw new Rejected(403, 'Destino de red no permitido.')
+  }
+  return url
+}
+
 export function publicIp(address) { return isIP(address) === 4 && !deny.check(address) }
+
+export class BrowserBudget {
+  requests = 2000
+  bytes = 200 * 1024 * 1024
+  chargeRequest() {
+    if (this.requests-- <= 0 || this.bytes <= 0) throw new Rejected(429, 'Límite de red de la sesión agotado.')
+  }
+  chargeBytes(bytes) {
+    this.bytes -= bytes
+    if (this.bytes < 0) throw new Rejected(429, 'Límite de red de la sesión agotado.')
+  }
+}
+
+export async function fetchPinned(url, { method, headers, body, budget, signal = AbortSignal.timeout(8000) }) {
+  budget.chargeRequest()
+  if (body) budget.chargeBytes(body.length)
+  const result = await lookup(url.hostname, { family: 4, all: true })
+  signal.throwIfAborted()
+  if (!result.length || result.some(({ address }) => !publicIp(address))) throw new Rejected(403, 'Destino no público.')
+  const forwarded = Object.fromEntries(Object.entries(headers).filter(([name]) =>
+    !/^(host|connection|proxy-.*|transfer-encoding|content-length|accept-encoding|upgrade|te|trailer)$/i.test(name)))
+  return new Promise((resolve, reject) => {
+    const req = request(url, {
+      method, signal, family: 4, agent: false,
+      lookup: (_host, _options, callback) => callback(null, result[0].address, 4),
+      headers: { ...forwarded, 'accept-encoding': 'identity', ...(body ? { 'content-length': body.length } : {}) },
+    }, response => {
+      const chunks = []
+      let size = 0
+      response.on('data', chunk => {
+        try {
+          budget.chargeBytes(chunk.length)
+          size += chunk.length
+          if (size > 48 * 1024 * 1024) throw new Rejected(413, 'Recurso demasiado grande.')
+          chunks.push(chunk)
+        } catch (error) { response.destroy(error) }
+      })
+      response.on('error', reject)
+      response.on('end', () => {
+        const headers = Object.fromEntries(Object.entries(response.headers).filter(([name, value]) =>
+          typeof value === 'string' && !/^(connection|transfer-encoding|content-length|alt-svc|link|upgrade|te|trailer)$/i.test(name)))
+        if (response.headers['set-cookie']) headers['set-cookie'] = response.headers['set-cookie'].join('\n')
+        resolve({ status: response.statusCode, body: Buffer.concat(chunks), headers })
+      })
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
 
 export async function fetchPage(url, { method = 'GET', body, signal = AbortSignal.timeout(8000) } = {}) {
   const result = await Promise.race([

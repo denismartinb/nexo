@@ -98,7 +98,16 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.type).send(image.data)
   })
 
-  app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
+  app.post('/v1/missions/:id/cancel', async (req, res) => {
+    const key = id.parse(req.params.id)
+    const mission = await engine.cancel(key)
+    if (browser.full && mission.browserUrl) {
+      await browser.operation(key, 'status')
+        .then(frame => browser.operation(key, 'control', { kind: 'close', revision: frame.revision }))
+        .catch(() => {})
+    }
+    res.json(summary(mission))
+  })
 
   app.get('/v1/missions/:id/outputs/:sha256', async (req, res) => {
     await requireOwner(req, res)

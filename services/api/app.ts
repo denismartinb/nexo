@@ -19,12 +19,13 @@ import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
-import { createServices } from './services.ts'
+import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig()) {
+export function createApp(config: Config = loadConfig(), registerUpgrade?: (context: ApiContext) => void) {
   const context = createServices(config)
+  registerUpgrade?.(context)
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 

@@ -9,6 +9,12 @@ export class ScriptedModel extends PromptModel {
   protected async ask(instruction: string, input: any, json = false, progress?: (delta: string) => void, signal?: AbortSignal) {
     await delay(320, undefined, { signal })
     if (signal?.aborted) throw signal.reason
+    if (json && instruction.startsWith('Operador Chromium F2.')) {
+      const tree = String(input?.observation?.tree ?? '')
+      return JSON.stringify(/textbox (Contraseña|Password)/i.test(tree)
+        ? { kind: 'request_user', reason: 'Necesito que inicies sesión en el sitio de prueba.' }
+        : { kind: 'close', summary: 'Lectura de navegador: ' + String(input?.observation?.title || 'página de prueba') + '.' })
+    }
     if (json && instruction.startsWith('Diseña entre')) {
       const goal = String(input?.goal ?? '').toLocaleLowerCase('es')
       const blocker = goal.includes('bloqueo')
