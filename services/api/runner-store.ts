@@ -16,6 +16,9 @@ export type F1Mission = RunnerMission & {
   routineContext?: string
   notificationEmail?: string
   routineNotice?: string
+  browserUrl?: string
+  browserFrameSequence?: number
+  externalApprovalSweepAt?: number
   notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }
   notificationPendingSeq?: number
 }
@@ -116,6 +119,7 @@ export class RunnerStore {
       { field: 'attentionSweepAt', op: '<=', value: at },
       { field: 'deleteSeq', op: '>=', value: 0 },
       { field: 'notificationPendingSeq', op: '>=', value: 1 },
+      { field: 'externalApprovalSweepAt', op: '<=', value: at },
     ]
     const ownMission = (path: string) => path.startsWith(this.users + '/') && /^[^/]+\/[^/]+\/missions\/[^/]+$/.test(path)
     if (!this.db) return [...this.documents].filter(([path, data]) => ownMission(path) && filters.some((filter, i) =>

@@ -127,7 +127,7 @@ export class BrowserWorker {
     if (!this.delegationKey) throw new Problem(403, 'Delegación de navegador no configurada.')
     return signBrowserDelegation(this.delegationKey, id, requireUserId(), action)
   }
-  async operation(id: string, endpoint: 'status' | 'open' | 'observe' | 'agent' | 'control', data?: unknown) {
+  async operation(id: string, endpoint: 'status' | 'approval' | 'open' | 'observe' | 'agent' | 'control', data?: unknown) {
     let payload = data
     if (endpoint === 'control') {
       if (!this.fullKey && !this.local) throw new Problem(503, 'Delegación de navegador no configurada.')
@@ -143,7 +143,8 @@ const fullView = z.object({
   reference: z.string().max(500).optional(), reason: z.string().max(250).optional(), summary: z.string().max(1200).optional(),
   tree: z.string().max(10_000).optional(), tabs: z.array(z.object({ id: z.uuid(), url: z.string(), title: z.string() })).optional(),
   downloads: z.array(z.object({ id: z.uuid(), name: z.string(), path: z.string() })).optional(),
-  approval: z.object({ id: z.uuid(), target: z.string(), label: z.string(), fields: z.array(z.object({ name: z.string(), value: z.string() })) }).optional(),
+  approval: z.object({ id: z.uuid(), target: z.string(), label: z.string(), expiresAt: z.number().optional(),
+    fields: z.array(z.object({ name: z.string(), value: z.string() })) }).optional(),
 })
 export type FullBrowserView = z.infer<typeof fullView>
 const kind = <T extends string>(value: T) => ({ kind: z.literal(value) })
@@ -152,7 +153,7 @@ const modelRef = z.union([ref, z.string().regex(/^[1-9]\d*$/).transform(Number).
 const key = z.string().min(1).max(15)
 const address = z.url({ protocol: /^https$/ }).max(4096)
 const delta = z.number().int().min(-1800).max(1800)
-const fullAgentAction = z.discriminatedUnion('kind', [
+export const fullAgentAction = z.discriminatedUnion('kind', [
   z.object({ ...kind('navigate'), url: address }), z.object(kind('snapshot')), z.object(kind('download')),
   z.object({ ...kind('click'), ref: modelRef }), z.object({ ...kind('type'), ref: modelRef, text: z.string().min(1).max(1000) }),
   z.object({ ...kind('press'), key }), z.object({ ...kind('select'), ref: modelRef, value: z.string().min(1).max(250) }),

@@ -9,7 +9,7 @@ import { Accounts } from './accounts.ts'
 import { Audit } from './audit.ts'
 import { eventId,occurrenceKey,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
-import { browserUrl,BrowserWorker,operate,operateFull } from './browser.ts'
+import { browserUrl,BrowserWorker,operate,operateFull,type FullBrowserView, type fullAgentAction } from './browser.ts'
 import { persistBrowserCapture } from './browser-captures.ts'
 import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
@@ -43,6 +43,7 @@ import { StorageQuota } from './storage-quota.ts'
 import { asUser,currentUser,identityUidPrefix,requireUserId } from './user-context.ts'
 import { RunnerService } from './runner-service.ts'
 import type { F1Mission } from './runner-store.ts'
+import type { RunnerAction } from './runner-approvals.ts'
 import { UsageStore } from './usage.ts'
 import { SettingsStore } from './user-settings.ts'
 import { Workspace } from './workspace.ts'
@@ -160,8 +161,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const outputs = memoryMode ? new MemoryOutputStore() : new GcsOutputStore(outputBucket)
   const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
   const runner: RunnerService | undefined = config.engineMode === 'runner' ? new RunnerService(config, undefined, Date.now, {
-    async executeApproved(uid, _mission, id, action) {
-      if (action.kind !== 'connector') throw new Problem(403, 'La acción no está disponible.')
+    async executeApproved(uid, missionId, id, action, choice) {
+      if (action.kind === 'browser') {
+        if (!(await runner?.read(uid, missionId))?.browserUrl) throw new Problem(409, 'Misión sin navegador.')
+        const frame = await browser.operation(missionId, 'status')
+        if (JSON.stringify(pendingBrowserAction(frame)) !== JSON.stringify(action))
+          throw new Problem(409, 'La aprobación del navegador cambió.')
+        await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
+        await audit.write('browser.decision', missionId + '.' + action.id, choice)
+        return choice === 'approve' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
+      }
+      if (choice !== 'approve') throw new Problem(403, 'La acción no fue aprobada.')
       await connectors.invokeTool(uid, action.tool, action.input, {
         approval: { id, userId: uid, tool: action.tool, approved: true },
         policyContext: { untrustedContent: true },
@@ -309,6 +319,50 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     })
   }
 
+  function pendingBrowserAction(frame: FullBrowserView): Extract<RunnerAction, { kind: 'browser' }> | undefined {
+    return frame.phase === 'approval' && frame.approval
+      ? { kind: 'browser', id: frame.approval.id, revision: frame.revision, target: frame.approval.target,
+          label: frame.approval.label, fields: frame.approval.fields }
+      : undefined
+  }
+
+  async function recordBrowserApproval(launch: RunnerLaunch, token: string, frame: FullBrowserView) {
+    const action = pendingBrowserAction(frame)
+    if (!runner || !action) throw new Problem(409, 'No hay una aprobación pendiente.')
+    return runner.requestApproval(launch, token, action, {
+      title: '¿Confirmas esta acción en el navegador?',
+      action: { verb: 'submit', target: action.target, summary: action.label, risks: ['send', 'personal_data'] },
+      preview: { type: 'text', content: JSON.stringify({ destino: action.target, acción: action.label, campos: action.fields }, null, 2), editable: false },
+    }, Math.min(frame.expiresAt, frame.approval?.expiresAt ?? Date.now() + 180_000))
+  }
+
+  async function runnerBrowser(launch: RunnerLaunch, token: string, request: { revision?: number; action?: z.infer<typeof fullAgentAction> }) {
+    if (!runner || !browser.full) throw new Problem(404, 'Navegador aislado no disponible.')
+    const mission = await runner.read(launch.userId, launch.missionId)
+    runner.authorize(mission, launch.seq, token, 'checkpoint')
+    if (!mission?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
+    if (mission.state === 'waiting_user') return { state: 'pending' }
+    runner.authorize(mission, launch.seq, token)
+    try {
+      let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
+      if (request.action && frame.phase === 'agent') {
+        if (request.revision !== frame.revision) throw new Problem(409, 'La vista del navegador cambió.')
+        frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision })
+      }
+      if (frame.phase === 'approval') {
+        const approval = await browser.operation(mission.id, 'approval')
+        return recordBrowserApproval(launch, token, approval)
+      }
+      if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
+      if (frame.phase === 'approval') return recordBrowserApproval(launch, token, await browser.operation(mission.id, 'approval'))
+      const { phase, revision, title, url, tree, tabs, summary } = frame
+      return { untrusted: true, phase, revision, title, url, tree, tabs, summary }
+    } catch (error) {
+      if (error instanceof Problem && error.status === 425) return { phase: 'preparing', untrusted: true }
+      throw error
+    }
+  }
+
   const routineStore = memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project)
   const accounts = new Accounts(config, settings, usage, storageQuota, audit, store instanceof MemoryStore && routineStore instanceof MemoryAutomations &&
     outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined)
@@ -428,6 +482,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
 }
 export type ApiContext = ReturnType<typeof createServices>

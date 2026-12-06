@@ -13,6 +13,8 @@ export type DeliverableTool = (input: z.infer<typeof deliverableToolInput>, sign
 export type AttentionRequest = Pick<AttentionItem, 'kind' | 'title' | 'options' | 'action' | 'preview'>
 export type ConnectorRequest = { tool?: string; input?: Record<string, unknown> }
 export type ConnectorCall = (request: ConnectorRequest) => Promise<{ state?: string } & Record<string, unknown>>
+export type BrowserCall = (request: { revision?: number; action?: Record<string, unknown> }) =>
+  Promise<{ state?: string } & Record<string, unknown>>
 export type ToolContext = {
   store: RunnerStore
   workspace: LocalRunnerWorkspace
@@ -22,6 +24,7 @@ export type ToolContext = {
   search(query: string): Promise<SearchResult>
   fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
   connector?: ConnectorCall
+  browser?: BrowserCall
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   addSearchUsage(usage: Usage): void
   signal: AbortSignal

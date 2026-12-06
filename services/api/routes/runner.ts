@@ -3,6 +3,7 @@ import express, { type Express } from 'express'
 import { z } from 'zod'
 import { Problem, summary } from '../mission.ts'
 import { missionInputs } from '../mission-inputs.ts'
+import { browserUrl, fullAgentAction } from '../browser.ts'
 import { runnerPublicMission, runnerSummary, type RunnerService } from '../runner-service.ts'
 import type { F1Mission } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
@@ -16,16 +17,20 @@ const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector, settings }: ApiContext) {
+export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector,
+  runnerBrowser, browser, settings }: ApiContext) {
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments: z.union([attachments, missionInputs]).default([]),
     quality: quality.optional(), projectId: segment.optional(), project: z.literal('web').optional(), model: z.string().max(100).optional(),
-  }).strict()
+    browserUrl: browserUrl.optional(),
+  }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
     const body = req.body ?? {}
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
-    if (['recipe', 'execution', 'browserUrl', 'design'].some(field => Object.hasOwn(body, field)) ||
-        body.model === 'claude' || !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
+    const browserMission = browser.full && Object.hasOwn(body, 'browserUrl')
+    if (['recipe', 'execution', 'design'].some(field => Object.hasOwn(body, field)) ||
+        body.model === 'claude' || !browserMission && Object.hasOwn(body, 'browserUrl') ||
+        !browserMission && !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
     const uid = requireUserId()
     const { quality: selected, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(req.body)
     const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
@@ -191,6 +196,11 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const request = z.object({ tool: z.string().min(1).max(128).optional(), input: z.record(z.string(), z.unknown()).optional() }).strict().parse(payload)
       res.json(await runnerConnector(launch, token(req.get('X-Nexo-Runner-Token')), request))
+    })
+    app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const request = z.object({ revision: z.number().int().positive().optional(), action: fullAgentAction.optional() }).strict().parse(payload)
+      res.json(await runnerBrowser(launch, token(req.get('X-Nexo-Runner-Token')), request))
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
       const { userId, missionId, seq } = launchInput.parse(req.body)

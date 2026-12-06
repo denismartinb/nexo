@@ -17,15 +17,16 @@ export function verifyApproval(key: string, owner: string, decision: Decision, n
     timingSafeEqual(signature(key, owner, decision, node, proof.actor), Buffer.from(proof.mac, 'hex'))
 }
 
-export function signRunnerApproval(key: string, owner: string, mission: string, id: string, action: string, expiresAt: number, actor: string) {
+export function signRunnerApproval(key: string, owner: string, mission: string, id: string, action: string, expiresAt: number,
+  actor: string, choice: 'approve' | 'reject') {
   const mac = createHmac('sha256', key)
-    .update(JSON.stringify(['nexo-runner-approval-v1', owner, mission, id, action, expiresAt, 'approve', actor])).digest('hex')
+    .update(JSON.stringify(['nexo-runner-approval-v1', owner, mission, id, action, expiresAt, choice, actor])).digest('hex')
   return { actor, mac }
 }
 
 export function verifyRunnerApproval(key: string, owner: string, mission: string, id: string, action: string, expiresAt: number,
-  proof?: ReturnType<typeof signRunnerApproval>) {
+  choice: 'approve' | 'reject', proof?: ReturnType<typeof signRunnerApproval>) {
   if (!proof || proof.actor !== owner || !/^[a-f0-9]{64}$/.test(proof.mac)) return false
-  const expected = signRunnerApproval(key, owner, mission, id, action, expiresAt, proof.actor)
+  const expected = signRunnerApproval(key, owner, mission, id, action, expiresAt, proof.actor, choice)
   return timingSafeEqual(Buffer.from(expected.mac, 'hex'), Buffer.from(proof.mac, 'hex'))
 }
