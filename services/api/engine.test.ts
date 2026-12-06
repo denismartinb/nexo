@@ -131,6 +131,24 @@ test('step.retrying no atribuye el diagnóstico de otra llamada a un timeout con
   assert.doesNotMatch(retry?.detail ?? '', /salida exitosa de otro paso/)
 })
 
+test('plan.retrying conserva el diagnóstico del modelo cuando falla la validación de revisión', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  model.run = async () => 'Entrega final'
+  model.verify = async () => ({ ok: 'sí', reason: 'válido' })
+  model.lastResponseDiagnostic = () => ({ stop_reason: 'end_turn', text_preview: '{"ok":"sí"}' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('verify-diagnostic', { goal: 'Brief sobre IA' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.work(id)
+  const mission = (await store.read(id))!
+  const retry = mission.events.find(event => event.type === 'plan.retrying')
+  assert.match(retry?.detail ?? '', /error_class=ZodError/)
+  assert.match(retry?.detail ?? '', /stop_reason=end_turn/)
+  assert.match(retry?.detail ?? '', /text_preview=\{"ok":"sí"\}/)
+})
+
 test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {
   const { store, model, clock } = fixture()
   const started: string[] = []
