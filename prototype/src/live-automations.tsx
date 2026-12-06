@@ -122,7 +122,7 @@ export function LiveAutomations({ rules, runs, post, perform, busy, prefillGoal 
       </article>})}
     </section>
     <section className="nx-trigger-timeline"><h2>Cronología de disparadores</h2>
-      {runs.map(run => <article key={run.id}><span className="nx-dot is-done" aria-hidden="true" /><div><strong>{run.title}</strong><small>{status[run.state]}</small></div><time>{at(run.at)}</time></article>)}
+      {runs.slice(0, 10).map(run => <article key={run.id}><span className="nx-dot is-done" aria-hidden="true" /><div><strong>{run.title}</strong><small>{status[run.state]}</small></div><time>{at(run.at)}</time></article>)}
       {!runs.length && <p>Todavía no hay disparadores.</p>}
     </section>
   </div>

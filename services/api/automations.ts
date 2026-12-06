@@ -46,7 +46,7 @@ export class MemoryAutomations implements AutomationStore {
   }
   async history() { return structuredClone([...this.runs.values()].sort((a, b) => b.at - a.at).slice(0, 40)) }
   async pendingEmail() {
-    return structuredClone([...this.runs.values()].filter(run => run.delivery?.state === 'pending').slice(0, 40))
+    return structuredClone([...this.runs.values()].filter(run => run.delivery?.state === 'pending').sort((a, b) => b.at - a.at).slice(0, 40))
   }
   async read(id: string) { return structuredClone(this.rules.get(id)) }
   async change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>) {
@@ -72,7 +72,10 @@ export class FirestoreAutomations implements AutomationStore {
     return (await this.rules.where('nextAt', '>=', 0).where('nextAt', '<=', at).limit(20).get()).docs.map(d => d.data() as Rule)
   }
   async history() { return (await this.runs.orderBy('at', 'desc').limit(40).get()).docs.map(d => d.data() as Occurrence) }
-  async pendingEmail() { return (await this.runs.where('delivery.state', '==', 'pending').limit(40).get()).docs.map(d => d.data() as Occurrence) }
+  async pendingEmail() {
+    const runs = (await this.runs.where('delivery.state', '==', 'pending').limit(200).get()).docs.map(d => d.data() as Occurrence)
+    return runs.sort((a, b) => b.at - a.at).slice(0, 40)
+  }
   async read(id: string) { return (await this.rules.doc(id).get()).data() as Rule | undefined }
   change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>) {
     return this.db.runTransaction(async tx => {
