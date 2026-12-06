@@ -8,7 +8,11 @@ Prefijo `/v1`. Toda ruta exige sesión y opera sobre el `uid` autenticado. Las r
 | GET | `/me` | Perfil, ajustes, contadores (`attentionOpen`, `running`, `routinesActive`) |
 | PATCH | `/me/settings` | `quality`, `timezone`, `budgets`, `notifications` |
 | GET/POST/DELETE | `/me/policies` | Reglas de auto-aprobación |
-| GET/POST/DELETE | `/me/memory` | Ver, añadir y borrar recuerdos |
+| GET/POST/DELETE | `/me/memory` | Ver, añadir con `{ text }` y borrar recuerdos con `?id=` |
+| PATCH/DELETE | `/me/memory/{id}` | Editar con `{ text }` o borrar un recuerdo propio |
+| PATCH | `/me/review` | Activar o desactivar el repaso diario con `{ enabled }`; está desactivado por defecto |
+| GET | `/me/suggestions` | Estado del repaso y hasta tres sugerencias pendientes |
+| POST | `/me/suggestions/{id}` | `{ choice: 'accept'|'dismiss' }`. Aceptar crea una misión idempotente; descartar guarda la preferencia |
 | POST | `/me/devices` | Registrar suscripción push |
 
 ## Stream

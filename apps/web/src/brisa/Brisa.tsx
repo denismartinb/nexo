@@ -19,6 +19,7 @@ import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
 import { useThemeSettings } from './use-theme-settings'
 import { MissionNotificationPrompt } from './MissionNotifications'
+import { HomeSuggestions } from './MemoryReview'
 import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
@@ -115,6 +116,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
       <MissionNotificationPrompt waiting={missions.some(mission => mission.state === 'waiting')} />
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {!online && <p className={s.notice} role="status">{copy.offline}</p>}
+      <HomeSuggestions open={openChat} active={online && ownerAccess !== false} />
       {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} open={openChat} toggle={actions.toggle} busy={actions.busy} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />

@@ -267,7 +267,7 @@ export class Vertex extends PromptModel {
       retry: false,
       signal,
       data: {
-        systemInstruction: { parts: [{ text: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
+        systemInstruction: { parts: [{ text: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : [])] }],
         generationConfig: {
           maxOutputTokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
@@ -355,7 +355,7 @@ export class AnthropicVertex extends PromptModel {
         data: {
           anthropic_version: 'vertex-2023-10-16',
           max_tokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
-          system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
+          system: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
             (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
           ...(json ? { output_config: { effort: 'low' } }
             : context?.kind === 'step' || context?.kind === 'review' ? { output_config: { effort: 'medium' } } : {}),

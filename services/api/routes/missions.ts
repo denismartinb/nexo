@@ -58,7 +58,7 @@ export function registerMissions(app: Express, context: ApiContext) {
       const status = await claude.status()
       if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
     }
-    const mission = await engine.create(key, {
+    const created = await engine.create(key, {
       ...config,
       notificationEmail: context.config.env.NEXO_NOTIFICATION_ORIGIN ? currentUser()?.email : undefined,
       model: modelId,
@@ -66,6 +66,7 @@ export function registerMissions(app: Express, context: ApiContext) {
         ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
         : { provider: 'gemini' },
     })
+    const mission = await engine.rememberUserMessage(created, config.goal)
     await schedule(mission)
     res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
   })
