@@ -27,7 +27,7 @@ export function Hero(props: HeroProps) {
   }}>
     <div ref={torch} className={s.torch} aria-hidden="true" />
     <header className={s.header}>
-      <button className={s.brand} onClick={props.onSettings} aria-label="Cuenta y ajustes"><span aria-hidden="true" />{copy.brand}</button>
+      <button className={s.brand} onClick={props.onSettings} aria-label={`${copy.brand}. Cuenta y ajustes`}><span aria-hidden="true" />{copy.brand}</button>
       <nav className={s.navigation} aria-label="Navegación principal"><button aria-current="page" onClick={props.onHome}>{copy.home}</button>
         <button onClick={props.onChat}>{copy.chat}{props.pending ? ` · ${props.pending}` : ''}</button></nav>
       <div className={s.right}><time>{props.clock}</time><button className={s.newTask} onClick={props.onNew}>{copy.newTask}</button></div>
