@@ -34,7 +34,9 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const requestedCanvas = validId(canvasParts?.[1] ?? canvasParts?.[0])
   const selected = validId(params.get('m')) ?? requestedCanvas
   const canvasId = requestedCanvas === selected ? requestedCanvas : undefined
-  const canvasKind: ResultKind = canvasParts?.[0] === 'web' ? 'web' : canvasParts?.[0] === 'browser' ? 'browser' : 'document'
+  const selection = canvasParts?.[0]
+  const canvasKind: ResultKind = selection === 'web' || selection === 'browser' ? selection
+    : selection?.startsWith('artifact/') && /^[a-zA-Z0-9_-]{1,128}$/.test(selection.slice(9)) ? `artifact/${selection.slice(9)}` : 'document'
   const settings = params.has('ajustes')
   const hasPanel = settings || !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)

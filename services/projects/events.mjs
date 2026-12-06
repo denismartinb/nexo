@@ -1,20 +1,19 @@
-import { requireValue, sha256 } from './projects.mjs'
+import { appendMissionEvent } from '../../packages/contracts/src/mission-events.ts'
+import { ProjectError, requireValue, sha256 } from './projects.mjs'
 
-export function firestoreProjectEvents(db, now = Date.now) {
+export function firestoreProjectEvents(db, now = Date.now, usersCollection = 'users') {
   async function append(uid, event, dedupeKey, sideEffect) {
-    const mission = 'users/' + uid + '/missions/' + event.missionId
+    requireValue(/^[\w-]{1,128}$/.test(uid) && /^[\w-]{1,128}$/.test(event.missionId), 400, 'Misión no válida.')
+    const mission = usersCollection + '/' + uid + '/missions/' + event.missionId
     await db.transaction(async tx => {
       const dedupe = mission + '/projectEventIds/' + sha256(dedupeKey)
       const [root, existing] = await Promise.all([tx.get(mission), tx.get(dedupe)])
       requireValue(root, 404, 'Misión no encontrada.')
       if (existing) return
-      const seq = (root.eventSeq ?? 0) + 1
-      const eventKey = mission + '/events/' + seq
-      requireValue(!await tx.get(eventKey), 409, 'El contador de eventos no está sincronizado.')
+      const seq = await appendMissionEvent(tx, mission, root, event, () => {
+        throw new ProjectError(409, 'El contador de eventos no está sincronizado.')
+      }, now())
       sideEffect(tx, mission)
-      tx.set(mission, { ...root, eventSeq: seq, updatedAt: now(),
-        ...(event.type === 'attention.requested' ? { attentionCount: (root.attentionCount ?? 0) + 1 } : {}) })
-      tx.set(eventKey, { ...event, seq, at: now() })
       tx.set(dedupe, { seq })
     })
   }

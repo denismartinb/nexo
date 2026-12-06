@@ -101,9 +101,9 @@ test('RunnerWorkspace receipt imports immutable builds, restores source in anoth
   assert.equal(restored.get('./src/main.js'), '<h1>Uno</h1>')
   const second = await f.upload('m2', 'build2', '<h1>Dos</h1>')
   assert.equal(second.version, 2)
-  assert.equal((await f.db.get('users/ana/missions/m1/events/1')).type, 'artifact.created')
-  assert.equal(await f.db.get('users/ana/missions/m1/events/2'), undefined)
-  assert.deepEqual(await f.db.get('users/ana/missions/m2/events/1'), {
+  assert.equal((await f.db.get('users/ana/missions/m1/events/0000000000000001')).type, 'artifact.created')
+  assert.equal(await f.db.get('users/ana/missions/m1/events/0000000000000002'), undefined)
+  assert.deepEqual(await f.db.get('users/ana/missions/m2/events/0000000000000001'), {
     type: 'artifact.updated', seq: 1, at: 10_000, missionId: 'm2', artifact: second,
   })
   assert.equal((await f.objects.read('users/ana/projects/estudio/v1/dist/index.html')).toString(), '<h1>Uno</h1>')
@@ -188,7 +188,7 @@ test('publication requires explicit matching approval, rolls back, stores forms 
   await f.upload('m1', 'build1', 'Primera')
   await f.upload('m2', 'build2', 'Segunda')
   const proposal = await f.publications.propose({ uid: 'ana', id: 'estudio', missionId: 'm2', version: 2, slug: 'estudio' })
-  const item = (await f.db.get('users/ana/missions/m2/events/2')).item
+  const item = (await f.db.get('users/ana/missions/m2/events/0000000000000002')).item
   assert.equal(item.action.target, proposal.url)
   assert.equal(item.preview.href, proposal.screenshotHref)
   assert.match(item.action.summary, new RegExp(proposal.digest))

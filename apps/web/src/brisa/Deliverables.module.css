@@ -1,0 +1,21 @@
+.cards,.panel,.share{display:grid;gap:12px;min-width:0}
+.card{display:grid;gap:6px;text-align:left;padding:16px 20px;color:var(--nx-ink);background:var(--nx-surface);border:1px solid var(--nx-line-10);border-radius:var(--nx-radius-22);overflow-wrap:anywhere}
+.card span,.eyebrow{color:var(--nx-muted);font-size:var(--nx-text-13)}
+.card strong{font-size:var(--nx-text-18)}
+.card:hover,.share{background:var(--nx-inset)}
+.panel h2,.sharedPage h1{margin:0;overflow-wrap:anywhere}
+.eyebrow{margin:0 0 6px}
+.tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.tools label{display:flex;align-items:center;gap:6px}
+.tools select,.share input{min-height:44px;padding:0 12px;border:1px solid var(--nx-line-15);border-radius:var(--nx-radius-12);color:var(--nx-ink);background:var(--nx-surface)}
+.share{padding:12px;border-radius:var(--nx-radius-16);justify-items:start}
+.share p{margin:0}
+.share label,.share input{width:100%}
+.frame{display:block;width:100%;height:clamp(280px,60dvh,760px);border:1px solid var(--nx-line-10);border-radius:var(--nx-radius-20);background:var(--nx-ground)}
+.table{overflow-x:auto;border-radius:var(--nx-radius-16);background:var(--nx-surface)}
+.table table{width:100%;border-collapse:collapse;text-align:start}
+.table th,.table td{border-bottom:1px solid var(--nx-line-10);text-align:start;padding:8px 12px}
+.table th button{min-height:44px;text-align:start;color:inherit;background:none;border:0;font:inherit}
+.chart{min-width:0;padding:12px;background:var(--nx-surface);border-radius:var(--nx-radius-22)}
+.sharedPage{display:grid;gap:12px;max-width:960px;padding:clamp(16px,4vw,40px);margin:auto}
+.serialization{position:fixed;left:-10000px;top:0;width:650px;visibility:hidden;pointer-events:none}
