@@ -10,11 +10,12 @@ test('el worker solo ofrece y ejecuta Aprobar para decisiones marcadas como segu
   let actions: { action: string }[] = []
   const requests = new Map<string, unknown>()
   const opened: string[] = []
+  let conflict = false
   runInNewContext(source, {
     AbortSignal, URL,
     fetch: async (path: string, init: RequestInit) => {
       requests.set(path, JSON.parse(String(init.body)))
-      return { ok: true }
+      return conflict && path.endsWith('/resolve') ? { ok: false, status: 409 } : { ok: true }
     },
     self: {
       addEventListener: (type: string, handler: (event: unknown) => void) => handlers.set(type, handler),
@@ -43,4 +44,7 @@ test('el worker solo ofrece y ejecuta Aprobar para decisiones marcadas como segu
   assert.equal(actions.map(item => item.action).join(','), 'approve,view')
   await dispatch('notificationclick', { action: 'approve', notification: { close() {}, data: safe } })
   assert.deepEqual(requests.get(resolve), { choice: 'approve', version: 1, fromNotification: true })
+  conflict = true
+  await dispatch('notificationclick', { action: 'approve', notification: { close() {}, data: safe } })
+  assert.equal(opened.at(-1), '/chat?m=' + mission + '&aviso=aprobacion-cambio')
 })

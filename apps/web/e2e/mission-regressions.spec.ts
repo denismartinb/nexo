@@ -69,4 +69,5 @@ test('el compositor crece sin tapar la entrega y el documento se descarga desde 
   expect(file.suggestedFilename()).toBe('nexo-' + mission.id.slice(0, 8) + '.md')
   await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
   await expect(download).toBeFocused()
+  await expect(form.locator('textarea')).toHaveValue('Una pregunta\n'.repeat(7))
 })

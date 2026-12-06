@@ -3,6 +3,7 @@ import { createMission, openMission, waitForState } from './helpers'
 
 test('las pills admiten gestos horizontales sin desplazar verticalmente el carrusel ni Inicio', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', 'Gestos táctiles móviles')
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
   await page.goto('/')
   const row = page.getByRole('group', { name: 'Sugerencias de encargo' })
   await expect(row).toBeVisible()

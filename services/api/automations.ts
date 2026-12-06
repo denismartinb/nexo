@@ -31,9 +31,6 @@ export class MemoryAutomations implements AutomationStore {
     const rules: Rule[] = [
       { id: randomUUID(), userId: currentUser()?.uid ?? 'local-owner', title: 'Resumen de la mañana', revision: 1, createdAt: now, active: true, nextAt: now + 3_600_000,
         trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara un resumen diario de novedades.' } },
-      { id: randomUUID(), userId: currentUser()?.uid ?? 'local-owner', title: 'Vigilar cambios importantes', revision: 1, createdAt: now - 60_000, active: true, nextAt: now + 900_000,
-        trigger: { kind: 'monitor', everyMinutes: 15, url: 'https://example.com', format: 'html', path: '', expected: 'example' },
-        action: { kind: 'notice', text: 'Se ha detectado un cambio en la página.' } },
       { id: randomUUID(), userId: currentUser()?.uid ?? 'local-owner', title: 'Aviso de despliegue', revision: 1, createdAt: now - 120_000, active: false, nextAt: null,
         trigger: { kind: 'webhook' }, action: { kind: 'mission', goal: 'Revisa el último despliegue.' } },
     ]
@@ -149,17 +146,21 @@ export class Automations {
   list() { return this.store.list() }
   history() { return this.store.history() }
   pendingEmail() { return this.store.pendingEmail() }
-  async save(input: z.infer<typeof ruleInput>, id: string = randomUUID(), replace = false) {
+  async save(input: z.infer<typeof ruleInput>, id: string = randomUUID(), replace = false, firstRun?: number) {
     if (input.trigger.kind === 'monitor') {
       try { monitorUrl(input.trigger.url) } catch { throw new Problem(400, 'Usa una URL HTTPS pública sin credenciales ni puerto.') }
     }
     const result = await this.store.change(id, id, current => {
       if (replace && !current) throw new Problem(404, 'Automatización inexistente.')
+      if (!replace && current) {
+        if (current.title !== input.title || JSON.stringify(current.action) !== JSON.stringify(input.action)) throw new Problem(409, 'Ya se usó esa clave para otra rutina.')
+        return { value: { rule: current, newKey: undefined } }
+      }
       const now = this.now()
       const rule: Rule = { ...input, id, userId: current?.userId ?? requireUserId(), revision: (current?.revision ?? 0) + 1, createdAt: current?.createdAt ?? now,
         active: current?.active ?? true, nextAt: null }
       if (input.trigger.kind === 'webhook') rule.signingKey = current?.signingKey ?? randomBytes(32).toString('hex')
-      rule.nextAt = scheduledAt(rule, now)
+      rule.nextAt = rule.active && rule.trigger.kind === 'schedule' && firstRun && firstRun > now ? firstRun : scheduledAt(rule, now)
       return { value: { rule, newKey: current?.signingKey ? undefined : rule.signingKey }, rule }
     })
     return result

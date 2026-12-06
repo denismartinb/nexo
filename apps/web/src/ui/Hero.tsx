@@ -36,13 +36,13 @@ export function Hero(props: HeroProps) {
     <div className={s.word} aria-hidden="true">{Array.from(props.word).map((letter, index) =>
       <span key={index} ref={index === 2 ? anchor : undefined} className={index === 2 ? s.anchor : undefined}>{letter}</span>)}</div>
     <ParticleZ ref={particle} anchorRef={anchor} char={props.word[2]} state={props.state} typingSignal={props.typingSignal} burstSignal={props.burstSignal} className={s.particles} />
-    <div className={s.selector} aria-label="Palabra del héroe">{(['HAZLO', 'HECHO', 'LISTO'] as const).map(word =>
+    <div className={s.selector} aria-label="Palabra del héroe" title="Cambia la palabra que decora el inicio">{(['HAZLO', 'HECHO', 'LISTO'] as const).map(word =>
       <button key={word} onClick={() => props.onWord(word)} aria-pressed={props.word === word}>{word}</button>)}</div>
     <div className={s.intro}><p className={s.status}><span aria-hidden="true" />{props.status}</p>
       <h1><span>{shortName ? <>Hola, <span className={s.name} title={firstName}>{shortName}</span></> : 'Hola.'}</span>{' '}<span>¿Qué necesitas?</span></h1></div>
     <div className={s.counters}>
-      <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas con subagentes</small></button>
-      <button className={s.waiting} onClick={props.onChat}><span>{copy.approval}<i aria-hidden="true" /></span><strong>{props.loading ? '…' : props.pending}</strong><small>decisiones</small></button>
+      <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas activas</small></button>
+      <button className={s.waiting} onClick={props.onChat} disabled={props.loading || props.pending === 0}><span>{copy.approval}<i aria-hidden="true" /></span><strong>{props.loading ? '…' : props.pending}</strong><small>decisiones</small></button>
     </div>
     {flash && <div className={s.flash} aria-hidden="true" onAnimationEnd={() => setFlash(false)} />}
   </section>

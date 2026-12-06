@@ -11,6 +11,7 @@ import type { Store } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { requireUserId } from './user-context.ts'
 import { notificationApproval } from './notification-approval.ts'
+import { needsOutlookConnection, requireExternalEffectReview } from './external-effect.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
@@ -356,7 +357,7 @@ export class Engine {
         if (!project && nodes.some(node => ['browser', 'workspace', 'project-preview', 'project-release'].includes(node.tool))) {
           throw new Error('La herramienta requiere una solicitud explícita.')
         }
-        this.publish(m, nodes, 'Plan inicial')
+        this.publish(m, checkedPlan(requireExternalEffectReview(nodes, m.goal)), 'Plan inicial')
       }
       catch (error) {
         recover(error)
@@ -601,7 +602,8 @@ export class Engine {
     })
     const cancellation = this.controller(id)
     try {
-    const response = await this.selectModel(saved).reply(saved.goal, question, context, { missionId: id, kind: 'step', signal: cancellation.signal })
+    const response = needsOutlookConnection(question) ? 'No he enviado nada. Outlook no está conectado a Nexo; abre Outlook y envía el borrador desde tu cuenta.'
+      : await this.selectModel(saved).reply(saved.goal, question, context, { missionId: id, kind: 'step', signal: cancellation.signal })
     cancellation.signal.throwIfAborted()
     const packed = await this.packOutput(id, 'chat-' + saved.chat.length, response)
     return await this.store.change(id, current => {

@@ -21,7 +21,7 @@ export function ResultCanvas({ mission, kind }: { mission: Mission; kind: Result
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
   const html = resultHtml(mission)
-  return <Suspense fallback={<p role="status">Abriendo el lienzo…</p>}>
+  return <Suspense fallback={<p role="status">Abriendo el resultado…</p>}>
     {kind === 'browser' ? <Browser id={mission.id} post={post} active={mission.state === 'running' || mission.state === 'waiting'} />
       : kind === 'design' ? <Design mission={mission} />
       : kind === 'web' && mission.projectBuild ? <Project id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />

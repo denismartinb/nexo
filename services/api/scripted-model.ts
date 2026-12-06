@@ -37,10 +37,10 @@ export class ScriptedModel extends PromptModel {
       { path: 'src/App.jsx', purpose: 'Componente principal.' },
       { path: 'test/app.test.js', purpose: 'Prueba del resultado.' },
     ])
-    if (json && instruction.startsWith('Escribe solo el archivo')) return JSON.stringify({ code: 'export default function App() { return <main>Respuesta del proveedor de pruebas</main> }', done: true })
+    if (json && instruction.startsWith('Escribe solo el archivo')) return JSON.stringify({ code: 'export default function App() { return <main>Estudio Nexo</main> }', done: true })
     if (json && instruction.startsWith('Selecciona solo los archivos')) return JSON.stringify(['src/App.jsx'])
     if (json && instruction.startsWith('¿La petición pide')) return JSON.stringify({ private: false })
-    if (json && instruction.startsWith('Define de dos a seis comprobaciones')) return JSON.stringify([{ kind: 'text', name: 'Respuesta del proveedor de pruebas' }])
+    if (json && instruction.startsWith('Define de dos a seis comprobaciones')) return JSON.stringify([{ kind: 'text', name: 'Estudio Nexo' }])
     const node = input?.node as Node | undefined
     const goal = String(input?.goal ?? '')
     if (!json && node?.tool === 'draft' && goal.includes('comparación interactiva e2e')) {
@@ -56,7 +56,9 @@ export class ScriptedModel extends PromptModel {
       progress?.(response)
       return response
     }
-    const response = `Respuesta del proveedor de pruebas: ${node?.title ?? 'tarea'} completada para «${input?.goal ?? 'tu objetivo'}».`
+    const response = /\b(correo|email|outlook)\b/i.test(goal)
+      ? '## Borrador de correo\n\n**Asunto:** Seguimiento y próximos pasos\n\nHola,\n\nTe escribo para retomar lo que hablamos. ¿Podrías confirmarme si hay alguna novedad y qué necesitarías para avanzar? Si te parece, podemos revisar juntos los próximos pasos esta semana.\n\nGracias y un saludo.\n\nNo se ha enviado.'
+      : `## Propuesta para avanzar\n\n**Tu encargo:** ${goal || 'revisar el resultado anterior'}\n\n1. Identifica qué información ya tienes y qué hay que confirmar.\n2. Anota la opción preferida y el motivo.\n3. Comparte la propuesta con quien deba revisarla antes de dar el siguiente paso.`
     progress?.(response)
     return json ? '{}' : response
   }

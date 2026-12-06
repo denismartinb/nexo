@@ -1,9 +1,24 @@
 import { test, expect } from '@playwright/test'
 import { createMission, openMission, waitForState, accessible } from './helpers'
 
+test('Necesita tu OK no navega cuando no hay decisiones', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'El contador solo se muestra en escritorio')
+  await page.route('**/v1/day', route => route.fulfill({ json: { working: 0, pending: 0, missions: [] } }))
+  await page.route('**/v1/agenda', route => route.fulfill({ json: { next: [], recent: [], pendingEmail: [] } }))
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: /Necesita tu OK.*0/ })).toBeDisabled()
+  await expect(page).toHaveURL(/\/$/)
+})
+
 test('la tarea en una web usa el operador real, no una respuesta de texto simulada', async ({ page }) => {
+  const capability = page.waitForResponse(response => new URL(response.url()).pathname === '/v1/browser')
+  await page.goto('/')
+  expect(await (await capability).json()).toMatchObject({ available: false })
+  await expect(page.getByRole('button', { name: 'Tarea en una web', exact: true })).toHaveCount(0)
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
   await page.goto('/')
   await page.getByRole('button', { name: 'Tarea en una web', exact: true }).click()
+  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('')
   await page.getByLabel('Pide lo que quieras', { exact: true }).fill('Comprueba https://example.com')
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('Operador de navegador no configurado')
@@ -18,7 +33,7 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
   await expect(page).toHaveURL(/\/chat\?m=[a-f0-9]{64}$/)
   const article = page.getByRole('article', { name: goal, exact: true })
-  await expect(article).toContainText('Respuesta del proveedor de pruebas')
+  await expect(article).toContainText('Propuesta para avanzar')
   await accessible(page)
   const desktop = info.project.name === 'desktop'
   if (desktop) {
@@ -70,6 +85,68 @@ for (const choice of ['approve', 'reject'] as const) test(`una decisión explíc
     await expect(article).not.toContainText('No he podido terminar este encargo')
     await expect(article.getByRole('button', { name: 'Reintentar', exact: true })).toHaveCount(0)
   }
+})
+
+for (const goal of ['Cómpralo', 'Envía el correo', 'Crea una web y publícala']) {
+  test('pide aprobación antes de preparar una acción externa: ' + goal, async ({ page, request }) => {
+    const created = await createMission(request, goal + '. Caso ' + crypto.randomUUID())
+    await waitForState(request, created.id, 'waiting')
+    const approval = (await openMission(page, created)).getByRole('region', { name: 'Decisión pendiente' })
+    await expect(approval).toContainText('Nexo no hará la compra, el envío ni la publicación.')
+    await expect(approval.getByRole('button', { name: 'Aprobar', exact: true })).toBeEnabled()
+    await expect(approval.getByRole('button', { name: 'Todavía no', exact: true })).toBeEnabled()
+  })
+}
+
+test('prepara un borrador y no simula entregarlo desde Outlook', async ({ page, request }) => {
+  const mission = await createMission(request, 'Prepara un borrador de correo ' + crypto.randomUUID())
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  await expect(article).toContainText('Asunto:')
+  await page.getByRole('textbox', { name: 'Pide lo que quieras' }).fill('Envíaselo desde mi Outlook')
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect(article).toContainText('Outlook no está conectado a Nexo')
+})
+
+test('crea una rutina diaria desde la tarjeta sin F2', async ({ page, request }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Crear rutina', exact: true }).click()
+  const text = 'Recuérdame todos los días a las 9 revisar ventas ' + crypto.randomUUID()
+  await page.getByRole('textbox', { name: 'Pide lo que quieras' }).fill(text)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect(page).toHaveURL(/\/chat\?rutina=/)
+  await expect(page.getByRole('heading', { name: text, exact: true })).toBeVisible()
+  const routines = await (await request.get('/v1/routines')).json()
+  expect(routines.find((rule: { title: string }) => rule.title === text)?.trigger.everyMinutes).toBe(1440)
+})
+
+test('Inicio móvil muestra un encargo terminado y deja acceder a la última rutina', async ({ page, request }, info) => {
+  test.skip(info.project.name !== 'mobile', 'Inicio móvil')
+  const mission = await createMission(request, 'Un encargo de hoy ' + crypto.randomUUID())
+  await waitForState(request, mission.id, 'completed')
+  await page.route('**/v1/timeline*', async route => {
+    const detail = await (await request.get('/v1/missions/' + mission.id)).json()
+    await route.fulfill({ json: { missions: [detail], nextCursor: null } })
+  })
+  await page.goto('/')
+  const finished = page.getByRole('button', { name: new RegExp(mission.goal) })
+  await expect(finished).toBeVisible()
+  const create = page.getByRole('button', { name: 'Crear rutina', exact: true })
+  await page.locator('main').evaluate(node => { node.scrollTop = node.scrollHeight })
+  await expect(create).toBeInViewport({ ratio: 1 })
+  expect((await create.boundingBox())!.y + (await create.boundingBox())!.height)
+    .toBeLessThan((await page.locator('nav[aria-label="Navegación principal"]').filter({ visible: true }).boundingBox())!.y)
+})
+
+test('muestra destinatario, asunto y mensaje antes de enviar un aviso', async ({ page }) => {
+  await page.route('**/v1/agenda', route => route.fulfill({ json: { next: [], recent: [], pendingEmail: [
+    { id: 'aviso', title: 'Resumen semanal', notice: 'Hay dos novedades.', delivery: { to: 'equipo@example.com', state: 'pending' } },
+  ] } }))
+  await page.goto('/chat')
+  const preview = page.getByRole('region', { name: 'Correo por revisar' })
+  await expect(preview).toContainText('Para: equipo@example.com')
+  await expect(preview).toContainText('Asunto: Resumen semanal')
+  await expect(preview).toContainText('Mensaje: Hay dos novedades.')
 })
 
 test('Tu día muestra una rutina real y permite pausarla y reactivarla', async ({ page, request }) => {

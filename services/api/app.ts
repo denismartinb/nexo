@@ -15,6 +15,7 @@ import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
+import { registerLocalRoutines } from './routes/local-routines.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
 import { registerSettings } from './routes/settings.ts'
@@ -59,6 +60,7 @@ export function createApp(config: Config = loadConfig()) {
   registerMissions(app, context)
   registerThreads(app, context)
   registerAutomations(app, context)
+  registerLocalRoutines(app, context)
   registerCanvas(app, context)
   registerBrowser(app, context)
   registerAuth(app, context)

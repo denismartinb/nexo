@@ -17,7 +17,7 @@ self.addEventListener('notificationclick', event => {
   event.notification.close()
   const { mission, id, decision } = event.notification.data ?? {}
   if (!/^[a-f0-9]{64}$/.test(mission) || !/^[1-9][0-9]{0,9}$/.test(id)) return
-  const open = '/chat?m=' + mission
+  let open = '/chat?m=' + mission
   const post = (path, body) => fetch(path, {
     method: 'POST', credentials: 'same-origin', redirect: 'error',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(4000),
@@ -27,6 +27,7 @@ self.addEventListener('notificationclick', event => {
     if (event.action === 'approve' && canApprove({ mission, decision })) {
       const approved = await post('/v1/decisions/' + encodeURIComponent(decision.id) + '/resolve', { choice: 'approve', version: decision.version, fromNotification: true })
       if (approved?.ok) { await opened; return }
+      if (approved?.status === 409) open += '&aviso=aprobacion-cambio'
     }
     const windowList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const client = windowList.find(item => item.url === new URL(open, self.location.origin).href)

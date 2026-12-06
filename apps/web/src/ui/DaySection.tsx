@@ -8,12 +8,13 @@ import { missionBlockMessage } from '../brisa/mission-message'
 import { TopicObservation } from './TopicObservation'
 import s from './DaySection.module.css'
 
-export function DaySection({ missions, rules, recent, open, openRoutine, toggle, busy }: {
+export function DaySection({ missions, rules, recent, open, openRoutine, createRoutine, toggle, busy }: {
   missions: Mission[]; rules: Rule[]; recent: Agenda['recent']; open: (id?: string) => void;
-  openRoutine: (id: string) => void; toggle: (id: string, active: boolean) => void; busy: boolean;
+  openRoutine: (id: string) => void; createRoutine?: () => void; toggle: (id: string, active: boolean) => void; busy: boolean;
 }) {
   const [filter, setFilter] = useState('Todo')
   const current = missions.filter(mission => ['running', 'queued', 'waiting'].includes(mission.state)).reverse().slice(0, 3)
+  const completed = missions.filter(mission => mission.state === 'completed').reverse().slice(0, 3)
   const watches = rules.filter(rule => rule.trigger.kind === 'monitor')
   const routines = rules.filter(rule => rule.trigger.kind !== 'monitor')
   const showMissions = filter === 'Todo' || filter === 'En curso'
@@ -35,6 +36,7 @@ export function DaySection({ missions, rules, recent, open, openRoutine, toggle,
         <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>
     </article>
   }
+  const addRoutine = createRoutine && <button className="button secondary" onClick={createRoutine}>Crear rutina</button>
   return <section className={s.day} aria-labelledby="day-title"><header><h2 id="day-title">{copy.day}</h2>
     <div className={s.filters} aria-label="Filtrar tu día">{copy.filters.map(item => <button key={item} aria-pressed={item === filter} onClick={() => setFilter(item)}>{item}</button>)}</div></header>
     <div className={s.desktop}>{empty ? <p className={s.empty}>{emptyText}</p> : <div className={s.cards}>
@@ -49,12 +51,14 @@ export function DaySection({ missions, rules, recent, open, openRoutine, toggle,
           <button className={s.open} onClick={() => open(mission.id)}>{copy.openChat}</button></article>
       })}
       {showTopics && watches.map(rule => routineCard(rule, true))}{showRoutines && routines.map(rule => routineCard(rule))}
-    </div>}</div>
+    </div>}{showRoutines && addRoutine}</div>
     <div className={s.mobileDay}><section className={s.mobileCurrent}><h2>{copy.working}</h2>{!current.length ? <p>{copy.emptyDay}</p> : current.map(mission =>
       <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>{mission.decisions.some(decision => !decision.choice) || mission.block ? copy.approval : copy.working} ↗</small></button>)}</section>
-      {!!watches.length && <><h2>Tus temas</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true))}</div></>}
-      {!!routines.length && <section className={s.mobileRoutines}><h2>{copy.routines}</h2>{routines.map(rule => <div className={s.mobileRoutine} key={rule.id}>
-        <span><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button><small>{rule.active ? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}</section>}
+      {!!completed.length && <section className={s.mobileCurrent}><h2>Encargos terminados</h2>{completed.map(mission =>
+        <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>Ver resultado ↗</small></button>)}</section>}
+      {!!watches.length && <><h2>Lo que estoy vigilando</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true))}</div></>}
+      {(!!routines.length || addRoutine) && <section className={s.mobileRoutines}><h2>{copy.routines}</h2>{routines.map(rule => <div className={s.mobileRoutine} key={rule.id}>
+        <span><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button><small>{rule.active ? 'Activa' : 'En pausa'}</small></span><div className={s.switchRow}><button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div></div>)}{addRoutine}</section>}
     </div>
   </section>
 }

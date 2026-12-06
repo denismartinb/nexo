@@ -7,6 +7,7 @@ type Options = {
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
   activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; provider: string; routine: boolean;
+  openRoutine: (id: string) => void;
 }
 
 export function useBrisaActions(options: Options) {
@@ -29,20 +30,21 @@ export function useBrisaActions(options: Options) {
     const active = options.missions.find(mission => mission.id === options.activeId)
     void perform(async () => {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
-      if (active) {
-        await post<Mission>('missions/' + active.id + '/chat', { text })
-      } else if (options.routine) {
+      if (options.routine) {
         const payload = JSON.stringify({ text })
         if (requestKey.current?.payload !== payload) requestKey.current = { payload, key: crypto.randomUUID() }
         try {
-          const next = await post<Mission>('routines', { text }, { 'Idempotency-Key': requestKey.current.key })
+          const next = await post<Mission | { id: string }>('routines', { text }, { 'Idempotency-Key': requestKey.current.key })
           requestKey.current = null
-          options.openChat(next.id)
+          if ('state' in next) options.openChat(next.id)
+          else options.openRoutine(next.id)
         } catch (error) {
           if (!(error instanceof RequestError) || error.status !== 404) throw error
           setRoutineMissing(true)
           throw new Error('La creación de rutinas no está disponible. Conservé tu petición.')
         }
+      } else if (active) {
+        await post<Mission>('missions/' + active.id + '/chat', { text })
       } else {
         const available = options.models?.models.filter(model => model.available) ?? []
         if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
@@ -56,7 +58,7 @@ export function useBrisaActions(options: Options) {
         let browserUrl: string | undefined
         if (options.browser) {
           browserUrl = text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '')
-          if (!browserUrl) throw new Error('Incluye la URL https:// de la web para que pueda abrirla.')
+          if (!browserUrl) throw new Error('Pega la dirección de la página que quieres que abra, por ejemplo https://ejemplo.com.')
         }
         const payload = { goal: text, model, ...(options.project ? { project: 'web' } : {}), ...(options.design ? { design: true } : {}), ...(browserUrl ? { browserUrl } : {}) }
         const serialized = JSON.stringify(payload)
