@@ -35,10 +35,12 @@ async function assertArtifactTree(dir: string) {
 
 export class LocalRunnerWorkspace implements RunnerWorkspace {
   private root: string
+  private caFile?: string
   private uploader?: RunnerWorkspace['uploadArtifact']
 
-  constructor({ root = '/work', uploader }: { root?: string; uploader?: RunnerWorkspace['uploadArtifact'] } = {}) {
+  constructor({ root = '/work', caFile, uploader }: { root?: string; caFile?: string; uploader?: RunnerWorkspace['uploadArtifact'] } = {}) {
     this.root = root
+    this.caFile = caFile
     this.uploader = uploader
   }
 
@@ -67,10 +69,14 @@ export class LocalRunnerWorkspace implements RunnerWorkspace {
   async exec(cmd: string, { cwd = '.', timeoutMs = defaultTimeoutMs, env }: Parameters<RunnerWorkspace['exec']>[1] = {}) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) throw new Error('Tiempo de ejecución no válido.')
     const dir = await this.resolve(cwd, 'directory')
+    const registry = process.env.NPM_REGISTRY ?? process.env.npm_config_registry
     return new Promise<Awaited<ReturnType<RunnerWorkspace['exec']>>>((resolve, reject) => {
       const child = spawn('/bin/sh', ['-c', cmd], {
         cwd: dir,
-        env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: this.root, ...env },
+        env: { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: this.root,
+          ...(registry ? { npm_config_registry: registry, npm_config_ignore_scripts: 'true', npm_config_replace_registry_host: 'always' } : {}),
+          ...env,
+          ...(this.caFile ? { NODE_EXTRA_CA_CERTS: this.caFile, NPM_CONFIG_CAFILE: this.caFile } : {}) },
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
       })

@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -42,7 +43,8 @@ async function main() {
   if (![budget, dailyBudgetCents].every(value => Number.isFinite(value) && value > 0)) throw new Error('Presupuesto de ejecución no válido.')
   const auth = local && !scripted ? new GoogleAuth({ credentials: googleCredentials(process.env.GCP_DEV19_SA_KEY),
     scopes: ['https://www.googleapis.com/auth/cloud-platform'] }) : undefined
-  if (!local && process.env.NEXO_RUNNER_PROXY_CA) setDefaultCACertificates([...getCACertificates(), process.env.NEXO_RUNNER_PROXY_CA])
+  const proxyCA = local ? undefined : process.env.NEXO_RUNNER_PROXY_CA
+  if (proxyCA) setDefaultCACertificates([...getCACertificates(), proxyCA])
   const remote = local ? undefined : new RunnerHttp(new URL(required('NEXO_RUNNER_STORE_URL')),
     { userId, missionId, seq: Number(required('NEXO_RUNNER_SEQ')) }, required('NEXO_RUNNER_TOKEN'))
   const scratch = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -50,23 +52,31 @@ async function main() {
   const work = process.env.NEXO_RUNNER_WORKSPACE ?? (local ? join(scratch, 'work') : '/work')
   const profile = join(scratch, 'profile')
   let proxy: Awaited<ReturnType<typeof startVertex>> | undefined
+  let caFile: string | undefined
   const stop = new AbortController()
   let deadline: ReturnType<typeof setTimeout> | undefined
   const onStop = () => {
     if (stop.signal.aborted) return
     stop.abort()
-    deadline = setTimeout(() => process.exit(0), 19_000)
+    deadline = setTimeout(() => {
+      try { if (caFile) rmSync(caFile, { force: true }) }
+      finally { process.exit(0) }
+    }, 19_000)
     deadline.unref()
   }
   process.once('SIGTERM', onStop)
   try {
+    if (proxyCA) {
+      caFile = join(scratch, 'proxy-ca.pem')
+      await writeFile(caFile, proxyCA, { mode: 0o444, flag: 'wx' })
+    }
     await mkdir(work, { recursive: true })
     const objects = remote ? new HttpRunnerObjects(remote) : new FileRunnerObjects(localResults!)
     const store = remote ? new HttpRunnerStore(remote) : new MemoryRunnerStore(missionId, {
       goal: required('NEXO_RUNNER_GOAL'), state: 'queued', usage: emptyUsage(budget),
     })
     const search = auth ? new VertexSearch(project, auth) : undefined
-    const workspace = new LocalRunnerWorkspace({ root: work, uploader: objects.upload })
+    const workspace = new LocalRunnerWorkspace({ root: work, caFile, uploader: objects.upload })
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL,
       proxy: proxy = remote ? await startModelRelay(remote) : await startVertex(auth!, project),

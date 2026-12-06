@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -30,6 +33,58 @@ test('ejecuta en un subdirectorio con el entorno indicado y conserva el código 
   assert.deepEqual(await workspace.exec('cat input.txt; printf "%s" "$VALUE" >&2; exit 7', { cwd: 'src', env: { VALUE: 'aviso' } }), {
     code: 7, stdout: 'archivo', stderr: 'aviso', timedOut: false,
   })
+})
+
+test('Node y npm validan TLS con la CA del proxy sin heredar credenciales', async t => {
+  const { parent, root } = await fixture(t)
+  const caFile = join(parent, 'proxy-ca.pem')
+  const keyFile = join(parent, 'test-key.pem')
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', keyFile, '-out', caFile], { stdio: 'ignore' })
+  const requests: { path?: string; authorization?: string }[] = []
+  const server = createServer({ key: await readFile(keyFile), cert: await readFile(caFile) }, (req, res) => {
+    requests.push({ path: req.url, authorization: req.headers.authorization })
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ name: 'is-number', 'dist-tags': { latest: '7.0.0' }, versions: { '7.0.0': { version: '7.0.0' } } }))
+  })
+  server.listen(0, '127.0.0.1')
+  t.after(async () => {
+    const closed = once(server, 'close')
+    server.close()
+    server.closeAllConnections()
+    await closed
+  })
+  await once(server, 'listening')
+  const origin = 'https://127.0.0.1:' + (server.address() as { port: number }).port
+  const original = process.env
+  process.env = { ...original, NPM_REGISTRY: origin, NEXO_RUNNER_TOKEN: 'test-runner-token',
+    NODE_AUTH_TOKEN: 'test-npm-token', GOOGLE_APPLICATION_CREDENTIALS: '/synthetic/credentials' }
+  t.after(() => { process.env = original })
+  const npm = 'npm view is-number version --fetch-retries=0'
+  const node = `node -e 'fetch("${origin}/node").then(r => { if (!r.ok) throw Error(r.status); console.log(JSON.stringify(process.env)) })'`
+  const opts = { timeoutMs: 10_000 }
+  const withoutCA = new LocalRunnerWorkspace({ root })
+  for (const command of [node, npm]) {
+    const result = await withoutCA.exec(command, opts)
+    assert.equal(result.timedOut, false)
+    assert.notEqual(result.code, 0)
+    assert.match(result.stderr, /self.signed certificate/i)
+  }
+  assert.deepEqual(requests, [])
+
+  const workspace = new LocalRunnerWorkspace({ root, caFile })
+  const nodeResult = await workspace.exec(node, opts)
+  assert.equal(nodeResult.code, 0, nodeResult.stderr)
+  const env = JSON.parse(nodeResult.stdout)
+  assert.equal(env.NODE_EXTRA_CA_CERTS, caFile)
+  assert.equal(env.NPM_CONFIG_CAFILE, caFile)
+  for (const name of ['NEXO_RUNNER_TOKEN', 'NODE_AUTH_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'NODE_TLS_REJECT_UNAUTHORIZED']) {
+    assert.equal(env[name], undefined)
+  }
+  const npmResult = await workspace.exec(npm, opts)
+  assert.equal(npmResult.code, 0, npmResult.stderr)
+  assert.equal(npmResult.stdout.trim(), '7.0.0')
+  assert.deepEqual(requests, [{ path: '/node', authorization: undefined }, { path: '/is-number', authorization: undefined }])
 })
 
 test('termina los procesos del comando al agotar el tiempo', async t => {
