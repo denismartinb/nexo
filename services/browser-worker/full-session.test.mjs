@@ -71,7 +71,7 @@ test('la observación indica que el campo está relleno sin exponer su valor', a
     await session.open(site)
     const before = await session.observe()
     assert.doesNotMatch(before.tree, /campo relleno/)
-    await action(session, 'agent', 'type', { ref: ref(before.tree, 'Nombre'), text: 'Alba Ejemplo' })
+    await action(session, 'agent', 'type', { ref: ref(before.tree, 'textbox Nombre'), text: 'Alba Ejemplo' })
     const after = await session.observe()
     assert.match(after.tree, /Nombre \[ref=\d+\] \[campo relleno; valor oculto\]/)
     assert.doesNotMatch(after.tree, /Alba Ejemplo/)

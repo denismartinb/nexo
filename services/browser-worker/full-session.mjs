@@ -208,12 +208,18 @@ export class FullSession {
       const { nodes } = await cdp.send('Accessibility.getFullAXTree')
       if (this.phase !== 'agent' || this.pending || this.busy || revision !== this.revision) return this.view(true)
       const levels = new Map()
+      const fieldDescendants = new Set()
       this.refs.clear()
       const tree = []
       let size = 0
       for (const node of nodes) {
         const depth = levels.get(node.parentId) ?? 0
+        if (fieldDescendants.has(node.parentId)) {
+          fieldDescendants.add(node.nodeId)
+          continue
+        }
         levels.set(node.nodeId, depth + Number(!node.ignored))
+        if (['textbox', 'searchbox'].includes(node.role?.value)) fieldDescendants.add(node.nodeId)
         if (node.ignored || node.role?.value === 'InlineTextBox') continue
         const ref = node.backendDOMNodeId
         const filled = ['textbox', 'searchbox'].includes(node.role?.value) && node.value?.value
