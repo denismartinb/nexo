@@ -6,7 +6,7 @@ import s from './CanvasPanel.module.css'
 export function CanvasPanel({ title, anchor, close, children }: {
   title: string; anchor: RefObject<HTMLDivElement | null>; close: () => void; children: ReactNode;
 }) {
-  const panel = useRef<HTMLElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const previous = useRef(document.activeElement as HTMLElement | null)
   const closeRef = useRef(close); closeRef.current = close
