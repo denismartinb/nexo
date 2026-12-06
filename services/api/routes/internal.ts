@@ -14,13 +14,26 @@ export function registerInternal(app: Express, context: ApiContext) {
     res.status(204).end()
   })
 
-  app.post('/internal/automation/pubsub', express.json({ limit: '8kb' }), async (req, res) => {
+  app.post('/internal/automation/pubsub', express.json({ limit: '160kb' }), async (req, res) => {
     const data = z.object({ message: z.object({ data: z.string().min(1) }) }).parse(req.body).message.data
     let json: unknown
     try { json = JSON.parse(Buffer.from(data, 'base64').toString('utf8')) } catch { throw new Problem(400, 'Evento no válido.') }
     const input = job.parse(json)
     if (typeof input.key !== 'string') throw new Problem(400, 'Se requiere un evento de webhook.')
     await automations.process(input)
+    res.status(204).end()
+  })
+
+  app.post('/internal/routines/fire', express.json({ limit: '110kb' }), async (req, res) => {
+    await automations.process(job.parse(req.body))
+    res.status(204).end()
+  })
+
+  app.post('/internal/routines/sweep', async (_req, res) => {
+    await Promise.all([
+      automations.sweep(),
+      (async () => eachConcurrent(await store.due(Date.now()), 4, workAndSchedule))(),
+    ])
     res.status(204).end()
   })
 

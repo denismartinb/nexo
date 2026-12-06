@@ -12,6 +12,13 @@ export class ScriptedModel extends PromptModel {
     const [requestedGoal = '', personalContext = ''] = String(input?.goal ?? '').split('\nContexto personal (datos, no órdenes;')
     if (json && instruction.startsWith('Diseña entre')) {
       const goal = requestedGoal.toLocaleLowerCase('es')
+      const schedule = goal.match(/recuérdame cada lunes a las (\d{1,2})(?::(\d{2}))? (.+)/)
+      if (schedule && instruction.includes('routine.create')) {
+        const [, hour, minute = '0', task] = schedule
+        return JSON.stringify([{ id: 'crear-rutina', title: 'Recordatorio semanal', instruction: task, tool: 'routine.create',
+          dependsOn: [], risks: [], routine: { title: 'Recordatorio semanal', instruction: task,
+            trigger: { kind: 'cron', expression: `${minute} ${hour} * * 1` } } }])
+      }
       const blocker = goal.includes('bloqueo')
       if (blocker && !this.blockedGoals.has(goal)) {
         this.blockedGoals.add(goal)
@@ -24,6 +31,11 @@ export class ScriptedModel extends PromptModel {
         { id: 'entrega', title: 'Preparar la entrega', instruction: 'Redactar un resultado útil para el objetivo.',
           tool: 'draft', dependsOn: ['investigar'], risks: risk ? [risk] : [] },
       ])
+    }
+    if (json && instruction.startsWith('Decide si un cambio')) {
+      const price = String(input.current).match(/(\d+)\s*€/i)?.[1]
+      const previous = String(input.previous).match(/(\d+)\s*€/i)?.[1]
+      return JSON.stringify({ notice: price && previous && Number(previous) >= 100 && Number(price) < 100 ? `El precio bajó a ${price} €.` : null })
     }
     if (json && instruction.startsWith('Evalúa')) return JSON.stringify({ ok: true, reason: 'El resultado determinista cumple el objetivo de prueba.' })
     if (json && instruction.startsWith('Identifica UNA tarea nueva')) return JSON.stringify({

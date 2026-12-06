@@ -26,6 +26,16 @@ test('una acción externa desconocida o sin instrucción no puede aprobarse', ()
   assert.equal(approvalDetails(mission, decision).canApprove, false)
 })
 
+test('la creación de rutina admite aprobación al mostrar el horario y la acción', () => {
+  const mission = fixture('routine.create')
+  mission.plan[0].nodes[0].instruction = 'Todos los lunes a las 9:00 (Madrid)\nRevisa el presupuesto.'
+  const approval = approvalDetails(mission, decision)
+  assert.equal(approval.canApprove, true)
+  assert.equal(approval.internal, false)
+  mission.plan[0].nodes[0].instruction = ''
+  assert.equal(approvalDetails(mission, decision).canApprove, false)
+})
+
 test('activar una versión privada exige la huella aprobada y la compilación comprobada', () => {
   const mission = fixture('project-release')
   const releaseDecision = { ...decision, projectSha256: 'approved-html' }

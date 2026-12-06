@@ -1,12 +1,14 @@
 import type { Express } from 'express'
 import express from 'express'
 import { z } from 'zod'
-import { eventKey,exposedRule,ruleId,ruleInput } from '../automation-types.ts'
-import { Problem } from '../mission.ts'
+import { asRoutine,eventKey,exposedRule,ruleId,ruleInput } from '../automation-types.ts'
+import { Problem, summary } from '../mission.ts'
+import { allowedOrigin } from '../origin.ts'
+import { routineInput } from '../routine-schedule.ts'
 import type { ApiContext } from '../services.ts'
 
 export function registerAutomations(app: Express, context: ApiContext) {
-  const { automations, id } = context
+  const { automations, engine, modelCatalog, schedule } = context
   app.get('/v1/automations', async (_req, res) => { res.json((await automations.list()).map(exposedRule)) })
 
   app.get('/v1/agenda', async (_req, res) => {
@@ -39,7 +41,54 @@ export function registerAutomations(app: Express, context: ApiContext) {
     res.json(await automations.resolveEmail(eventKey.parse(req.params.id), choice))
   })
 
-  app.post('/hooks/v1/:id', express.raw({ type: 'application/json', limit: '16kb', inflate: false }), async (req, res) => {
+  app.get('/v1/routines', async (_req, res) => { res.json((await automations.list()).map(rule => exposedRule(asRoutine(rule)))) })
+
+  app.post('/v1/routines', async (req, res) => {
+    if (req.body && Object.hasOwn(req.body, 'text')) {
+      const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
+      const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key') ?? crypto.randomUUID())
+      const mission = await engine.create('routine:' + key, { goal: text, model: (await modelCatalog.list()).default, routineRequest: true })
+      await schedule(mission)
+      res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
+      return
+    }
+    const rule = await automations.saveRoutine(routineInput.parse(req.body))
+    const signingKey = automations.webhookKey(rule)
+    res.status(201).json({ ...exposedRule(rule), ...(signingKey ? { signingKey } : {}) })
+  })
+
+  app.patch('/v1/routines/:id', async (req, res) => {
+    const id = ruleId.parse(req.params.id)
+    const state = z.object({ active: z.boolean() }).strict().safeParse(req.body)
+    const rule = state.success ? await automations.enable(id, state.data.active)
+      : await automations.saveRoutine(routineInput.parse(req.body), id, 'replace')
+    res.json(exposedRule(rule))
+  })
+  app.delete('/v1/routines/:id', async (req, res) => {
+    const origin = req.get('Origin')
+    if (origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) {
+      throw new Problem(403, 'Origen no autorizado.')
+    }
+    await automations.remove(ruleId.parse(req.params.id))
+    res.status(204).end()
+  })
+  app.post('/v1/routines/:id/run', async (req, res) => {
+    await automations.runNow(ruleId.parse(req.params.id))
+    res.status(202).end()
+  })
+  app.get('/v1/routines/:id/runs', async (req, res) => {
+    const id = ruleId.parse(req.params.id)
+    if (!await automations.read(id)) throw new Problem(404, 'Rutina inexistente.')
+    res.json((await automations.history()).filter(run => run.ruleId === id))
+  })
+  app.post('/v1/routines/:id/webhook-key', async (req, res) => {
+    const rule = await automations.read(ruleId.parse(req.params.id))
+    const signingKey = rule && automations.webhookKey(rule)
+    if (!signingKey) throw new Problem(404, 'Webhook inexistente.')
+    res.json({ signingKey })
+  })
+
+  app.post(['/hooks/v1/:id', '/hooks/:id'], express.raw({ type: 'application/json', limit: '16kb', inflate: false }), async (req, res) => {
     if (!Buffer.isBuffer(req.body)) throw new Problem(415, 'Se requiere application/json sin compresión.')
     await automations.webhook(ruleId.parse(req.params.id), req.get('X-Nexo-Timestamp') ?? '', req.get('X-Nexo-Event') ?? '',
       req.body, req.get('X-Nexo-Signature') ?? '')
