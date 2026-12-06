@@ -16,7 +16,7 @@ export function Hero(props: HeroProps) {
   const torch = useRef<HTMLDivElement>(null)
   const [flash, setFlash] = useState(false)
   const firstName = props.firstName?.trim().normalize('NFC').split(/\s+/)[0]
-  const shortName = firstName && (Array.from(firstName).length > 20 ? Array.from(firstName).slice(0, 20).join('') + '…' : firstName)
+  const shortName = firstName && (Array.from(firstName).length > 20 ? Array.from(firstName).slice(0, 19).join('') + '…' : firstName)
   return <section className={s.hero} aria-label="Tu equipo, en marcha" onPointerMove={event => {
     const bounds = event.currentTarget.getBoundingClientRect()
     torch.current?.style.setProperty('--torch-x', event.clientX - bounds.left - bounds.width / 2 + 'px')

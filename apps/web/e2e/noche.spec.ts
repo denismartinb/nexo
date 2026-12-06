@@ -54,10 +54,15 @@ test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la
   expect(await snapshot()).toEqual(dark)
   // A second check toggles the attribute on the same mounted canvas, without navigation.
   const mounted = await hero.locator('canvas').last().elementHandle()
+  const boxes = () => page.locator('body').evaluate(body => Array.from(body.querySelectorAll('*')).filter(node => node.getClientRects().length).map(node => {
+    const box = node.getBoundingClientRect(); return [node.tagName, box.x, box.y, box.width, box.height]
+  }))
+  const lightBoxes = await boxes()
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   await expect.poll(() => page.evaluate(() => (window as any).__zColor)).toBe('#e6eaf0')
   expect(await hero.locator('canvas').last().evaluate((node, old) => node === old, mounted)).toBe(true)
   expect(await snapshot()).toEqual(dark)
+  expect(await boxes()).toEqual(lightBoxes)
   await canvas?.dispose(); await mounted?.dispose()
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 })
