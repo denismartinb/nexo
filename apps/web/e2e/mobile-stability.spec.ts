@@ -149,3 +149,18 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
   await expect(article).not.toContainText('VERIFIER_INTERNAL_REASON')
   await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toBeVisible()
 })
+
+test('enviar desde una posición anterior muestra el turno nuevo al final', async ({ page, request }) => {
+  const goal = 'Informe extenso ' + crypto.randomUUID().slice(0, 8) + ': ' + 'Texto de referencia para analizar. '.repeat(45)
+  const mission = await createMission(request, goal)
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  const thread = page.getByLabel('Chat de esta misión', { exact: true })
+  await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(200)
+  await thread.evaluate(element => { element.scrollTop = element.scrollHeight - element.clientHeight - 80; element.dispatchEvent(new Event('scroll')) })
+  const correction = 'Añade una conclusión.\nConserva el contexto anterior.'
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect(article).toContainText(correction)
+  await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1)
+})

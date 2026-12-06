@@ -10,9 +10,11 @@ export function Thread({ mission, state, actions, loading }: {
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   const layout = useRef({ height: 0, content: 0 })
+  const seenUserTurns = useRef(0)
   // Heartbeats and progress events are not messages. They must not pull the
   // reader down or cause a painted frame at the previous scroll position.
   const tail = mission?.chat.at(-1)
+  const userTurns = mission?.chat.filter(message => message.role === 'user').length ?? 0
   const signature = mission && `${mission.id}:${mission.chat.length}:${tail?.text.length ?? 0}:${!!resultText(mission)}:${mission.decisions.map(decision => decision.id + decision.choice).join(',')}:${mission.block?.kind ?? ''}`
   useLayoutEffect(() => {
     const element = scroll.current
@@ -28,8 +30,10 @@ export function Thread({ mission, state, actions, loading }: {
   useLayoutEffect(() => {
     const element = scroll.current
     if (!element) return
+    if (userTurns > seenUserTurns.current) follow.current = true
+    seenUserTurns.current = userTurns
     if (follow.current) element.scrollTop = element.scrollHeight
-  }, [signature])
+  }, [signature, userTurns])
   return <div className={s.thread} ref={scroll} aria-label="Chat de esta misión" onScroll={event => {
     const element = event.currentTarget
     const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop < 32
