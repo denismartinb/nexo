@@ -10,6 +10,7 @@ function fixture() {
   const store: Store = {
     async read() { return structuredClone(mission) },
     async list() { return [] },
+    async active() { return [] },
     async due() { return [] },
     async change(_id, update) {
       const result = update(structuredClone(mission))

@@ -8,6 +8,10 @@ La suite comprueba creación y entrega, aprobar/rechazar, corrección por chat, 
 
 # Nexo · Web y demo aislada
 
+## Componentes Brisa
+
+`npm run storybook` abre los componentes aislados; `npm run build-storybook` comprueba y construye el catálogo en CI. Incluye Hero, Composer y ParticleOrb con sus estados, viewport de 1440×900 y 390×844 y auditoría de accesibilidad. Sus fixtures viven exclusivamente en stories y no se importan ni se publican con el producto.
+
 ## Aplicación real
 
 Node 24. Ejecuta `npm ci` y `npm run dev -- --host 0.0.0.0 --port 5173`; `/v1` se reenvía a la API local en el puerto 8080. Para probar sin nube, inicia la API con `NEXO_STORE=memory NEXO_MODEL=scripted node server.ts` desde `services/api` tras instalar sus dependencias.

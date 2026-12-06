@@ -3,6 +3,7 @@ export const ownerAccessEvent = 'nexo-owner-access-required'
 export const ownerAccessMessage = 'Se requiere tu identidad verificada (IAP). Vuelve a iniciar sesión.'
 export const userChangedEvent = 'nexo-user-changed'
 let sessionUser: string | undefined
+export const sessionUserKey = () => sessionUser ?? 'local'
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch('/v1/' + path, { ...init, cache: 'no-store' })

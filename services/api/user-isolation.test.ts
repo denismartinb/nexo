@@ -50,6 +50,8 @@ test('dos sesiones HTTP no comparten datos ni claves; toda /v1 exige la aserció
     assert.equal(b.userId, bob.uid)
     assert.deepEqual((await (await call('/v1/missions', 'alice')).json()).map((m: any) => m.id), [a.id])
     assert.deepEqual((await (await call('/v1/missions', 'bob')).json()).map((m: any) => m.id), [b.id])
+    assert.deepEqual((await asUser(alice, () => store.active())).map(m => m.id), [a.id])
+    assert.deepEqual((await asUser(bob, () => store.active())).map(m => m.id), [b.id])
     assert.equal((await call('/v1/missions/' + a.id, 'bob')).status, 404)
     assert.equal((await call('/v1/missions/' + a.id + '/cancel', 'bob', 'POST')).status, 404)
     assert.equal((await (await call('/v1/missions/' + a.id, 'alice')).json()).state, 'queued')

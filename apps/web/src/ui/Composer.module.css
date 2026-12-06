@@ -1,0 +1,19 @@
+.composer { display:flex; align-items:center; gap:var(--br-10); border-radius:var(--nx-radius-pill); background:var(--nx-surface); position:relative; }
+.home { padding:var(--br-composer-home-pad); box-shadow:var(--nx-shadow-composer-home); }
+.chat { padding:var(--br-composer-chat-pad); box-shadow:var(--nx-shadow-composer-chat); }
+.composer:focus-within { box-shadow:var(--nx-shadow-composer-focus); outline:var(--br-focus); outline-offset:var(--br-2); }
+.composer textarea { flex:1; width:100%; min-width:0; resize:none; border:0; outline:none; background:transparent; color:var(--nx-ink); font:inherit; font-size:var(--br-17); line-height:var(--br-text-line); padding:0; max-height:var(--br-draft-max); overflow-y:auto; }
+.composer textarea::placeholder { color:var(--nx-muted); opacity:1; }
+.chat textarea { font-size:var(--br-15); }
+.composer button { flex:none; display:flex; align-items:center; justify-content:center; min-height:var(--br-48); padding:var(--br-submit-home-pad); border:0; border-radius:var(--nx-radius-pill); background:var(--nx-ink); color:var(--nx-ink-inverse); font-weight:600; }
+.chat button { min-height:var(--br-44); padding:var(--br-submit-chat-pad); }
+.composer button:disabled { opacity:var(--br-disabled); cursor:default; }
+.composer svg { display:none; width:var(--br-18); height:var(--br-18); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+@media (max-width:767px) {
+  .composer { gap:var(--br-8); border:var(--br-frost-border); box-shadow:var(--nx-shadow-composer-home-mobile); padding:var(--br-composer-mobile-pad); }
+  .chat { padding:var(--br-composer-chat-mobile-pad); box-shadow:var(--nx-shadow-frost-mobile); }
+  .composer textarea,.chat textarea { font-size:var(--br-16); }
+  .composer button,.chat button { padding:0; width:var(--br-44); height:var(--br-44); min-height:var(--br-44); }
+  .composer button span { display:none; }
+  .composer svg { display:block; }
+}

@@ -1,0 +1,30 @@
+import { lazy, Suspense } from 'react'
+import { post, request } from '../client'
+import type { Mission } from '../mission-types'
+import { RichResponse } from '../rich-response'
+import { resultHtml, resultText, type ResultKind } from '../ui/MissionBlock'
+
+const WebPreview = lazy(() => import('../web-preview-view').then(module => ({ default: module.HtmlPreview })))
+const Project = lazy(() => import('../live-project').then(module => ({ default: module.LiveProject })))
+const Browser = lazy(() => import('../live-browser').then(module => ({ default: module.LiveBrowser })))
+const Versions = lazy(() => import('../live-canvas').then(module => ({ default: module.LiveCanvas })))
+
+export function ResultCanvas({ mission, kind }: { mission: Mission; kind: ResultKind }) {
+  const text = resultText(mission)
+  const full = mission.chat.find(message => message.text === text && message.outputRef)?.outputRef ??
+    Object.values(mission.steps).find(step => step.output === text && step.outputRef)?.outputRef
+  function download() {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = url; anchor.download = 'nexo-' + mission.id.slice(0, 8) + '.md'; anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+  const html = resultHtml(mission)
+  return <Suspense fallback={<p role="status">Abriendo el lienzo…</p>}>
+    {kind === 'browser' ? <Browser id={mission.id} post={post} active={mission.state === 'running' || mission.state === 'waiting'} />
+      : kind === 'web' && mission.projectBuild ? <Project id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />
+        : kind === 'web' && html ? <div className="stack"><WebPreview html={html} /><Versions id={mission.id} request={request} post={post} completed={mission.state === 'completed'} /></div>
+          : <div className="stack"><div className="inline">{full ? <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>
+            : <button className="button" onClick={download}>Descargar documento</button>}</div><RichResponse text={text} /></div>}
+  </Suspense>
+}

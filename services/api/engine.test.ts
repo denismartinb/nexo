@@ -19,6 +19,7 @@ function fixture() {
   const store: Store = {
     async read(id) { return structuredClone(items.get(id)) },
     async list() { return structuredClone([...items.values()]) },
+    async active() { return (await this.list()).filter(mission => ['queued', 'running', 'waiting'].includes(mission.state)) },
     async due(at) { return [...items.values()].filter(m => m.nextRunAt !== null && m.nextRunAt <= at).map(m => m.id) },
     async change(id, update) {
       const { value, mission } = update(structuredClone(items.get(id)))
