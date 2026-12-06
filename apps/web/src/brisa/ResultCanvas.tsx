@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { post, request } from '../client'
 import type { Mission } from '../mission-types'
-import { eventCursor, latestWebArtifact } from '../project-artifact'
+import { artifactRevision, latestWebArtifact } from '../project-artifact'
 import { RichResponse } from '../rich-response'
 import { resultHtml, resultText, type ResultKind } from '../ui/MissionBlock'
 import { DeliverableCanvas } from './Deliverables'
@@ -15,7 +15,7 @@ const Versions = lazy(() => import('../live-canvas').then(module => ({ default: 
 export function ResultCanvas({ mission, kind }: { mission: Mission; kind: ResultKind }) {
   if (kind.startsWith('artifact/')) {
     const id = kind.slice(9)
-    return <DeliverableCanvas key={mission.id + '/' + id} missionId={mission.id} id={id} revision={eventCursor(mission.events.at(-1))} />
+    return <DeliverableCanvas key={mission.id + '/' + id} missionId={mission.id} id={id} revision={artifactRevision(mission.events, id)} />
   }
   const text = resultText(mission)
   const full = mission.chat.find(message => message.text === text && message.outputRef)?.outputRef ??
