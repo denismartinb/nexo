@@ -7,8 +7,17 @@ variable "nexo_runner_callbacks_url" {
   type    = string
   default = null
   validation {
-    condition     = var.nexo_runner_callbacks_url == null || can(regex("^https://nexo-callbacks[-a-z0-9.]*[.]run[.]app$", var.nexo_runner_callbacks_url))
+    condition     = var.nexo_runner_callbacks_url == null || can(regex("^https://nexo-(agente-runner-)?callbacks[-a-z0-9.]*[.]run[.]app$", var.nexo_runner_callbacks_url))
     error_message = "El proxy debe apuntar al servicio Cloud Run de callbacks."
+  }
+}
+
+variable "nexo_runner_broker_service_account" {
+  type    = string
+  default = "nexo-agente-broker@mov-dev19.iam.gserviceaccount.com"
+  validation {
+    condition     = can(regex("^nexo-agente-[a-z0-9-]+@mov-dev19[.]iam[.]gserviceaccount[.]com$", var.nexo_runner_broker_service_account))
+    error_message = "El broker requiere una cuenta de servicio dedicada a nexo-agente en mov-dev19."
   }
 }
 
@@ -31,7 +40,7 @@ resource "kubernetes_service_account_v1" "runner_broker" {
   metadata {
     name        = "nexo-agente-broker"
     namespace   = kubernetes_namespace_v1.agente.metadata[0].name
-    annotations = { "iam.gke.io/gcp-service-account" = "nexo-agente-broker@mov-dev19.iam.gserviceaccount.com" }
+    annotations = { "iam.gke.io/gcp-service-account" = var.nexo_runner_broker_service_account }
   }
 }
 

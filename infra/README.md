@@ -6,6 +6,8 @@ La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo
 
 El proxy npm se provisiona por separado en ese mismo namespace, con la etiqueta `app=nexo-agente-npm-proxy`; si se usa, configurar `nexo_runner_npm_registry` como `https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443`. La política permite esos destinos y DNS de clúster. El Job no tiene acceso directo a Internet, metadatos, Cloud Storage ni Firestore.
 
+Por defecto Terraform crea la cuenta del broker y concede su rol de Vertex. Para un preflight sin permisos de IAM de proyecto, se puede usar una cuenta existente con Vertex configurando el mismo `nexo_runner_broker_service_account` en ambos stacks. Esto da al broker los permisos ya existentes de esa cuenta; para producción se prefiere la identidad dedicada. El clúster también acepta `nexo-agente-runner-callbacks` como destino de preflight; usar un prefijo Firestore sintético distinto de `agente_` y mantener `nexo_engine = "legacy"` en los servicios activos hasta validar la integración.
+
 Cada Job solicita y limita 4 GiB de memoria; la cuota dedicada de 17 GiB permite hasta cuatro pods de ese tamaño y deja margen para el broker. La cola `nexo-agente-runner` de Cloud Tasks despacha a `nexo-callbacks`; el barrido `nexo-agente-runner-heartbeat` se habilita cada cinco minutos al seleccionar runner.
 
 El stack configura el motor en callbacks, no en el servicio compartido `nexo-api`. Configurar `NEXO_ENGINE=runner` y la cola dedicada en el host de `nexo-agente` al activar F1.
