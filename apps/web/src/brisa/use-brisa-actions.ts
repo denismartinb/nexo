@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react'
 import { post } from '../client'
-import type { Mission, ModelCatalog } from '../mission-types'
+import type { Mission } from '../mission-types'
+import type { Quality } from './use-theme-settings'
 
 type Options = {
-  missions: Mission[]; models?: ModelCatalog; quality: string; draft: string;
+  missions: Mission[]; draft: string; quality?: Quality;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
-  refresh: () => Promise<unknown>; openChat: (id?: string) => void;
-  activeId?: string; onSent: () => void; project: boolean; browser: boolean; provider: string;
+  refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>; openChat: (id?: string) => void;
+  activeId?: string; onSent: () => void;
 }
 
 export function useBrisaActions(options: Options) {
@@ -18,7 +19,7 @@ export function useBrisaActions(options: Options) {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true); setError('')
-    try { await work(); await options.refresh() }
+    try { await work() }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'No he podido completar la operación.') }
     finally { inFlight.current = false; setBusy(false) }
   }
@@ -29,26 +30,13 @@ export function useBrisaActions(options: Options) {
     void perform(async () => {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
       if (active) {
-        await post<Mission>('missions/' + active.id + '/chat', { text })
+        if (!active.f1) throw new Error('Esta misión anterior es de solo lectura.')
+        await post('missions/' + encodeURIComponent(active.id) + '/messages', { text })
       } else {
-        const available = options.models?.models.filter(model => model.available) ?? []
-        if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
-        const connected = options.browser ? undefined : available.find(model => model.provider === 'claude')
-        const projectModels = available.filter(model => model.provider !== 'claude')
-        const projectDefault = projectModels.find(model => model.id === options.models?.default)?.id ?? projectModels[0]?.id
-        const projectModel = options.quality === 'fast' ? projectModels.find(model => model.id.includes('flash'))?.id ?? projectDefault
-          : (options.quality === 'maximum' ? projectModels.find(model => model.id.includes('opus'))?.id : undefined) ?? projectDefault
-        const model = options.provider === 'claude' ? connected?.id : options.provider === 'project' ? projectModel : connected?.id ?? projectModel
-        if (!model) throw new Error('Todavía estoy preparando la conexión. Vuelve a intentarlo en un momento.')
-        let browserUrl: string | undefined
-        if (options.browser) {
-          browserUrl = text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '')
-          if (!browserUrl) throw new Error('Incluye la URL https:// de la web para que pueda abrirla.')
-        }
-        const payload = { goal: text, model, ...(options.project ? { project: 'web' } : {}), ...(browserUrl ? { browserUrl } : {}) }
+        const payload = { goal: text, ...(options.quality && options.quality !== 'equilibrada' && { quality: options.quality }) }
         const serialized = JSON.stringify(payload)
         if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
-        const next = await post<Mission>('missions', payload, { 'Idempotency-Key': requestKey.current!.key })
+        const next = await post<{ id: string }>('missions', payload, { 'Idempotency-Key': requestKey.current.key })
         requestKey.current = null
         options.openChat(next.id)
       }
@@ -56,11 +44,15 @@ export function useBrisaActions(options: Options) {
       options.onSent()
     })
   }
-  const resolve = (decision: Mission['decisions'][number], choice: 'approve' | 'reject') =>
-    void perform(() => post('decisions/' + decision.id + '/resolve', { choice, version: decision.version }))
-  const cancel = (id: string) => void perform(() => post('missions/' + id + '/cancel', {}))
-  const retry = (id: string) => void perform(() => post('missions/' + id + '/retry', {}))
-  const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(() => post('agenda/' + id + '/email', { choice }))
-  const toggle = (id: string, active: boolean) => void perform(() => post('automations/' + id + '/state', { active }))
-  return { busy, error, setError, perform, send, resolve, cancel, retry, toggle, resolveEmail }
+  const resolve = (id: string, choice: string, edit?: string, remember?: boolean) =>
+    void perform(() => post('attention/' + encodeURIComponent(id) + '/resolve', { choice, edit, remember }))
+  const control = (id: string, action: 'pause' | 'resume' | 'cancel' | 'retry') =>
+    void perform(() => post('missions/' + encodeURIComponent(id) + '/control', { action }))
+  const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(async () => {
+    await post('agenda/' + id + '/email', { choice }); await options.refetchAgenda()
+  })
+  const toggle = (id: string, active: boolean) => void perform(async () => {
+    await post('automations/' + id + '/state', { active }); await options.refetchRoutines()
+  })
+  return { busy, error, setError, send, resolve, control, toggle, resolveEmail }
 }

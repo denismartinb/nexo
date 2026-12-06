@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
+import type { AttentionItem } from '@nexo/contracts'
 import type { Mission } from '../mission-types'
 import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
@@ -7,15 +8,17 @@ import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
 import { copy } from '../copy/es'
 import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
+import { approvalDetails } from '../brisa/approval'
 import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
 export type ResultKind = 'document' | 'web' | 'browser'
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
-  resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
-  reply: (mission: Mission) => void; cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
+  resolve: (id: AttentionItem['id'], choice: string, edit?: string, remember?: boolean) => void;
+  reply: (mission: Mission) => void; control: (id: string, action: 'pause' | 'resume' | 'cancel' | 'retry') => void; busy: boolean;
 }
+const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
 export const resultText = (mission: Mission) => mission.result ?? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
   message.role === 'assistant' ? [extractHtmlDocument(message.text)] : []).find((html): html is string => !!html)
@@ -70,21 +73,33 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   messages.splice(boundary, 0, <Fragment key="mission-context">
-      {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
+      {thinking && <p className={s.thinking} role="status">{mission.f1?.statusPhrase ?? mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
-      {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
+      {mission.f1?.attention.map(item => <ApprovalCard key={item.id} item={item} actions={actions} />)}
+      {pending.map(decision => {
+        const { node } = approvalDetails(mission, decision)
+        return <section className={s.approval} aria-label="Decisión anterior" key={decision.id}>
+          <strong>{node?.title ?? decision.question ?? 'Decisión pendiente'}</strong>
+          {node && <p>{node.instruction}</p>}
+          <p>Esta misión anterior es de solo lectura.</p>
+        </section>
+      })}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
-      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
-      {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
+      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p></section>}
+      {mission.state === 'failed' && !declined && <p className={s.failure}>{mission.f1?.error ?? 'No he podido terminar este encargo.'}{mission.f1 && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'retry')}>Reintentar</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment>)
   return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
-      <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>{active && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>
+      {mission.f1?.costCents != null && <p className={s.receipt}>Coste estimado: {dollars.format(mission.f1.costCents / 100)}</p>}
+      {mission.f1 && <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
+        {thinking && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'pause')}>Pausar</button>}
+        {mission.state === 'paused' && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'resume')}>Reanudar</button>}
+        {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.control(mission.id, 'cancel')}>{copy.cancel}</button>}</div>}
     </div></div>
   </article>
 }
