@@ -3,6 +3,7 @@ import { post, request, sessionUserKey } from '../client'
 import { LiveClaude, type ClaudeStatus } from '../live-claude'
 import type { useThemeSettings } from './use-theme-settings'
 import { useId } from 'react'
+import { AccountSections } from './AccountSections'
 
 export function Settings({ ownerAccess, quality, onQuality, provider, onProvider, hasPersonal, theme }: {
   ownerAccess?: boolean; quality: string; onQuality: (value: string) => void;
@@ -20,12 +21,13 @@ export function Settings({ ownerAccess, quality, onQuality, provider, onProvider
       <p className="muted">Sistema sigue el aspecto de tu dispositivo. La elección se guarda en tu cuenta.</p>
       {theme.pending && <p role="status">Guardando el tema…</p>}{theme.error && <p role="alert">{theme.error}</p>}
       {theme.unavailable && <div role="alert"><p>No he podido leer tu preferencia.</p><button className="button" onClick={theme.retry}>Reintentar</button></div>}</section>
-    <section className="surface stack"><h3>Cómo trabajo</h3><label className="field">Conexión para tareas nuevas<select value={provider} onChange={event => onProvider(event.target.value)}>
+    <section className="surface stack"><h3>Calidad</h3><label className="field">Conexión para tareas nuevas<select value={provider} onChange={event => onProvider(event.target.value)}>
       <option value="automatic">Tu cuenta de Claude, si está conectada</option><option value="claude" disabled={!hasPersonal}>Tu cuenta de Claude</option><option value="project">Conexión de Nexo</option></select></label>
       {provider === 'project' && <label className="field">Calidad<select value={quality} onChange={event => onQuality(event.target.value)}><option value="fast">Rápida</option><option value="balanced">Equilibrada</option><option value="maximum">Máxima</option></select></label>}
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section>
     <section className="stack"><h3>Conexiones</h3>{ownerAccess === false ? <p>Vuelve a entrar con tu identidad para gestionar la conexión.</p> :
       claude.data ? <LiveClaude status={claude.data} setStatus={status => { cache.setQueryData(key, status); void cache.invalidateQueries({ queryKey: ['brisa', sessionUserKey(), 'models'] }) }} post={post} />
         : claude.error ? <div role="alert"><p>No he podido leer la conexión.</p><button className="button" onClick={() => void claude.refetch()}>Reintentar</button></div> : <p role="status">Leyendo tu conexión…</p>}</section>
+    <AccountSections />
   </div>
 }

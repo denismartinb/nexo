@@ -37,6 +37,7 @@ export type Mission = {
   threadId?: string;
   project?: 'web';
   design?: true;
+  preferences?: string;
   designs?: DesignRevision[];
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
@@ -101,7 +102,7 @@ export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled
 export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
 export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
-  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries, designs,
+  const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries, designs, preferences: _preferences,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures, ...visible } = m
   return { ...visible, ...(designs?.length ? { designVersion: designs.at(-1) } : {}) }
 }

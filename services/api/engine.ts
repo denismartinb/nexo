@@ -10,6 +10,7 @@ import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { requireUserId } from './user-context.ts'
+import { notificationApproval } from './notification-approval.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
@@ -118,10 +119,10 @@ export class Engine {
   private async promptedGoal(m: Mission, suffix = '') {
     const current = await this.store.read(m.id)
     if (current) m.chat = current.chat
-    return m.goal + missionUserGuidance(m.chat) + suffix
+    return m.goal + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + suffix
   }
 
-  async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project']; design?: true }) {
+  async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project']; design?: true; preferences?: string }) {
     const userId = requireUserId()
     const id = hash(JSON.stringify([userId, key]))
     const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
@@ -145,6 +146,7 @@ export class Engine {
         ...(input.threadId ? { threadId: input.threadId } : {}),
         ...(input.project ? { project: input.project } : {}),
         ...(input.design ? { design: true as const } : {}),
+        ...(input.preferences ? { preferences: input.preferences } : {}),
         state: 'queued', createdAt: now, nextRunAt: now, attempts: 0, plan: [], steps: {},
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
@@ -500,12 +502,15 @@ export class Engine {
     })
   }
 
-  async resolve(id: string, stepId: string, version: number, choice: 'approve' | 'reject') {
+  async resolve(id: string, stepId: string, version: number, choice: 'approve' | 'reject', notification = false) {
     return this.store.change(id, m => {
       const now = this.clock()
       const d = m?.decisions.find(decision => decision.stepId === stepId)
       if (!m || !d) throw new Problem(404, 'Decisión inexistente.')
       if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
+      if (notification && (choice !== 'approve' || d.expiresAt <= now || !notificationApproval(m, stepId, version))) {
+        throw new Problem(409, 'Revisa esta decisión en Nexo.')
+      }
       delete m.lease
       if (m.block?.kind === 'inactivity') delete m.block
       d.choice = choice

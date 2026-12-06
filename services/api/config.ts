@@ -33,6 +33,8 @@ const schema = z.object({
   NEXO_PROJECT_DELIVERY: z.enum(['true', 'false']).default('false'),
   NEXO_OUTPUT_BUCKET: optional,
   NEXO_EMAIL_SECRET: optional,
+  NEXO_WEB_PUSH_JWK: optional,
+  NEXO_WEB_PUSH_CONTACT: optional,
   NEXO_SERVICE_URL: optionalUrl,
   NEXO_TASK_INVOKER: optional,
   NEXO_TASK_QUEUE: optional,
