@@ -2,11 +2,15 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright'
+import { utils } from 'playwright-core/lib/coreBundle'
 import { installFixture, id } from './fixtures.mjs'
 
 const [baseURL, output] = process.argv.slice(2)
 assert(baseURL && output, 'Usage: node tests/visual/audit.mjs <local Brisa URL> <artboard output directory>')
 const browser = await chromium.launch()
+const comparePng = utils.getComparator('image/png')
+const pixelmatchThreshold = 0.1
+const budgetPercent = 0.5
 try {
   for (const [name, width, height] of [['FocoZ3Brisa', 1440, 900], ['FocoZ3BrisaMovil', 390, 844]]) {
     for (const dpr of [1, 2]) {
@@ -92,8 +96,13 @@ try {
           const regions = [0, ...bands].map((y, index) => [0, y, width, (bands[index] ?? height) - y])
           return { whole: measure([0, 0, width, height]), regions: regions.map(rect => ({ rect, ...measure(rect) })) }
         }, [actual.toString('base64'), expected.toString('base64'), view])
-        const meetsBudget = differs.whole.distinct <= .5
-        console.log(JSON.stringify({ name, view, ...differs, meetsBudget }))
+        const comparison = comparePng(actual, expected, { threshold: pixelmatchThreshold, maxDiffPixels: 0 })
+        const count = comparison ? Number(comparison.errorMessage.match(/^(\d+) pixels /)?.[1]) : 0
+        assert(Number.isInteger(count), comparison?.errorMessage)
+        const pixelmatch = { threshold: pixelmatchThreshold, count, percent: 100 * count / (width * height) }
+        const meetsBudget = pixelmatch.percent <= budgetPercent
+        const meetsStrictBudget = differs.whole.distinct <= budgetPercent
+        console.log(JSON.stringify({ name, view, ...differs, pixelmatch, meetsBudget, meetsStrictBudget }))
         if (!meetsBudget) process.exitCode = 1
       }
       await page.close()

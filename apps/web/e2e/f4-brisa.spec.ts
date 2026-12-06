@@ -120,7 +120,14 @@ test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', 
   await page.route('**/v1/automations', route => route.fulfill({ json: [rule, watch] }))
   await page.route('**/v1/agenda', route => route.fulfill({ json: { next: [], recent: runs, pendingEmail: [] } }))
   await page.goto('/')
-  await expect(page.getByText('Cambio detectado en la portada', { exact: false }).filter({ visible: true })).toBeVisible()
+  if (test.info().project.name === 'mobile') {
+    await page.getByRole('button', { name: 'Tu web', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Detalle del tema' })).toBeVisible()
+    await expect(page.getByText('Cambio detectado en la portada', { exact: true })).toBeVisible()
+    await page.goto('/')
+  } else {
+    await expect(page.getByText('Cambio detectado en la portada', { exact: false }).filter({ visible: true })).toBeVisible()
+  }
   const toggle = page.getByRole('switch', { name: rule.title, exact: true })
   await expect(toggle).toHaveCSS('width', '46px')
   await expect(toggle).toHaveCSS('height', '28px')

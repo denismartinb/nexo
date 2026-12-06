@@ -45,7 +45,7 @@
 .switchRow [aria-checked=true]>span { transform:translateX(var(--br-18)); }
 .mobileDay { display:none; }
 @media (max-width:767px) {
-  .day { padding:var(--br-mobile-home-day-pad); padding-bottom:calc(var(--br-110) + env(safe-area-inset-bottom,0px)); }
+  .day { padding:var(--br-8) var(--br-18) calc(var(--br-110) + env(safe-area-inset-bottom,0px)); }
   .day>header,.desktop { display:none; }
   .mobileDay { display:grid; gap:var(--br-14); }
   .mobileCurrent,.mobileRoutines { border:var(--br-frost-border); border-radius:var(--nx-radius-24); background:var(--nx-surface); padding:var(--br-16); display:grid; gap:var(--br-8); box-shadow:var(--nx-shadow-frost-mobile); }

@@ -33,9 +33,9 @@ export function DaySection({ missions, rules, recent, open, openRoutine, createR
       <h3><button className={s.ruleLink} onClick={() => openRoutine(rule.id)}>{rule.title}</button></h3>
       <p className={s.ruleDescription}>{description(rule)}</p>
       {rule.trigger.kind === 'monitor' && <TopicObservation observations={rule.observations} html={rule.trigger.format === 'html'} compact={compact} />}
-      {run && <p>{run.notice ?? copy.routineRun[run.state]} · <time dateTime={new Date(run.at).toISOString()}>{displayTime(run.at)}</time></p>}
-      <div className={s.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
-        <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>
+      {!compact && run && <p>{run.notice ?? copy.routineRun[run.state]} · <time dateTime={new Date(run.at).toISOString()}>{displayTime(run.at)}</time></p>}
+      {!compact && <div className={s.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
+        <button role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>}
     </article>
   }
   const addRoutine = createRoutine && <button className="button secondary" onClick={createRoutine}>Crear rutina</button>
