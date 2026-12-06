@@ -25,6 +25,7 @@ export function LiveRuns({ runs, busy, attention = false, open, resolve }: {
       {runs.map(run => <article key={run.id}>
         <IconTile><Glyph name={attention ? 'attention' : 'automation'} size={18} /></IconTile>
         <div><strong>{run.title}</strong> <span className="badge">{status[run.state]}</span>
+        {attention && run.delivery?.state === 'pending' && <span className="nx-attention-kind">Aprobación</span>}
         {run.notice && <p className="live-text">{run.notice}</p>}
         {run.missionId && <button className="button secondary compact" onClick={() => open(run.missionId!)}>Abrir misión</button>}
         {run.delivery && <p>Correo a <strong>{run.delivery.to}</strong> · {delivery[run.delivery.state]}</p>}
@@ -37,8 +38,8 @@ export function LiveRuns({ runs, busy, attention = false, open, resolve }: {
   </section>
 }
 
-export function LiveAutomations({ rules, post, perform, busy }: {
-  rules: Rule[]; post: Mutate; perform(action: () => Promise<void>): void; busy: boolean;
+export function LiveAutomations({ rules, post, perform, busy, prefillGoal = '' }: {
+  rules: Rule[]; post: Mutate; perform(action: () => Promise<void>): void; busy: boolean; prefillGoal?: string;
 }) {
   const [editing, edit] = useState<Rule | undefined>()
   const [nonce, increment] = useState(0)
@@ -91,7 +92,7 @@ export function LiveAutomations({ rules, post, perform, busy }: {
       </>}
       <label>Al disparar<select value={action} onChange={e => chooseAction(e.target.value as Action['kind'])}><option value="mission">Crear misión</option><option value="notice">Crear aviso</option></select></label>
       {action === 'mission'
-        ? <label>Objetivo<textarea name="goal" maxLength={900} defaultValue={outcome?.kind === 'mission' ? outcome.goal : ''} required /></label>
+        ? <label>Objetivo<textarea name="goal" maxLength={900} defaultValue={outcome?.kind === 'mission' ? outcome.goal : prefillGoal} required /></label>
         : <><label>Aviso<textarea name="notice" maxLength={900} defaultValue={outcome?.kind === 'notice' ? outcome.text : ''} required /></label>
           <label>Correo opcional; requiere aprobación<input type="email" name="email" maxLength={254} defaultValue={outcome?.kind === 'notice' ? outcome.email : ''} /></label></>}
       <div className="card-top"><button className="button primary" disabled={busy}>Guardar</button>

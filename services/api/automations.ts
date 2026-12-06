@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
 import { GoogleAuth } from 'google-auth-library'
+import { firestoreDatabaseId } from './firestore-database.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
 import { type Occurrence, type Rule, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
 import { type EmailProvider } from './email.ts'
 import { type Engine } from './engine.ts'
@@ -45,9 +47,9 @@ export class FirestoreAutomations implements AutomationStore {
   private rules
   private runs
   constructor(projectId: string) {
-    this.db = new Firestore({ projectId, databaseId: 'nexo' })
-    this.rules = this.db.collection('nexo_automations_v1')
-    this.runs = this.db.collection('nexo_automation_runs_v1')
+    this.db = new Firestore({ projectId, databaseId: firestoreDatabaseId() })
+    this.rules = this.db.collection(firestoreCollectionName('automations'))
+    this.runs = this.db.collection(firestoreCollectionName('automationRuns'))
   }
   async list() { return (await this.rules.orderBy('createdAt', 'desc').get()).docs.map(d => d.data() as Rule) }
   async upcoming(at: number) {

@@ -8,15 +8,16 @@ import { Canvases, generateCanvas, htmlDigest, previewHtml } from './canvas.ts'
 import { Vertex } from './model.ts'
 import { GcsSiteObjects, releaseSite } from './site-release.ts'
 import { FirestoreStore } from './store.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
 
 const project = 'mov-dev19'
 const bucket = 'nexo-sites-mov-dev19'
 const withGcs = process.argv.includes('--gcs')
 const id = randomBytes(32).toString('hex')
 const credentials = process.argv.includes('--credentials-stdin') ? JSON.parse(readFileSync(0, 'utf8')) : undefined
-const client = () => new Firestore({ projectId: project, databaseId: 'nexo', credentials, preferRest: true })
+const client = () => new Firestore({ projectId: project, databaseId: process.env.NEXO_FIRESTORE_DATABASE || 'nexo', credentials, preferRest: true })
 const store = new FirestoreStore(project, client())
-const document = client().doc('nexo_missions_v1/' + id)
+const document = client().doc(firestoreCollectionName('missions') + '/' + id)
 const canvases = new Canvases(store)
 const model = new Vertex(project, new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform', credentials }))
 const gcsAuth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/devstorage.read_write', credentials })

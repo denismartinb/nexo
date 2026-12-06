@@ -1,5 +1,7 @@
 import { Firestore } from '@google-cloud/firestore'
 import type { Mission } from './mission.ts'
+import { firestoreDatabaseId } from './firestore-database.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
 
 export interface Store {
   read(id: string): Promise<Mission | undefined>
@@ -24,8 +26,8 @@ export class MemoryStore implements Store {
 
 export class FirestoreStore implements Store {
   private collection
-  constructor(projectId: string, client = new Firestore({ projectId, databaseId: 'nexo' })) {
-    this.collection = client.collection('nexo_missions_v1')
+  constructor(projectId: string, client = new Firestore({ projectId, databaseId: firestoreDatabaseId() })) {
+    this.collection = client.collection(firestoreCollectionName('missions'))
   }
   async read(id: string) { return (await this.collection.doc(id).get()).data() as Mission | undefined }
   async list() {

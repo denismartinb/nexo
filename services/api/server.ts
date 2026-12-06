@@ -328,6 +328,7 @@ app.post('/internal/automation/tick', async (_req, res) => {
 app.get('/v1/missions', async (_req, res) => {
   res.json((await store.list()).map(({ id, goal, state, createdAt, decisions, block }) => ({
     id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0,
+    blocked: !!block,
   })))
 })
 app.post('/v1/missions', async (req, res) => {

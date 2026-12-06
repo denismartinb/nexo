@@ -5,6 +5,8 @@ import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
 import { event, OutputLimit, Problem, type Mission } from './mission.ts'
 import { PromptModel, type Vertex } from './model.ts'
+import { firestoreDatabaseId } from './firestore-database.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
 
 export const execution = z.discriminatedUnion('provider', [
   z.object({ provider: z.literal('gemini') }).strict(),
@@ -121,12 +123,12 @@ export class FallbackBudget {
   private db: Firestore
   private monthlyCents: number
   constructor(project: string, monthlyCents: number) {
-    this.db = new Firestore({ projectId: project, databaseId: 'nexo' })
+    this.db = new Firestore({ projectId: project, databaseId: firestoreDatabaseId() })
     this.monthlyCents = Number.isSafeInteger(monthlyCents) && monthlyCents > 0 ? monthlyCents : 0
   }
   async reserve(id: string, limit: number) {
     if (limit < reservationCents || this.monthlyCents < reservationCents) return false
-    const ledger = this.db.collection('nexo_claude_fallback_v1')
+    const ledger = this.db.collection(firestoreCollectionName('claudeFallback'))
     const mission = ledger.doc(id)
     const monthly = ledger.doc('month-' + new Date().toISOString().slice(0, 7))
     return this.db.runTransaction(async tx => {

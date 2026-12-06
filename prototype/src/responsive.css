@@ -1,0 +1,16 @@
+:focus-visible{outline:2px solid var(--color-ink);outline-offset:3px}
+html,body,#root{min-height:100%;margin:0}
+body{background:var(--color-ground);color:var(--color-ink)}
+button,a,input,textarea,select{-webkit-tap-highlight-color:transparent}
+@media(max-width:767px){
+  #root>div:first-child{width:100%!important;height:100dvh!important;min-height:0!important}
+  #root>div:first-child>nav{padding-bottom:env(safe-area-inset-bottom)}
+}
+html.reference body{background:#D9E1E7!important}
+html.reference #root{display:flex;justify-content:center;padding:28px 0}
+html.reference #root>div:first-child{width:390px!important;height:844px!important;border-radius:44px;box-shadow:0 40px 90px -40px rgba(20,26,36,.45)}
+@media(min-width:768px) and (max-width:1150px){
+  html:not(.reference) #root>div:first-child>aside{flex-basis:66px!important}
+  html:not(.reference) #root>div:first-child>aside nav button>span{display:none}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

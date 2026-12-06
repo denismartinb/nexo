@@ -1,0 +1,41 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { sandboxedDocument } from './web-preview'
+
+export function HtmlPreview({ html, title = 'Vista previa web' }: { html: string; title?: string }) {
+  const [tab, setTab] = useState<'preview' | 'code'>('preview')
+  const [fullscreen, setFullscreen] = useState(false)
+  const id = useId()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const srcDoc = sandboxedDocument(html)
+  useEffect(() => {
+    if (fullscreen && !dialog.current?.open) dialog.current?.showModal()
+    else if (!fullscreen && dialog.current?.open) dialog.current.close()
+  }, [fullscreen])
+  function moveTab(event: KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
+    event.preventDefault()
+    const next = event.key === 'ArrowRight'
+      ? tab === 'preview' ? 'code' : 'preview'
+      : tab === 'preview' ? 'code' : 'preview'
+    setTab(next)
+    window.document.getElementById(`${id}-tab-${next}`)?.focus()
+  }
+  return <section className="nx-web-preview" aria-label={title}>
+    <div className="nx-preview-toolbar">
+      <div className="nx-preview-tabs" role="tablist" aria-label="Vista del entregable" onKeyDown={moveTab}>
+        <button type="button" id={`${id}-tab-preview`} role="tab" aria-controls={`${id}-panel-preview`} aria-selected={tab === 'preview'} tabIndex={tab === 'preview' ? 0 : -1} onClick={() => setTab('preview')}>Vista previa</button>
+        <button type="button" id={`${id}-tab-code`} role="tab" aria-controls={`${id}-panel-code`} aria-selected={tab === 'code'} tabIndex={tab === 'code' ? 0 : -1} onClick={() => setTab('code')}>Código</button>
+      </div>
+      <button type="button" className="button secondary nx-fullscreen" onClick={() => setFullscreen(true)}>Abrir en pantalla completa</button>
+    </div>
+    {tab === 'preview'
+      ? <div id={`${id}-panel-preview`} role="tabpanel" aria-labelledby={`${id}-tab-preview`} tabIndex={0}>
+        <iframe className="nx-web-frame" title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc} />
+      </div>
+      : <pre id={`${id}-panel-code`} className="nx-web-code" role="tabpanel" aria-labelledby={`${id}-tab-code`} tabIndex={0}><code>{html}</code></pre>}
+    <dialog ref={dialog} className="nx-preview-overlay" aria-label={title} onClose={() => setFullscreen(false)}>
+      <header><strong>{title}</strong><button type="button" autoFocus className="button secondary" onClick={() => setFullscreen(false)}>Cerrar vista previa</button></header>
+      <iframe className="nx-web-frame" title={title + ' a pantalla completa'} sandbox="allow-scripts" referrerPolicy="no-referrer" srcDoc={srcDoc} />
+    </dialog>
+  </section>
+}

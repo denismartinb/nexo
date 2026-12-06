@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
 import { z } from 'zod'
 import { Problem } from './mission.ts'
+import { firestoreDatabaseId } from './firestore-database.ts'
+import { firestoreCollectionName } from './firestore-collections.ts'
 import { canvasInput, type Content } from './canvas.ts'
 import { prototypeHtml, readPrototype, type Prototype } from './prototype-artifact.ts'
 
@@ -118,7 +120,7 @@ export function conversationOutput(send: (delta: string) => void, openArtifact?:
 
 export class Threads {
   private collection
-  constructor(project: string) { this.collection = new Firestore({ projectId: project, databaseId: 'nexo' }).collection('nexo_threads_v1') }
+  constructor(project: string) { this.collection = new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }).collection(firestoreCollectionName('threads')) }
   async list() {
     const rows = await this.collection.orderBy('updatedAt', 'desc').limit(20).get()
     return rows.docs.map(doc => {
@@ -127,7 +129,7 @@ export class Threads {
     })
   }
   async read(id: string) { return (await this.collection.doc(id).get()).data() as Thread | undefined }
-  private artifactDocument(id: string, version: number) { return this.collection.doc(id).collection('artifacts').doc(String(version)) }
+  private artifactDocument(id: string, version: number) { return this.collection.doc(id).collection(firestoreCollectionName('threadArtifacts')).doc(String(version)) }
   async readArtifact(id: string, version: number) { return (await this.artifactDocument(id, version).get()).data() as Artifact | undefined }
   async restoreArtifact(id: string, version: number) {
     const ref = this.collection.doc(id)

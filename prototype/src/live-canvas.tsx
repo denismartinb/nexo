@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { HtmlPreview } from './web-preview-view'
 
 type Revision = { version: number; digest: string; author: string; createdAt: number; title: string; checkedAt?: number }
 type Approval = { id: string; version: number; digest: string; expiresAt: number; result?: 'approve' | 'reject' }
@@ -6,32 +7,13 @@ type Canvas = { revisions: Revision[]; approvals: Approval[]; active?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 type Post = <T>(path: string, data: unknown) => Promise<T>
 
-function ProjectSource({ url, checkedAt }: { url: string; checkedAt?: number }) {
-  const [source, setSource] = useState('')
-  const [error, setError] = useState(false)
-  useEffect(() => {
-    const abort = new AbortController()
-    void fetch(url, { signal: abort.signal, cache: 'no-store' }).then(async res => {
-      if (!res.ok || !res.headers.get('Content-Type')?.includes('text/html')) throw new Error()
-      setSource(await res.text())
-    }).catch(() => { if (!abort.signal.aborted) setError(true) })
-    return () => abort.abort()
-  }, [url])
-  return <div className="stack">
-    <h3>Archivos</h3>
-    <details open><summary>index.html</summary>
-      {error ? <p role="alert">No se pudo leer el archivo.</p> : <pre className="demo-code"><code>{source || 'Cargando archivo…'}</code></pre>}
-    </details>
-    <h3>Verificación</h3>
-    <p>{checkedAt ? 'HTML renderizado por Chromium en una sesión aislada. ' + new Date(checkedAt).toLocaleString('es') : 'Esta versión no tiene una verificación de navegador registrada.'}</p>
-  </div>
-}
-
 export function LiveCanvas({ id, request, post, deliverables = false, completed = false, project = false }: {
   id: string; request: Request; post: Post; deliverables?: boolean; completed?: boolean; project?: boolean
 }) {
   const [canvas, setCanvas] = useState<Canvas>()
   const [version, setVersion] = useState(0)
+  const [source, setSource] = useState('')
+  const [sourceError, setSourceError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const path = 'canvas/' + id
@@ -53,6 +35,16 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
   }
   const chosen = canvas?.revisions.find(item => item.version === (version || canvas.revisions.at(-1)?.version))
   const preview = '/v1/' + path + '/preview/'
+  const previewUrl = chosen ? preview + chosen.version : ''
+  useEffect(() => {
+    if (!previewUrl) { setSource(''); setSourceError(''); return }
+    const abort = new AbortController()
+    void fetch(previewUrl, { signal: abort.signal, cache: 'no-store' }).then(async response => {
+      if (!response.ok || !response.headers.get('Content-Type')?.includes('text/html')) throw new Error()
+      setSource(await response.text()); setSourceError('')
+    }).catch(() => { if (!abort.signal.aborted) setSourceError('No se pudo leer la vista previa.') })
+    return () => abort.abort()
+  }, [previewUrl])
   if (deliverables) return <div className="stack">
     {error && <p role="alert">{error}</p>}
     {canvas?.revisions.map(item => <article className="panel live-step" key={item.version}>
@@ -61,6 +53,13 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
     </article>)}
     {canvas && !canvas.revisions.length && <p>No hay versiones HTML.</p>}
   </div>
+  if (!canvas?.revisions.length) return completed ? <details className="nx-canvas-entry">
+    <summary>{project ? 'Crear una vista web del proyecto' : 'Crear una vista web del resultado'}</summary>
+    <div className="stack"><p>Genera una página estática privada a partir de esta misión. No se publica en internet.</p>
+      {error && <p role="alert">{error}</p>}
+      <button className="button primary" disabled={busy || !canvas} onClick={() => void act('/generate', {})}>Generar versión</button>
+    </div>
+  </details> : null
   return <section className="surface stack" aria-label={project ? 'Proyecto web estático' : 'Lienzo versionado'}>
     <h2>{project ? 'Proyecto web estático' : 'Lienzo versionado'}</h2>
     <p>{project ? 'Código HTML generado y vista privada. No ejecuta código de servidor ni publica en internet.'
@@ -75,11 +74,8 @@ export function LiveCanvas({ id, request, post, deliverables = false, completed 
       </select></label>
       <small>{chosen.author} · SHA-256 {chosen.digest.slice(0, 12)}</small>
       {chosen.checkedAt && <p role="status">Página verificada en el navegador aislado.</p>}
-      <div className={project ? 'demo-columns' : undefined}>
-        {project && <ProjectSource key={chosen.version} url={preview + chosen.version} checkedAt={chosen.checkedAt} />}
-        <iframe title={'Vista privada v' + chosen.version} src={preview + chosen.version} sandbox="" style={{ width: '100%', minHeight: 280, border: 0 }} />
-      </div>
-      <a className="button secondary" href={preview + chosen.version} target="_blank" rel="noreferrer">Ampliar vista privada</a>
+      {sourceError ? <p role="alert">{sourceError}</p> : source ? <HtmlPreview html={source} title={(project ? 'Vista previa del proyecto' : 'Vista previa del Lienzo') + ' v' + chosen.version} />
+        : <p role="status">Preparando la vista previa…</p>}
       <a className="button secondary" href={'/v1/' + path + '/download/' + chosen.version}>Descargar HTML</a>
       {canvas?.active !== chosen.version && <button className="button secondary" disabled={busy}
         onClick={() => void act('/request', { version: chosen.version })}>Pedir aprobación para activar v{chosen.version} en privado</button>}

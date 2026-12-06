@@ -1,0 +1,14 @@
+export const firestoreCollections = {
+  missions: 'nexo_missions_v1',
+  automations: 'nexo_automations_v1',
+  automationRuns: 'nexo_automation_runs_v1',
+  claudeFallback: 'nexo_claude_fallback_v1',
+  threads: 'nexo_threads_v1',
+  threadArtifacts: 'artifacts',
+} as const
+
+export type FirestoreCollection = keyof typeof firestoreCollections
+
+export function firestoreCollectionName(name: FirestoreCollection, env: Record<string, string | undefined> = process.env) {
+  return (env.NEXO_COLLECTION_PREFIX ?? '') + firestoreCollections[name]
+}

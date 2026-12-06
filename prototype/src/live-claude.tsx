@@ -37,7 +37,7 @@ export function LiveClaude({ status, setStatus, post }: {
   }
   return <section className="surface stack">
     <div className="card-top"><h2>Cuenta de Claude</h2><span className="badge" role="status">{states[status.state]}</span></div>
-    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini es el modelo predeterminado mientras no haya una cuenta conectada.</p>
+    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini 2.5 Flash es el modelo predeterminado mientras no haya una cuenta conectada.</p>
     {error && <p role="alert">{error}</p>}
     {!status.available && <p>{status.restricted ? 'Claude requiere acceso de propietario.' : 'El worker oficial de Claude no está habilitado en esta instalación.'}</p>}
     {status.available && !status.canSubmit && <p>Vista previa: puedes generar el enlace oficial, pero no se aceptan códigos reales.</p>}
