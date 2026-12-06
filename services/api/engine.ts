@@ -172,13 +172,14 @@ export class Engine {
   }
 
   async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'];
-    attachments?: Mission['attachments']; notificationEmail?: string; routineRequest?: true; routineRun?: true; routineContext?: string }) {
+    attachments?: Mission['attachments']; notificationEmail?: string; routineRequest?: true; routineRun?: true; routineContext?: string; routineNotice?: string }) {
     const userId = requireUserId()
     const id = hash(JSON.stringify([userId, key]))
     const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
       ...(input.browserUrl ? [input.browserUrl] : []), ...(input.threadId ? [input.threadId] : []), ...(input.project ? [{ project: input.project }] : []),
       ...(input.attachments ? [{ attachments: input.attachments }] : []),
-      ...(input.routineRequest ? ['routineRequest'] : []), ...(input.routineRun ? [{ routineContext: input.routineContext }] : [])]))
+      ...(input.routineRequest ? ['routineRequest'] : []), ...(input.routineRun ? [{ routineContext: input.routineContext }] : []),
+      ...(input.routineNotice !== undefined ? ['routineNotice'] : [])]))
     let recipe: Node[] | undefined
     if (input.recipe) {
       try { recipe = instantiate(input.recipe, input.params ?? {}) }
@@ -206,6 +207,13 @@ export class Engine {
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
       event(m, 'mission.requested')
+      if (input.routineNotice !== undefined) {
+        m.state = 'completed'
+        m.nextRunAt = null
+        m.result = input.routineNotice
+        m.chat.push({ role: 'assistant', text: input.routineNotice })
+        event(m, 'mission.completed')
+      }
       if (recipe) this.publish(m, recipe, 'Receta ' + input.recipe)
       if (input.browserUrl) this.publish(m, [{ id: 'browser', title: 'Operar el navegador', instruction: input.goal.slice(0, 650),
         tool: 'browser', dependsOn: [], risks: [] }], 'Solicitud explícita de navegador')
@@ -464,7 +472,7 @@ export class Engine {
               throw new Problem(403, 'Falta aprobación para crear la rutina.')
             }
             const id = routineId(m.id, node.id)
-            const rule = await asUser({ uid: m.userId, email: '' }, () => this.createRoutine!(node.routine!, id))
+            const rule = await asUser({ uid: m.userId, email: m.notificationEmail ?? '' }, () => this.createRoutine!(node.routine!, id))
             m.steps[node.id] = { state: 'done', output: `Rutina «${rule.title}» creada. ${humanSchedule(node.routine)}.` }
             event(m, 'routine.created', id)
           } else {

@@ -5,9 +5,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createApp } from './app.ts'
 import { Automations, MemoryAutomations, type TriggerJob } from './automations.ts'
 import { loadConfig } from './config.ts'
+import { Engine } from './engine.ts'
 import type { Mission } from './mission.ts'
+import { MemoryNotifications, Notifications } from './notifications.ts'
 import { cronNext, humanSchedule, minute, routineInput } from './routine-schedule.ts'
 import { ScriptedModel } from './scripted-model.ts'
+import { MemoryStore } from './store.ts'
 import { test } from './test-fixture.ts'
 import { asUser, requireUserId } from './user-context.ts'
 
@@ -91,6 +94,38 @@ test('watch detecta el descenso con datos anterior y actual y avisa una sola vez
   assert.equal((await f.store.history()).filter(run => run.ruleId === id && run.notice).length, 1)
 })
 
+test('una vigilancia notifica al titular mediante la bandeja de misiones', async () => {
+  const missions = new MemoryStore(), model = new ScriptedModel()
+  const engine = new Engine(missions, model)
+  const sent: { to: string; body: string }[] = []
+  const mail = { async send(message: { to: string; body: string }) { sent.push(message); return 'sent' as const } }
+  const notifications = new Notifications(new MemoryNotifications(), missions, mail, 'https://nexo.example.org')
+  let price = 125
+  const automations = new Automations(new MemoryAutomations(), { async create(key, input) {
+    const mission = await engine.create(key, input)
+    await notifications.capture(mission)
+    return mission
+  } }, { async enqueue(job) { if (job.manual) await automations.process(job) }, async publish() {} }, mail,
+  undefined, Date.now, { readMission: id => missions.read(id), fetchWatch: async () => `Precio: ${price} €`,
+    watch: async (_rule, _previous, current) => current })
+  await asUser({ uid: 'owner', email: 'owner@example.org' }, async () => {
+    const rule = await automations.saveRoutine(routineInput.parse({ title: 'Precio', instruction: 'Avisa de cambios de precio.',
+      trigger: { kind: 'watch', url: 'https://example.com/precio' } }))
+    await automations.runNow(rule.id)
+    assert.equal(sent.length, 0)
+    price = 89
+    await automations.runNow(rule.id)
+    const run = (await automations.history()).find(item => item.state === 'fired')
+    assert.ok(run?.missionId)
+    assert.equal((await missions.read(run.missionId))?.result, 'Precio: 89 €')
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].to, 'owner@example.org')
+    assert.equal(sent[0].body, 'https://nexo.example.org/chat?m=' + run.missionId)
+    await automations.runNow(rule.id)
+    assert.equal(sent.length, 1)
+  })
+})
+
 test('webhook firmado y eventos de conector solo disparan una vez con su contexto', async () => {
   const f = fixture()
   const hook = await f.automations.saveRoutine({ ...monday, trigger: { kind: 'webhook' } })
@@ -146,6 +181,7 @@ test('E2E HTTP scripted: crea una rutina desde texto solo tras aprobar la propue
   }
   try {
     const before = (await json('/v1/routines')).length
+    assert.equal((await post('/v1/me/memory', { text: 'siempre en inglés' })).status, 201)
     const response = await post('/v1/routines', { text: 'Recuérdame cada lunes a las 9 revisar el presupuesto.' })
     assert.equal(response.status, 202)
     const location = response.headers.get('Location')!
@@ -160,7 +196,10 @@ test('E2E HTTP scripted: crea una rutina desde texto solo tras aprobar la propue
     assert.equal(rule.humanSchedule, 'Todos los lunes a las 9:00 (Madrid)')
     assert.ok(rule.nextRunAt > Date.now())
     assert.equal((await post('/v1/routines/' + rule.id + '/run', {})).status, 202)
-    assert.ok((await json('/v1/routines/' + rule.id + '/runs'))[0].missionId)
+    const run = (await json('/v1/routines/' + rule.id + '/runs'))[0]
+    assert.ok(run.missionId)
+    await until(async () => (await json('/v1/missions/' + run.missionId)).state === 'completed')
+    assert.equal((await json('/v1/missions/' + run.missionId)).result, 'Here is the result of your request.')
 
     const chatMission = await fetch(url + '/v1/missions', { method: 'POST', headers: {
       'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(),

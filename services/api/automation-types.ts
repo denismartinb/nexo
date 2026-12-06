@@ -24,6 +24,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
 export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
 export type Rule = (z.infer<typeof ruleInput> | (RoutineInput & { action: z.infer<typeof actionSchema> })) & {
   userId: string;
+  notificationEmail?: string;
   id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
   lastRunAt?: number; lastNotice?: string; snapshot?: string; running?: { id: string; until: number; missionId?: string };
 }
@@ -35,7 +36,7 @@ export type Occurrence = {
 }
 
 export function exposedRule(rule: Rule) {
-  const { signingKey: _key, matched: _matched, snapshot: _snapshot, running: _running, ...visible } = rule
+  const { signingKey: _key, matched: _matched, snapshot: _snapshot, running: _running, notificationEmail: _email, ...visible } = rule
   const schedule = 'instruction' in rule ? humanSchedule(rule) : rule.trigger.kind === 'schedule'
     ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor'
       ? `Vigilar cada ${rule.trigger.everyMinutes} min` : 'Al recibir un webhook'

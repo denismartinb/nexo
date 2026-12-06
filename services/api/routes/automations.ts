@@ -6,6 +6,7 @@ import { Problem, summary } from '../mission.ts'
 import { allowedOrigin } from '../origin.ts'
 import { routineInput } from '../routine-schedule.ts'
 import type { ApiContext } from '../services.ts'
+import { currentUser } from '../user-context.ts'
 
 export function registerAutomations(app: Express, context: ApiContext) {
   const { automations, engine, modelCatalog, schedule } = context
@@ -47,7 +48,8 @@ export function registerAutomations(app: Express, context: ApiContext) {
     if (req.body && Object.hasOwn(req.body, 'text')) {
       const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
       const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key') ?? crypto.randomUUID())
-      const mission = await engine.create('routine:' + key, { goal: text, model: (await modelCatalog.list()).default, routineRequest: true })
+      const mission = await engine.create('routine:' + key, { goal: text, model: (await modelCatalog.list()).default, routineRequest: true,
+        notificationEmail: currentUser()?.email })
       await schedule(mission)
       res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
       return

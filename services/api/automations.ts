@@ -200,8 +200,10 @@ export class Automations {
       if (!current && mode === 'replace') throw new Problem(404, 'Rutina inexistente.')
       if (!current && active >= 20) throw new Problem(409, 'Se permiten hasta 20 rutinas activas.')
       const now = this.now()
+      const notificationEmail = currentUser()?.email || current?.notificationEmail
       const rule: Rule = { ...input, id, userId: uid, revision: (current?.revision ?? 0) + 1, createdAt: current?.createdAt ?? now,
         active: current?.active ?? true, nextAt: null, action: { kind: 'mission', goal: input.instruction },
+        ...(notificationEmail ? { notificationEmail } : {}),
         ...(current?.running ? { running: current.running } : {}),
         ...(current?.lastRunAt !== undefined ? { lastRunAt: current.lastRunAt } : {}),
         ...(input.trigger.kind === 'webhook' && current?.signingKey ? { signingKey: current.signingKey } : {}) }
@@ -328,7 +330,14 @@ export class Automations {
         notice = rule.action.text
       } else {
         const mission = await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, {
-          goal: rule.instruction, routineRun: true, ...(job.context === undefined ? {} : { routineContext: job.context }),
+          goal: rule.instruction, routineRun: true, notificationEmail: rule.notificationEmail,
+          ...(job.context === undefined ? {} : { routineContext: job.context }),
+        }))
+        missionId = mission.id
+      }
+      if (notice && rule.trigger.kind === 'watch') {
+        const mission = await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, {
+          goal: rule.instruction, routineRun: true, routineNotice: notice, notificationEmail: rule.notificationEmail,
         }))
         missionId = mission.id
       }
@@ -339,7 +348,7 @@ export class Automations {
     await this.store.change(rule.id, id, (current, run) => {
       if (run?.state !== 'dispatching' || current?.running?.id !== id || current.running.until !== claimed.running?.until) return { value: undefined }
       const updated = { ...current }
-      if (missionId) updated.running = { ...current.running, missionId }
+      if (missionId && !notice) updated.running = { ...current.running, missionId }
       else delete updated.running
       if (snapshot !== undefined && current.revision === rule.revision) updated.snapshot = snapshot
       if (notice && rule.trigger.kind === 'watch' && current.revision === rule.revision) updated.lastNotice = notice
