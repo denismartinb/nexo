@@ -158,10 +158,13 @@ el titular aplica `owner-rbac.yaml` junto al RBAC de
 El Role solo permite `create jobs.batch` y `list pods`: el controlador
 de Jobs crea los Pods, no el broker.
 
-Antes de arrancarlo, revisar que la política no tenga advertencias de
-tipado y comprobar como la KSA del broker, mediante dry-run autorizado,
-que la admisión acepte el Job generado y rechace variantes con otro digest,
-otra KSA, un Secret o privilegios. No se hizo esa prueba en este corte.
+La política y el binding ya se crearon en `nexo-autopilot` tras pasar
+`dryRun=All`. El binding usa `Deny`; la política no tiene advertencias
+de tipado. Autopilot añadió exclusiones de namespaces administrados y
+conservó la selección de `nexo-agente-browser`. Antes de arrancar el
+broker, queda por comprobar como su KSA, mediante dry-run autorizado,
+que la admisión acepte el Job generado y rechace variantes con otro
+digest, otra KSA, un Secret o privilegios.
 
 ### Único bloque del titular: WIF y KMS del navegador
 
@@ -251,9 +254,9 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    como Secret `nexo-agente-browser-hmac`, clave `value`, sin registrarla.
 5. Los manifiestos ya fijan la red y el digest oficial. `broker.yaml`
    fija `NEXO_BROWSER_IMAGE` para las sesiones; no se toma del ConfigMap.
-   Tras autorización, preparar ServiceAccounts y NetworkPolicy, y aplicar
-   por separado la admisión del operador y el RBAC del titular, en ese
-   orden. Completar Secrets/ConfigMaps antes de Deployments/Services.
+   Tras autorización, preparar ServiceAccounts y NetworkPolicy, y verificar
+   la admisión del operador antes de aplicar por separado el RBAC del
+   titular. Completar Secrets/ConfigMaps antes de Deployments/Services.
    El ConfigMap legacy conserva los hosts y el destino POST exacto leídos
    del Deployment vivo `nexo/nexo-browser-worker`; no requieren una nueva
    aprobación. Revisar solo los cambios futuros a esas listas. La preview
@@ -295,11 +298,14 @@ revisiones de agente. El broker limita el acceso al API server a
 
 Los dos Secrets TLS de browser se crearon con SAN propios y la CA pública
 enlazada arriba. No se guardó la clave de la CA: para renovar, coordinar
-una CA nueva con la configuración de confianza de ambos clientes. El
-namespace `nexo-agente-claude` devolvió `404`; no se creó ni se generó
-una CA para Claude. Una vez exista, preparar su Secret con SAN
-`claude.nexo-agente.internal` antes de configurar `NEXO_CLAUDE_URL` y
-`NEXO_CLAUDE_CA_PEM`.
+una CA nueva con la configuración de confianza de ambos clientes.
+En el namespace dedicado `nexo-agente-claude` se creó el Secret TLS
+`nexo-agente-claude-tls` con SAN `claude.nexo-agente.internal`, firmado
+por [la CA pública de Claude](../infra/k8s/nexo-agente-claude/ca.pem).
+Las claves se generaron en memoria y no se conservó la clave de firma
+de la CA. Cuando se autorice la conmutación, usar
+`NEXO_CLAUDE_URL=https://claude.nexo-agente.internal:8443` y el PEM de
+esa CA en `NEXO_CLAUDE_CA_PEM`.
 
 [El Service ILB de Claude](../infra/k8s/nexo-agente-claude/private-service.yaml)
 no se aplicó. Conserva `10.20.0.0/24` del contrato F5 y admite la nueva
