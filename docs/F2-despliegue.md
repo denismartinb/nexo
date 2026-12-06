@@ -257,6 +257,9 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    Tras autorización, preparar ServiceAccounts y NetworkPolicy, y verificar
    la admisión del operador antes de aplicar por separado el RBAC del
    titular. Completar Secrets/ConfigMaps antes de Deployments/Services.
+   Legacy, broker y sesiones permiten DNS por TCP/UDP 53 hacia NodeLocal
+   DNS (`169.254.20.10/32`) y conservan la regla para los Pods de
+   `kube-dns`. Preview no necesita DNS y sigue sin egress.
    El ConfigMap legacy conserva los hosts y el destino POST exacto leídos
    del Deployment vivo `nexo/nexo-browser-worker`; no requieren una nueva
    aprobación. Revisar solo los cambios futuros a esas listas. La preview
@@ -264,9 +267,10 @@ crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
    fuera de la allowlist de navegación HTTPS de Chromium.
 6. Antes de cambiar tráfico, probar ambas SA con la audiencia correcta,
    comprobar el rechazo de `nexo-api@`, que callbacks no resuelve decisiones
-   y que Chromium y preview funcionan en gVisor. Verificar egress denegado
-   en preview, acceso STS de la sesión full y lectura/escritura de un perfil
-   de prueba. No usar la SA compartida como alternativa.
+   y que Chromium y preview funcionan en gVisor. Verificar la resolución por
+   NodeLocal DNS en legacy, broker y sesión, egress denegado en preview,
+   acceso STS de la sesión full y lectura/escritura de un perfil de prueba.
+   No usar la SA compartida como alternativa.
 
 ### Red privada preparada: browser y Claude
 
