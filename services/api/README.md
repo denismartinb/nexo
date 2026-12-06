@@ -1,5 +1,27 @@
 # API de Nexo
 
+## Runner F1
+
+Con `NEXO_ENGINE=runner NEXO_STORE=memory NEXO_MODEL=scripted NEXO_AUTH_MODE=local`, el ciclo de misiones se ejecuta localmente sin tráfico de nube. `NEXO_ENGINE=legacy` mantiene el motor anterior; en instalaciones sin imagen del runner se conserva legacy por defecto. En runner, las misiones antiguas permanecen consultables, pero no se ejecutan ni admiten cambios.
+
+La API escribe en `{NEXO_COLLECTION_PREFIX}users/{uid}/missions/{id}` y sus subcolecciones `events`, `messages`, `artifacts` y `attention`. El documento de misión guarda el contador `eventSeq`; cada evento lo registra como `seq`, y `launchSeq` identifica una ejecución distinta. El stream público multiplexa todas las misiones del titular; al reconectar se reanuda la misión del último evento y las demás pueden reenviarse (deduplicar por `missionId, seq`).
+
+## Protocolo interno del Job
+
+El Job recibe `USER_ID`, `MISSION_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_MODEL`, `NEXO_RUNNER_STORE_URL` y `NEXO_RUNNER_TOKEN`. El prefijo de la API es `/internal/runner`; toda llamada del Job requiere la cabecera `X-Nexo-Runner-Token` de su ejecución. No se concede acceso directo a Firestore al pod. El proxy interno autentica las llamadas a Cloud Run mediante IAM y conserva el token de ejecución; no debe retransmitir rutas arbitrarias.
+
+| POST | Cuerpo | Resultado |
+|---|---|---|
+| `state` | `{ userId, missionId, seq }` | Misión, mensajes sin entregar, atención y políticas del titular |
+| `signals` | Igual que `state` | SSE: `mission` (estado y control) y `messages` (pendientes), con listeners Firestore |
+| `checkpoint` | `{ launch, payload: { checkpointId, sessionRef?, delivered?, events? } }` | Persiste sesión, marca `deliveredAt` y registra eventos en orden |
+| `budget` | Igual que `state` | `{ continue }`: comprobar antes de cada turno |
+| `turn` | `{ launch, payload: { turnId, inputTokens, outputTokens, cachedTokens } }` | Coste del turno una sola vez; `cachedTokens` se incluye en `inputTokens`, devuelve `{ seq, continue }` |
+
+Los presupuestos por misión y día UTC se configuran en céntimos USD. El Job debe detenerse al recibir `continue: false` y finalizar tras guardar el contexto; resolver «Ampliar presupuesto» concede otro tramo del presupuesto configurado. Los precios en `config.ts` son estimaciones en céntimos USD por millón de tokens.
+
+## Servicio web
+
 `nexo-api` sirve React y la API del mismo origen en Cloud Run (Bélgica). IAM exige un invocador autenticado; no hay vínculo público. Es un espacio privado único: concede `roles/run.invoker` **solo** a identidades que deban acceder a sus misiones. La imagen se crea desde la raíz con `docker build -f services/api/Dockerfile .`; el stack recibe su digest de Artifact Registry por `TF_VAR_nexo_api_image`.
 
 Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:7bd980e649991ff1718c080c44a66f2c366061f02f33c8420edc708fb75bc946`.

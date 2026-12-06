@@ -1,0 +1,78 @@
+import type { AttentionItem, MissionEvent, MissionSummary, PlanStep, Usage } from '@nexo/contracts'
+import type { Mission } from '../mission-types'
+
+export type MissionDocument = MissionSummary & {
+  goal?: string
+  events?: MissionEvent[]
+  plan?: PlanStep[]
+  usage?: Pick<Usage, 'costCents'>
+}
+
+const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' ? 'waiting' : state
+const stepState = { pending: 'queued', active: 'running', done: 'done', skipped: 'rejected' } as const
+
+export function missionFromEvents(document: MissionDocument, summary?: MissionSummary, incoming?: Map<number, MissionEvent>, openItems: AttentionItem[] = []): Mission {
+  const liveSummary = summary && summary.updatedAt >= document.updatedAt ? summary : undefined
+  const base = liveSummary ?? document
+  const events = new Map(document.events?.map(event => [event.seq, event]))
+  for (const [seq, event] of incoming ?? []) events.set(seq, event)
+  const ordered = [...events.values()].sort((a, b) => a.seq - b.seq)
+  const attention = new Map(openItems.map(item => [item.id, item]))
+  const attentionAt: Record<string, number> = Object.create(null)
+  const chat = new Map<string, Mission['chat'][number]>()
+  let state = stateFor(base.state)
+  let statusPhrase = base.statusPhrase, costCents = document.usage?.costCents
+  let plan = document.plan ?? [], result: string | undefined, error: string | undefined
+  let retryable: boolean | undefined
+  for (const event of ordered) {
+    const current = event.at > base.updatedAt || (!liveSummary && event.at === base.updatedAt)
+    switch (event.type) {
+      case 'mission.started': case 'mission.resumed': if (current) state = 'running'; break
+      case 'mission.paused': if (current) state = 'paused'; break
+      case 'mission.cancelled':
+        if (current) state = 'cancelled'
+        attention.clear()
+        break
+      case 'mission.completed':
+        if (current) state = 'completed'
+        result = event.summary
+        break
+      case 'mission.failed':
+        if (current || state === 'failed') {
+          if (current) state = 'failed'
+          error = event.message
+          retryable = event.retryable
+        }
+        break
+      case 'status.changed': if (current || !statusPhrase) statusPhrase = event.phrase; break
+      case 'usage.updated': if (event.at >= document.updatedAt || !document.usage) costCents = event.usage.costCents; break
+      case 'plan.updated': if (event.at >= document.updatedAt || !document.plan) plan = event.steps; break
+      case 'attention.requested':
+        if (current) state = 'waiting'
+        attentionAt[event.item.id] = chat.size
+        if (!attention.has(event.item.id)) attention.set(event.item.id, event.item)
+        break
+      case 'attention.resolved':
+        attention.delete(event.itemId)
+        if (event.resolution.choice === 'approve' || event.resolution.choice === 'reject') {
+          chat.set('attention:' + event.itemId, { role: 'assistant', text: event.resolution.choice === 'approve'
+            ? 'Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.' })
+        }
+        break
+      case 'message.delta':
+        chat.set(event.messageId, { role: 'assistant', text: (chat.get(event.messageId)?.text ?? '') + event.text })
+        break
+      case 'message.completed':
+        chat.set(event.messageId, { role: event.role, text: event.text })
+        break
+    }
+  }
+  const items = [...attention.values()].filter(item => item.state === 'open')
+  return {
+    id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt,
+    f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
+    plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
+    steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),
+    chat: [...chat.values()], decisions: [], result, events: ordered.map(event => ({ id: event.seq })),
+  }
+}

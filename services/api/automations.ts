@@ -5,13 +5,13 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { type Occurrence, type Rule, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
 import { type EmailProvider } from './email.ts'
-import { type Engine } from './engine.ts'
 import { Problem } from './mission.ts'
 import { evaluate, monitorUrl } from './monitor.ts'
 import type { z } from 'zod'
 import { asUser, assertVisible, currentUser, requireUserId, userQuery, visible } from './user-context.ts'
 
 export type TriggerJob = { ruleId: string; revision: number; key: number | string }
+type MissionCreator = { create(key: string, input: { goal: string }): Promise<{ id: string }> }
 type Change<T> = { value: T; rule?: Rule | null; run?: Occurrence }
 export interface AutomationStore {
   list(): Promise<Rule[]>
@@ -20,11 +20,13 @@ export interface AutomationStore {
   pendingEmail(): Promise<Occurrence[]>
   read(id: string): Promise<Rule | undefined>
   change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>): Promise<T>
+  watch?(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void): () => void
 }
 
 export class MemoryAutomations implements AutomationStore {
   private rules = new Map<string, Rule>()
   private runs = new Map<string, Occurrence>()
+  private listeners = new Set<(item?: Occurrence) => void>()
   constructor(scripted = false) {
     if (!scripted) return
     const now = Date.now()
@@ -57,7 +59,17 @@ export class MemoryAutomations implements AutomationStore {
     if (rule === null) this.rules.delete(id)
     else if (rule) this.rules.set(id, structuredClone(rule))
     if (run) this.runs.set(key, structuredClone(run))
+    if (rule !== undefined || run) for (const listener of this.listeners) listener(run)
     return structuredClone(value)
+  }
+  watch(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void) {
+    const listener = (item?: Occurrence) => {
+      rules([...this.rules.values()].filter(rule => rule.userId === uid && rule.active).length)
+      if (item?.userId === uid && (item.state === 'fired' || item.state === 'failed')) run(item)
+    }
+    this.listeners.add(listener)
+    queueMicrotask(() => { if (this.listeners.has(listener)) listener() })
+    return () => { this.listeners.delete(listener) }
   }
 }
 
@@ -80,6 +92,21 @@ export class FirestoreAutomations implements AutomationStore {
     return runs.sort((a, b) => b.at - a.at).slice(0, 40)
   }
   async read(id: string) { return visible((await this.rules.doc(id).get()).data() as Rule | undefined) }
+  watch(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void) {
+    const stopRules = this.rules.where('userId', '==', uid).onSnapshot(snapshot => {
+      rules(snapshot.docs.filter(doc => doc.get('active') === true).length)
+    }, error)
+    let ready = false
+    const stopRuns = this.runs.where('userId', '==', uid).orderBy('at', 'desc').limit(40).onSnapshot(snapshot => {
+      if (ready) for (const change of snapshot.docChanges()) {
+        if (change.type === 'removed') continue
+        const item = change.doc.data() as Occurrence
+        if (item.state === 'fired' || item.state === 'failed') run(item)
+      }
+      ready = true
+    }, error)
+    return () => { stopRules(); stopRuns() }
+  }
   change<T>(id: string, key: string, update: (rule?: Rule, run?: Occurrence) => Change<T>) {
     return this.db.runTransaction(async tx => {
       const doc = this.rules.doc(id)
@@ -130,13 +157,13 @@ export class GoogleTriggers {
 
 export class Automations {
   private store: AutomationStore
-  private engine: Pick<Engine, 'create'>
+  private engine: MissionCreator
   private triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>
   private email: EmailProvider
   private monitor: typeof evaluate
   private now: typeof Date.now
   constructor(
-    store: AutomationStore, engine: Pick<Engine, 'create'>, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
+    store: AutomationStore, engine: MissionCreator, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
     email: EmailProvider, monitor = evaluate, now = Date.now,
   ) {
     this.store = store
@@ -147,6 +174,9 @@ export class Automations {
     this.now = now
   }
   list() { return this.store.list() }
+  watch(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void) {
+    return this.store.watch?.(uid, rules, run, error)
+  }
   history() { return this.store.history() }
   pendingEmail() { return this.store.pendingEmail() }
   async save(input: z.infer<typeof ruleInput>, id: string = randomUUID(), replace = false) {

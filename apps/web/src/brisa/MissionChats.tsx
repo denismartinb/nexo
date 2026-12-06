@@ -3,7 +3,7 @@ import s from './MissionChats.module.css'
 
 export function missionStatus(mission: Mission) {
   if (mission.state === 'failed' && Object.values(mission.steps).some(step => step.state === 'rejected') && !Object.values(mission.steps).some(step => step.state === 'failed')) return 'No autorizada'
-  return { queued: 'Preparando', running: 'En curso', waiting: mission.decisions.some(decision => !decision.choice) ? 'Necesita tu OK' : 'En pausa', completed: 'Terminada', cancelled: 'Cancelada', failed: 'No completada' }[mission.state]
+  return { queued: 'Preparando', running: 'En curso', waiting: (mission.f1?.attentionCount || mission.decisions.some(decision => !decision.choice)) ? 'Necesita tu OK' : 'En espera', paused: 'En pausa', completed: 'Terminada', cancelled: 'Cancelada', failed: 'No completada' }[mission.state]
 }
 
 export function MissionChats({ missions, loading, more, loadingMore, open, create, loadMore }: {

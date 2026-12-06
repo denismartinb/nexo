@@ -16,6 +16,7 @@ test('la preferencia pertenece a la identidad verificada y no acepta otro uid ni
   await asUser({ uid: 'bob', email: 'bob@example.org' }, async () => {
     assert.deepEqual(await store.read(), { theme: 'system' })
     await store.save({ theme: 'light' })
+    assert.deepEqual(await store.save({ quality: 'maxima' }), { theme: 'light', quality: 'maxima' })
   })
   await asUser({ uid: 'alice', email: 'alice@example.org' }, async () => assert.deepEqual(await store.read(), { theme: 'dark' }))
   for (const input of [{ theme: 'sepia' }, { theme: 'dark', userId: 'bob' }, {}]) assert.equal(settingsInput.safeParse(input).success, false)

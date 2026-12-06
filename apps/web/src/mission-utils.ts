@@ -1,6 +1,6 @@
 import type { Item,Mission,MissionState,Node,Starter } from './mission-types'
 
-export const labels = { queued: 'En curso', running: 'En curso', waiting: 'Te necesita', completed: 'Completado', failed: 'Incompleto', cancelled: 'Cancelada' }
+export const labels = { queued: 'En curso', running: 'En curso', waiting: 'Te necesita', paused: 'En pausa', completed: 'Completado', failed: 'Incompleto', cancelled: 'Cancelada' }
 export const stepLabels = { queued: 'En curso', running: 'En curso', waiting: 'Te necesita', done: 'Completado', rejected: 'Rechazado', failed: 'Incompleto' }
 export const risks = { cost: 'coste', publication: 'publicación', personal_data: 'datos personales', irreversible: 'acción irreversible' }
 export const starters: Starter[] = [

@@ -16,6 +16,7 @@ import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMissions } from './routes/missions.ts'
+import { registerRunner } from './routes/runner.ts'
 import { registerModels } from './routes/models.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
@@ -55,7 +56,8 @@ export function createApp(config: Config = loadConfig()) {
   }, express.json({ limit: '16kb' }))
 
   registerModels(app, context)
-  registerSettings(app, config)
+  registerSettings(app, context.settings)
+  if (context.runner) registerRunner(app, context.runner, context)
   registerMissions(app, context)
   registerThreads(app, context)
   registerAutomations(app, context)
