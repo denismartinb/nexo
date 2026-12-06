@@ -9,6 +9,7 @@ import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
+import { notificationApproval } from './notification-approval.ts'
 import { asUser, currentUser, requireUserId } from './user-context.ts'
 import { explicitPreference, safeMemoryText, type Memories } from './memory.ts'
 import { humanSchedule, type RoutineInput } from './routine-schedule.ts'
@@ -579,11 +580,15 @@ export class Engine {
     })
   }
 
-  async resolve(id: string, stepId: string, version: number, choice: 'approve' | 'reject') {
+  async resolve(id: string, stepId: string, version: number, choice: 'approve' | 'reject', fromNotification?: true) {
     return this.store.change(id, m => {
       const now = this.clock()
       const d = m?.decisions.find(decision => decision.stepId === stepId)
-      if (!m || !d) throw new Problem(404, 'Decisión inexistente.')
+      if (!m) throw new Problem(404, 'Decisión inexistente.')
+      if (fromNotification && (!d || choice !== 'approve' || version !== d.version || !notificationApproval(m, d, now))) {
+        throw new Problem(409, 'La decisión ya no puede aprobarse desde el aviso.')
+      }
+      if (!d) throw new Problem(404, 'Decisión inexistente.')
       if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
       delete m.lease
       if (m.block?.kind === 'inactivity') delete m.block

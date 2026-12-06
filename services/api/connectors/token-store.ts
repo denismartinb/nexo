@@ -72,34 +72,14 @@ export class SecretManagerTokenStore implements TokenStore {
   async save(uid: string, provider: ConnectorProvider, tokens: OAuthTokenSet) {
     const parsed = tokenSetSchema.parse(tokens)
     const client = await this.getClient()
-    const secretId = connectorSecretId(uid, provider)
     const secretName = this.secretRefFor(uid, provider)
     const payload = Buffer.from(JSON.stringify(parsed), 'utf8').toString('base64')
-    try {
-      await client.request({
-        url: `https://secretmanager.googleapis.com/v1/${secretName}:addVersion`,
-        method: 'POST',
-        data: { payload: { data: payload } },
-        timeout: 8000,
-      })
-    } catch (error) {
-      if (httpStatus(error) !== 404) throw error
-      await client.request({
-        url: `https://secretmanager.googleapis.com/v1/projects/${this.project}/secrets?secretId=${encodeURIComponent(secretId)}`,
-        method: 'POST',
-        data: {
-          replication: { automatic: {} },
-          labels: { service: 'nexo-agente', kind: 'connector-oauth', provider: provider.replace(/_/g, '-') },
-        },
-        timeout: 8000,
-      })
-      await client.request({
-        url: `https://secretmanager.googleapis.com/v1/${secretName}:addVersion`,
-        method: 'POST',
-        data: { payload: { data: payload } },
-        timeout: 8000,
-      })
-    }
+    await client.request({
+      url: `https://secretmanager.googleapis.com/v1/${secretName}:addVersion`,
+      method: 'POST',
+      data: { payload: { data: payload } },
+      timeout: 8000,
+    })
     return secretName
   }
   async load(uid: string, provider: ConnectorProvider) {
@@ -114,23 +94,43 @@ export class SecretManagerTokenStore implements TokenStore {
       if (!raw) return undefined
       return tokenSetSchema.parse(JSON.parse(Buffer.from(raw, 'base64').toString('utf8')))
     } catch (error) {
-      if (httpStatus(error) === 404) return undefined
+      if (httpStatus(error) === 404 || isInactiveVersion(error)) return undefined
       throw error
     }
   }
   async delete(uid: string, provider: ConnectorProvider) {
     const client = await this.getClient()
-    const secretName = this.secretRefFor(uid, provider)
-    try {
-      await client.request({
-        url: `https://secretmanager.googleapis.com/v1/${secretName}`,
-        method: 'DELETE',
-        timeout: 8000,
-      })
-    } catch (error) {
-      if (httpStatus(error) !== 404) throw error
+    const versionsUrl = `https://secretmanager.googleapis.com/v1/${this.secretRefFor(uid, provider)}/versions`
+    const versions: string[] = []
+    let pageToken: string | undefined
+    do {
+      const params = new URLSearchParams({ pageSize: '100' })
+      if (pageToken) params.set('pageToken', pageToken)
+      try {
+        const { data } = await client.request<{
+          versions?: { name: string; state: string }[]; nextPageToken?: string
+        }>({ url: `${versionsUrl}?${params}`, timeout: 8000 })
+        pageToken = data.nextPageToken
+        for (const entry of data.versions ?? []) {
+          if (entry.state === 'DESTROYED') continue
+          const version = entry.name.split('/').at(-1)
+          if (!version || !/^[1-9]\d*$/.test(version)) throw new Error('Versión de credenciales no válida.')
+          versions.push(version)
+        }
+      } catch (error) {
+        if (httpStatus(error) === 404) return
+        throw error
+      }
+    } while (pageToken)
+    for (const version of versions) {
+      await client.request({ url: `${versionsUrl}/${version}:destroy`, method: 'POST', timeout: 8000 })
     }
   }
+}
+
+function isInactiveVersion(error: unknown) {
+  return httpStatus(error) === 400 &&
+    (error as { response?: { data?: { error?: { status?: string } } } }).response?.data?.error?.status === 'FAILED_PRECONDITION'
 }
 
 function httpStatus(error: unknown): number | undefined {

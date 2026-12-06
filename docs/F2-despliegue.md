@@ -19,7 +19,7 @@ para conceder los nuevos permisos. Objetivo, antes de habilitar F2:
 |---|---|---|
 | Servicio | `nexo-agente` | `nexo-agente-callbacks` |
 | URL devuelta por Cloud Run | `https://nexo-agente-jq5zm7qymq-ew.a.run.app` | `https://nexo-agente-callbacks-jq5zm7qymq-ew.a.run.app` |
-| SA de ejecución | `nexo-agente-web@mov-dev19.iam.gserviceaccount.com` (nueva, nombre propuesto) | `nexo-callbacks@mov-dev19.iam.gserviceaccount.com` (SA F5; aplicar solo el binding del servicio agente) |
+| SA de ejecución (F5, ya creadas) | `nexo-agente-api@mov-dev19.iam.gserviceaccount.com` | `nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com` |
 | Acceso | IAP, conservar política y cliente existentes | IAM directo; sin `allUsers` |
 | `NEXO_ENTRYPOINT` | `web` | `callbacks` |
 
@@ -63,9 +63,8 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
 
 ## Permisos e identidades
 
-- Titular: crear `nexo-agente-web` (p. ej. `gcloud iam service-accounts create
-  nexo-agente-web --project=mov-dev19` si no existe) y aprovisionar la SA F5
-  si falta. Conceder `roles/iam.serviceAccountUser` al desplegador solo
+- Titular: reutilizar las dos SA canónicas de F5, sin crear otras.
+  Conceder `roles/iam.serviceAccountUser` al desplegador solo
   sobre las dos SA de ejecución. Configurar `nexo_agente_web_service_account`
   y `nexo_agente_approval_key_version` donde se integren los recursos F5.
 - Titular, permisos de proyecto que no puede gestionar `claude-deployer`:
@@ -83,18 +82,23 @@ del digest) antes de habilitar la entrega/adjuntos bajo esas SA.
   `nexo-agente-artifacts-mov-dev19` para ambas SA; publicar a Pub/Sub solo
   en el tema del agente si existe un adaptador aprobado.
 - `roles/secretmanager.secretAccessor` por secreto y consumidor, según la
-  tabla. Los tokens de usuario (no los clientes OAuth) se guardan en secretos
-  dinámicos `nexo-agente-conn-*`: la implementación hace
-  `secretmanager.secrets.create` en el proyecto y sobre los secretos
-  `secretmanager.versions.add`, `secretmanager.versions.access` y
-  `secretmanager.secrets.delete`. **No** dar Secret Manager Admin. El titular
-  debe aprobar el permiso de creación para las SA dedicadas y una concesión
-  separada condicionada a
-  `resource.name.startsWith('projects/70678129241/secrets/nexo-agente-conn-')`
-  para acceso/escritura/borrado (verificar el nombre efectivo del recurso en IAM).
-  La creación no se puede limitar con una condición sobre el nombre de un
-  secreto que todavía no existe; si no se aprueba ese permiso de proyecto,
-  dejar conectores apagados hasta tener aprovisionamiento acotado.
+  tabla. Antes de habilitar OAuth, el titular crea un contenedor vacío
+  **por UID IAP autenticado (`sub`, no correo) y proveedor autorizado**.
+  Nombre `nexo-agente-conn-<primeros 16 hex de SHA-256 sobre UID UTF-8>-<proveedor>`;
+  sufijos exactos `gmail`, `google-calendar`, `google-drive`, `slack`.
+  Crear con `gcloud secrets create "$ID" --project=mov-dev19
+  --replication-policy=automatic --labels=service=nexo-agente,kind=connector-oauth`,
+  sin versión inicial ni política de destrucción diferida. En **cada
+  contenedor**, conceder a ambas SA `roles/secretmanager.secretAccessor`;
+  a web `roles/secretmanager.secretVersionManager` (alta, listado y
+  destrucción); a callbacks `roles/secretmanager.secretVersionAdder` para
+  renovación. El runtime nunca llama a `secrets.create` ni
+  `secrets.delete`; no conceder esos permisos ni Secret Manager Admin
+  a nivel de proyecto. Desconectar revoca el token según el proveedor y
+  destruye las versiones de todas las páginas, conservando contenedor e
+  IAM para reconectar. Coordinar con F5 el borrado de cuenta: retirar los
+  contenedores vacíos o sus bindings desde Infra cuando corresponda, no
+  desde la API.
 
 ## Navegador: KMS, bucket, STS y red
 
@@ -116,16 +120,18 @@ pool; **no activar metadata como alternativa**. Para el contrato actual,
 el titular debe crear el pool y proveedor dedicados (operador no puede
 crear ninguno ni hacer `resourcemanager.projects.setIamPolicy`):
 
-1. Crear un pool global `nexo-agente-browser` y proveedor OIDC
-   `nexo-autopilot` en `mov-dev19`. Obtener el `iss` y JWKS del API server
-   del clúster; si discovery/JWKS no es accesible a Google, adjuntar el JWKS
-   con `--jwk-json-path` y planificar su rotación. Usar
-   `gcloud iam workload-identity-pools create nexo-agente-browser --location=global --project=mov-dev19`
-   y `gcloud iam workload-identity-pools providers create-oidc nexo-autopilot
-   --location=global --workload-identity-pool=nexo-agente-browser --project=mov-dev19
-   --issuer-uri="$ISSUER" --allowed-audiences=nexo-agente-browser-sts
-   --attribute-mapping=google.subject=assertion.sub
-   --attribute-condition="assertion.sub=='system:serviceaccount:nexo-agente-browser:nexo-agente-browser-session'"`.
+1. En entorno autorizado del titular con `gcloud`, `curl` y `jq`, usar
+   [el script WIF](../infra/f2-nexo-agente-browser-wif.sh) con
+   `--apply-owner-wif`. Crea el pool global `nexo-agente-browser` y su
+   proveedor `nexo-autopilot`. Discovery verificado por REST en
+   `https://gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog/.well-known/openid-configuration`:
+   issuer `https://container.googleapis.com/v1/projects/mov-dev19/locations/europe-west1/clusters/nexo-autopilot`,
+   JWKS anunciado `https://10.20.0.2:443/openid/v1/jwks`. El script obtiene
+   las claves públicas del mismo API server por su endpoint DNS autenticado
+   (`/openid/v1/jwks`, verificado con una clave RSA/RS256) y las adjunta al
+   proveedor, sin depender del acceso de STS a esa IP privada. Ante rotación
+   del clúster, usar el mismo script con `--rotate-owner-jwks` y volver a
+   probar el intercambio antes de habilitar los Jobs.
 2. Crear la SA `nexo-agente-browser-session@mov-dev19.iam.gserviceaccount.com`
    sin clave. En **esa SA** conceder `roles/iam.workloadIdentityUser` solo a
    `principal://iam.googleapis.com/projects/70678129241/locations/global/workloadIdentityPools/nexo-agente-browser/subject/system:serviceaccount:nexo-agente-browser:nexo-agente-browser-session`.

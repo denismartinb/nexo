@@ -196,33 +196,46 @@ test('flujo MCP completo con dobles: Calendar mañana, responder a Ana con aprob
 test('renovación automática de token OAuth cuando está caducado y almacenamiento en Secret Manager con prefijo nexo-agente-', async () => {
   let now = Date.parse('2026-12-06T12:00:00Z')
   const smCalls: { url: string; method?: string; data?: unknown }[] = []
-  const smStore = new Map<string, string>()
+  const uid = 'user-denis'
+  const expectedSecretId = connectorSecretId(uid, 'google_calendar')
+  const smStore = new Map<string, (string | null)[]>([[expectedSecretId, []]])
 
   const smRequester = {
     async request<T>(opts: { url: string; method?: string; data?: unknown }) {
       smCalls.push(opts)
       const createMatch = opts.url.match(/\/secrets\?secretId=([^&]+)/)
       if (opts.method === 'POST' && createMatch) {
-        smStore.set(decodeURIComponent(createMatch[1]!), '')
-        return { data: {} as T }
+        throw Object.assign(new Error('No hay permiso de creación en el proyecto'), { status: 403 })
       }
       const addMatch = opts.url.match(/\/secrets\/([^/:]+):addVersion/)
       if (opts.method === 'POST' && addMatch) {
         const id = addMatch[1]!
         if (!smStore.has(id)) throw Object.assign(new Error('not found'), { status: 404 })
         const payload = (opts.data as { payload: { data: string } }).payload.data
-        smStore.set(id, payload)
+        smStore.get(id)!.push(payload)
         return { data: {} as T }
       }
       const accessMatch = opts.url.match(/\/secrets\/([^/]+)\/versions\/latest:access/)
       if (accessMatch) {
         const id = accessMatch[1]!
-        if (!smStore.has(id)) throw Object.assign(new Error('not found'), { status: 404 })
-        return { data: { payload: { data: smStore.get(id)! } } as T }
+        const latest = smStore.get(id)?.at(-1)
+        if (latest === undefined) throw Object.assign(new Error('not found'), { status: 404 })
+        if (latest === null) throw { response: { status: 400, data: { error: { status: 'FAILED_PRECONDITION' } } } }
+        return { data: { payload: { data: latest } } as T }
       }
-      const delMatch = opts.url.match(/\/secrets\/([^/]+)$/)
-      if (opts.method === 'DELETE' && delMatch) {
-        smStore.delete(delMatch[1]!)
+      const listMatch = opts.url.match(/\/secrets\/([^/]+)\/versions\?/)
+      if (listMatch) {
+        const id = listMatch[1]!
+        const entries = smStore.get(id)!
+        const start = Number(new URL(opts.url).searchParams.get('pageToken') ?? '0')
+        const versions = entries.slice(start, start + 1).map((payload, index) => ({
+          name: `projects/70678129241/secrets/${id}/versions/${start + index + 1}`, state: payload === null ? 'DESTROYED' : 'ENABLED',
+        }))
+        return { data: { versions, ...(start + 1 < entries.length ? { nextPageToken: String(start + 1) } : {}) } as T }
+      }
+      const destroyMatch = opts.url.match(/\/secrets\/([^/]+)\/versions\/(\d+):destroy$/)
+      if (opts.method === 'POST' && destroyMatch) {
+        smStore.get(destroyMatch[1]!)![Number(destroyMatch[2]) - 1] = null
         return { data: {} as T }
       }
       throw new Error(`Unexpected SM URL: ${opts.url}`)
@@ -269,13 +282,11 @@ test('renovación automática de token OAuth cuando está caducado y almacenamie
     now: () => now,
   })
 
-  const uid = 'user-denis'
   const started = await service.startOAuth(uid, 'google_calendar', 'https://nexo.ejemplo.com')
   assert.match(started.authUrl, /^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth/)
   const saved = await service.completeOAuth(uid, 'google_calendar', 'auth-code-123', started.state)
 
   // Secret Manager received nexo-agente-conn-* secret; Firestore record has ONLY secretRef, NO tokens
-  const expectedSecretId = connectorSecretId(uid, 'google_calendar')
   assert.ok(expectedSecretId.startsWith('nexo-agente-conn-'))
   assert.ok(smStore.has(expectedSecretId))
   assert.equal(saved.secretRef, `projects/mov-dev19/secrets/${expectedSecretId}`)
@@ -289,10 +300,14 @@ test('renovación automática de token OAuth cuando está caducado y almacenamie
   assert.equal(refreshCalls, 2)
   assert.equal((cal.data as { events: { summary: string }[] }).events[0]!.summary, 'Reunión real')
 
-  // Disconnect deletes the Secret Manager secret
   await service.disconnect(uid, 'google_calendar')
-  assert.equal(smStore.has(expectedSecretId), false)
-  assert.ok(smCalls.some(c => c.method === 'DELETE' && c.url.includes(expectedSecretId)))
+  assert.deepEqual(smStore.get(expectedSecretId), [null, null])
+  assert.equal(await tokenStore.load(uid, 'google_calendar'), undefined)
+  const reconnected = await service.startOAuth(uid, 'google_calendar', 'https://nexo.ejemplo.com')
+  assert.equal((await service.completeOAuth(uid, 'google_calendar', 'auth-code-456', reconnected.state)).secretRef, saved.secretRef)
+  assert.ok(await tokenStore.load(uid, 'google_calendar'))
+  await assert.rejects(tokenStore.save(uid, 'gmail', { accessToken: 'not-provisioned' }), { status: 404 })
+  assert.ok(!smCalls.some(c => c.url.includes('/secrets?') || c.method === 'DELETE'))
 })
 
 test('seguridad HTTP: /v1/connections exige sesión, aisla usuarios y nunca filtra tokens', async () => {

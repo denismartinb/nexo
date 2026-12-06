@@ -134,8 +134,10 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {
     const [missionId, step] = decisionId.parse(req.params.id).split('.')
-    const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
-    const mission = await engine.resolve(missionId, step, version, choice)
+    const { choice, version, fromNotification } = z.object({
+      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
+    }).strict().parse(req.body)
+    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
     if (mission.state === 'completed' || mission.state === 'failed') {
       await context.notifications.capture(mission).catch(() => console.warn(JSON.stringify({ event: 'notification.capture_failed' })))

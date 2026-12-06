@@ -7,6 +7,7 @@ import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import type { Mission } from './mission.ts'
 import { Problem } from './mission.ts'
+import { notificationApproval } from './notification-approval.ts'
 import type { Store } from './store.ts'
 
 export const notificationKinds = ['attention', 'completed', 'failed', 'budget'] as const
@@ -88,7 +89,7 @@ export class FirestoreNotifications implements NotificationData {
   }
 }
 
-type Payload = { title: string; mission: string; id: string; decision?: Alert['decision']; body?: string }
+type Payload = { title: string; mission: string; id: string; decision?: { id: string; version: number; safeToApprove: true }; body?: string }
 type Push = { publicKey: string; send(subscription: Subscription, payload: Payload): Promise<unknown> }
 export function vapid(publicKey?: string, privateKey?: string, subject?: string): Push | undefined {
   if (!publicKey || !privateKey || !subject) return
@@ -155,7 +156,6 @@ export class Notifications {
     await this.data.changeInbox(mission.id, (inbox = { uid: mission.userId, cursor: 0, alerts: [], lastSent: null, nextAt: null }) => {
       const events = mission.events.filter(event => event.id > inbox.cursor && Object.hasOwn(eventKinds, event.type))
       if (!events.length) return
-      const pending = mission.state === 'waiting' ? mission.decisions.find(decision => !decision.choice) : undefined
       const candidate = events.findLast(event => {
         const kind = eventKinds[event.type]
         if (kind === 'attention') return mission.state === 'waiting' &&
@@ -165,6 +165,8 @@ export class Notifications {
       if (!candidate) return
       inbox.cursor = candidate.id
       const kind = eventKinds[candidate.type]
+      const pending = candidate.type === 'decision.requested'
+        ? mission.decisions.find(decision => !decision.choice && decision.stepId === candidate.detail) : undefined
       inbox.alerts = inbox.alerts.filter(alert => alert.phase !== 'push' || alert.claim)
       inbox.alerts.push({ id: String(candidate.id), kind, phase: 'push', at: Math.max(now, (inbox.lastSent ?? -Infinity) + groupMs),
         ...(kind === 'completed' && mission.routineRun && candidate.detail ? { body: candidate.detail.slice(0, 300) } : {}),
@@ -199,12 +201,15 @@ export class Notifications {
     if (!claimed) return
     const { uid, alert } = claimed
     const [mission, profile] = await Promise.all([this.store.read(id), this.data.profile(uid)])
+    const pending = alert.decision && mission?.decisions.find(decision =>
+      decision.id === alert.decision?.id && decision.version === alert.decision.version && !decision.choice)
     const eligible = mission?.userId === uid && (profile?.preferences ?? defaults)[alert.kind] &&
-      (alert.kind !== 'attention' || mission.state === 'waiting' && (!alert.decision ||
-        mission.decisions.some(decision => decision.id === alert.decision?.id && decision.version === alert.decision.version && !decision.choice)))
+      (alert.kind !== 'attention' || mission.state === 'waiting' && (!alert.decision || pending))
     let fallbackAt: number | undefined
     if (eligible) {
-      const payload: Payload = { title: title[alert.kind], mission: id, id: alert.id, ...(alert.decision ? { decision: alert.decision } : {}),
+      const payload: Payload = { title: title[alert.kind], mission: id, id: alert.id,
+        ...(pending && notificationApproval(mission, pending, this.now())
+          ? { decision: { id: pending.id, version: pending.version, safeToApprove: true } } : {}),
         ...(alert.body ? { body: alert.body } : {}) }
       const sent = alert.phase === 'push' && this.push ? await this.deliverPush(uid, profile, payload) : false
       if (sent && mission.notificationEmail) fallbackAt = this.now() + fallbackMs

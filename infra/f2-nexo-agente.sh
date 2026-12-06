@@ -10,8 +10,8 @@ project=mov-dev19
 region=europe-west1
 bucket=nexo-agente-browser-mov-dev19
 ring=nexo-agente-browser
-web=nexo-agente-web@$project.iam.gserviceaccount.com
-callbacks=nexo-callbacks@$project.iam.gserviceaccount.com
+web=nexo-agente-api@$project.iam.gserviceaccount.com
+callbacks=nexo-agente-callbacks@$project.iam.gserviceaccount.com
 callback_url=https://nexo-agente-callbacks-jq5zm7qymq-ew.a.run.app
 gcp() { gcloud --quiet --project="$project" "$@"; }
 
