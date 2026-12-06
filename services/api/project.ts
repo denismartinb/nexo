@@ -31,6 +31,7 @@ const diagnosis = z.object({
   cause: z.enum(['source', 'expectation', 'integration']),
   instruction: z.string().trim().min(1).max(1500),
   paths: z.array(workspacePath).min(1).max(12),
+  add: z.array(entry).max(10).optional(),
 }).strict()
 const treeHash = (files: Record<string, string>) => htmlDigest(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))))
 
@@ -151,11 +152,17 @@ export class ProjectWorkspace {
       }
       progress('Estrategia de reparación: ' + ({ patch: 'cambio puntual', rewrite: 'reescritura del módulo', replan: 'replanificación de la parte afectada' })[request.strategy] + '.\n')
       const plan = diagnosis.parse(await model.projectRepair!(request, signal))
-      if (plan.paths.some(path => !Object.hasOwn(previous.files, path) || path === testPath && plan.cause !== 'expectation')) {
-        throw new ModelFormatError('La corrección indica un archivo no autorizado por el diagnóstico.')
+      if (plan.paths.includes(testPath) && plan.cause !== 'expectation') {
+        throw new ModelFormatError('El diagnóstico no justifica cambiar el archivo de pruebas.')
       }
-      repair = { ...request, instruction: plan.instruction }
-      pending = entries.filter(file => plan.paths.includes(file.path))
+      if (plan.paths.some(path => !Object.hasOwn(previous.files, path))) {
+        throw new ModelFormatError('La reparación seleccionó una ruta inexistente sin declararla como módulo nuevo.')
+      }
+      const additions = plan.add ?? []
+      if (additions.length && request.strategy !== 'replan') throw new ModelFormatError('Solo una replanificación puede añadir módulos.')
+      entries = manifest.parse([...entries, ...additions])
+      repair = { ...request, manifest: entries, instruction: plan.instruction }
+      pending = [...entries.filter(file => plan.paths.includes(file.path)), ...additions]
     }
     const files = { ...previous?.files }
     try {
@@ -177,7 +184,7 @@ export class ProjectWorkspace {
           if (!(item.reason instanceof SplitFile)) throw item.reason
           const file = group[index]
           const slots = Math.min(2, 12 - entries.length)
-          if (!model.projectSplit || !slots || file.path === testPath) throw new ProjectProblem(422, 'No se pudo dividir el archivo ' + file.path + ' dentro del límite del workspace.')
+          if (!model.projectSplit || !slots || repair && file.path === testPath) throw new ProjectProblem(422, 'No se pudo dividir el archivo ' + file.path + ' dentro del límite del workspace.')
           progress('Dividiendo el archivo ' + file.path + ' en módulos más pequeños.\n')
           const pieces = await splitFile(model.projectSplit.bind(model), { manifest: entries, file, slots }, signal)
           entries = manifest.parse(entries.flatMap(old => old.path === file.path ? pieces : [old]))

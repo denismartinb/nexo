@@ -146,6 +146,41 @@ test('validarEmail debe retornar true para emails válidos', () => {
   assert.equal(working.projectRepair, undefined)
 })
 
+test('replanifica un import ausente añadiendo un módulo sin cambiar el test', async () => {
+  const objects = new Map<string, string>()
+  const working = structuredClone(mission)
+  const app = 'src/App.jsx'
+  const header = 'src/Header.jsx'
+  const importer = 'import Header from "./Header.jsx"; export default Header'
+  const original = { ...files, [app]: importer }
+  const output = 'src/App.jsx: Could not resolve "./Header.jsx"'
+  const project = new ProjectWorkspace({ available: true, run: async submitted => {
+    assert.equal(submitted['test/app.test.js'], files['test/app.test.js'])
+    if (submitted[header]) return { ok: true, html: '<html>Cafetería</html>', logs: '# pass 1' }
+    return { ok: false, logs: output }
+  } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  const repairModel: Model = {
+    ...model,
+    projectRepair: async request => {
+      assert.equal(request.strategy, 'replan')
+      assert.equal(request.diagnostic, output)
+      return { cause: 'integration', instruction: 'Implementar el encabezado del diseño', paths: [app],
+        add: [{ path: header, purpose: 'export default Header, encabezado de la cafetería' }] }
+    },
+    projectFile: async ({ file, manifest }) => {
+      if (file.path === header) {
+        assert.ok(manifest.some(item => item.path === header))
+        return { done: true, code: 'export default () => <h1>Cafetería</h1>' }
+      }
+      return { done: true, code: original[file.path as keyof typeof original] }
+    },
+  }
+  await assert.rejects(project.build(working, repairModel, [], () => {}), { status: 422 })
+  working.projectRepairState!.attempts = 4
+  await project.build(working, repairModel, [], () => {})
+  assert.equal((await project.read(working)).files[header], 'export default () => <h1>Cafetería</h1>')
+})
+
 test('la cafetería llega al Job aunque el CSS exceda el límite y Gemini repita código con vallas y texto', async () => {
   const working = structuredClone(mission)
   const sheet = { path: 'src/styles.css', purpose: 'Estilos de la cafetería' }
