@@ -1,0 +1,94 @@
+import { z } from 'zod'
+import { projectBuildWorkspace } from '../projects/runner.ts'
+import type { DeliverableDraft } from '../../apps/web/src/deliverable-contract.ts'
+import { uploadDeliverable } from './artifacts/convert.ts'
+import { generateDeliverable } from './artifacts/model.ts'
+import type { Tokens } from './budget.ts'
+import type { HttpRunnerObjects } from './objects.ts'
+import type { ProjectTooling } from './projects.ts'
+import type { HttpRunnerStore, RunnerHttp } from './remote.ts'
+import type { DeliverableTool } from './tools/types.ts'
+import { designPrompt, verifyProject } from './verify-project.ts'
+import { LocalRunnerWorkspace } from './workspace.ts'
+
+type Block = { type: 'text'; text: string } |
+  { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }
+const problems = z.array(z.string().max(1200)).max(20)
+const changes = z.array(z.strictObject({ path: z.string().regex(/^[\w@.-]+(?:\/[\w@.-]+)*$/),
+  text: z.string().max(100_000) })).min(1).max(20)
+
+export async function deliveryTools(options: { root: string; objects: HttpRunnerObjects; remote: RunnerHttp; store: HttpRunnerStore }) {
+  const { root, objects, remote, store } = options
+  async function ask(route: '/internal/model' | '/internal/runner/review' | '/internal/runner/revise',
+    system: string, content: Block[], signal?: AbortSignal) {
+    if (!await store.allowed()) throw new Error('No queda presupuesto para revisar la entrega.')
+    const timeout = AbortSignal.timeout(90_000)
+    const reply = await remote.post(route, { launch: remote.launch, payload: {
+      max_tokens: 4096, system, messages: [{ role: 'user', content }],
+    } }, signal ? AbortSignal.any([signal, timeout]) : timeout)
+    const result = await reply.json() as { usage?: Tokens; content?: Block[]; stop_reason?: string }
+    if (result.usage && !await store.recordTurn(result.usage)) throw new Error('Presupuesto de entrega agotado.')
+    if (result.stop_reason !== 'end_turn') throw new Error('El modelo no terminó la entrega.')
+    return result.content?.filter(block => block.type === 'text').map(block => block.text).join('') ?? ''
+  }
+  const instructions = await designPrompt()
+  const project: ProjectTooling = { instructions, async verify(input, signal) {
+    let committed
+    const workspace = new LocalRunnerWorkspace({ root, uploader: async (path, meta) => {
+      signal?.throwIfAborted()
+      const delivery = await objects.delivery(path, meta, signal)
+      committed = delivery.artifact
+      return delivery
+    } })
+    async function screenshots(paths?: { desktop: string; mobile: string }): Promise<Block[]> {
+      if (!paths) return []
+      return Promise.all([paths.desktop, paths.mobile].map(async path => {
+        const bytes = await workspace.readFile(path)
+        if (bytes.length > 4 * 1024 * 1024) throw new Error('Captura demasiado grande.')
+        return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: bytes.toString('base64') } } as const
+      }))
+    }
+    const result = await verifyProject(projectBuildWorkspace(workspace, input.cwd), { ...input,
+      async review({ round, screenshots: paths, checklist }) {
+        return problems.parse(JSON.parse((await ask('/internal/runner/review', 'Revisa las capturas web. Devuelve solo un array JSON de problemas accionables.',
+          [{ type: 'text', text: `Ronda ${round}; comprueba ${checklist.join(', ')}. No inventes problemas.` }, ...await screenshots(paths)], signal)).trim()))
+      },
+      async revise({ round, problems, screenshots: paths }) {
+        const inventory = await workspace.exec('find . -maxdepth 4 -type f -not -path "./node_modules/*" -not -path "./dist/*" -not -path "./.nexo-audit/*" | head -100',
+          { cwd: input.cwd })
+        const sources: Record<string, string> = {}
+        let remaining = 100_000
+        for (const file of inventory.stdout.split('\n')) {
+          if (!/^\.\/(?:[\w-]+\/)*[\w.-]+\.(?:html|css|tsx?|jsx?)$/.test(file) || remaining <= 0) continue
+          const content = await workspace.readFile(input.cwd + '/' + file.slice(2))
+          if (content.length > remaining) continue
+          sources[file.slice(2)] = content.toString('utf8')
+          remaining -= content.length
+        }
+        const patch = changes.parse(JSON.parse(await ask('/internal/runner/revise',
+          'Corrige estos problemas sin eliminar pruebas ni cambiar el verificador. Devuelve solo JSON [{"path":"ruta de un archivo existente","text":"contenido completo"}].',
+          [{ type: 'text', text: JSON.stringify({ round, problems, sources }) }, ...await screenshots(paths)], signal)))
+        for (const file of patch) if (!Object.hasOwn(sources, file.path) || /(?:\.test\.|\.spec\.|^vite\.config\.)/.test(file.path))
+          throw new Error('La corrección incluye una ruta no autorizada.')
+        for (const file of patch) await workspace.writeFile(input.cwd + '/' + file.path, file.text)
+      },
+    })
+    return result.ok ? { ...result, committed } : result
+  } }
+  const deliverable: DeliverableTool = async (input, signal) => {
+    const previous = input.id ? await remote.command<{ version: number; draft: DeliverableDraft }>('delivery', input.id) : undefined
+    if (previous && previous.draft.kind !== input.kind) throw new Error('No se permite cambiar el tipo de entregable.')
+    const draft = await generateDeliverable(({ system, prompt }) => ask('/internal/model', system, [{ type: 'text', text: prompt }], signal),
+      input.kind, input.prompt, previous?.draft)
+    let committed
+    const workspace = new LocalRunnerWorkspace({ root, uploader: async path => {
+      const result = await objects.delivery(path, { kind: input.kind, ...(input.id && previous ? { id: input.id, version: previous.version } : {}) }, signal)
+      committed = result.artifact
+      return result
+    } })
+    await uploadDeliverable(workspace, draft)
+    if (!committed) throw new Error('No se registró el entregable.')
+    return committed
+  }
+  return { project, deliverable }
+}

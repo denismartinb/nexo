@@ -11,25 +11,41 @@ import { asUser,requireUserId } from '../user-context.ts'
 
 async function browserMission(context: ApiContext, key: string, active = false) {
   const uid = requireUserId()
+  const runner = await context.runner?.read(uid, key)
+  if (runner) {
+    if (!runner.browserUrl) throw new Problem(404, 'Misión sin navegador.')
+    if (active && ['completed', 'failed', 'cancelled'].includes(runner.state)) throw new Problem(409, 'Misión de navegador no activa.')
+    return runner
+  }
   const mission = await context.store.read(key)
   if (mission?.userId !== uid || !mission.browserUrl) throw new Problem(404, 'Misión sin navegador.')
   if (active && terminal(mission)) throw new Problem(409, 'Misión de navegador no activa.')
-  return mission
+  return undefined
 }
 
 const input = z.object({ revision: z.number().int().positive(), input: browserInput }).strict()
 async function manualInput(context: ApiContext, key: string, data: unknown) {
-  await browserMission(context, key, true)
+  const runner = await browserMission(context, key, true)
   const action = input.parse(data)
-  return context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
+  const frame = await context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
+  if (runner?.jobToken && frame.approval) await context.recordBrowserApproval(
+    { userId: runner.userId, missionId: key, seq: runner.launchSeq }, runner.jobToken, frame)
+  return frame
 }
 
 async function browserControl(context: ApiContext, key: string, body: unknown) {
-  await browserMission(context, key, true)
+  const runner = await browserMission(context, key, true)
   const action = fullBrowserControl.parse(body)
   if (action.kind === 'decision') {
     const frame = await context.browser.operation(key, 'status')
     if (frame.approval?.id !== action.id || frame.revision !== action.revision) throw new Problem(409, 'La aprobación ya no está pendiente.')
+    if (runner) {
+      if (!runner.jobToken || !context.runner) throw new Problem(409, 'Misión de navegador no activa.')
+      const pending = await context.recordBrowserApproval(
+        { userId: runner.userId, missionId: key, seq: runner.launchSeq }, runner.jobToken, frame)
+      await context.runner.resolve(requireUserId(), pending.id, { choice: action.choice })
+      return context.browser.operation(key, 'status')
+    }
     await context.store.change(key, mission => {
       if (!mission || terminal(mission)) throw new Problem(409, 'Misión no activa.')
       const detail = 'browser:' + action.id + ':' + action.choice
@@ -91,8 +107,11 @@ export function registerBrowser(app: Express, context: ApiContext) {
   if (browser.full) {
     app.get('/v1/missions/:id/browser', async (req, res) => {
       const key = id.parse(req.params.id)
-      await browserMission(context, key)
-      res.json(await browser.operation(key, 'status'))
+      const mission = await browserMission(context, key)
+      const frame = await browser.operation(key, 'status')
+      if (mission && frame.reference) await context.runner!.browserFrame(mission.userId, key, frame.frameSequence,
+        { type: 'browser.frame', href: frame.reference, url: frame.url, title: frame.title, mode: frame.phase === 'manual' ? 'user' : 'agent' })
+      res.json(frame)
     })
     for (const [route, kind] of [['takeover', 'take'], ['release', 'resume']] as const) {
       app.post('/v1/missions/:id/browser/' + route, async (req, res) => {
@@ -107,15 +126,18 @@ export function registerBrowser(app: Express, context: ApiContext) {
     })
     app.get('/v1/browser/:id/frames', async (req, res) => {
       const key = id.parse(req.params.id)
-      await browserMission(context, key)
+      const mission = await browserMission(context, key)
       res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }).flushHeaders()
       const end = Date.now() + 20_000
       let revision = 0, frameSequence = 0
       while (!res.destroyed && Date.now() < end) {
         try {
           const frame = await browser.operation(key, 'status')
-          if (frame.frameSequence !== frameSequence && frame.reference &&
-              !emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
+          if (frame.frameSequence !== frameSequence && frame.reference) {
+            if (mission) await context.runner!.browserFrame(mission.userId, key, frame.frameSequence,
+              { type: 'browser.frame', href: frame.reference, url: frame.url, title: frame.title, mode: frame.phase === 'manual' ? 'user' : 'agent' })
+            if (!emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
+          }
           if (frame.revision !== revision || frame.frameSequence !== frameSequence) {
             if (!emit(res, 'frame', frame)) break
             revision = frame.revision

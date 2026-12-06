@@ -60,8 +60,8 @@ function checkAction(action, endpoint) {
 async function handle(req, res) {
   try {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true })
-    const match = /^\/operations\/([a-f0-9]{64})\/(open|observe|status|agent|control)$/.exec(req.url ?? '')
-    if (!match || req.method !== (['observe', 'status'].includes(match[2]) ? 'GET' : 'POST')) throw new Rejected(404, 'Ruta inexistente.')
+    const match = /^\/operations\/([a-f0-9]{64})\/(open|observe|status|approval|agent|control)$/.exec(req.url ?? '')
+    if (!match || req.method !== (['observe', 'status', 'approval'].includes(match[2]) ? 'GET' : 'POST')) throw new Rejected(404, 'Ruta inexistente.')
     const [, id, endpoint] = match
     const caller = mode === 'broker' ? await verifiedBrowserCaller(req.headers.authorization, identities) : undefined
     if (caller && endpoint === 'status' && caller !== identities.web) throw new Rejected(403, 'Identidad no autorizada.')
@@ -110,6 +110,10 @@ async function handle(req, res) {
         (mode === 'session' && endpoint === 'control' && data.user !== session.user)) throw new Rejected(404, 'Sesión inexistente.')
     await session.ready
     if (endpoint === 'status') return send(res, 200, session.view())
+    if (endpoint === 'approval') {
+      const { revision, phase, expiresAt, approval, frameSequence } = session.view()
+      return send(res, 200, { id, revision, phase, expiresAt, frameSequence, approval, url: '', title: '', width: 0, height: 0 })
+    }
     if (['open', 'observe'].includes(endpoint)) return send(res, 200, await session.observe())
     const view = await session.action(endpoint === 'agent' ? 'agent' : 'user', action)
     return send(res, 200, view)

@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "${1:-}" != --apply-nexo-agente-f2 ]]; then
-  printf '%s\n' 'No se hicieron cambios. Lee docs/F2-despliegue.md antes de usar --apply-nexo-agente-f2.'
-  exit 0
-fi
-
 project=mov-dev19
 region=europe-west1
 bucket=nexo-agente-browser-mov-dev19
 ring=nexo-agente-browser
-web=nexo-agente-web@$project.iam.gserviceaccount.com
-callbacks=nexo-callbacks@$project.iam.gserviceaccount.com
+web=nexo-agente-api@$project.iam.gserviceaccount.com
+callbacks=nexo-agente-callbacks@$project.iam.gserviceaccount.com
 callback_url=https://nexo-agente-callbacks-jq5zm7qymq-ew.a.run.app
 gcp() { gcloud --quiet --project="$project" "$@"; }
+
+if [[ "${1:-}" == --grant-connector-erase ]]; then
+  secret_id=${2:-}
+  if [[ $# != 2 || ! "$secret_id" =~ ^nexo-agente-conn-[0-9a-f]{16}-(gmail|google-calendar|google-drive|slack)$ ]]; then
+    printf '%s\n' 'Indica exactamente un ID de contenedor OAuth F2.' >&2
+    exit 2
+  fi
+  gcp secrets add-iam-policy-binding "$secret_id" \
+    --member="serviceAccount:$web" --role="projects/$project/roles/nexoAgenteConnectorSecretDeleter"
+  exit 0
+fi
+if [[ "${1:-}" != --apply-nexo-agente-f2 ]]; then
+  printf '%s\n' 'No se hicieron cambios. Lee docs/F2-despliegue.md antes de aprovisionar F2 o asignar IAM.'
+  exit 0
+fi
 
 # Prerrequisitos: identidades F5/operador e instalación npm de la API, sin cambios en servicios.
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)

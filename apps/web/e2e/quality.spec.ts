@@ -1,19 +1,14 @@
-import { test, expect } from '@playwright/test'
-import { createMission, waitForState } from './helpers'
+import { test, expect } from './f1-fixture'
 
-test('mantiene la entrada fluida con 300 mensajes largos y CPU limitada', async ({ page, request }, info) => {
-  const mission = await createMission(request, 'Informe de calidad ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, mission.id, 'completed')
-  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
-  // Fixture de estrés aislado: los flujos funcionales usan la API sin sustituir datos.
-  const stress = { ...detail, chat: Array.from({ length: 300 }, (_, index) => ({
-    role: index % 2 ? 'assistant' : 'user', text: ('Mensaje ' + index + '. Una propuesta con contexto y detalles. ').repeat(45).slice(0, 2000),
-  })) }
-  await page.route('**/v1/timeline*', route => route.fulfill({ json: { missions: [stress], nextCursor: null } }))
-  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: stress }))
+test('mantiene la entrada fluida con 300 mensajes largos y CPU limitada', async ({ page, api }, info) => {
+  const mission = api.seed('Informe de calidad', 'running')
+  for (let index = 0; index < 300; index++) {
+    api.message(mission, index % 2 ? 'assistant' : 'user', ('Mensaje ' + index + '. Una propuesta con contexto y detalles. ').repeat(45).slice(0, 2000))
+  }
   await page.goto('/chat?m=' + mission.id)
   const input = page.getByLabel('Pide lo que quieras', { exact: true })
   await expect(input).toBeVisible()
+  await expect(page.getByRole('article', { name: mission.goal }).getByText(/^Mensaje \d+\./)).toHaveCount(300)
   await page.evaluate(() => document.fonts.ready)
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })

@@ -7,7 +7,7 @@ export async function createMission(request: APIRequestContext, goal: string): P
   expect(response.status()).toBe(202)
   return response.json()
 }
-export async function openMission(page: Page, mission: Mission) {
+export async function openMission(page: Page, mission: Pick<Mission, 'id' | 'goal'>) {
   await page.goto('/chat?m=' + mission.id)
   const article = page.getByRole('article', { name: mission.goal, exact: true }).and(page.locator('#mission-' + mission.id))
   await expect(article).toBeVisible()

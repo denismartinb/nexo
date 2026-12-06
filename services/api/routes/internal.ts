@@ -64,7 +64,8 @@ export function registerInternal(app: Express, context: ApiContext) {
 
   app.post('/internal/tick', async (_req, res) => {
     await Promise.all([store.due(Date.now()).then(due => eachConcurrent(due, 4, workAndSchedule)),
-      memories.consolidateDue(), review.sweep(), context.config.env.NEXO_NOTIFICATION_ORIGIN && context.notifications.sweep()])
+      memories.consolidateDue(), review.sweep(), context.runner?.sweep(),
+      context.config.env.NEXO_NOTIFICATION_ORIGIN && context.notifications.sweep()])
     res.status(204).end()
   })
 }

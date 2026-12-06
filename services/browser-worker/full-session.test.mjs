@@ -134,3 +134,30 @@ test('destinos bloqueados, cuotas y aislamiento del Job por sesión', () => {
   assert.equal(spec.template.spec.automountServiceAccountToken, false)
   assert.deepEqual(spec.template.spec.containers[0].resources.limits, { cpu: '1', memory: '2Gi', 'ephemeral-storage': '1Gi' })
 })
+
+test('el Job del broker usa solo la identidad y las entradas admitidas para una sesión', () => {
+  const id = '1'.repeat(64)
+  const task = job(id, 'user', {
+    NEXO_BROWSER_IMAGE: 'image',
+    NEXO_BROWSER_BUCKET: 'nexo-agente-browser-mov-dev19',
+    NEXO_BROWSER_KMS_RING: 'projects/mov-dev19/locations/europe-west1/keyRings/nexo-agente-browser',
+    NEXO_BROWSER_WIF_AUDIENCE: 'nexo-agente-browser-sts',
+    NEXO_BROWSER_HMAC_KEY: 'no debe salir del broker',
+  })
+  const pod = task.spec.template.spec
+  assert.deepEqual(task.spec.template.metadata.labels, {
+    'app.kubernetes.io/name': 'nexo-agente-browser-session',
+    'nexo-session': 'browser-' + id.slice(0, 48),
+  })
+  assert.deepEqual(pod.volumes.map(({ name, ...source }) => [name, Object.keys(source)]), [
+    ['tmp', ['emptyDir']], ['work', ['emptyDir']], ['identity', ['projected']], ['wif-config', ['configMap']],
+  ])
+  assert.deepEqual(pod.volumes[2].projected.sources, [
+    { serviceAccountToken: { path: 'token', audience: 'nexo-agente-browser-sts', expirationSeconds: 3600 } },
+  ])
+  assert.deepEqual(pod.containers[0].env.map(item => item.name), [
+    'NEXO_BROWSER_MODE', 'NEXO_BROWSER_SESSION', 'NEXO_BROWSER_UID', 'NEXO_BROWSER_BUCKET', 'NEXO_BROWSER_KMS_RING',
+    'GOOGLE_APPLICATION_CREDENTIALS', 'NEXO_BROWSER_BLOCKED',
+  ])
+  assert.ok(pod.containers[0].env.every(item => typeof item.value === 'string' && !('valueFrom' in item)))
+})

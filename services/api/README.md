@@ -2,6 +2,28 @@
 
 La entrada web sirve Brisa y la API del mismo origen; callbacks es una entrada privada separada para tareas y webhooks. La imagen se construye desde la raíz con `docker build -f services/api/Dockerfile .`. La configuración de la beta no se aplica al servicio legado `nexo-api`.
 
+## Runner F1
+
+Con `NEXO_ENGINE=runner NEXO_STORE=memory NEXO_MODEL=scripted NEXO_AUTH_MODE=local`, el ciclo de misiones se ejecuta localmente sin tráfico de nube. `NEXO_ENGINE=legacy` mantiene el motor anterior; legacy se conserva por defecto. En runner, las misiones antiguas permanecen consultables, pero no se ejecutan ni admiten cambios.
+
+La API escribe en `{NEXO_COLLECTION_PREFIX}users/{uid}/missions/{id}` y sus subcolecciones `events`, `messages`, `artifacts` y `attention`. El documento de misión guarda el contador `eventSeq`; cada evento lo registra como `seq`, y `launchSeq` identifica una ejecución distinta. El stream público multiplexa todas las misiones del titular; al reconectar se reanuda la misión del último evento y las demás pueden reenviarse (deduplicar por `missionId, seq`).
+
+## Protocolo interno del Job
+
+El Job recibe `USER_ID`, `MISSION_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_MODEL`, `NEXO_RUNNER_STORE_URL` y `NEXO_RUNNER_TOKEN`. El prefijo de la API es `/internal/runner`; toda llamada del Job requiere la cabecera `X-Nexo-Runner-Token` de su ejecución. No se concede acceso directo a Firestore al pod. El proxy interno autentica las llamadas a Cloud Run mediante IAM y conserva el token de ejecución; no debe retransmitir rutas arbitrarias.
+
+| POST | Cuerpo | Resultado |
+|---|---|---|
+| `state` | `{ userId, missionId, seq }` | Misión, mensajes sin entregar, atención, políticas e identificadores de artefactos |
+| `signals` | Igual que `state` | SSE: `mission` (estado y control) y `messages` (pendientes), con listeners Firestore |
+| `checkpoint` | `{ launch, payload: { checkpointId, sessionRef?, delivered?, events? } }` | Persiste sesión, marca `deliveredAt` y registra eventos en orden |
+| `budget` | Igual que `state` | `{ continue }`: comprobar antes de cada turno |
+| `turn` | `{ launch, payload: { turnId, inputTokens, outputTokens, cachedTokens } }` | Coste del turno una sola vez; `cachedTokens` se incluye en `inputTokens`, devuelve `{ seq, continue }` |
+| `effect` | `{ launch, payload: { id, result? } }` | Reserva un efecto; si ya está pendiente no se ejecuta de nuevo. Confirmar con `result: { text, error? }`. |
+| `object` | Query `userId, missionId, seq, kind, id`; cuerpo `application/gzip` para subir | Guarda perfiles y artefactos. Sin cuerpo, devuelve únicamente el perfil señalado por `sessionRef`. |
+
+Los presupuestos por misión y día UTC se configuran en céntimos USD. El Job debe detenerse al recibir `continue: false` y finalizar tras guardar el contexto; resolver «Ampliar presupuesto» concede otro tramo del presupuesto configurado. Los precios en `config.ts` son estimaciones en céntimos USD por millón de tokens.
+
 ## Notificaciones de misión y adjuntos
 
 Solo en `nexo-agente`: configura `NEXO_NOTIFICATION_ORIGIN` (origen HTTPS público protegido por IAP) tanto en la entrada web como en el proceso de callbacks. Configura el mismo par VAPID en ambos mediante referencias de Cloud Run a Secret Manager (`NEXO_VAPID_PUBLIC_KEY=nexo-agente-vapid-public`, `NEXO_VAPID_PRIVATE_KEY=nexo-agente-vapid-private`), y `NEXO_VAPID_SUBJECT` (por ejemplo, un contacto `mailto:`). Concede acceso a los secretos únicamente a las cuentas de ejecución. No guardes el material VAPID en el repositorio.

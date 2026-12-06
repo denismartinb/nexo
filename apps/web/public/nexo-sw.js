@@ -2,7 +2,7 @@ self.addEventListener('push', event => {
   let payload
   try { payload = event.data?.json() } catch { return }
   if (!payload || !/^[a-f0-9]{64}$/.test(payload.mission) || !/^[1-9][0-9]{0,9}$/.test(payload.id) || typeof payload.title !== 'string') return
-  const actions = payload.decision ? [{ action: 'approve', title: 'Aprobar' }, { action: 'view', title: 'Ver' }] : [{ action: 'view', title: 'Ver' }]
+  const actions = payload.decision?.safeToApprove === true ? [{ action: 'approve', title: 'Aprobar' }, { action: 'view', title: 'Ver' }] : [{ action: 'view', title: 'Ver' }]
   event.waitUntil(self.registration.showNotification(payload.title, {
     icon: '/nexo-icon.svg', tag: 'mission-' + payload.mission, data: payload, actions,
     ...(typeof payload.body === 'string' ? { body: payload.body } : {}),
@@ -20,8 +20,10 @@ self.addEventListener('notificationclick', event => {
   }).catch(() => null)
   event.waitUntil((async () => {
     const opened = post('/v1/notifications/' + mission + '/' + id + '/open', {})
-    if (event.action === 'approve' && decision?.id?.startsWith(mission + '.') && Number.isInteger(decision.version)) {
-      const approved = await post('/v1/decisions/' + encodeURIComponent(decision.id) + '/resolve', { choice: 'approve', version: decision.version })
+    if (event.action === 'approve' && decision?.safeToApprove === true && typeof decision.id === 'string' &&
+      decision.id.startsWith(mission + '.') && Number.isInteger(decision.version)) {
+      const approved = await post('/v1/decisions/' + encodeURIComponent(decision.id) + '/resolve',
+        { choice: 'approve', version: decision.version, fromNotification: true })
       if (approved?.ok) { await opened; return }
     }
     const windowList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })

@@ -23,6 +23,7 @@ export class Session {
   #wasConnected = false
   #quota = false
   #active = 0
+  #profileOnly = false
   #disconnecting = false
   #statusCheck
   constructor({ command, profile, allowCodes = false, launch = spawn, tty = '/usr/bin/script', now = Date.now, ttl = 180_000 }) {
@@ -130,11 +131,15 @@ export class Session {
     } finally { this.#disconnecting = false }
     return { state: 'disconnected', canSubmit: this.allowCodes }
   }
-  async run(work) {
-    if (!this.allowCodes || this.#disconnecting || this.#attempt) throw new WorkerError(409, 'Claude no disponible.')
-    const { state } = await this.status()
-    if (!['connected', 'quota_exhausted'].includes(state) || this.#disconnecting || this.#attempt) throw new WorkerError(409, 'Claude no disponible.')
-    if (this.#active >= 3) throw new WorkerError(503, 'Worker ocupado.')
+  async run(work, { profileOnly = false } = {}) {
+    if ((!profileOnly && !this.allowCodes) || this.#disconnecting || this.#attempt) throw new WorkerError(409, 'Claude no disponible.')
+    if (this.#active && this.#profileOnly !== profileOnly) throw new WorkerError(503, 'Worker ocupado.')
+    if (!profileOnly) {
+      const { state } = await this.status()
+      if (!['connected', 'quota_exhausted'].includes(state) || this.#disconnecting || this.#attempt) throw new WorkerError(409, 'Claude no disponible.')
+    }
+    if (this.#active >= 3 || (this.#active && this.#profileOnly !== profileOnly)) throw new WorkerError(503, 'Worker ocupado.')
+    this.#profileOnly = profileOnly
     this.#active++
     try {
       const result = await work()

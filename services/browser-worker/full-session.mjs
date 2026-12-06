@@ -142,7 +142,7 @@ export class FullSession {
         }
       }, 180_000).unref()
       const done = approved => { clearTimeout(timer); resolve(approved) }
-      this.pending = { ...details, id: randomUUID(), resolve: done }
+      this.pending = { ...details, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done }
       this.revision++
       this.notifyPending?.()
     })

@@ -1,12 +1,14 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
 import type { Mission } from '../mission-types'
 import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
 import { richBlocks } from '../rich-content'
 import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
+import { artifactRevision, latestWebArtifact } from '../project-artifact'
 import { copy } from '../copy/es'
 import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
+import { LegacyApprovalCard } from './LegacyApprovalCard'
 import { BrowserCard } from './BrowserCard'
 import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
@@ -14,13 +16,16 @@ import { Poster } from './Poster'
 import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
-export type ResultKind = 'document' | 'web' | 'browser' | 'design'
+export type ResultKind = 'document' | 'web' | 'browser' | 'design' | `artifact/${string}`
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
-  reply: (mission: Mission) => void; cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
+  resolveAttention: (id: string, choice: string, edit?: string, remember?: boolean) => void;
+  cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
   control?: (action: 'pause' | 'resume') => void;
 }
+const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
+const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
 export const resultText = (mission: Mission) => mission.result ?? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
   message.role === 'assistant' ? [extractHtmlDocument(message.text)] : []).find((html): html is string => !!html)
@@ -47,14 +52,16 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
   const [failedImage, setFailedImage] = useState(false)
   const preview = useMemo(() => richBlocks(text.slice(0, 3000)).flatMap(block => block.kind === 'heading' || block.kind === 'paragraph' ? [block.text] : block.kind === 'list' ? block.items : [])
     .join(' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|`/g, '').slice(0, 180), [text])
-  const hasPreview = !!html || !!mission.projectBuild
+  const artifact = latestWebArtifact(mission.events)
+  const hasPreview = !!html || !!mission.projectBuild || !!artifact
   const series = useMemo(() => hasPreview ? undefined : insightSeries(text), [hasPreview, text])
   if (!text && !hasPreview) return null
   return <article className={s.result}>
     {hasPreview ? <><div className={s.url}><span aria-hidden="true" />Vista previa · privada</div><div className={s.thumbnail}>
-      {mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
+      {artifact ? <p>{artifact.artifact.title} · v{artifact.artifact.version}</p>
+        : mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
         : html ? <iframe srcDoc={sandboxedDocument(html)} sandbox="allow-scripts" title="Vista previa privada" aria-hidden="true" inert tabIndex={-1} referrerPolicy="no-referrer" />
-          : <p>Abre el lienzo para ver los detalles.</p>}</div></>
+          : <p>Abre el resultado para ver los detalles.</p>}</div></>
       : series ? <InsightSummary series={series} />
         : <div className={s.documentPreview} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg><span>{preview || 'Abre el documento para ver el contenido.'}</span></div>}
     <div className={s.resultFooter}><span><small>{hasPreview ? mission.project ? 'Tu web' : 'Vista previa' : copy.document}</small><strong>{mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
@@ -67,7 +74,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
   const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
-    : mission.activity?.phase === 'verifying' ? copy.checkingActivity : copy.thinking
+    : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
@@ -78,7 +85,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
-  messages.splice(boundary, 0, <Fragment key="mission-context">
+  const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       {mission.design && mission.state === 'completed' ? <article className={s.result}>
@@ -87,19 +94,28 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
-      {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
-      {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
-      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
-      {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
+      {mission.f1 && <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)}
+        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense>}
+      {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
+        : <LegacyApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
+      {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
+      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p>{!mission.readOnly && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button>}</section>}
+      {mission.state === 'failed' && !declined && <p className={s.failure}>{mission.f1?.error ?? 'No he podido terminar este encargo.'}{!mission.readOnly && (!mission.f1 || mission.f1.retryable) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
-  </Fragment>)
+  </Fragment> }]
+  for (const item of mission.f1?.attention ?? []) inserts.push({
+    index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
+    element: <ApprovalCard key={item.id} item={item} actions={actions} />,
+  })
+  for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
-      {!mission.readOnly && <div className={s.controls}><button onClick={() => actions.reply(mission)}>{copy.respond}</button>
-        {actions.control && (active || mission.state === 'paused') && <button disabled={actions.busy}
-          onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar misión' : 'Pausar misión'}</button>}
+      {mission.f1?.costCents != null && <p className={s.receipt}>Coste estimado: {dollars.format(mission.f1.costCents / 100)}</p>}
+      {!mission.readOnly && <div className={s.controls}>
+        {actions.control && (thinking || mission.state === 'paused') && <button disabled={actions.busy}
+          onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar' : 'Pausar'}{!mission.f1 && ' misión'}</button>}
         {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>}
     </div></div>
   </article>

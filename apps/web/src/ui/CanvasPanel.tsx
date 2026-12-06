@@ -30,7 +30,7 @@ export function CanvasPanel({ title, anchor, close, children }: {
     const observer = new ResizeObserver(measure)
     if (anchor.current) observer.observe(anchor.current)
     window.addEventListener('resize', measure)
-    heading.current?.focus()
+    if (matchMedia('(max-width:1099px)').matches || !(document.activeElement instanceof HTMLTextAreaElement)) heading.current?.focus()
     return () => { observer.disconnect(); window.removeEventListener('resize', measure) }
   }, [anchor])
   useEffect(() => {

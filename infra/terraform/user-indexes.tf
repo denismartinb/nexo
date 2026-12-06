@@ -6,7 +6,7 @@ resource "google_firestore_index" "agente_users" {
     executions  = { collection = "agente_nexo_automation_runs_v1", field = "at" }
   }
   project     = local.project
-  database    = module.data.database
+  database    = local.live_database
   collection  = each.value.collection
   query_scope = "COLLECTION"
   fields {
@@ -21,7 +21,7 @@ resource "google_firestore_index" "agente_users" {
 
 resource "google_firestore_index" "agente_user_email" {
   project     = local.project
-  database    = module.data.database
+  database    = local.live_database
   collection  = "agente_nexo_automation_runs_v1"
   query_scope = "COLLECTION"
   fields {
@@ -36,7 +36,7 @@ resource "google_firestore_index" "agente_user_email" {
 
 resource "google_firestore_index" "agente_monthly_usage" {
   project     = local.project
-  database    = module.data.database
+  database    = local.live_database
   collection  = "agente_nexo_usage_events_v1"
   query_scope = "COLLECTION"
   fields {

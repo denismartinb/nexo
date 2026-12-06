@@ -6,7 +6,7 @@ import { firestoreCollectionName } from './firestore-collections.ts'
 import { type Occurrence, type Rule, asRoutine, eventId, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
 import { type EmailProvider } from './email.ts'
 import { type Engine } from './engine.ts'
-import { Problem, terminal } from './mission.ts'
+import { Problem } from './mission.ts'
 import { evaluate, monitorUrl, safeFetch } from './monitor.ts'
 import { type RoutineInput } from './routine-schedule.ts'
 import type { z } from 'zod'
@@ -17,10 +17,11 @@ export type TriggerJob = { ruleId: string; revision: number; key: number | strin
 type Change<T> = { value: T; rule?: Rule | null; run?: Occurrence; count?: boolean }
 type Limit = { uid: string; active?: true; day?: number }
 type ChangeRule<T> = (rule?: Rule, run?: Occurrence, limit?: number) => Change<T>
+type MissionDispatch = { create(key: string, input: Parameters<Engine['create']>[1]): Promise<{ id: string }> }
 type RoutineOptions = {
   signingMaster?: string
   watch: (rule: RoutineInput, previous: string, current: string) => Promise<string | undefined>
-  readMission: (id: string) => Promise<import('./mission.ts').Mission | undefined>
+  readMission: (id: string) => Promise<{ state: string } | undefined>
   fetchWatch?: (url: string) => Promise<string>
 }
 const routineQuota = 'Has alcanzado el límite de rutinas de tu plan.'
@@ -30,12 +31,14 @@ export interface AutomationStore {
   history(): Promise<Occurrence[]>
   pendingEmail(): Promise<Occurrence[]>
   read(id: string): Promise<Rule | undefined>
+  watch?(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void): () => void
   change<T>(id: string, key: string, update: ChangeRule<T>, limit?: Limit): Promise<T>
 }
 
 export class MemoryAutomations implements AutomationStore {
   private rules = new Map<string, Rule>()
   private runs = new Map<string, Occurrence>()
+  private listeners = new Set<(run?: Occurrence) => void>()
   exportUser(uid: string) {
     return { routines: [...this.rules.values()].filter(item => item.userId === uid).map(item => structuredClone(item)),
       occurrences: [...this.runs.values()].filter(item => item.userId === uid).map(item => structuredClone(item)) }
@@ -84,7 +87,17 @@ export class MemoryAutomations implements AutomationStore {
     else if (rule) this.rules.set(id, structuredClone(rule))
     if (run) this.runs.set(key, structuredClone(run))
     if (count && limit?.day !== undefined) this.counts.set(limit.uid, { day: limit.day, runs: total + 1 })
+    if (rule !== undefined || run) for (const listener of this.listeners) listener(run)
     return structuredClone(value)
+  }
+  watch(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void) {
+    const listener = (item?: Occurrence) => {
+      rules([...this.rules.values()].filter(rule => rule.userId === uid && rule.active).length)
+      if (item?.userId === uid && (item.state === 'fired' || item.state === 'failed')) run(item)
+    }
+    this.listeners.add(listener)
+    queueMicrotask(() => { if (this.listeners.has(listener)) listener() })
+    return () => { this.listeners.delete(listener) }
   }
 }
 
@@ -92,6 +105,21 @@ export class FirestoreAutomations implements AutomationStore {
   private db
   private rules
   private runs
+  watch(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void) {
+    const stopRules = this.rules.where('userId', '==', uid).onSnapshot(snapshot => {
+      rules(snapshot.docs.filter(doc => doc.get('active') === true).length)
+    }, error)
+    let ready = false
+    const stopRuns = this.runs.where('userId', '==', uid).orderBy('at', 'desc').limit(40).onSnapshot(snapshot => {
+      if (ready) for (const change of snapshot.docChanges()) {
+        if (change.type === 'removed') continue
+        const item = change.doc.data() as Occurrence
+        if (item.state === 'fired' || item.state === 'failed') run(item)
+      }
+      ready = true
+    }, error)
+    return () => { stopRules(); stopRuns() }
+  }
   constructor(projectId: string) {
     this.db = new Firestore({ projectId, databaseId: firestoreDatabaseId() })
     this.rules = this.db.collection(firestoreCollectionName('automations'))
@@ -175,14 +203,14 @@ export class GoogleTriggers {
 
 export class Automations {
   private store: AutomationStore
-  private engine: Pick<Engine, 'create'>
+  private engine: MissionDispatch
   private triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>
   private email: EmailProvider
   private monitor: (trigger: Parameters<typeof evaluate>[0]) => Promise<Awaited<ReturnType<typeof evaluate>> | boolean>
   private now: typeof Date.now
   private routines?: RoutineOptions
   constructor(
-    store: AutomationStore, engine: Pick<Engine, 'create'>, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
+    store: AutomationStore, engine: MissionDispatch, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
     email: EmailProvider, monitor: Automations['monitor'] = evaluate, now = Date.now,
     routines?: RoutineOptions,
   ) {
@@ -195,6 +223,9 @@ export class Automations {
     this.routines = routines
   }
   list() { return this.store.list() }
+  watch(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void) {
+    return this.store.watch?.(uid, rules, run, error)
+  }
   history() { return this.store.history() }
   pendingEmail() { return this.store.pendingEmail() }
   read(id: string) { return this.store.read(id) }
@@ -315,6 +346,7 @@ export class Automations {
     const now = this.now()
     const prior = rule.running
     const previousMission = prior?.missionId ? await this.routines?.readMission(prior.missionId) : undefined
+    const previousRunning = previousMission !== undefined && !['completed', 'failed', 'cancelled'].includes(previousMission.state)
     const eligible = (current: Rule) => current.active && current.revision === job.revision && (job.manual ||
       (typeof job.key === 'number' ? current.nextAt === job.key && job.key <= now :
         (current.trigger.kind === 'webhook' || current.trigger.kind === 'event') && job.context !== undefined))
@@ -324,7 +356,7 @@ export class Automations {
       if (!run && !eligible(current)) return { value: undefined }
       const lock = current.running
       const overlap = lock && (!run || lock.id !== id) && (lock.missionId
-        ? prior?.missionId !== lock.missionId || (!!previousMission && !terminal(previousMission)) : lock.until > now)
+        ? prior?.missionId !== lock.missionId || previousRunning : lock.until > now)
       const reason = overlap ? 'overlap' : !run && runs >= 200 ? 'daily-limit' : undefined
       const next = { ...current, nextAt: !run && typeof job.key === 'number' ? scheduledAt(current, now) : current.nextAt }
       if (!reason) {

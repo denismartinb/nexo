@@ -21,6 +21,10 @@
 .agent progress::-moz-progress-bar { background:var(--nx-ink); border-radius:var(--nx-radius-2); }
 .agent progress:indeterminate { background:var(--nx-line-10); background-image:var(--br-skeleton-gradient); background-size:200% 100%; animation:shimmer var(--nx-dur-shimmer) linear infinite; }
 .approval { padding:var(--br-16); background:var(--nx-gate-bg); border:var(--br-1) solid var(--nx-gate-border); border-radius:var(--nx-radius-20); display:grid; gap:var(--br-12); line-height:1.5; }
+.actionText { white-space:pre-wrap; overflow-wrap:anywhere; }
+.approval img { max-width:100%; }
+.approval textarea { width:100%; resize:vertical; }
+.remember { display:flex; align-items:center; gap:var(--br-8); min-height:var(--br-44); }
 .approval>strong { font-weight:500; }.approval>div { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--br-8); }
 .approval button,.failure button { min-height:var(--br-44); padding:var(--br-chip-pad); border-radius:var(--nx-radius-pill); background:var(--nx-surface); border:var(--br-line); font-weight:600; }
 .approval .primary { background:var(--nx-ink); color:var(--nx-ink-inverse); border-color:var(--nx-ink); }

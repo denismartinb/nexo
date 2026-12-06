@@ -16,33 +16,6 @@ metadata:
   name: nexo-agente-browser-session
 automountServiceAccountToken: false
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  namespace: nexo-agente-browser
-  name: nexo-agente-browser-broker
-rules:
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["create"]
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["list"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  namespace: nexo-agente-browser
-  name: nexo-agente-browser-broker
-subjects:
-  - kind: ServiceAccount
-    name: nexo-agente-browser-broker
-    namespace: nexo-agente-browser
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: nexo-agente-browser-broker
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -67,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: broker
-          image: IMAGE_TO_SET
+          image: NEXO_AGENTE_BROWSER_IMAGE_TO_SET
           command: ["node", "full-server.mjs"]
           ports:
             - containerPort: 8443
@@ -119,6 +92,8 @@ metadata:
     networking.gke.io/load-balancer-type: Internal
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerIP: NEXO_AGENTE_BROWSER_FULL_IP_TO_SET
   loadBalancerSourceRanges:
     - NEXO_AGENTE_EGRESS_CIDR_TO_SET
   selector:

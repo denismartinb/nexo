@@ -603,15 +603,16 @@ export class Engine {
     })
   }
 
-  async resolve(id: string, stepId: string, version: number, choice: 'approve' | 'reject', notification = false) {
+  async resolve(id: string, stepId: string, version: number, choice: 'approve' | 'reject', fromNotification = false) {
     return this.store.change(id, m => {
       const now = this.clock()
       const d = m?.decisions.find(decision => decision.stepId === stepId)
-      if (!m || !d) throw new Problem(404, 'Decisión inexistente.')
-      if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
-      if (notification && (choice !== 'approve' || d.expiresAt <= now || !notificationApproval(m, stepId, version))) {
+      if (!m) throw new Problem(404, 'Decisión inexistente.')
+      if (fromNotification && (!d || choice !== 'approve' || version !== d.version || !notificationApproval(m, d, now))) {
         throw new Problem(409, 'Revisa esta decisión en Nexo.')
       }
+      if (!d) throw new Problem(404, 'Decisión inexistente.')
+      if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
       delete m.lease
       if (m.block?.kind === 'inactivity') delete m.block
       d.choice = choice

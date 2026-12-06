@@ -2,22 +2,37 @@ import { expect, test } from '@playwright/test'
 import { createMission, openMission, waitForState } from './helpers'
 
 test('Ajustes guarda y borra la memoria sin salir del lienzo', async ({ page }) => {
-  let saved = ''
-  await page.route('**/v1/me/preferences', route => {
-    if (route.request().method() === 'PATCH') saved = route.request().postDataJSON().memory
-    return route.fulfill({ json: { memory: saved } })
+  const text = 'Prefiero listas cortas.'
+  const id = 'a'.repeat(64)
+  let memories: { id: string; text: string }[] = []
+  await page.route('**/v1/me/memory', route => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ text })
+      const memory = { id, text }
+      memories = [memory]
+      return route.fulfill({ status: 201, json: memory })
+    }
+    return route.fulfill({ json: memories })
+  })
+  await page.route('**/v1/me/memory/' + id, route => {
+    expect(route.request().method()).toBe('DELETE')
+    memories = []
+    return route.fulfill({ json: { ok: true } })
   })
   await page.goto('/chat?ajustes=1')
-  const memory = page.getByRole('textbox', { name: 'Preferencias para encargos nuevos' })
-  await memory.fill('Prefiero listas cortas.')
-  await page.getByRole('button', { name: 'Guardar memoria' }).click()
-  await expect(page.getByText('Preferencias guardadas.')).toBeVisible()
-  await page.reload()
-  await expect(memory).toHaveValue('Prefiero listas cortas.')
-  await page.getByRole('button', { name: 'Borrar memoria' }).click()
+  const memory = page.getByRole('textbox', { name: 'Nuevo recuerdo' })
+  const remove = page.getByRole('button', { name: 'Borrar: ' + text })
+  await memory.fill(text)
+  await page.getByRole('button', { name: 'Añadir recuerdo' }).click()
+  await expect(remove).toBeVisible()
   await expect(memory).toHaveValue('')
-  await expect(page.getByRole('heading', { name: 'Reglas de aprobación' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Cerrar sesión' })).toHaveAttribute('href', '/?_gcp_iap_clear_login_cookie')
+  await page.reload()
+  await expect(remove).toBeVisible()
+  await remove.click()
+  await expect(page.getByText('Todavía no hay recuerdos.')).toBeVisible()
+  await expect(remove).toHaveCount(0)
+  await expect(page).toHaveURL('/chat?ajustes=1')
+  await expect(page.getByRole('heading', { name: 'Ajustes', exact: true })).toBeVisible()
 })
 
 test('el primer uso se puede descartar en Chats', async ({ page }) => {

@@ -1,0 +1,162 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-runtime
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-legacy-config
+data:
+  NEXO_BROWSER_CALLER: nexo-agente-api@mov-dev19.iam.gserviceaccount.com
+  NEXO_BROWSER_CALLBACKS_CALLER: nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com
+  NEXO_BROWSER_HOSTS: "*.movistar.es,*.telefonica.com,example.com,httpbin.org,movistar.es,telefonica.com"
+  NEXO_BROWSER_FORMS: "https://httpbin.org/post"
+  NEXO_PROJECT_PREVIEW: "true"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-legacy
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nexo-agente-browser-legacy
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nexo-agente-browser-legacy
+    spec:
+      runtimeClassName: gvisor
+      serviceAccountName: nexo-agente-browser-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: legacy
+          image: NEXO_AGENTE_BROWSER_IMAGE_TO_SET
+          command: ["node", "server.mjs", "--isolated"]
+          ports:
+            - containerPort: 8443
+          readinessProbe:
+            httpGet: { path: /health, port: 8443, scheme: HTTPS }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: "1", memory: "2Gi", ephemeral-storage: "1Gi" }
+            limits: { cpu: "2", memory: "3Gi", ephemeral-storage: "1Gi" }
+          envFrom:
+            - configMapRef:
+                name: nexo-agente-browser-legacy-config
+          env:
+            - name: NEXO_BROWSER_TLS
+              value: /tls
+            - name: NEXO_BROWSER_HMAC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: nexo-agente-browser-hmac
+                  key: value
+          volumeMounts:
+            - { name: tls, mountPath: /tls, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tls
+          secret:
+            secretName: nexo-agente-browser-legacy-tls
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-legacy
+  annotations:
+    networking.gke.io/load-balancer-type: Internal
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerIP: NEXO_AGENTE_BROWSER_LEGACY_IP_TO_SET
+  loadBalancerSourceRanges:
+    - NEXO_AGENTE_EGRESS_CIDR_TO_SET
+  selector:
+    app.kubernetes.io/name: nexo-agente-browser-legacy
+  ports:
+    - port: 8443
+      targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-preview
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nexo-agente-browser-preview
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: nexo-agente-browser-preview
+    spec:
+      runtimeClassName: gvisor
+      serviceAccountName: nexo-agente-browser-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: preview
+          image: NEXO_AGENTE_BROWSER_IMAGE_TO_SET
+          command: ["node", "project-preview-server.mjs"]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: { cpu: "1", memory: "2Gi", ephemeral-storage: "1Gi" }
+            limits: { cpu: "2", memory: "3Gi", ephemeral-storage: "1Gi" }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-preview
+spec:
+  selector:
+    app.kubernetes.io/name: nexo-agente-browser-preview
+  ports:
+    - port: 8080
+      targetPort: 8080

@@ -19,7 +19,7 @@ resource "google_project_iam_member" "callbacks_firestore" {
   member  = google_service_account.callbacks.member
   condition {
     title      = "nexo_named_database_only"
-    expression = "resource.name == 'projects/${local.project}/databases/${module.data.database}'"
+    expression = "resource.name == 'projects/${local.project}/databases/${local.live_database}'"
   }
 }
 

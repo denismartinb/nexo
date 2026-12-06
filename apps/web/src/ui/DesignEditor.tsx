@@ -25,7 +25,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
   const shown = draft ?? versions.data?.revisions.find(item => item.version === older) ?? latest
 
   async function save(patch: Partial<Pick<DesignRevision, 'background' | 'titleSize'>>) {
-    if (busy) return
+    if (busy || mission.readOnly) return
     setBusy(true); setError('')
     if (latest) setDraft({ ...latest, ...patch })
     try {
@@ -54,17 +54,17 @@ export function DesignEditor({ mission }: { mission: Mission }) {
       </select></label>}
     </div>
     {(error || versions.error) && <p role="alert">{error || versions.error?.message}</p>}
-    {!shown ? <button className="button primary" onClick={() => void save({})} disabled={busy || versions.isPending}>
+    {!shown ? mission.readOnly ? <p>Esta misión anterior es de solo lectura.</p> : <button className="button primary" onClick={() => void save({})} disabled={busy || versions.isPending}>
       {busy ? 'Preparando el cartel…' : 'Preparar el cartel'}
     </button> : <div className={s.layout}>
       <nav className={s.layers} aria-label="Capas">{Object.entries(layers).map(([layer, title]) =>
         <button type="button" key={layer} aria-pressed={selected === layer} onClick={() => select(layer as Layer)}>{title}</button>)}</nav>
       <div className={s.stage}>
         <div className={s.zoomed} style={{ width: zoom * 2.5 }}><Poster design={shown} selected={selected} choose={select} /></div>
-        <p>Nexo · Toca cualquier capa del cartel o pídeme cambios en el chat.</p>
+        <p>{mission.readOnly ? 'Esta misión anterior es de solo lectura.' : 'Nexo · Toca cualquier capa del cartel o pídeme cambios en el chat.'}</p>
       </div>
       <aside className={s.properties} aria-label="Propiedades">
-        <fieldset disabled={busy || !!older}>
+        <fieldset disabled={busy || !!older || mission.readOnly}>
           <legend>Propiedades</legend>
           <label>Color de fondo <input type="color" value={shown.background} onChange={event => {
             if (event.target.value.toLowerCase() !== latest?.background.toLowerCase()) void save({ background: event.target.value })

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect,useState } from 'react'
-import { ownerAccessEvent,request,userChangedEvent } from './client'
+import { ownerAccessEvent,request,sessionUserKey,userChangedEvent } from './client'
 import { Brisa } from './brisa/Brisa'
 import { Login, Onboarding, type Profile } from './product-access'
 import { AccountData } from './brisa/AccountData'
@@ -61,7 +61,7 @@ export function Connected() {
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
   </section></main>
   if (profile && !profile.onboarded) return <Onboarding profile={profile} done={() => setProfile({ ...profile, onboarded: true })} />
-  return <Brisa sessionExpired={sessionExpired} ownerAccess={ownerAccess} signOut={identity ? async () => {
+  return <Brisa key={sessionUserKey()} sessionExpired={sessionExpired} ownerAccess={ownerAccess} signOut={identity ? async () => {
     const response = await fetch('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     if (!response.ok) throw new Error('No se ha podido cerrar la sesión.')
     client.clear(); setMode('loading')

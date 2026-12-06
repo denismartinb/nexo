@@ -1,4 +1,6 @@
 import type { labels,risks,stepLabels } from './mission-utils'
+import type { ResultEvent } from './project-artifact'
+import type { AttentionItem } from '@nexo/contracts'
 
 export type MissionState = keyof typeof labels
 export type StepState = keyof typeof stepLabels
@@ -9,6 +11,7 @@ export type DesignRevision = { version: number; at: number; title: string; subti
 export type Node = { id: string; title: string; instruction: string; tool?: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
 export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   runner?: true; readOnly?: true
+  f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean }
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
   design?: true; designVersion?: DesignRevision
   projectPreview?: { digest: string; sha256: string }
@@ -19,6 +22,6 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   steps: Record<string, { state: StepState; output?: string; outputRef?: { sha256: string; bytes: number }; error?: string }>
   decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number; projectSha256?: string; question?: string; actionSummary?: string; chatIndex?: number }[]
   chat: { role: 'user' | 'assistant'; text: string; outputRef?: { sha256: string; bytes: number } }[]
-  events: { id: number }[]
+  events: ResultEvent[]
 }
 export type Starter = { label: string; goal: string; project?: Mission['project']; automation?: boolean }

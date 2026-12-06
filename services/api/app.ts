@@ -21,6 +21,8 @@ import { registerConnections } from './routes/connections.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
+import { registerRunner } from './routes/runner.ts'
+import { projectsMiddleware } from './routes/projects.ts'
 import { registerModels } from './routes/models.ts'
 import { registerNotifications } from './routes/notifications.ts'
 import { registerReview } from './routes/review.ts'
@@ -30,7 +32,8 @@ import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3], context = createServices(config)) {
+export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3] | Parameters<typeof projectsMiddleware>[1], context = createServices(config),
+  createProjects?: Parameters<typeof projectsMiddleware>[1]) {
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 
@@ -39,8 +42,9 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
     app.use((req, _res, next) => traceRequest(req.get('traceparent'), req.get('X-Cloud-Trace-Context'), next))
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
+  const projectHost = entrypoint === 'web' && config.engineMode === 'runner' && !!config.env.NEXO_PROJECT_BUILDS_BUCKET
 
-  if (config.identityMode) registerIdentity(app, config, context.accounts, identity)
+  if (config.identityMode) registerIdentity(app, config, context.accounts, typeof identity === 'function' ? undefined : identity)
   else app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
     ...(!memoryMode && config.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
       new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), config.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
@@ -65,7 +69,9 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
       ? origin !== config.env.NEXO_PUBLIC_ORIGIN
       : origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site')))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
-  }, (req, res, next) => (req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody)(req, res, next))
+  })
+  if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined)))
+  app.use('/v1', (req, res, next) => (req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody)(req, res, next))
 
   registerModels(app, context)
   registerSettings(app, context)
@@ -73,6 +79,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerNotifications(app, context)
   registerMemory(app, context)
   registerReview(app, context)
+  if (context.runner) registerRunner(app, context.runner, context)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)
@@ -85,7 +92,8 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   let policy: string | undefined
   app.use((_req, res, next) => {
     if (!policy) { try { policy = webDocumentPolicy(readFileSync(resolve(config.env.NEXO_WEB_DIR, 'index.html'), 'utf8'), config.identityMode) } catch {} }
-    if (policy) res.set('Content-Security-Policy', policy)
+    if (policy) res.set('Content-Security-Policy', projectHost
+      ? policy.replace("frame-src 'self'", "frame-src 'self' " + new URL(config.env.NEXO_PREVIEW_ORIGIN!).origin) : policy)
     if (config.identityMode) res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
     next()
   })

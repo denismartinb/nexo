@@ -1,10 +1,18 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import type { AddressInfo } from 'node:net'
 import test from 'node:test'
+import { createApp } from './app.ts'
+import { loadConfig } from './config.ts'
 import type { Email } from './email.ts'
-import type { Mission } from './mission.ts'
+import type { Mission, Node } from './mission.ts'
 import { MemoryNotifications, Notifications, pushSubscription } from './notifications.ts'
+import type { ApiContext } from './services.ts'
+import { createServices } from './services.ts'
 
 const id = 'a'.repeat(64), decision = { id: id + '.review', stepId: 'review', version: 1, expiresAt: 99_999_999 }
+const preparation: Node = { id: 'review', title: 'Revisión privada', instruction: 'Revisa el borrador privado.',
+  tool: 'review', risks: ['personal_data'], dependsOn: [] }
 const subscription = {
   endpoint: 'https://fcm.googleapis.com/fcm/send/test',
   keys: { p256dh: Buffer.from([4, ...Array(64).fill(1)]).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') },
@@ -13,7 +21,8 @@ function setup(subscribed = true) {
   let clock = 0
   const sent: unknown[] = [], email: Email[] = []
   const draft: Mission = { id, userId: 'actor', goal: 'No compartir', notificationEmail: 'actor@example.org',
-    state: 'waiting', requestHash: id, createdAt: 0, nextRunAt: null, attempts: 0, plan: [], steps: {}, chat: [], decisions: [decision],
+    state: 'waiting', requestHash: id, createdAt: 0, nextRunAt: null, attempts: 0,
+    plan: [{ version: 1, reason: 'Preparación', nodes: [{ ...preparation }] }], steps: { review: { state: 'waiting' } }, chat: [], decisions: [{ ...decision }],
     events: [{ id: 1, at: 0, type: 'decision.requested', detail: 'review' }] }
   const notifications = new Notifications(new MemoryNotifications(), { read: async () => draft }, { async send(message) {
     email.push(message); return 'sent'
@@ -25,7 +34,7 @@ test('agrupa por misión, no duplica el push y reserva la aprobación para la ve
   const { notifications, draft, sent, time } = setup()
   await notifications.subscribe('actor', subscription)
   await Promise.all([notifications.capture(draft), notifications.capture(draft)])
-  assert.deepEqual(sent, [{ mission: id, id: '1', title: 'Una misión necesita tu atención', decision: { id: decision.id, version: 1 } }])
+  assert.deepEqual(sent, [{ mission: id, id: '1', title: 'Una misión necesita tu atención', decision: { id: decision.id, version: 1, safeToApprove: true } }])
   draft.state = 'completed'
   draft.events.push({ id: 2, at: 1, type: 'mission.completed' })
   time(1)
@@ -36,6 +45,50 @@ test('agrupa por misión, no duplica el push y reserva la aprobación para la ve
   time(120_000)
   await notifications.sweep()
   assert.equal(sent.length, 2)
+})
+
+test('una publicación o un navegador no incluyen una acción de aprobación en el push', async () => {
+  for (const tool of ['project-release', 'browser'] as const) {
+    const { notifications, draft, sent } = setup()
+    draft.plan[0].nodes[0] = { ...preparation, tool }
+    await notifications.subscribe('actor', subscription)
+    await notifications.capture(draft)
+    assert.deepEqual(sent, [{ mission: id, id: '1', title: 'Una misión necesita tu atención' }])
+  }
+})
+
+test('resolver desde un aviso comprueba en la transacción el tipo, la vigencia y la versión actual', async () => {
+  const config = loadConfig({ NODE_ENV: 'test', NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted' })
+  const { draft } = setup()
+  draft.userId = 'local-owner'
+  draft.decisions[0].expiresAt = Date.now() + 60_000
+  const context: ApiContext = createServices(config)
+  const server = createApp(config, undefined, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const resolve = (version: number) => fetch('http://127.0.0.1:' + (server.address() as AddressInfo).port +
+    '/v1/decisions/' + decision.id + '/resolve', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ choice: 'approve', version, fromNotification: true }),
+  })
+  const seed = (mission: Mission) => context.store.change(id, () => ({ value: undefined, mission }))
+  try {
+    await seed({ ...draft, plan: [{ ...draft.plan[0], nodes: [{ ...preparation, tool: 'project-release' }] }] })
+    assert.equal((await resolve(1)).status, 409)
+    assert.equal((await context.store.read(id))?.decisions[0].choice, undefined)
+    await seed({ ...draft, plan: [...draft.plan, { ...draft.plan[0], version: 2 }] })
+    assert.equal((await resolve(1)).status, 409)
+    await seed({ ...draft, decisions: [{ ...draft.decisions[0], expiresAt: 0 }] })
+    assert.equal((await resolve(1)).status, 409)
+    await seed(draft)
+    assert.equal((await resolve(2)).status, 409)
+    assert.equal((await context.store.read(id))?.decisions[0].choice, undefined)
+    assert.equal((await resolve(1)).status, 200)
+    assert.equal((await context.store.read(id))?.decisions[0].choice, 'approve')
+    assert.equal((await resolve(1)).status, 409)
+  } finally {
+    server.close()
+    await once(server, 'close')
+  }
 })
 
 test('solo el titular puede confirmar la apertura; el correo sale a los 30 minutos si no se abrió', async () => {
