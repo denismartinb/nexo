@@ -85,6 +85,9 @@ jobs:
         working-directory: infra/terraform/envs/${{ matrix.stack }}
       - run: terraform validate
         working-directory: infra/terraform/envs/${{ matrix.stack }}
+      - if: matrix.stack == 'dev'
+        run: terraform init -backend=false -input=false && terraform test
+        working-directory: infra/terraform
 
   evals:
     runs-on: ubuntu-24.04

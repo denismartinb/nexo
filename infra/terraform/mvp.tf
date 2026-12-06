@@ -29,12 +29,13 @@ locals {
   }
 
   runtime_env = merge(local.automation_env, local.claude_env, local.browser_env, local.workspace_env, {
-    GOOGLE_CLOUD_PROJECT    = var.project
-    NEXO_FIRESTORE_DATABASE = module.data.database
-    NEXO_COLLECTION_PREFIX  = "agente_"
-    NEXO_OWNER_IAP_AUDIENCE = local.owner_iap_audience
-    NEXO_ALLOWED_EMAILS     = join(",", sort(tolist(local.web_emails)))
-    NEXO_OUTPUT_BUCKET      = google_storage_bucket.agente_outputs.name
+    GOOGLE_CLOUD_PROJECT        = var.project
+    NEXO_FIRESTORE_DATABASE     = module.data.database
+    NEXO_COLLECTION_PREFIX      = "agente_"
+    NEXO_OWNER_IAP_AUDIENCE     = local.owner_iap_audience
+    NEXO_ALLOWED_EMAILS         = join(",", sort(tolist(local.web_emails)))
+    NEXO_OUTPUT_BUCKET          = google_storage_bucket.agente_outputs.name
+    NEXO_BROWSER_CAPTURE_BUCKET = module.data.browser_captures_bucket
   })
 }
 

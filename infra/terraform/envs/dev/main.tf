@@ -13,11 +13,13 @@ provider "google" {
 }
 
 variable "alert_emails" { type = set(string) }
+variable "daily_cost_limit_usd" { type = number }
 
 module "platform" {
   source                             = "../.."
   environment                        = "dev"
   alert_emails                       = var.alert_emails
+  daily_cost_limit_usd               = var.daily_cost_limit_usd
   nexo_browser_endpoint              = var.nexo_browser_endpoint
   nexo_claude_url                    = var.nexo_claude_url
   nexo_enable_claude_codes           = var.nexo_enable_claude_codes
@@ -43,3 +45,4 @@ output "api_service_account_unique_id" { value = module.platform.api_service_acc
 output "github_workload_identity_provider" { value = module.platform.github_workload_identity_provider }
 output "github_service_accounts" { value = module.platform.github_service_accounts }
 output "internal_status_url" { value = module.platform.internal_status_url }
+output "browser_captures_bucket" { value = module.platform.browser_captures_bucket }

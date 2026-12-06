@@ -213,6 +213,16 @@ module "data" {
   depends_on = [google_kms_crypto_key_iam_member.storage, google_project_service.api["firestore.googleapis.com"]]
 }
 
+resource "google_storage_bucket_iam_member" "browser_captures" {
+  bucket = module.data.browser_captures_bucket
+  role   = "roles/storage.objectUser"
+  member = google_service_account.nexo["api"].member
+}
+
+output "browser_captures_bucket" {
+  value = module.data.browser_captures_bucket
+}
+
 output "api_service_account_unique_id" {
   value = google_service_account.nexo["api"].unique_id
 }

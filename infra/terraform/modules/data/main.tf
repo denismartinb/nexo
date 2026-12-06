@@ -54,5 +54,25 @@ resource "google_firestore_database" "nexo" {
   }
 }
 
+resource "google_storage_bucket" "browser_captures" {
+  name                        = "nexo-agente-captures-${var.project}"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+
+  encryption {
+    default_kms_key_name = var.kms_key
+  }
+
+  soft_delete_policy { retention_duration_seconds = 0 }
+
+  lifecycle_rule {
+    action { type = "Delete" }
+    condition { age = 30 }
+  }
+}
+
 output "database" { value = google_firestore_database.nexo.name }
 output "artifacts_bucket" { value = google_storage_bucket.artifacts.name }
+output "browser_captures_bucket" { value = google_storage_bucket.browser_captures.name }
