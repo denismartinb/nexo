@@ -1,6 +1,7 @@
 import { Firestore } from '@google-cloud/firestore'
 import { F2AccountData } from './account-f2-data.ts'
 import type { Audit } from './audit.ts'
+import { eraseBrowserProfile } from './browser-profile-erasure.ts'
 import type { Config } from './config.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
@@ -90,6 +91,8 @@ export class Accounts {
         const mission = doc.data() as Mission
         return !terminal(mission) && mission.lease && mission.lease.until > Date.now()
       })) throw new Problem(409, 'Hay un encargo terminando. Vuelve a intentar borrar la cuenta cuando se detenga.')
+      const { NEXO_BROWSER_BUCKET: browserBucket, NEXO_BROWSER_KMS_RING: browserRing } = this.config.env
+      if (browserBucket && browserRing) await eraseBrowserProfile(uid, browserBucket, browserRing)
       await this.f2!.erase(uid)
       for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
       await this.audit.eraseUser(uid)

@@ -28,6 +28,8 @@ La beta usa el plan gratuito: 3 encargos simultáneos (se incluyen los que esper
 
 El exportador y el borrado de la beta usan las colecciones prefijadas de Nexo Agente y los objetos de las misiones en sus buckets de resultados y workspace. Antes de activar la web pública, comprueba que no utiliza buckets compartidos y concede a su cuenta de servicio `storage.objects.list/get/delete` en dichos buckets. Si hay una misión con concesión vigente, el borrado bloquea la cuenta y pide reintentar al expirar la concesión. Se conserva una marca irreversiblemente derivada del UID para impedir reanudar trabajo en segundo plano. El acceso público no usa el worker de sesiones compartido, la cuenta personal de Claude ni guarda secretos de conectores.
 
+Si se instala el navegador aislado, configura en la web el mismo `NEXO_BROWSER_BUCKET` y `NEXO_BROWSER_KMS_RING` del broker. La exportación no lee el perfil cifrado. El borrado elimina sus generaciones en GCS y programa la destrucción de las versiones KMS dedicadas al UID. La SA web necesita `storage.objects.list` en ese bucket, `storage.objects.delete` limitado a los perfiles y `cloudkms.cryptoKeyVersions.list` y `cloudkms.cryptoKeyVersions.destroy` en las claves de perfil de ese llavero. No necesita descifrar ni leer los perfiles.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).
