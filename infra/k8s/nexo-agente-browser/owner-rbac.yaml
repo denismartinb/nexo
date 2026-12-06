@@ -1,0 +1,128 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: nexo-agente-browser-session-jobs
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: nexo-agente-browser
+    resourceRules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["jobs"]
+  matchConditions:
+    - name: browser-broker
+      expression: request.userInfo.username == 'system:serviceaccount:nexo-agente-browser:nexo-agente-browser-broker'
+  variables:
+    - name: pod
+      expression: object.spec.template.spec
+    - name: browser
+      expression: variables.pod.containers[0]
+  validations:
+    - expression: >-
+        (!has(object.spec.manualSelector) || !object.spec.manualSelector) &&
+        object.spec.backoffLimit == 0 && object.spec.activeDeadlineSeconds <= 14400 &&
+        object.spec.ttlSecondsAfterFinished <= 60 &&
+        object.spec.parallelism == 1 && object.spec.completions == 1 &&
+        object.metadata.name.matches('^browser-[0-9a-f]{48}$') &&
+        object.spec.template.metadata.labels['app.kubernetes.io/name'] == 'nexo-agente-browser-session' &&
+        object.spec.template.metadata.labels['nexo-session'] == object.metadata.name
+      message: El broker solo puede crear Jobs efímeros con un Pod y selector automático.
+    - expression: >-
+        variables.pod.serviceAccountName == 'nexo-agente-browser-session' &&
+        variables.pod.automountServiceAccountToken == false && variables.pod.runtimeClassName == 'gvisor' &&
+        variables.pod.restartPolicy == 'Never' &&
+        (!has(variables.pod.hostNetwork) || !variables.pod.hostNetwork) &&
+        (!has(variables.pod.hostPID) || !variables.pod.hostPID) &&
+        (!has(variables.pod.hostIPC) || !variables.pod.hostIPC) &&
+        !has(variables.pod.nodeName) &&
+        !has(object.spec.template.metadata.annotations)
+      message: La sesión requiere gVisor, su propia identidad y una red aislada.
+    - expression: >-
+        variables.pod.containers.size() == 1 &&
+        !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) &&
+        !has(variables.pod.imagePullSecrets) &&
+        variables.browser.image == 'NEXO_AGENTE_BROWSER_IMAGE_TO_SET' &&
+        variables.browser.command == ['node', 'full-server.mjs'] &&
+        !has(variables.browser.args) && !has(variables.browser.lifecycle) &&
+        !has(variables.browser.startupProbe) && !has(variables.browser.livenessProbe) &&
+        variables.browser.readinessProbe.httpGet.path == '/health' &&
+        variables.browser.readinessProbe.httpGet.port == 8080 &&
+        !has(variables.browser.readinessProbe.httpGet.host) && !has(variables.browser.readinessProbe.httpGet.httpHeaders) &&
+        !has(variables.browser.volumeDevices) &&
+        !has(variables.browser.ports) && !has(variables.browser.envFrom)
+      message: Solo se admite el proceso del navegador en la imagen fijada por digest.
+    - expression: >-
+        variables.pod.securityContext.runAsNonRoot == true &&
+        variables.pod.securityContext.runAsUser == 1000 &&
+        variables.pod.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+        !has(variables.browser.securityContext.runAsUser) &&
+        (!has(variables.browser.securityContext.privileged) || !variables.browser.securityContext.privileged) &&
+        variables.browser.securityContext.allowPrivilegeEscalation == false &&
+        variables.browser.securityContext.readOnlyRootFilesystem == true &&
+        !has(variables.browser.securityContext.capabilities.add) &&
+        variables.browser.securityContext.capabilities.drop == ['ALL']
+      message: La sesión no puede elevar privilegios ni escribir en el sistema raíz.
+    - expression: >-
+        variables.pod.volumes.size() == 4 && variables.pod.volumes.all(v,
+          (v.name in ['tmp', 'work'] && has(v.emptyDir)) ||
+          (v.name == 'wif-config' && has(v.configMap) && v.configMap.name == 'nexo-agente-browser-wif') ||
+          (v.name == 'identity' && has(v.projected) && v.projected.sources.size() == 1 &&
+            v.projected.sources.all(s, has(s.serviceAccountToken) &&
+              s.serviceAccountToken.audience == 'nexo-agente-browser-sts' &&
+              s.serviceAccountToken.path == 'token' && s.serviceAccountToken.expirationSeconds == 3600))) &&
+        variables.browser.volumeMounts.size() == 4 && variables.browser.volumeMounts.all(m,
+          !has(m.mountPropagation) && !has(m.subPath) && !has(m.subPathExpr) && (
+            (m.name == 'tmp' && m.mountPath == '/tmp') ||
+            (m.name == 'work' && m.mountPath == '/work') ||
+            (m.name == 'identity' && m.mountPath == '/var/run/nexo-browser-identity' && m.readOnly) ||
+            (m.name == 'wif-config' && m.mountPath == '/var/run/nexo-browser-wif' && m.readOnly)))
+      message: No se permite montar Secrets ni credenciales ajenas; solo los volúmenes de la sesión.
+    - expression: >-
+        variables.browser.env.size() == 7 && variables.browser.env.all(e, !has(e.valueFrom) && (
+          (e.name == 'NEXO_BROWSER_MODE' && e.value == 'session') ||
+          (e.name == 'NEXO_BROWSER_SESSION' && e.value.matches('^[0-9a-f]{64}$')) ||
+          (e.name == 'NEXO_BROWSER_UID' && size(e.value) > 0 && size(e.value) <= 300) ||
+          (e.name == 'NEXO_BROWSER_BUCKET' && e.value == 'nexo-agente-browser-mov-dev19') ||
+          (e.name == 'NEXO_BROWSER_KMS_RING' && e.value == 'projects/mov-dev19/locations/europe-west1/keyRings/nexo-agente-browser') ||
+          (e.name == 'GOOGLE_APPLICATION_CREDENTIALS' && e.value == '/var/run/nexo-browser-wif/adc.json') ||
+          e.name == 'NEXO_BROWSER_BLOCKED'))
+      message: La sesión solo recibe parámetros literales de navegador, sin referencias a Secrets.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: nexo-agente-browser-session-jobs
+spec:
+  policyName: nexo-agente-browser-session-jobs
+  validationActions: [Deny]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-broker
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  namespace: nexo-agente-browser
+  name: nexo-agente-browser-broker
+subjects:
+  - kind: ServiceAccount
+    name: nexo-agente-browser-broker
+    namespace: nexo-agente-browser
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nexo-agente-browser-broker

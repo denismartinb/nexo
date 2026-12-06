@@ -13,8 +13,8 @@ metadata:
 data:
   NEXO_BROWSER_CALLER: nexo-agente-api@mov-dev19.iam.gserviceaccount.com
   NEXO_BROWSER_CALLBACKS_CALLER: nexo-agente-callbacks@mov-dev19.iam.gserviceaccount.com
-  NEXO_BROWSER_HOSTS: ""
-  NEXO_BROWSER_FORMS: ""
+  NEXO_BROWSER_HOSTS: "*.movistar.es,*.telefonica.com,example.com,httpbin.org,movistar.es,telefonica.com"
+  NEXO_BROWSER_FORMS: "https://httpbin.org/post"
   NEXO_PROJECT_PREVIEW: "true"
 ---
 apiVersion: apps/v1

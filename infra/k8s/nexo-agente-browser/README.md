@@ -8,7 +8,10 @@ para las variables, permisos y pasos reservados al titular. Los manifiestos
 no están listos para aplicar directamente: requieren un digest publicado,
 dos IP privadas, CIDR dedicados y los Secrets y ConfigMaps indicados.
 
-- `broker.yaml`: namespace, RBAC local e ILB full para los Jobs F2 con perfiles.
+- `broker.yaml`: namespace, ServiceAccounts e ILB full para los Jobs F2 con perfiles.
+- `owner-rbac.yaml`: bloque del titular junto al RBAC de workspace de F5.
+  Requiere el mismo digest de sesión que el broker. Instalar la admisión antes
+  del Role y RoleBinding; no incluir este archivo en el lote del operador.
 - `legacy.yaml`: ILB para sesiones legacy, `/inspect` y `/project-preview`;
   el renderer de proyectos tiene un ClusterIP propio y no recibe credenciales.
 - `network.yaml`: default-deny para todo el namespace; las únicas rutas
