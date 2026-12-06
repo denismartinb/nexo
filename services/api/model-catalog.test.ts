@@ -56,5 +56,5 @@ test('un mensaje Anthropic truncado por tokens de razonamiento sigue indicando q
 
   assert.deepEqual(await probeVertexModel('test', anthropic, auth), { available: true })
   assert.equal((requestData as { max_tokens?: number }).max_tokens, 256)
-  assert.deepEqual((requestData as { thinking?: unknown }).thinking, { type: 'disabled' })
+  assert.equal((requestData as { thinking?: unknown }).thinking, undefined)
 })

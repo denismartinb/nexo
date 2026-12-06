@@ -58,7 +58,7 @@ export async function probeVertexModel(project: string, config: VertexModelConfi
     generationConfig: { maxOutputTokens: 256, temperature: 0,
       ...(config.model === 'gemini-2.5-pro' ? {} : { thinkingConfig: { thinkingBudget: 0 } }) },
   } : config.publisher === 'anthropic' ? {
-    anthropic_version: 'vertex-2023-10-16', max_tokens: 256, thinking: { type: 'disabled' },
+    anthropic_version: 'vertex-2023-10-16', max_tokens: 256,
     system: 'Responde únicamente OK.', messages: [{ role: 'user', content: 'OK' }],
   } : { model: `openai/${config.model}`, messages: [{ role: 'user', content: 'Responde únicamente OK.' }], max_tokens: 256 }
   try {
