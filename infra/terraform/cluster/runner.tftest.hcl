@@ -48,7 +48,7 @@ run "private_claude_relay" {
 
   variables {
     nexo_runner_claude_relay = {
-      owner_uid = "test-owner"
+      owner_uid = "accounts.google.com:123456789012345678901"
       url       = "https://claude.internal:8443"
       audience  = "test-audience"
       ca_secret = "claude-ca"
@@ -57,7 +57,7 @@ run "private_claude_relay" {
 
   assert {
     condition = alltrue([
-      local.broker_relay_env.NEXO_CLAUDE_OWNER_UID == "test-owner",
+      local.broker_relay_env.NEXO_CLAUDE_OWNER_UID == "accounts.google.com:123456789012345678901",
       local.broker_relay_env.NEXO_CLAUDE_RELAY_URL == "https://claude.internal:8443",
       local.broker_relay_env.NEXO_CLAUDE_RELAY_AUDIENCE == "test-audience",
       local.broker_relay_env.NODE_EXTRA_CA_CERTS == "/relay-ca/ca.crt",
