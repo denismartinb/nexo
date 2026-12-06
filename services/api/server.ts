@@ -106,9 +106,12 @@ app.get('/v1/canvas/:id', async (req, res) => {
 app.get('/v1/projects/:id/build', async (req, res) => {
   await requireOwner(req, res)
   const mission = await store.read(id.parse(req.params.id))
-  if (!mission?.projectBuild) throw new Problem(404, 'No hay una compilación del proyecto.')
-  const { files, logs } = await projectWorkspace.read(mission)
-  res.json({ ...mission.projectBuild, files, logs, preview: mission.projectPreview, release: mission.projectRelease })
+  const release = mission?.projectRelease
+  const active = release?.revisions.find(revision => revision.version === release.active)
+  const build = mission?.projectBuild ?? (active && { digest: active.digest })
+  if (!mission || !build) throw new Problem(404, 'No hay una compilación del proyecto.')
+  const { files, logs } = await projectWorkspace.read({ ...mission, projectBuild: { at: 0, ...build } })
+  res.json({ ...build, files, logs, preview: mission.projectPreview, release })
 })
 app.get('/v1/projects/:id/screenshot', async (req, res) => {
   await requireOwner(req, res)
@@ -122,6 +125,14 @@ app.get('/v1/projects/:id/release', async (req, res) => {
   if (!mission || !projectDelivery) throw new Problem(404, 'No hay una versión privada activa.')
   res.set(previewHeaders).attachment('nexo-proyecto-v' + mission.projectRelease?.active + '.html')
     .send(await projectDelivery.releasedHtml(mission))
+})
+app.post('/v1/projects/:id/revisions', async (req, res) => {
+  await requireOwner(req, res)
+  const { text, generation } = z.object({ text: z.string().trim().min(1).max(900),
+    generation: z.string().regex(/^[1-9][0-9]{0,3}$/) }).strict().parse(req.body)
+  const mission = await engine.reviseProject(id.parse(req.params.id), text, generation)
+  await schedule(mission)
+  res.status(202).json(summary(mission))
 })
 app.post('/v1/projects/:id/rollback', async (req, res) => {
   await requireOwner(req, res)

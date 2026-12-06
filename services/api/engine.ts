@@ -283,7 +283,8 @@ export class Engine {
                       ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
                         d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
                         : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
-                      : await model.run(m.goal, safeNode, inputs, progress(node.id))
+                      : await model.run(m.projectChange && node.tool === 'draft' ? m.goal + '\n\nCambio solicitado: ' + m.projectChange.text : m.goal,
+                        safeNode, inputs, progress(node.id))
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
             if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
@@ -345,6 +346,43 @@ export class Engine {
         settle(m, this.clock())
       }
       return { value: undefined, mission: m }
+    })
+  }
+
+  async reviseProject(id: string, text: string, generation: string) {
+    return this.store.change(id, m => {
+      if (!m) throw new Problem(404, 'Misión inexistente.')
+      const release = m.projectRelease
+      const base = release?.revisions.find(revision => revision.version === release.active)
+      const nodes = latest(m)?.nodes
+      if (m.project !== 'web' || !terminal(m) || release?.generation !== generation || !base ||
+          !nodes?.some(node => node.tool === 'project-release') || release.revisions.length >= 12) {
+        throw new Problem(409, 'Se necesita una versión privada activa, sin otra iteración en curso y con espacio para una nueva revisión.')
+      }
+      if (!this.projectWorkspace?.available || !this.projectDelivery) throw new Problem(503, 'La revisión privada no está habilitada.')
+      m.projectChange = { text, baseDigest: base.digest }
+      m.projectRepair = 'Cambio solicitado sobre la versión privada activa: ' + text
+      delete m.projectDraft
+      delete m.projectPreview
+      delete m.projectRepairState
+      delete m.projectTestFailures
+      delete m.projectBrowserChecks
+      delete m.projectBrowserEvidence
+      delete m.result
+      delete m.verifiedVersion
+      delete m.lease
+      delete m.block
+      delete m.activity
+      delete m.retrying
+      m.attempts = 0
+      m.recoveries = 0
+      m.steps = {}
+      m.decisions = []
+      m.chat.push({ role: 'user', text })
+      this.publish(m, nodes, 'Cambio sobre la versión privada v' + base.version)
+      event(m, 'project.revision_requested')
+      settle(m, this.clock())
+      return { value: m, mission: m }
     })
   }
 

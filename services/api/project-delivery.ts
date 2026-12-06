@@ -22,7 +22,8 @@ export class ProjectDelivery {
   async check(m: Mission, model: Model) {
     if (!model.projectChecks || !m.projectBuild) throw new ProjectProblem(403, 'No hay una compilación lista para probar.')
     const { html, files, manifest } = await this.workspace.read(m)
-    const checks = m.projectBrowserChecks ?? projectChecks.parse(await model.projectChecks(m.goal, files, manifest))
+    const goal = m.projectChange ? m.goal + '\n\nCambio solicitado: ' + m.projectChange.text : m.goal
+    const checks = m.projectBrowserChecks ?? projectChecks.parse(await model.projectChecks(goal, files, manifest))
     m.projectBrowserChecks = checks
     const report = await this.browser.inspectProject(html, checks)
     const digest = m.projectBuild.digest

@@ -99,11 +99,21 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   const files = { 'src/App.jsx': 'export default App', 'test/app.test.js': 'import "node:test"' }
   const repairs: (string | undefined)[] = []
   model.projectManifest = async () => { repairs.push(undefined); return Object.keys(files).map(path => ({ path, purpose: path })) }
-  model.projectFile = async ({ file, repair }) => ({
-    done: true, code: repair ? 'export default () => "Cafetería"' : files[file.path as keyof typeof files],
-  })
-  model.projectRepair = async ({ diagnostic, browserEvidence }) => {
+  model.projectFile = async ({ file, repair, previous }) => {
+    if (repair?.change) {
+      assert.equal(file.path, 'src/App.jsx')
+      assert.equal(previous, 'export default () => "Cafetería"')
+      return { done: true, code: 'export default () => "Cafetería de 8 a 17"' }
+    }
+    return { done: true, code: repair ? 'export default () => "Cafetería"' : files[file.path as keyof typeof files] }
+  }
+  model.projectRepair = async ({ diagnostic, browserEvidence, change, files: current }) => {
     repairs.push(diagnostic)
+    if (change) {
+      assert.equal(change, 'Cambia el horario de apertura a las 8.')
+      assert.equal(current['test/app.test.js'], files['test/app.test.js'])
+      return { cause: 'source', instruction: change, paths: ['src/App.jsx'] }
+    }
     assert.equal(browserEvidence?.[0].dom, 'h1: Café')
     assert.match(browserEvidence?.[0].screenshot ?? '', /checks\//)
     return { cause: 'integration', instruction: 'Renderizar el título', paths: ['src/App.jsx'] }
@@ -146,6 +156,44 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   assert.equal(inspected.length, 4)
   assert.equal(inspected[2], inspected[3])
   assert.equal(await delivery.releasedHtml(complete), inspected[3])
+
+  const change = 'Cambia el horario de apertura a las 8.'
+  const generation = complete.projectRelease!.generation
+  model.projectManifest = async () => { throw Error('La revisión debe conservar el manifiesto publicado.') }
+  model.projectChecks = async (goal, candidate) => {
+    assert.match(goal, /Cambia el horario de apertura a las 8/)
+    assert.match(candidate['src/App.jsx'], /de 8 a 17/)
+    assert.equal(candidate['test/app.test.js'], files['test/app.test.js'])
+    return [{ kind: 'text', name: 'Cafetería de 8 a 17' }]
+  }
+  await assert.rejects(engine.reviseProject(id, change, '2'), { status: 409 })
+  const revised = await engine.reviseProject(id, change, generation)
+  assert.equal(revised.id, id)
+  assert.equal(revised.projectChange?.baseDigest, complete.projectRelease?.revisions[0].digest)
+  await assert.rejects(engine.reviseProject(id, change, generation), { status: 409 })
+  for (let i = 0; i < 4; i++) await engine.work(id)
+  const next = (await store.read(id))!
+  assert.equal(next.state, 'waiting')
+  assert.equal(next.projectRelease?.active, 1)
+  assert.equal(await delivery.releasedHtml(next), inspected[3])
+  assert.equal(next.decisions[0].projectSha256, next.projectPreview?.sha256)
+  assert.notEqual(next.decisions[0].projectSha256, waiting.decisions[0].projectSha256)
+  await assert.rejects(engine.resolve(id, 'private-release', waiting.decisions[0].version, 'approve'), { status: 409 })
+  await engine.resolve(id, 'private-release', next.decisions[0].version, 'approve')
+  await engine.work(id)
+  await engine.work(id)
+  const v2 = (await store.read(id))!
+  assert.equal(v2.state, 'completed')
+  assert.equal(v2.projectRelease?.active, 2)
+  assert.deepEqual(v2.projectRelease?.revisions.map(item => item.version), [1, 2])
+  assert.equal(inspected.length, 7)
+  assert.equal(inspected[4], inspected[5])
+  assert.equal(inspected[5], inspected[6])
+  assert.equal(await delivery.releasedHtml(v2), inspected[6])
+  await delivery.release(v2, 1)
+  assert.equal(v2.projectRelease?.active, 1)
+  assert.equal(await delivery.releasedHtml(v2), inspected[3])
+  assert.deepEqual(inspected.slice(-2), [inspected[3], inspected[3]])
 })
 
 test('los fallos de tests no consumen el presupuesto genérico y solo paran al agotar el de reparación', async () => {

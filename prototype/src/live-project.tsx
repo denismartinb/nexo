@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
 type Preview = { digest: string; sha256: string; passed: number }
 type Release = { active: number; generation: string; revisions: { version: number }[] }
 type Build = { digest: string; files: Record<string, string>; logs: string; preview?: Preview; release?: Release }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 
-export function LiveProject({ id, digest, updated, request }: { id: string; digest: string; updated: number; request: Request }) {
+export function LiveProject({ id, digest, updated, request, editable, revise }: {
+  id: string; digest?: string; updated: number; request: Request; editable: boolean
+  revise: (text: string, generation: string) => Promise<void>
+}) {
   const [build, setBuild] = useState<Build>()
   const [file, setFile] = useState('src/App.jsx')
   const [error, setError] = useState('')
   const [changing, setChanging] = useState(false)
+  const [change, setChange] = useState('')
   const path = 'projects/' + id
   useEffect(() => {
     const controller = new AbortController()
@@ -29,11 +33,20 @@ export function LiveProject({ id, digest, updated, request }: { id: string; dige
     } catch { setError('No se pudo cambiar la versión privada.') }
     finally { setChanging(false) }
   }
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    const text = change.trim()
+    if (!text || !build?.release || !editable || changing) return
+    setChanging(true)
+    try { await revise(text, build.release.generation); setChange(''); setError('') }
+    catch { setError('No se pudo iniciar la revisión del proyecto.') }
+    finally { setChanging(false) }
+  }
   return <section className="surface stack" aria-label="Workspace del proyecto">
     <h2>Workspace del proyecto</h2>
     {error && <p role="alert">{error}</p>}
     {!build && !error && <p role="status">Leyendo archivos y pruebas…</p>}
-    {build?.preview?.digest === digest && <div className="stack">
+    {build?.preview && build.preview.digest === digest && <div className="stack">
       <h3>Vista comprobada por Chromium</h3>
       <p>{build.preview.passed} comprobaciones aprobadas · SHA-256 {build.preview.sha256.slice(0, 12)}</p>
       <img src={'/v1/' + path + '/screenshot?digest=' + digest} alt="Captura privada de la web en Chromium" style={{ width: '100%' }} />
@@ -43,8 +56,13 @@ export function LiveProject({ id, digest, updated, request }: { id: string; dige
       <p>Versión activa verificada después del despliegue. No publicada en internet.</p>
       <a href={'/v1/' + path + '/release'}>Descargar HTML privado</a>
       {build.release.revisions.filter(item => item.version !== build.release?.active).map(item =>
-        <button key={item.version} type="button" disabled={changing}
+        <button key={item.version} type="button" disabled={changing || !editable}
           onClick={() => void rollback(item.version, build.release!.generation)}>Activar v{item.version}</button>)}
+      {editable && build.release.revisions.length < 12 && <form className="form-stack" onSubmit={submit}>
+        <label>Cambio sobre la versión activa<textarea rows={2} maxLength={900} required
+          value={change} onChange={event => setChange(event.target.value)} /></label>
+        <button className="button primary" disabled={changing || !change.trim()}>Pedir cambio</button>
+      </form>}
     </div>}
     {build && <div className="demo-columns">
       <div className="stack">

@@ -171,11 +171,15 @@ export class ProjectWorkspace {
   private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
     const signal = AbortSignal.timeout(125_000)
     let previous: z.infer<typeof draft> | undefined
+    const startingRevision = !mission.projectDraft ? mission.projectChange : undefined
     if (mission.projectDraft) {
       const stored = await this.objects!.read(this.path(mission.id, mission.projectDraft))
       if (htmlDigest(stored) !== mission.projectDraft) throw new ProjectProblem(409, 'El borrador no coincide con el registro de la misión.')
       previous = draft.parse(JSON.parse(stored))
       if (!mission.projectRepair && !previous.pending?.length) return { files: workspaceFiles.parse(previous.files), manifest: previous.manifest }
+    } else if (startingRevision) {
+      const base = await this.read({ ...mission, projectBuild: { digest: startingRevision.baseDigest, at: 0 } })
+      previous = { files: base.files, manifest: base.manifest ?? manifest.parse(Object.keys(base.files).map(path => ({ path, purpose: path }))) }
     }
     progress(previous ? 'Localizando los archivos que hay que corregir.\n' : 'Preparando el manifiesto de archivos.\n')
     let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(mission.goal, design, signal))
@@ -189,6 +193,7 @@ export class ProjectWorkspace {
       const attempts = state?.attempts ?? 0
       const request: ProjectRepairRequest = {
         goal: mission.goal, design, manifest: entries, files: previous.files, diagnostic, failure: state?.failure ?? 'build',
+        ...(mission.projectChange ? { change: mission.projectChange.text } : {}),
         strategy: attempts >= 3 || state?.repeated && state.lastStrategy === 'rewrite' ? 'replan' :
           attempts === 2 || state?.repeated ? 'rewrite' : 'patch',
         repeated: state?.repeated ?? false,
@@ -271,6 +276,7 @@ export class ProjectWorkspace {
       }
     }
     mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files: validated })))
+    if (startingRevision) delete mission.projectRepair
     if (revisedChecks) mission.projectBrowserChecks = revisedChecks
     return { files: validated, manifest: entries }
   }

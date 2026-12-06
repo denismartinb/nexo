@@ -37,6 +37,7 @@ type Mission = Omit<Item, 'pending'> & {
   threadId?: string
   project?: 'web'
   projectBuild?: { digest: string; at: number }
+  projectRelease?: { active: number }
   execution?: { provider: 'claude' | 'gemini' }
   activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
   retrying?: { attempt: number; at: number; message: string; stepId?: string }
@@ -386,7 +387,10 @@ function Live({ ownerAccess }: { ownerAccess?: boolean }) {
               </div>}
               {output !== 'Chat' && <div className="output-body stack">
                 {output === 'Entregables' && displayed.state === 'completed' && deliverable && <details open><summary>Resultado de la misión</summary><p className="live-text">{deliverable}</p></details>}
-                {!restricted && displayed.projectBuild ? <LiveProject key={displayed.projectBuild.digest} id={displayed.id} digest={displayed.projectBuild.digest} updated={displayed.events.length} request={request} />
+                {!restricted && (displayed.projectBuild || displayed.projectRelease) ? <LiveProject key={displayed.id} id={displayed.id}
+                  digest={displayed.projectBuild?.digest} updated={displayed.events.length} request={request}
+                  editable={['completed', 'failed', 'cancelled'].includes(displayed.state)}
+                  revise={async (text, generation) => update(await post<Mission>('projects/' + displayed.id + '/revisions', { text, generation }))} />
                   : !restricted && canvasAvailable ? <LiveCanvas key={displayed.id + output} id={displayed.id} request={request} post={post} deliverables={output === 'Entregables'} completed={displayed.state === 'completed'} project={displayed.project === 'web'} />
                   : <p>{restricted ? 'El Lienzo requiere acceso de propietario.' : 'El Lienzo no está disponible.'}</p>}
               </div>}

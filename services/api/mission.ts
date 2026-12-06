@@ -32,6 +32,7 @@ export type Mission = {
   browserUrl?: string;
   threadId?: string;
   project?: 'web';
+  projectChange?: { text: string; baseDigest: string };
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
   projectRepair?: string;
@@ -99,7 +100,7 @@ export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    projectBrowserChecks: _browserChecks, projectBrowserEvidence: _browserEvidence, ...visible } = m
+    projectBrowserChecks: _browserChecks, projectBrowserEvidence: _browserEvidence, projectChange: _change, ...visible } = m
   return visible
 }
 
