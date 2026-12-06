@@ -18,3 +18,21 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
   await expect(page.getByRole('heading', { name: 'Tus temas' })).toHaveCount(0)
   await expect(page.getByText('Último dato: 14')).toHaveCount(0)
 })
+
+test('cada filtro de Tu día explica qué falta cuando está vacío', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Móvil muestra grupos en lugar de filtros.')
+  await page.route('**/v1/automations', route => route.fulfill({ json: [] }))
+  await page.route('**/v1/day', route => route.fulfill({ json: { missions: [], pending: 0, working: 0 } }))
+  await page.route('**/v1/timeline', route => route.fulfill({ json: { missions: [] } }))
+  await page.goto('/')
+  const day = page.getByRole('region', { name: 'Tu día' })
+  for (const [filter, message] of [
+    ['Todo', 'Nada en marcha. Pide algo arriba.'],
+    ['En curso', 'No tienes encargos en curso.'],
+    ['Temas', 'Todavía no vigilo ningún tema.'],
+    ['Rutinas', 'Todavía no hay rutinas. Pídeme una arriba.'],
+  ]) {
+    await day.getByRole('button', { name: filter, exact: true }).click()
+    await expect(day.getByText(message, { exact: true }).filter({ visible: true })).toBeVisible()
+  }
+})

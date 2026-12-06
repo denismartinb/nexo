@@ -20,7 +20,8 @@ export function DaySection({ missions, rules, recent, open, openRoutine, toggle,
   const showTopics = filter === 'Todo' || filter === 'Temas'
   const showRoutines = filter === 'Todo' || filter === 'Rutinas'
   const empty = !(showMissions && current.length || showTopics && watches.length || showRoutines && routines.length)
-  const emptyText = filter === 'Temas' ? copy.emptyTopics : filter === 'Rutinas' ? copy.emptyRoutines : copy.emptyDay
+  const emptyText = filter === 'Temas' ? copy.emptyTopics : filter === 'Rutinas' ? copy.emptyRoutines :
+    filter === 'En curso' ? copy.emptyCurrent : copy.emptyDay
   const description = (rule: Rule) => rule.action.kind === 'mission' ? rule.action.goal : rule.action.text
   const displayTime = (at: number) => new Date(at).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' })
   function routineCard(rule: Rule, topic = false) {

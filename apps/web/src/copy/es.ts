@@ -3,6 +3,7 @@ export const copy = {
   ask: 'Pide lo que quieras', reply: 'Pide otra cosa o responde a Nexo…',
   emptyChat: 'Pide algo y lo resolvemos aquí, en esta conversación.',
   emptyDay: 'Nada en marcha. Pide algo arriba.', day: 'Tu día',
+  emptyCurrent: 'No tienes encargos en curso.',
   working: 'En curso', approval: 'Necesita tu OK', all: 'Todo', topics: 'Temas', routines: 'Rutinas',
   openChat: 'Abrir en el chat', thinking: 'Entendiendo lo que necesitas', agents: 'Subagentes en paralelo',
   workingActivity: 'Tu equipo está trabajando', checkingActivity: 'Comprobando el resultado',
