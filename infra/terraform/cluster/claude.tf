@@ -104,6 +104,12 @@ resource "kubernetes_stateful_set_v1" "claude" {
         service_account_name             = kubernetes_service_account_v1.claude.metadata[0].name
         automount_service_account_token  = false
         termination_grace_period_seconds = 10
+        toleration {
+          key      = "kubernetes.io/arch"
+          operator = "Equal"
+          value    = "amd64"
+          effect   = "NoSchedule"
+        }
         security_context {
           run_as_non_root = true
           run_as_user     = 1000
