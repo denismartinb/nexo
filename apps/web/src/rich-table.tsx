@@ -48,7 +48,7 @@ export function RichTable({ headings, rows }: { headings: string[]; rows: string
     {view === 'chart' && !!columns.length ? <>
       <div className={s.metric}><label htmlFor={id}>Comparar por</label><select id={id} value={metric} onChange={event => { setMetric(Number(event.target.value)); select(undefined) }}>{columns.map(column => <option key={column.index} value={column.index}>{column.heading}</option>)}</select></div>
       <figure className={s.chart}><figcaption>{headings[metric]}</figcaption><ul>{plotted.map(point => <li key={point.index}>
-        <button aria-pressed={selected === point.index} onClick={() => select(selected === point.index ? undefined : point.index)} aria-label={`${point.cells[0]}: ${point.cells[metric]}`}>
+        <button aria-pressed={selected === point.index} onClick={() => select(selected === point.index ? undefined : point.index)}>
           <span className={s.label}>{point.cells[0]}</span><span className={s.track} aria-hidden="true"><i className={s.zero} style={{ left: `${zero}%` }} /><i className={s.bar} style={{ left: `${(Math.min(point.value, 0) - minimum) / range * 100}%`, width: `${Math.abs(point.value) / range * 100}%` }} /></span><strong>{point.cells[metric]}</strong>
         </button></li>)}</ul></figure>
       <p className={s.note}>{points.length ? `${plotted.length} de ${points.length} filas con valor numérico. Selecciona una barra para ver todos sus datos.` : 'No hay valores numéricos en las filas filtradas.'}</p>
