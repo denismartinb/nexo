@@ -25,6 +25,6 @@ export function ResultCanvas({ mission, kind }: { mission: Mission; kind: Result
       : kind === 'web' && mission.projectBuild ? <Project id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />
         : kind === 'web' && html ? <div className="stack"><WebPreview html={html} /><Versions id={mission.id} request={request} post={post} completed={mission.state === 'completed'} /></div>
           : <div className="stack"><div className="inline">{full ? <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>
-            : <button className="button" onClick={download}>Descargar documento</button>}</div><RichResponse text={text} /></div>}
+            : <button className="button" onClick={download}>Descargar documento</button>}</div><RichResponse text={text} interactive missionId={mission.id} /></div>}
   </Suspense>
 }

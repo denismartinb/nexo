@@ -2,6 +2,7 @@ import type { Express } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { Problem,summary } from '../mission.ts'
+import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
@@ -70,6 +71,16 @@ export function registerMissions(app: Express, context: ApiContext) {
     const mission = await store.read(id.parse(req.params.id))
     if (!mission) throw new Problem(404, 'Misión inexistente.')
     res.set('Cache-Control', 'private, no-store').json(summary(mission))
+  })
+
+  app.get('/v1/missions/:id/media', async (req, res) => {
+    const mission = await store.read(id.parse(req.params.id))
+    if (!mission) throw new Problem(404, 'Misión inexistente.')
+    const url = z.string().max(2048).parse(req.query.url)
+    const content = [mission.result, ...Object.values(mission.steps).map(step => step.output), ...mission.chat.map(message => message.text)].join('\n')
+    if (!content.includes(url)) throw new Problem(404, 'La imagen no pertenece a este resultado.')
+    const image = await missionImage(url)
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.type).send(image.data)
   })
 
   app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })

@@ -13,3 +13,12 @@ test('distingue cabeceras y tablas de texto ordinario con barras', () => {
 test('mantiene el HTML sin procesar como texto', () => {
   assert.deepEqual(richBlocks('<img src=x>'), [{ kind: 'paragraph', text: '<img src=x>' }])
 })
+
+test('separa listas, imágenes y código sin interpretar tablas dentro de código', () => {
+  assert.deepEqual(richBlocks('- Uno\n- Dos\n1. Primero\n2. Segundo\n![Referencia](https://example.com/a.png)\n```js\n| código | no tabla |\n```'), [
+    { kind: 'list', ordered: false, items: ['Uno', 'Dos'] },
+    { kind: 'list', ordered: true, items: ['Primero', 'Segundo'] },
+    { kind: 'image', alt: 'Referencia', url: 'https://example.com/a.png' },
+    { kind: 'code', language: 'js', text: '| código | no tabla |' },
+  ])
+})
