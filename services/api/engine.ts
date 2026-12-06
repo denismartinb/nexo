@@ -609,7 +609,7 @@ export class Engine {
       const d = m?.decisions.find(decision => decision.stepId === stepId)
       if (!m) throw new Problem(404, 'Decisión inexistente.')
       if (fromNotification && (!d || choice !== 'approve' || version !== d.version || !notificationApproval(m, d, now))) {
-        throw new Problem(409, 'La decisión ya no puede aprobarse desde el aviso.')
+        throw new Problem(409, 'Revisa esta decisión en Nexo.')
       }
       if (!d) throw new Problem(404, 'Decisión inexistente.')
       if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')

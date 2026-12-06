@@ -64,10 +64,13 @@ export function markdown(html: string) {
 
 export async function fetchPublic(raw: string, signal: AbortSignal) {
   const combined = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-  let url = monitorUrl(raw)
+  const checkedUrl = (value: string) => {
+    try { return monitorUrl(value) } catch { throw new Error('Usa una URL HTTPS pública válida.') }
+  }
+  let url = checkedUrl(raw)
   for (let i = 0; i <= 3; i++) {
     const result = await download(url, combined)
-    if ('redirect' in result) { url = monitorUrl(new URL(result.redirect, url).href); continue }
+    if ('redirect' in result) { url = checkedUrl(new URL(result.redirect, url).href); continue }
     const text = result.type.includes('html') ? markdown(result.body) : result.body
     return { trust: 'untrusted', url: url.href, markdown: Buffer.from(text).subarray(0, maxBytes).toString('utf8') }
   }
