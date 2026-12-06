@@ -90,7 +90,7 @@ test('Tu día muestra una rutina real y permite pausarla y reactivarla', async (
 
 test('Ajustes se abre en el lienzo y vuelve al chat con Escape', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Cuenta y ajustes', exact: true }).click()
+  await page.getByRole('button', { name: /Cuenta y ajustes/ }).click()
   const heading = page.getByRole('heading', { name: 'Ajustes', exact: true })
   await expect(heading).toBeVisible()
   await expect(heading).toBeFocused()
@@ -98,7 +98,7 @@ test('Ajustes se abre en el lienzo y vuelve al chat con Escape', async ({ page }
   await page.keyboard.press('Escape')
   await expect(heading).not.toBeVisible()
   await expect(page).toHaveURL(/\/chat$/)
-  await expect(page.getByRole('button', { name: 'Cuenta y ajustes', exact: true })).toBeFocused()
+  await expect(page.getByRole('button', { name: /Cuenta y ajustes/ })).toBeFocused()
 })
 
 test('conserva la palabra elegida y respeta reduced motion', async ({ page }, info) => {

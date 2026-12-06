@@ -55,7 +55,7 @@ export function CanvasPanel({ title, anchor, close, children }: {
     clearTimeout(closeTimer.current)
     const target = previous.current
     if (target?.isConnected) target.focus({ preventScroll: true })
-    else document.querySelector<HTMLElement>('[aria-label="Cuenta y ajustes"],#chat-goal')?.focus({ preventScroll: true })
+    else Array.from(document.querySelectorAll<HTMLElement>('[aria-label$="Cuenta y ajustes"],#chat-goal')).find(element => element.getClientRects().length)?.focus({ preventScroll: true })
   }, [])
   return createPortal(<div className={s.layer}>{modal && <div className={s.backdrop} onClick={beginClose} aria-hidden="true" />}
     <div ref={panel} role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined} aria-labelledby="canvas-title"
