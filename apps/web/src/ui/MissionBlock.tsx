@@ -30,7 +30,7 @@ export function AgentsPanel({ mission }: { mission: Mission }) {
   if (!nodes.length) return null
   const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
   const percent = Math.round(done / nodes.length * 100)
-  return <section className={s.agents} aria-label={copy.agents}><header><span>{copy.agents}</span><strong>{percent}%</strong></header>
+  return <section className={s.agents} aria-label={copy.agents}><header><span>{mission.design ? 'Subagentes en paralelo' : copy.agents}</span><strong>{percent}%</strong></header>
     <div>{nodes.map(node => {
       const state = mission.steps[node.id]?.state ?? 'queued'
       const executing = mission.activity?.stepIds.includes(node.id) && state === 'queued'
@@ -80,10 +80,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   messages.splice(boundary, 0, <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
-      {mission.design && mission.state === 'completed' ? <article className={s.result}>
-        {mission.designVersion && <Poster design={mission.designVersion} />}
-        <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ?? mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
+      {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>}
+      {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
+        {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
+        <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
+          <small className={s.designHint}>Toca para abrir el diseño</small></span><b>{copy.openCanvas} ↗</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
