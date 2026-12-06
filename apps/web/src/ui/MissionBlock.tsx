@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
 import type { Mission } from '../mission-types'
 import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
@@ -10,7 +10,9 @@ import { ApprovalCard } from './ApprovalCard'
 import { missionBlockMessage } from '../brisa/mission-message'
 import s from './Thread.module.css'
 
-export type ResultKind = 'document' | 'web' | 'browser'
+const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
+
+export type ResultKind = 'document' | 'web' | 'browser' | `artifact/${string}`
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
@@ -73,6 +75,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {thinking && <p className={s.thinking} role="status">{mission.retrying?.message ?? (mission.activity?.phase === 'verifying' ? 'Comprobando el resultado' : mission.activity?.phase === 'steps' ? 'Tu equipo está trabajando' : copy.thinking)}<span aria-hidden="true"><i /><i /><i /></span></p>}
       <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
       <ResultCard mission={mission} open={actions.openResult} />
+      <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={mission.events.at(-1)?.id ?? 0}
+        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense>
       {mission.browserUrl && <button className={s.browser} onClick={() => actions.openResult(mission, 'browser')}><span>{new URL(mission.browserUrl).hostname}</span><strong>Abrir navegador ↗</strong></button>}
       {pending.map(decision => <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
