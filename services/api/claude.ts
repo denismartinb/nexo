@@ -177,7 +177,7 @@ export class CodeSubscriptionModel extends PromptModel {
   }
   protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal, responseSchema?: Record<string, unknown>) {
     try {
-      const text = await this.claude.ask(instruction, responseSchema ? { input, responseSchema } : input, json, progress, false, signal)
+      const text = await this.claude.ask(instruction, responseSchema ? { responseSchema, input } : input, json, progress, false, signal)
       event(this.mission, 'step.model', 'build: Claude Pro')
       return text
     } catch (error) {

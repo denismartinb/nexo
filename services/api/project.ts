@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { projectChecks } from './browser.ts'
 import { htmlDigest } from './canvas.ts'
 import { OutputLimit, Problem, type Mission } from './mission.ts'
 import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest, type ProjectRepairRequest, type ProjectSplitRequest } from './model.ts'
@@ -7,11 +8,11 @@ import { testShape } from './project-test-shape.ts'
 import type { GcsSiteObjects } from './site-release.ts'
 import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
 
-const snapshot = z.object({ files: workspaceFiles, html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict()
 const manifest = z.array(entry).min(2).max(12).refine(entries => {
     const paths = new Set(entries.map(entry => entry.path))
     return paths.size === entries.length && paths.has('src/App.jsx') && paths.has('test/app.test.js')
   })
+const snapshot = z.object({ files: workspaceFiles, manifest: manifest.optional(), html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict()
 const draft = z.object({ manifest, files: z.record(workspacePath, z.string().min(1).max(18_000)),
   pending: z.array(workspacePath).max(12).optional() }).strict().refine(value => {
   const paths = new Set(value.manifest.map(file => file.path))
@@ -51,9 +52,32 @@ function checkedRepair(response: unknown, request: ProjectRepairRequest) {
     }
   }
   const additions = plan.add ?? []
+  if (!plan.paths.length && !additions.length && !plan.checkEdits) throw new ModelFormatError('Indica al menos un cambio.')
   if (additions.length && request.strategy !== 'replan') throw new ModelFormatError('Solo una replanificación puede añadir módulos.')
+  let revisedChecks: ProjectRepairRequest['browserChecks']
+  if (plan.checkEdits) {
+    if (request.failure !== 'preview' || plan.cause !== 'expectation' || !request.browserChecks || !request.browserEvidence) {
+      throw new ModelFormatError('Solo pueden corregirse expectativas de navegador fallidas e incoherentes con el objetivo.')
+    }
+    revisedChecks = [...request.browserChecks]
+    const edited = new Set<number>()
+    for (const { index, replacement } of plan.checkEdits) {
+      const previous = request.browserChecks[index]
+      const evidence = request.browserEvidence[index]
+      if (!previous || !evidence || evidence.ok || edited.has(index) ||
+          (previous.kind === 'button') !== (replacement.kind === 'button') ||
+          JSON.stringify(previous) === JSON.stringify(replacement)) {
+        throw new ModelFormatError('Corrige solo comprobaciones fallidas, una vez por índice y sin cambiar de acción.')
+      }
+      revisedChecks[index] = replacement
+      edited.add(index)
+    }
+    if (new Set(revisedChecks.map(check => JSON.stringify(check))).size !== revisedChecks.length)
+      throw new ModelFormatError('La corrección duplica comprobaciones.')
+    revisedChecks = projectChecks.parse(revisedChecks)
+  }
   const entries = manifest.parse([...request.manifest, ...additions])
-  return { entries, revisedTest, instruction: plan.instruction, pending: [...entries.filter(file => plan.paths.includes(file.path)), ...additions] }
+  return { entries, revisedTest, revisedChecks, instruction: plan.instruction, pending: [...entries.filter(file => plan.paths.includes(file.path)), ...additions] }
 }
 
 function unfence(code: string) {
@@ -151,7 +175,7 @@ export class ProjectWorkspace {
       const stored = await this.objects!.read(this.path(mission.id, mission.projectDraft))
       if (htmlDigest(stored) !== mission.projectDraft) throw new ProjectProblem(409, 'El borrador no coincide con el registro de la misión.')
       previous = draft.parse(JSON.parse(stored))
-      if (!mission.projectRepair && !previous.pending?.length) return workspaceFiles.parse(previous.files)
+      if (!mission.projectRepair && !previous.pending?.length) return { files: workspaceFiles.parse(previous.files), manifest: previous.manifest }
     }
     progress(previous ? 'Localizando los archivos que hay que corregir.\n' : 'Preparando el manifiesto de archivos.\n')
     let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(mission.goal, design, signal))
@@ -159,6 +183,7 @@ export class ProjectWorkspace {
     const state = mission.projectRepairState
     let repair: ProjectFileRequest['repair']
     let revisedTest: string | undefined
+    let revisedChecks: ProjectRepairRequest['browserChecks']
     let pending = previous?.pending ? entries.filter(file => previous.pending!.includes(file.path)) : entries
     if (previous && diagnostic) {
       const attempts = state?.attempts ?? 0
@@ -168,21 +193,32 @@ export class ProjectWorkspace {
           attempts === 2 || state?.repeated ? 'rewrite' : 'patch',
         repeated: state?.repeated ?? false,
         ...(mission.projectTestFailures?.length ? { failingTests: mission.projectTestFailures } : {}),
+        ...(state?.failure === 'preview' && mission.projectBrowserChecks && mission.projectBrowserEvidence
+          ? { browserChecks: mission.projectBrowserChecks, browserEvidence: mission.projectBrowserEvidence } : {}),
       }
       progress('Estrategia de reparación: ' + ({ patch: 'cambio puntual', rewrite: 'reescritura del módulo', replan: 'replanificación de la parte afectada' })[request.strategy] + '.\n')
-      let plan: ReturnType<typeof checkedRepair>
-      try {
-        plan = checkedRepair(await model.projectRepair!(request, signal), request)
-      } catch (error) {
-        if (!(error instanceof z.ZodError || error instanceof ModelFormatError || error instanceof OutputLimit)) throw error
-        throw new ProjectDiagnosisPending(error instanceof ModelFormatError ? error.message : 'La propuesta de reparación no cumple el esquema.')
+      let plan: ReturnType<typeof checkedRepair> | undefined
+      for (let validation = 0; validation < 2; validation++) {
+        try {
+          plan = checkedRepair(await model.projectRepair!(request, signal), request)
+          break
+        } catch (error) {
+          if (!(error instanceof z.ZodError || error instanceof ModelFormatError || error instanceof OutputLimit)) throw error
+          const reason = error instanceof z.ZodError ? error.issues.slice(0, 4).map(issue =>
+            issue.path.filter(key => typeof key === 'number' || ['paths', 'add', 'cause', 'instruction', 'testEdits', 'checkEdits', 'index', 'replacement', 'reason'].includes(String(key))).join('.') + ': ' + issue.code).join('; ')
+            : error.message
+          if (validation) throw new ProjectDiagnosisPending('La propuesta de reparación no cumple el esquema. ' + reason)
+          request.schemaCorrection = 'Rechazada: ' + reason + '. Corrige esos campos y devuelve solo el objeto del esquema.'
+        }
       }
+      if (!plan) throw new ProjectDiagnosisPending('La propuesta de reparación no cumple el esquema.')
       const accepted = mission.projectRepairState ??= { attempts: 0, startedAt: Date.now(), hashes: [], repeated: false, failure: request.failure }
       accepted.attempts++
       accepted.lastStrategy = request.strategy
       accepted.repeated = false
       entries = plan.entries
       revisedTest = plan.revisedTest
+      revisedChecks = plan.revisedChecks
       repair = { ...request, manifest: entries, instruction: plan.instruction }
       pending = plan.pending
     }
@@ -229,19 +265,20 @@ export class ProjectWorkspace {
         }
       }
       const digest = treeHash(validated)
-      if (digest === treeHash(previous.files) || state?.hashes.includes(digest)) {
+      if (!revisedChecks && (digest === treeHash(previous.files) || state?.hashes.includes(digest))) {
         if (state) state.repeated = true
         throw new ProjectRepairPending('La reparación repitió una versión del código; se probará otro enfoque.')
       }
     }
     mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files: validated })))
-    return validated
+    if (revisedChecks) mission.projectBrowserChecks = revisedChecks
+    return { files: validated, manifest: entries }
   }
   async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
     if (!this.available || !model.projectManifest || !model.projectFile || !model.projectRepair) {
       throw new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')
     }
-    const files = await this.prepare(mission, model, design, progress)
+    const { files, manifest } = await this.prepare(mission, model, design, progress)
     const result = await this.workspace.run(files, progress).catch(error => {
       if (error instanceof Problem) throw new ProjectProblem(error.status, error.message)
       throw error
@@ -257,7 +294,7 @@ export class ProjectWorkspace {
         ...(state?.lastStrategy ? { lastStrategy: state.lastStrategy } : {}) }
       throw new ProjectRepairPending(message)
     }
-    const document = JSON.stringify({ files, html: result.html, logs: result.logs })
+    const document = JSON.stringify({ files, manifest, html: result.html, logs: result.logs })
     const digest = await this.save(mission.id, document)
     mission.projectBuild = { digest, at: Date.now() }
     delete mission.projectRepair

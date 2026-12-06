@@ -36,6 +36,8 @@ export type Mission = {
   projectDraft?: string;
   projectRepair?: string;
   projectTestFailures?: import('./workspace.ts').TestFailure[];
+  projectBrowserChecks?: ProjectChecks;
+  projectBrowserEvidence?: import('./browser.ts').ProjectCheckEvidence[];
   projectRepairState?: { attempts: number; startedAt: number; hashes: string[]; repeated: boolean; failure: 'build' | 'preview'; lastStrategy?: 'patch' | 'rewrite' | 'replan' };
   projectPreview?: { digest: string; sha256: string; checks: ProjectChecks; passed: number; at: number };
   projectRelease?: { active: number; generation: string; revisions: { version: number; sha256: string; digest: string; checks: ProjectChecks }[] };
@@ -96,7 +98,8 @@ export function dependencies(m: Mission, node: Node) { return node.dependsOn.eve
 export function needsDecision(node: Node) { return node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
-    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures, ...visible } = m
+    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
+    projectBrowserChecks: _browserChecks, projectBrowserEvidence: _browserEvidence, ...visible } = m
   return visible
 }
 

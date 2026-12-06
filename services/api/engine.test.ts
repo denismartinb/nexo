@@ -102,12 +102,17 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   model.projectFile = async ({ file, repair }) => ({
     done: true, code: repair ? 'export default () => "Cafetería"' : files[file.path as keyof typeof files],
   })
-  model.projectRepair = async ({ diagnostic }) => {
+  model.projectRepair = async ({ diagnostic, browserEvidence }) => {
     repairs.push(diagnostic)
+    assert.equal(browserEvidence?.[0].dom, 'h1: Café')
+    assert.match(browserEvidence?.[0].screenshot ?? '', /checks\//)
     return { cause: 'integration', instruction: 'Renderizar el título', paths: ['src/App.jsx'] }
   }
   model.projectRelease = async () => ({ private: true })
-  model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
+  model.projectChecks = async (_goal, _files, manifest) => {
+    assert.deepEqual(manifest?.map(file => file.path), Object.keys(files))
+    return [{ kind: 'text', name: 'Cafetería' }]
+  }
   model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({
     ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>',
@@ -115,7 +120,10 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   const inspected: string[] = []
   const delivery = new ProjectDelivery(workspace, { inspectProject: async html => {
     inspected.push(html)
-    return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0 } :
+    return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0, results: [{
+      action: 'visible', expected: { kind: 'text', name: 'Cafetería' }, ok: false,
+      observed: 'Sin coincidencias.', dom: 'h1: Café', console: ['error de prueba'], jpeg: '/9j/',
+    }] } :
       { ok: true, errors: 0, passed: 1, denied: 0, jpeg: '/9j/' }
   } }, objects, 'nexo-artifacts-test')
   const engine = new Engine(store, model, clock, undefined, workspace, delivery)

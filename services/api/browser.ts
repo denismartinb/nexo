@@ -27,12 +27,22 @@ const view = z.object({
   effect: z.string().optional(), summary: z.string().optional(),
 })
 export type BrowserView = z.infer<typeof view>
-export const projectChecks = z.array(z.object({ kind: z.enum(['button', 'text']), name: z.string().trim().min(1).max(180) }).strict())
-  .min(1).max(6).refine(checks => checks.some(check => check.kind === 'text'))
+const checkName = z.string().trim().min(1).max(180)
+export const projectCheck = z.union([
+  z.object({ kind: z.enum(['button', 'text']), name: checkName }).strict(),
+  z.object({ kind: z.literal('role'), role: z.enum(['heading', 'button', 'link', 'form', 'region', 'textbox', 'combobox']), name: checkName }).strict(),
+])
+export const projectChecks = z.array(projectCheck).min(1).max(6).refine(checks => checks.some(check => check.kind !== 'button'))
 export type ProjectChecks = z.infer<typeof projectChecks>
+const checkResult = z.object({
+  action: z.enum(['click', 'visible']), expected: projectCheck, ok: z.boolean(), observed: z.string().max(200),
+  dom: z.string().max(950), console: z.array(z.string().max(180)).max(4),
+}).strict()
+export type ProjectCheckEvidence = z.infer<typeof checkResult> & { screenshot: string | null }
 const projectReport = z.object({
   ok: z.boolean(), passed: z.number().int().min(0).max(6), errors: z.number().int().nonnegative(), denied: z.number().int().nonnegative(),
   jpeg: z.string().regex(/^[A-Za-z0-9+/]+=*$/).max(550_000).optional(),
+  results: z.array(checkResult.extend({ jpeg: z.string().regex(/^[A-Za-z0-9+/]+=*$/).max(55_000).nullable() })).max(6).optional(),
 }).strict()
 
 export class BrowserWorker {
@@ -56,7 +66,7 @@ export class BrowserWorker {
       } }, res => {
         const parts: Buffer[] = []
         let size = 0
-        res.on('data', (chunk: Buffer) => { size += chunk.length; if (size > 700_000) res.destroy(); else parts.push(chunk) })
+        res.on('data', (chunk: Buffer) => { size += chunk.length; if (size > (path === '/project-preview' ? 940_000 : 700_000)) res.destroy(); else parts.push(chunk) })
         res.on('error', reject)
         res.on('aborted', () => reject(new Error('Respuesta incompleta.')))
         res.on('end', () => resolve({ status: res.statusCode ?? 502, response: Buffer.concat(parts).toString('utf8') }))

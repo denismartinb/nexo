@@ -44,9 +44,34 @@ test('conserva archivos y pruebas de una compilación privada verificada por dig
   const working = structuredClone(mission)
   await project.build(working, model, ['Diseño'], () => {})
   assert.match(working.projectBuild!.digest, /^[a-f0-9]{64}$/)
-  assert.deepEqual(await project.read(working), { html: '<html></html>', files, logs: '# pass 1' })
+  assert.deepEqual(await project.read(working), { html: '<html></html>', files, manifest: entries, logs: '# pass 1' })
   objects.set('workspaces/' + working.id + '/' + working.projectBuild!.digest + '.json', '{}')
   await assert.rejects(project.read(working), { status: 409 })
+})
+
+test('corrige solo el selector fallido sin regenerar archivos ni reducir comprobaciones', async () => {
+  const working = structuredClone(mission)
+  const objects = new Map<string, string>()
+  const project = new ProjectWorkspace({ available: true, run: async submitted => {
+    assert.deepEqual(submitted, files)
+    return { ok: true, html: '<html></html>', logs: '# pass 1' }
+  } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  await project.build(working, model, [], () => {})
+  const checks = [{ kind: 'text', name: 'Menú' }, { kind: 'text', name: 'Cafetería Alegre' }] as const
+  working.projectBrowserChecks = [...checks]
+  working.projectBrowserEvidence = checks.map((expected, i) => ({ action: 'visible', expected, ok: i === 0,
+    observed: i === 0 ? 'Visible' : 'Sin coincidencias', dom: 'h1: Hola', console: [], screenshot: null }))
+  working.projectRepair = '1/2 comprobaciones'
+  working.projectRepairState = { startedAt: 1, attempts: 0, failure: 'preview', hashes: [], repeated: false }
+  await project.build(working, { ...model, projectFile: async () => { throw Error('No se deben regenerar archivos') },
+    projectRepair: async request => ({
+      cause: 'expectation', instruction: 'El objetivo no especifica un nombre para la cafetería', paths: [],
+      checkEdits: [{ index: request.schemaCorrection ? 1 : 0, replacement: { kind: 'role', role: 'heading', name: 'Hola' },
+        reason: 'El objetivo no requiere ese nombre comercial.' }],
+    }),
+  }, [], () => {})
+  assert.equal(working.projectRepairState.attempts, 1)
+  assert.deepEqual(working.projectBrowserChecks, [checks[0], { kind: 'role', role: 'heading', name: 'Hola' }])
 })
 
 test('genera archivos en paralelo, continúa tras el límite y cambia solo el archivo que falló', async () => {
@@ -106,7 +131,7 @@ test('validarEmail debe retornar true para emails válidos', () => {
   const output = 'TAP version 13\nnot ok 1 - validarEmail debe retornar true para emails válidos\n  Expected: true\n  Actual: false\n'
   const failure = { name: 'validarEmail debe retornar true para emails válidos', expected: 'true', actual: 'false', stack: 'AssertionError\n    at test.cjs:39' }
   const strategies: RepairStrategy[] = []
-  let invalid = true
+  let invalid = 2
   let jobs = 0
   const project = new ProjectWorkspace({ available: true, run: async submitted => {
     jobs++
@@ -124,7 +149,10 @@ test('validarEmail debe retornar true para emails válidos', () => {
       assert.equal(request.files[suite], tests)
       assert.equal(request.files[logic], original)
       assert.deepEqual(request.failingTests, [failure])
-      if (invalid) { invalid = false; return { cause: 'source', paths: [logic] } }
+      if (invalid) {
+        if (--invalid === 0) assert.match(request.schemaCorrection!, /instruction/)
+        return { cause: 'source', paths: [logic] }
+      }
       strategies.push(request.strategy)
       return request.strategy === 'rewrite'
         ? { cause: 'expectation', instruction: 'Contrastar la expectativa con el objetivo', paths: [suite] }

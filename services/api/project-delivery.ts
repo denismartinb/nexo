@@ -21,14 +21,23 @@ export class ProjectDelivery {
   private prefix(m: Mission) { return 'workspaces/' + m.id + '/delivery/' }
   async check(m: Mission, model: Model) {
     if (!model.projectChecks || !m.projectBuild) throw new ProjectProblem(403, 'No hay una compilación lista para probar.')
-    const { html, files } = await this.workspace.read(m)
-    const checks = projectChecks.parse(await model.projectChecks(m.goal, files))
+    const { html, files, manifest } = await this.workspace.read(m)
+    const checks = m.projectBrowserChecks ?? projectChecks.parse(await model.projectChecks(m.goal, files, manifest))
+    m.projectBrowserChecks = checks
     const report = await this.browser.inspectProject(html, checks)
+    const digest = m.projectBuild.digest
     if (!report.ok || !report.jpeg || report.passed !== checks.length || report.denied || report.errors) {
+      m.projectBrowserEvidence = await Promise.all((report.results ?? []).map(async ({ jpeg, ...result }, index) => {
+        const screenshot = jpeg ? this.prefix(m) + 'checks/' + digest + '-' + index + '-' + htmlDigest(jpeg) + '.jpeg.b64' : null
+        if (jpeg && screenshot) await this.storage.put(screenshot, jpeg, 'text/plain', '0').catch(error => {
+          if (!(error instanceof Problem) || error.status !== 409) throw error
+        })
+        return { ...result, screenshot }
+      }))
       throw new ProjectProblem(422, 'La prueba de navegador no pasó: ' + report.passed + '/' + checks.length +
         ' comprobaciones, ' + report.errors + ' errores, ' + report.denied + ' solicitudes bloqueadas.')
     }
-    const digest = m.projectBuild.digest
+    delete m.projectBrowserEvidence
     await this.storage.put(this.prefix(m) + digest + '.jpeg.b64', report.jpeg, 'text/plain', '0').catch(error => {
       if (!(error instanceof Problem) || error.status !== 409) throw error
     })

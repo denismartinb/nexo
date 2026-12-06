@@ -50,3 +50,14 @@ test('código usa Claude Pro y solo cambia a Gemini 2.5 Pro ante cuota, registra
     ['step.model', 'build: Gemini 2.5 Pro'],
   ])
 })
+
+test('Claude recibe el esquema y la replanificación tolera texto alrededor del JSON', async () => {
+  const plan = { cause: 'integration', instruction: 'Extraer el módulo', paths: ['src/App.jsx'],
+    add: [{ path: 'src/Reserva.jsx', purpose: 'Implementa Reserva' }] }
+  const model = new CodeSubscriptionModel({ ask: async (_instruction, input) => {
+    assert.ok((input as { responseSchema?: unknown }).responseSchema)
+    return 'Propuesta de reparación:\n```json\n' + JSON.stringify(plan) + '\n```\nFin.'
+  } }, { ask: async () => { throw Error('Sin respaldo') } }, { events: [] } as unknown as Mission)
+  assert.deepEqual(await model.projectRepair({ goal: 'web', design: [], manifest: [], files: {}, diagnostic: 'fallo',
+    strategy: 'replan', repeated: false, failure: 'preview' }, new AbortController().signal), plan)
+})
