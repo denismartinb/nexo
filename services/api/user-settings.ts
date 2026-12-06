@@ -8,25 +8,46 @@ import type { Config } from './config.ts'
 
 export const settingsInput = z.object({ theme: z.enum(['system', 'light', 'dark']) }).strict()
 export type UserSettings = z.infer<typeof settingsInput>
+export const onboardingInput = z.object({
+  name: z.string().trim().min(1).max(100),
+  timezone: z.string().min(1).max(100).refine(value => {
+    try { Intl.DateTimeFormat('es', { timeZone: value }); return true } catch { return false }
+  }),
+}).strict()
+type Onboarding = z.infer<typeof onboardingInput>
 export class SettingsStore {
-  private memory = new Map<string, UserSettings>()
+  private memory = new Map<string, Partial<UserSettings & { profile: Onboarding }>>()
   private collection?: FirebaseFirestore.CollectionReference
   constructor(config: Config) {
     if (!config.memoryMode) this.collection = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
       .collection(firestoreCollectionName('userSettings', config.env))
   }
   async read() {
-    const uid = requireUserId()
-    const stored = this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)
+    const stored = await this.stored()
     const theme = settingsInput.safeParse(stored && { theme: stored.theme }).data?.theme ?? 'system'
-    const firstName = currentUser()?.name?.trim().split(/\s+/)[0]
+    const firstName = (onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name)?.trim().split(/\s+/)[0]
     return { theme, ...(firstName ? { firstName } : {}) }
   }
   async save(input: UserSettings) {
-    const uid = requireUserId(), settings = settingsInput.parse(input)
-    if (this.collection) await this.collection.doc(this.key(uid)).set({ ...settings, userId: uid }, { merge: true })
-    else this.memory.set(uid, settings)
+    await this.update(settingsInput.parse(input))
     return this.read()
+  }
+  async profile() {
+    const profile = onboardingInput.safeParse((await this.stored())?.profile).data
+    return { name: profile?.name ?? currentUser()?.name ?? '', timezone: profile?.timezone, onboarded: !!profile }
+  }
+  async finishOnboarding(profile: Onboarding) {
+    await this.update({ profile: onboardingInput.parse(profile) })
+    return this.profile()
+  }
+  private async stored() {
+    const uid = requireUserId()
+    return this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)
+  }
+  private async update(data: Partial<UserSettings & { profile: Onboarding }>) {
+    const uid = requireUserId()
+    if (this.collection) await this.collection.doc(this.key(uid)).set({ ...data, userId: uid }, { merge: true })
+    else this.memory.set(uid, { ...this.memory.get(uid), ...data })
   }
   private key(uid: string) { return createHash('sha256').update(uid).digest('hex') }
 }

@@ -18,6 +18,12 @@ Para una misión terminada, **Lienzo y entregables** crea una página estática 
 
 En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.
 
+## Acceso público en beta
+
+Activa el proveedor Google de Identity Platform en el proyecto; registra el origen web en Identity Platform y en el cliente OAuth web de Google. En la entrada web usa `NEXO_AUTH_MODE=identity`, `NEXO_ENTRYPOINT=web`, `NEXO_IDENTITY_API_KEY`, `NEXO_GOOGLE_CLIENT_ID` y `NEXO_PUBLIC_ORIGIN` (origen HTTPS sin barra final). No configures IAP en esta entrada. Mantén autenticación de infraestructura en el servicio privado de callbacks y el modo IAP en las webs internas.
+
+`NEXO_ALLOWED_EMAILS` admite al titular por correo verificado. El resto queda en la lista de espera de Firestore. Para invitar a alguien, genera un código aleatorio de alta entropía, entrega el código por privado e incluye solo su SHA-256 (hexadecimal) en `NEXO_INVITE_HASHES`, separado por comas. Cada código funciona una sola vez y el acceso queda asociado al UID de Identity Platform. La sesión web dura 55 minutos y se guarda en una cookie HttpOnly. La identidad de esta entrada es un espacio distinto del UID IAP interno; no migra sus datos sin un proceso explícito.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).

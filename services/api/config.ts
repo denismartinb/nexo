@@ -11,7 +11,11 @@ const schema = z.object({
   PORT: count('8080', 1, 65535),
   NEXO_STORE: z.enum(['memory', 'firestore']).default('firestore'),
   NEXO_MODEL: z.literal('scripted').optional(),
-  NEXO_AUTH_MODE: z.enum(['iap', 'local']).optional(),
+  NEXO_AUTH_MODE: z.enum(['iap', 'local', 'identity']).optional(),
+  NEXO_IDENTITY_API_KEY: optional,
+  NEXO_GOOGLE_CLIENT_ID: optional,
+  NEXO_PUBLIC_ORIGIN: optionalUrl,
+  NEXO_INVITE_HASHES: optional,
   NEXO_LOCAL_OWNER: z.literal('1').optional(),
   NEXO_OWNER_IAP_AUDIENCE: optional,
   NEXO_ALLOWED_EMAILS: optional,
@@ -46,12 +50,13 @@ const schema = z.object({
 export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   const env = schema.parse(values)
   const authConfig = authConfiguration(env)
+  const identityMode = env.NEXO_AUTH_MODE === 'identity'
   const memoryMode = env.NEXO_STORE === 'memory'
   const scriptedMode = env.NEXO_MODEL === 'scripted'
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
   return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
-    memoryMode, scriptedMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
+    memoryMode, scriptedMode, identityMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
 }
 export type Config = ReturnType<typeof loadConfig>
