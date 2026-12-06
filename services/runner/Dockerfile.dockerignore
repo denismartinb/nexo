@@ -4,6 +4,14 @@
 !services/api/monitor.ts
 !services/runner/
 !services/runner/**
+!packages/
+!packages/contracts/
+!packages/contracts/src/
+!packages/contracts/src/mission-events.ts
+!apps/
+!apps/web/
+!apps/web/src/
+!apps/web/src/deliverable-contract.ts
 services/runner/node_modules/
 services/runner/templates/
 services/runner/*.test.ts

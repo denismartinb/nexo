@@ -3,14 +3,17 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Firestore } from '@google-cloud/firestore'
 import { GoogleAuth } from 'google-auth-library'
-import { emptyUsage } from './budget.ts'
+import { vertexDeliverableModel } from './artifacts/model.ts'
+import { deliverableService } from './artifacts/service.ts'
+import { addUsage, emptyUsage, type Tokens } from './budget.ts'
 import { FileRunnerObjects, GcsRunnerObjects } from './objects.ts'
 import { runMission } from './runner.ts'
 import { ScriptedAgent } from './scripted-model.ts'
 import { VertexSearch } from './search.ts'
 import { SdkSession } from './session.ts'
 import { FirestoreRunnerStore, MemoryRunnerStore } from './store.ts'
-import { googleCredentials, startVertex } from './vertex.ts'
+import type { DeliverableTool } from './tools/types.ts'
+import { googleCredentials, opus, startVertex } from './vertex.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 
 function required(name: string, fallback?: string) {
@@ -53,18 +56,39 @@ async function main() {
   process.once('SIGTERM', onStop)
   try {
     await mkdir(work, { recursive: true })
-    const objects = localResults ? new FileRunnerObjects(localResults) : new GcsRunnerObjects(auth, required('NEXO_RUNNER_ARTIFACT_BUCKET'), userId, missionId)
+    const bucket = localResults ? undefined : required('NEXO_RUNNER_ARTIFACT_BUCKET')
+    const launchSeq = localResults ? undefined : Number(required('NEXO_RUNNER_SEQ'))
+    const prefix = process.env.NEXO_COLLECTION_PREFIX ?? ''
+    const objects = localResults ? new FileRunnerObjects(localResults) : new GcsRunnerObjects(auth, bucket!, userId, missionId)
     const store = localResults ? new MemoryRunnerStore(missionId, {
       goal: required('NEXO_RUNNER_GOAL'), state: 'queued', usage: emptyUsage(budget),
     }) : new FirestoreRunnerStore(db = new Firestore({ projectId: project,
       databaseId: process.env.NEXO_FIRESTORE_DATABASE ?? 'nexo', credentials }), userId, missionId,
-    (process.env.NEXO_COLLECTION_PREFIX ?? '') + 'users', Number(required('NEXO_RUNNER_SEQ')))
+    prefix + 'users', launchSeq)
     const search = new VertexSearch(project, auth)
     const workspace = new LocalRunnerWorkspace({ root: work, uploader: objects.upload })
+    const origin = process.env.NEXO_APP_ORIGIN
+    let deliverable: DeliverableTool | undefined
+    if (db && bucket && origin) {
+      const service = deliverableService({ db, auth, bucket, origin, usersCollection: prefix + 'users',
+        shareCollection: prefix + 'nexo_artifact_shares_v1' })
+      const conversionWorkspace = service.localWorkspace(work)
+      deliverable = (input, signal, remaining, charge) => {
+        if (remaining < 25) throw new Error('No queda presupuesto suficiente para generar el entregable.')
+        const model = vertexDeliverableModel(project, async (url, body) => {
+          signal.throwIfAborted()
+          const client = await auth.getClient()
+          const { data } = await client.request<{ usage?: Tokens }>({ url, method: 'POST', data: body, signal, timeout: 90_000, retry: false })
+          if (data.usage) charge(addUsage(emptyUsage(), opus, data.usage))
+          return data
+        }, 4096)
+        return service.bindTool(conversionWorkspace, model, { uid: userId, missionId, launchSeq })(input)
+      }
+    }
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       proxy: proxy = await startVertex(auth, project),
     })
-    await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal,
+    await runMission({ store, session, workspace, missionId, dailyBudgetCents, deliverable, signal: stop.signal,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } }) : search.search({ query }),
     })

@@ -71,11 +71,11 @@ export async function generateDeliverable(model: DeliverableModel, kind: Deliver
   }))
 }
 
-export function vertexDeliverableModel(project: string, request: (url: string, body: object) => Promise<unknown>): DeliverableModel {
+export function vertexDeliverableModel(project: string, request: (url: string, body: object) => Promise<unknown>, maxTokens = 8192): DeliverableModel {
   const endpoint = `https://aiplatform.googleapis.com/v1/projects/${encodeURIComponent(project)}/locations/global/publishers/anthropic/models/claude-opus-5-5:rawPredict`
   return async ({ system, prompt }) => {
     const result = await request(endpoint, {
-      anthropic_version: 'vertex-2023-10-16', max_tokens: 8192,
+      anthropic_version: 'vertex-2023-10-16', max_tokens: maxTokens,
       output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: prompt }],
     }) as { stop_reason?: string; content?: { type: string; text?: string }[] }
     if (result.stop_reason !== 'end_turn') throw new Error('El modelo no terminó de generar el entregable.')

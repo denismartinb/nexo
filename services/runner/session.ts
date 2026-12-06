@@ -56,7 +56,8 @@ export class SdkSession implements AgentSession {
     const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions : instructions
     const permissions = new Map<string, string[]>()
     const admitted = new Map<string, string>()
-    const names = (Object.keys(definitions) as ToolName[]).filter(name => decide(name, { allowShell }).decision === 'allow')
+    const names = (Object.keys(definitions) as ToolName[]).filter(name =>
+      decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable))
     const mcp = createSdkMcpServer({ name: 'nexo', version: '1.0.0', tools: names.map(name => {
       const definition = definitions[name]
       return tool(name, definition.description, definition.shape, async input => {
@@ -101,7 +102,7 @@ export class SdkSession implements AgentSession {
         }
         if (!name.startsWith(prefix) || meta.mcpServer?.source !== 'sdk' || meta.mcpServer.name !== 'nexo') return denied
         const short = name.slice(prefix.length)
-        if (!toolName(short) || decide(short, { allowShell }).decision !== 'allow') return denied
+        if (!toolName(short) || !names.includes(short)) return denied
         const parsed = definitions[short].input.safeParse(input)
         if (!parsed.success) return denied
         const key = keyFor(short, parsed.data)

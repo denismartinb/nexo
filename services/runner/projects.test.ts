@@ -8,6 +8,13 @@ import { loadProjectTools, prepareProjectTools } from './projects.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { executeTool } from './tools/index.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
+import { designPrompt } from './verify-project.ts'
+
+test('la configuración por defecto carga la guía de diseño de F3 instalada', async () => {
+  const actual = await loadProjectTools()
+  assert.ok(actual?.instructions)
+  assert.equal(actual.instructions, await designPrompt())
+})
 
 test('el enganche es opcional y delega indicaciones y verificación a la etapa F3 cuando está presente', async t => {
   const path = await mkdtemp(join(tmpdir(), 'nexo-projects-'))

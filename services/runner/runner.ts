@@ -3,14 +3,14 @@ import type { AttentionItem, Usage } from '../../packages/contracts/src/events.t
 import { addUsage, emptyUsage } from './budget.ts'
 import type { AgentSession } from './session.ts'
 import type { Control, MissionMessage, MissionRecord, RunnerStore } from './store.ts'
-import type { ToolContext } from './tools/types.ts'
+import type { DeliverableTool, ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
 
 type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'project'> & {
-  session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number
+  session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
 }
 
-export async function runMission({ store, session, workspace, missionId, search, project, signal, dailyBudgetCents = 2500 }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, project, signal, dailyBudgetCents = 2500, deliverable }: Settings) {
   const initial = await store.mission()
   if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -98,11 +98,13 @@ export async function runMission({ store, session, workspace, missionId, search,
       controller = new AbortController()
       let extraCents = 0
       const childSignal = controller.signal
+      const remaining = Math.min(dailyLeft, missionLeft)
       const timeout = setTimeout(() => controller?.abort(), 480_000)
       try {
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store, workspace, missionId, search, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal },
-          Math.min(dailyLeft, missionLeft), controller)
+          { store, workspace, missionId, search, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+            deliverable: deliverable && (input => deliverable(input, childSignal, remaining - extraCents, item => { extraCents += item.costCents })) },
+          remaining, controller)
         usage = addUsage(usage, turn.model, turn.usage, extraCents)
         await save()
         await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })

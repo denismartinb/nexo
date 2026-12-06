@@ -13,7 +13,7 @@ export class ArtifactError extends Error {
 export const missing = () => new ArtifactError(404, 'Entregable inexistente.')
 const validId = (id: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(id)
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
-type Scope = { uid: string; missionId: string }
+type Scope = { uid: string; missionId: string; launchSeq?: number }
 export type Version = DeliverableRef & { uri: string; createdAt: number }
 type Share = Scope & { id: string; version: number }
 
@@ -40,14 +40,15 @@ export class FirestoreDeliverables {
   }
 
   async assertOwner(scope: Scope) {
-    if (!(await this.mission(scope).get()).data()) throw missing()
+    const root = (await this.mission(scope).get()).data()
+    if (!root || scope.launchSeq !== undefined && root.launchSeq !== scope.launchSeq) throw missing()
   }
 
   async commit(scope: Scope, input: Pick<Version, 'id' | 'kind' | 'title' | 'uri'>, previousVersion?: number) {
     const mission = this.mission(scope), artifact = this.artifact(scope, input.id)
     return this.db.runTransaction(async tx => {
       const root = (await tx.get(mission)).data(), old = (await tx.get(artifact)).data() as Version | undefined
-      if (!root) throw missing()
+      if (!root || scope.launchSeq !== undefined && root.launchSeq !== scope.launchSeq) throw missing()
       if (old?.version !== previousVersion || old && old.kind !== input.kind)
         throw new ArtifactError(409, 'El entregable cambió. Abre su última versión e inténtalo de nuevo.')
       const version = (old?.version ?? 0) + 1

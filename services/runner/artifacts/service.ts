@@ -7,7 +7,7 @@ import { exportTypes, formats, uploadDeliverable } from './convert.ts'
 import { generateDeliverable, parseDeliverable, type DeliverableModel } from './model.ts'
 import { artifactRef, ArtifactError, FirestoreDeliverables, gcsDeliverables, missing, type Version } from './storage.ts'
 
-type Scope = { uid: string; missionId: string }
+type Scope = { uid: string; missionId: string; launchSeq?: number }
 type Generation = Scope & { kind: DeliverableKind; prompt: string; id?: string }
 export const sharedArtifactsRoute = '/v1/shared/artifacts'
 const ownerArtifactRoute = /^\/v1\/missions\/([a-zA-Z0-9_-]+)\/artifacts(?:\/([a-zA-Z0-9_-]+)(?:\/(versions|share|download))?)?$/
@@ -95,8 +95,8 @@ export function deliverableService(options: {
       return json({ error: 'No se pudo abrir el entregable.' }, 500)
     }
   }
-  function bindTool(workspace: RunnerWorkspace, model: DeliverableModel, { uid, missionId }: Scope) {
-    return (input: unknown) => generate(workspace, model, { ...deliverableToolInput.parse(input), uid, missionId })
+  function bindTool(workspace: RunnerWorkspace, model: DeliverableModel, { uid, missionId, launchSeq }: Scope) {
+    return (input: unknown) => generate(workspace, model, { ...deliverableToolInput.parse(input), uid, missionId, launchSeq })
   }
   return { generate, bindTool, handle, localWorkspace: (root?: string) => new LocalRunnerWorkspace({ root, uploader: objects.upload }) }
 }

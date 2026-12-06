@@ -1,5 +1,6 @@
 import type { Firestore } from '@google-cloud/firestore'
 import type { Artifact, AttentionItem, MissionEvent, MissionState, Usage } from '../../packages/contracts/src/events.ts'
+import { missionEventDocumentId } from '../../packages/contracts/src/mission-events.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 
 export type Control = 'pause' | 'cancel'
@@ -159,7 +160,7 @@ export class FirestoreRunnerStore implements RunnerStore {
         tx.set(dailyRef, { costCents: (daily?.costCents ?? 0) +
           Math.max(0, payload.usage.costCents - (row.get('usage')?.costCents ?? 0)), extraCents: daily?.extraCents ?? 0 }, { merge: true })
       }
-      tx.create(this.ref.collection('events').doc(String(event.seq).padStart(16, '0')), event)
+      tx.create(this.ref.collection('events').doc(missionEventDocumentId(event.seq)), event)
       tx.update(this.ref, { ...this.encode(fields ?? {}), eventSeq: event.seq, updatedAt: event.at,
         ...(payload.type === 'status.changed' ? { statusPhrase: payload.phrase } : {}),
         ...(payload.type === 'plan.updated' ? { plan: payload.steps } : {}),
@@ -199,7 +200,7 @@ export class FirestoreRunnerStore implements RunnerStore {
       const event = missionEvent(this.id, (row.get('eventSeq') ?? 0) + 1, { type: 'attention.requested', item })
       tx.create(this.ref.collection('attention').doc(item.id), item)
       tx.create(this.user.collection('attention').doc(item.id), { missionId: this.id })
-      tx.create(this.ref.collection('events').doc(String(event.seq).padStart(16, '0')), event)
+      tx.create(this.ref.collection('events').doc(missionEventDocumentId(event.seq)), event)
       tx.update(this.ref, { state: 'waiting_user', pendingAttentionId: item.id, updatedAt: event.at, eventSeq: event.seq,
         attentionCount: (row.get('attentionCount') ?? 0) + 1,
         attentionSweepAt: Math.min(row.get('attentionSweepAt') ?? Infinity, event.at + 86_400_000),

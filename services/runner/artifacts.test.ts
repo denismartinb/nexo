@@ -5,6 +5,8 @@ import { GoogleAuth } from 'google-auth-library'
 import { csv, uploadDeliverable } from './artifacts/convert.ts'
 import { generateDeliverable, parseDeliverable, vertexDeliverableModel } from './artifacts/model.ts'
 import { deliverableService } from './artifacts/service.ts'
+import { MemoryRunnerStore } from './store.ts'
+import { executeTool } from './tools/index.ts'
 import type { RunnerWorkspace } from './workspace.ts'
 
 test('valida los cuatro formatos de salida y usa Opus en Vertex global sin desactivar el razonamiento', async () => {
@@ -51,7 +53,7 @@ function fakeFirestore() {
   type Data = Record<string, unknown>
   const mission = 'isolated_users/owner/missions/m1'
   const docs = new Map<string, Data>([
-    [mission, { eventSeq: 1 }],
+    [mission, { eventSeq: 1, launchSeq: 3 }],
     [mission + '/events/0000000000000001', { type: 'artifact.created', seq: 1, artifact: { kind: 'web', id: 'web' } }],
   ])
   const snapshot = (data?: Data) => ({ data: () => data, get: (key: string) => data?.[key] })
@@ -91,10 +93,23 @@ test('versiones en Firestore con eventos reales y lectura pública fijada a una 
   })
   const origin = 'https://agente.example'
   const service = deliverableService({ db, usersCollection: 'isolated_users', shareCollection: 'shares', bucket: 'artifacts-bucket', origin, auth })
-  const scope = { uid: 'owner', missionId: 'm1', kind: 'document', prompt: 'Crea un informe' } as const
+  const scope = { uid: 'owner', missionId: 'm1', launchSeq: 3, kind: 'document', prompt: 'Crea un informe' } as const
   const create = service.bindTool(workspace, async () => '{"title":"Informe","markdown":"Primera versión"}', scope)
   assert.throws(() => create(scope))
-  const first = await create({ kind: scope.kind, prompt: scope.prompt })
+  const stale = service.bindTool(workspace, async () => assert.fail('El Job anterior no usa el modelo'), { ...scope, launchSeq: 2 })
+  await assert.rejects(stale({ kind: scope.kind, prompt: scope.prompt }))
+  const store = new MemoryRunnerStore('m1', { goal: scope.prompt, state: 'running' })
+  const context = {
+    store, missionId: scope.missionId, workspace: service.localWorkspace(), deliverable: create,
+    signal: new AbortController().signal, ask: async () => undefined,
+    search: async () => assert.fail('No requiere búsqueda'), addSearchUsage: () => {},
+  }
+  const toolInput = { kind: scope.kind, prompt: scope.prompt }
+  const toolResult = await executeTool(context, 'artifact_generate', 'generate-1', toolInput)
+  assert.equal(toolResult.error, undefined)
+  assert.deepEqual(await executeTool(context, 'artifact_generate', 'generate-1', toolInput), toolResult)
+  assert.deepEqual(store.events.map(event => event.type), ['tool.started', 'tool.completed'])
+  const first = JSON.parse(toolResult.text).artifact
   const path = '/v1/missions/m1/artifacts/' + first.id
   const access = (path: string, uid?: string, init?: RequestInit) => service.handle(new Request(origin + path, init), uid)
   assert.equal((await access(path, 'otro'))?.status, 404)
