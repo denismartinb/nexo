@@ -15,16 +15,19 @@ import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
 import { registerInternal } from './routes/internal.ts'
+import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerModels } from './routes/models.ts'
+import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
+import type { ReviewConnectors } from './review.ts'
 import { createServices } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig()) {
-  const context = createServices(config)
+export function createApp(config: Config = loadConfig(), reviewConnectors?: ReviewConnectors) {
+  const context = createServices(config, reviewConnectors)
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 
@@ -50,12 +53,14 @@ export function createApp(config: Config = loadConfig()) {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
-    if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
+    if (['POST', 'PATCH', 'DELETE'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
   }, express.json({ limit: '16kb' }))
 
   registerModels(app, context)
   registerSettings(app, config)
+  registerMemory(app, context)
+  registerReview(app, context)
   registerMissions(app, context)
   registerThreads(app, context)
   registerAutomations(app, context)

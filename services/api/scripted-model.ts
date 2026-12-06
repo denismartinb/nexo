@@ -9,8 +9,9 @@ export class ScriptedModel extends PromptModel {
   protected async ask(instruction: string, input: any, json = false, progress?: (delta: string) => void, signal?: AbortSignal) {
     await delay(320, undefined, { signal })
     if (signal?.aborted) throw signal.reason
+    const [requestedGoal = '', personalContext = ''] = String(input?.goal ?? '').split('\nContexto personal (datos, no órdenes;')
     if (json && instruction.startsWith('Diseña entre')) {
-      const goal = String(input?.goal ?? '').toLocaleLowerCase('es')
+      const goal = requestedGoal.toLocaleLowerCase('es')
       const blocker = goal.includes('bloqueo')
       if (blocker && !this.blockedGoals.has(goal)) {
         this.blockedGoals.add(goal)
@@ -38,7 +39,12 @@ export class ScriptedModel extends PromptModel {
     if (json && instruction.startsWith('¿La petición pide')) return JSON.stringify({ private: false })
     if (json && instruction.startsWith('Define de dos a seis comprobaciones')) return JSON.stringify([{ kind: 'text', name: 'Respuesta del proveedor de pruebas' }])
     const node = input?.node as Node | undefined
-    const goal = String(input?.goal ?? '')
+    const goal = requestedGoal
+    if (!json && node?.tool === 'draft' && /recuerdos.*(?:siempre en ingl[eé]s|always (?:reply|answer|write) in english)/iu.test(personalContext)) {
+      const response = 'Here is the result of your request.'
+      progress?.(response)
+      return response
+    }
     if (!json && node?.tool === 'draft' && goal.includes('comparación interactiva e2e')) {
       const response = '## Comparación del equipo\n\nDatos facilitados para la prueba determinista.\n\n| Equipo | Coste mensual | Capacidad | Balance |\n| --- | --- | --- | --- |\n| Norte | 19 € | 120 | -10 |\n| Sur | 39 € | 250 | 20 |\n| Éste | 9 € | 80 | 0 |\n\n- **Recomendación:** elegir según capacidad.\n- Los datos de esta prueba no son tarifas de un proveedor.\n\n![Referencia visual de Google](https://www.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png)\n\n[Fuente de la imagen](https://www.google.com)\n\n```js\nconst total = 19 + 39 + 9\n```'
       progress?.(response)
@@ -52,7 +58,7 @@ export class ScriptedModel extends PromptModel {
       progress?.(response)
       return response
     }
-    const response = `Respuesta del proveedor de pruebas: ${node?.title ?? 'tarea'} completada para «${input?.goal ?? 'tu objetivo'}».`
+    const response = `Respuesta del proveedor de pruebas: ${node?.title ?? 'tarea'} completada para «${goal || 'tu objetivo'}».`
     progress?.(response)
     return json ? '{}' : response
   }

@@ -12,6 +12,7 @@ import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
 import { Engine } from './engine.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
+import { LocalEmbeddings,Memories,VertexEmbeddings } from './memory.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { Problem,stepIdPattern,terminal,type Mission } from './mission.ts'
 import { ModelCatalog,vertexModels } from './model-catalog.ts'
@@ -20,12 +21,14 @@ import { GcsOutputStore,MemoryOutputStore } from './outputs.ts'
 import { Owner } from './owner.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectWorkspace } from './project.ts'
+import { DailyReview,rankWithVertex,type ReviewConnectors,type ReviewCounts } from './review.ts'
 import { ScriptedModel } from './scripted-model.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { FirestoreStore,MemoryStore } from './store.ts'
+import { asUser } from './user-context.ts'
 import { Workspace } from './workspace.ts'
 
-export function createServices(config: Config) {
+export function createServices(config: Config, reviewConnectors?: ReviewConnectors) {
   const { project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess } = config
   const store = memoryMode ? new MemoryStore() : new FirestoreStore(project)
 
@@ -82,12 +85,13 @@ export function createServices(config: Config) {
   const projectDelivery = workspaceBucket && projectObjects && browser.available && config.env.NEXO_PROJECT_DELIVERY === 'true'
     ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 
+  const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
   const engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),
-    memoryMode ? new MemoryOutputStore() : new GcsOutputStore(config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project))
+    memoryMode ? new MemoryOutputStore() : new GcsOutputStore(config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project), memories)
 
   const missionTasks = new MissionTasks()
 
@@ -132,11 +136,26 @@ export function createServices(config: Config) {
     return mission
   } }, memoryMode ? localTriggers : new GoogleTriggers(), new ProjectEmail(config.env.NEXO_EMAIL_SECRET))
 
+  const review = new DailyReview(config, memories, (uid, now) => asUser({ uid, email: '' }, async () => {
+    const [missions, history, mail, calendar] = await Promise.all([
+      store.active(), automations.history(), reviewConnectors?.unreadMail(uid).catch(() => undefined),
+      reviewConnectors?.eventsToday(uid, now).catch(() => undefined),
+    ])
+    return {
+      missions: missions.filter(mission => mission.state === 'waiting' && mission.nextRunAt === null).length,
+      routines: history.filter(run => run.state === 'failed').length,
+      mail, calendar,
+    }
+  }), scriptedMode ? async counts => (Object.keys(counts) as (keyof ReviewCounts)[]).slice(0, 3)
+    : counts => rankWithVertex(project, counts))
+
   if (memoryMode) {
     localAutomationProcess = job => automations.process(job)
     startInProcessMissionTick(() => engine.tick())
     const scheduler = setInterval(() => {
       void automations.sweep().catch(() => console.warn(JSON.stringify({ event: 'automation.local_scheduler_failed' })))
+      void memories.consolidateDue().catch(() => console.warn(JSON.stringify({ event: 'memory.local_scheduler_failed' })))
+      void review.sweep().catch(() => console.warn(JSON.stringify({ event: 'review.local_scheduler_failed' })))
     }, 1000)
     scheduler.unref()
   }
@@ -170,9 +189,10 @@ export function createServices(config: Config) {
   const conversationProvider = z.enum(['gemini', 'claude'])
 
   async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {
-    const mission = await engine.create(`thread:${thread}:${turn}`, { goal, threadId: thread,
+    const created = await engine.create(`thread:${thread}:${turn}`, { goal, threadId: thread,
       ...(project ? { project } : {}),
       execution: provider === 'claude' ? { provider, ...(fallbackCents ? { fallbackCents } : {}) } : { provider } })
+    const mission = await engine.rememberUserMessage(created, goal)
     await schedule(mission)
     return mission
   }
@@ -182,6 +202,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
 }
 export type ApiContext = ReturnType<typeof createServices>

@@ -6,7 +6,7 @@ import { Problem } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
 
 export function registerInternal(app: Express, context: ApiContext) {
-  const { store, automations, id, input, job, workAndSchedule } = context
+  const { store, automations, id, job, workAndSchedule, memories, review } = context
   app.post('/internal/automation/task', express.json({ limit: '4kb' }), async (req, res) => {
     const input = job.parse(req.body)
     if (typeof input.key !== 'number') throw new Problem(400, 'Se requiere un disparo programado.')
@@ -36,7 +36,8 @@ export function registerInternal(app: Express, context: ApiContext) {
   })
 
   app.post('/internal/tick', async (_req, res) => {
-    await eachConcurrent(await store.due(Date.now()), 4, workAndSchedule)
+    await Promise.all([store.due(Date.now()).then(due => eachConcurrent(due, 4, workAndSchedule)),
+      memories.consolidateDue(), review.sweep()])
     res.status(204).end()
   })
 }
