@@ -35,6 +35,10 @@ variable "nexo_runner_image" {
   type    = string
   default = null
 }
+variable "nexo_runner_broker_service_account" {
+  type    = string
+  default = null
+}
 variable "nexo_runner_store_url" {
   type    = string
   default = null
@@ -76,6 +80,7 @@ module "platform" {
   source                             = "../.."
   nexo_engine                        = var.nexo_engine
   nexo_runner_image                  = var.nexo_runner_image
+  nexo_runner_broker_service_account = var.nexo_runner_broker_service_account
   nexo_runner_store_url              = var.nexo_runner_store_url
   nexo_runner_proxy_ca               = var.nexo_runner_proxy_ca
   nexo_runner_npm_registry           = var.nexo_runner_npm_registry
