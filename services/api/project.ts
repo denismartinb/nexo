@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { htmlDigest } from './canvas.ts'
 import { OutputLimit, Problem, type Mission } from './mission.ts'
-import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest } from './model.ts'
+import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type ProjectFileRequest, type ProjectSplitRequest } from './model.ts'
 import type { GcsSiteObjects } from './site-release.ts'
 import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
 
@@ -85,6 +85,23 @@ async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<P
   throw new SplitFile()
 }
 
+async function splitFile(ask: NonNullable<Model['projectSplit']>, request: ProjectSplitRequest, signal: AbortSignal) {
+  for (const retry of [false, true]) {
+    try {
+      const response = await ask({ ...request, ...(retry ? { retry } : {}) }, signal)
+      const pieces = z.array(entry).min(2).max(request.slots + 1).parse(typeof response === 'string' ? parseModelJson(response) : response)
+      if (!pieces.some(piece => piece.path === request.file.path) || new Set(pieces.map(piece => piece.path)).size !== pieces.length ||
+        pieces.some(piece => piece.path !== request.file.path && request.manifest.some(old => old.path === piece.path))) {
+        throw new ModelFormatError('La división debe conservar la ruta original y añadir solo rutas nuevas.')
+      }
+      return pieces
+    } catch (error) {
+      if (retry || !(error instanceof ModelFormatError || error instanceof z.ZodError || error instanceof OutputLimit)) throw error
+    }
+  }
+  throw new ModelFormatError('El modelo no devolvió una división válida.')
+}
+
 export class ProjectWorkspace {
   private workspace: Pick<Workspace, 'available' | 'run'>
   private objects?: Pick<GcsSiteObjects, 'put' | 'read'>
@@ -134,12 +151,7 @@ export class ProjectWorkspace {
           const slots = Math.min(2, 12 - entries.length)
           if (!model.projectSplit || !slots) throw new ProjectProblem(422, 'No se pudo dividir el archivo ' + file.path + ' dentro del límite del workspace.')
           progress('Dividiendo el archivo ' + file.path + ' en módulos más pequeños.\n')
-          const response = await model.projectSplit({ manifest: entries, file, slots }, signal)
-          const pieces = z.array(entry).min(2).max(slots + 1).parse(typeof response === 'string' ? parseModelJson(response) : response)
-          if (!pieces.some(piece => piece.path === file.path) ||
-            pieces.some(piece => piece.path !== file.path && entries.some(old => old.path === piece.path))) {
-            throw new ModelFormatError('La división debe conservar la ruta original y añadir solo rutas nuevas.')
-          }
+          const pieces = await splitFile(model.projectSplit.bind(model), { manifest: entries, file, slots }, signal)
           entries = manifest.parse(entries.flatMap(old => old.path === file.path ? pieces : [old]))
           pending = [...pieces, ...pending.filter(old => old.path !== file.path)]
         }

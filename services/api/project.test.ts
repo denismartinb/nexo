@@ -107,10 +107,11 @@ test('la cafetería llega al Job aunque el CSS exceda el límite y Gemini repita
   await runner.build(working, {
     ...model,
     projectManifest: async () => known,
-    async projectSplit({ file, manifest, slots }) {
+    async projectSplit({ file, manifest, slots, retry }) {
       assert.deepEqual(file, sheet)
       assert.deepEqual(manifest, known)
       assert.ok(slots > 0)
+      if (!retry) return [sheet, { ...layout, path: 'src/styles/layout.css' }]
       split = true
       return [{ ...sheet, purpose: 'Importar layout.css' }, layout]
     },
