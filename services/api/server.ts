@@ -1,4 +1,5 @@
 import { resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
@@ -23,6 +24,7 @@ import { ProjectEmail } from './email.ts'
 import { ClaudeWorker, CodeSubscriptionModel, execution, FallbackBudget, SubscriptionModel } from './claude.ts'
 import { Owner } from './owner.ts'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
+import { responseHeaders, webHeaders } from './web-headers.ts'
 
 const project = process.env.GOOGLE_CLOUD_PROJECT ?? 'mov-dev19'
 const store = new FirestoreStore(project)
@@ -60,6 +62,7 @@ const app = express()
 app.disable('x-powered-by')
 const entrypoint = process.env.NEXO_ENTRYPOINT
 app.use(async (req, res, next) => {
+  res.set(responseHeaders)
   if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
   if (requiresWebOwner(entrypoint)) {
     await owner.require(req.get('X-Goog-IAP-JWT-Assertion'))
@@ -460,7 +463,15 @@ app.post('/internal/tick', async (_req, res) => {
   res.status(204).end()
 })
 
-app.use(express.static(resolve(process.env.NEXO_WEB_DIR ?? 'web'), { index: 'index.html' }))
+const webDir = resolve(process.env.NEXO_WEB_DIR ?? 'web')
+const indexHtml = await readFile(resolve(webDir, 'index.html'), 'utf8').catch((error: NodeJS.ErrnoException) => {
+  if (error.code !== 'ENOENT') throw error
+  return ''
+})
+const appHeaders = webHeaders(indexHtml)
+app.use(express.static(webDir, { index: 'index.html', setHeaders(res, path) {
+  if (path === resolve(webDir, 'index.html')) for (const [key, value] of Object.entries(appHeaders)) res.setHeader(key, value)
+} }))
 
 const handleError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
   if (res.headersSent) return next(err)

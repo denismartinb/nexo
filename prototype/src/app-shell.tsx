@@ -1,5 +1,5 @@
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Menu, Plus, X } from 'lucide-react'
 import { Glyph, IconTile, type GlyphName } from './glyph'
 
@@ -56,14 +56,38 @@ export function AppShell({ page, navigate, pending, children, tools, primaryTool
   pending: number; children: ReactNode; tools?: ReactNode; primaryTools?: ReactNode; demo?: boolean }) {
   const reduce = useReducedMotion()
   const [menu, setMenu] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const brand = useRef<HTMLAnchorElement>(null)
+  const main = useRef<HTMLElement>(null)
+  const focusMain = useRef(false)
   useEffect(() => { setMenu(false) }, [page])
-  function go(destination: Page) { setMenu(false); navigate(destination) }
+  useEffect(() => {
+    if (menu) brand.current?.focus()
+  }, [menu])
+  useEffect(() => {
+    if (focusMain.current) main.current?.focus()
+    focusMain.current = false
+  }, [page])
+  function go(destination: Page, moveFocus = false) {
+    if (moveFocus && menu) {
+      if (destination === page) main.current?.focus()
+      else focusMain.current = true
+    }
+    setMenu(false)
+    navigate(destination)
+  }
   const mode = demo ? 'Demo local' : 'Conectado'
-  return <div className="app">
-    <aside className={'sidebar ' + (menu ? 'open' : '')}>
-      <a className="brand" aria-label="Nexo · Inicio" href="#inicio" onClick={() => go('inicio')}><Glyph name="nexo" /></a>
+  return <div className="app" onKeyDown={event => {
+    if (menu && event.key === 'Escape') {
+      event.preventDefault()
+      setMenu(false)
+      menuButton.current?.focus()
+    }
+  }}>
+    <aside className={'sidebar ' + (menu ? 'open' : '')} id="nexo-menu">
+      <a className="brand" ref={brand} aria-label="Nexo · Inicio" href="#inicio" onClick={() => go('inicio', true)}><Glyph name="nexo" /></a>
       <LayoutGroup><nav aria-label="Menú principal">{pages.map(item =>
-        <a href={'#' + item.id} key={item.id} onClick={() => go(item.id)} aria-label={item.name} aria-current={item.id === page ? 'page' : undefined} className="nav-item">
+        <a href={'#' + item.id} key={item.id} onClick={() => go(item.id, true)} aria-label={item.name} aria-current={item.id === page ? 'page' : undefined} className="nav-item">
           {item.id === page && <motion.span layoutId="nav-indicator" className="nav-active" transition={layoutSpring} />}
           <Glyph name={item.icon} /><span className="nav-tooltip" aria-hidden="true">{item.name}</span>
           {item.id === 'atencion' && pending > 0 && <small aria-hidden="true"><Count value={pending} /></small>}
@@ -72,10 +96,10 @@ export function AppShell({ page, navigate, pending, children, tools, primaryTool
     </aside>
     <div className="shell">
       <header className="topbar">
-        <div><button className="icon-btn mobile-menu" aria-label={menu ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <X size={19} /> : <Menu size={19} />}</button><span className="crumb">Espacio</span><strong>Principal</strong>{primaryTools}</div>
+        <div><button ref={menuButton} className="icon-btn mobile-menu" aria-label={menu ? 'Cerrar menú' : 'Abrir menú'} aria-expanded={menu} aria-controls="nexo-menu" onClick={() => setMenu(!menu)}>{menu ? <X size={19} /> : <Menu size={19} />}</button><span className="crumb">Espacio</span><strong>Principal</strong>{primaryTools}</div>
         <div>{tools}<button className="button secondary compact top-new" onClick={() => { startNew?.(); go('inicio'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }}><Plus size={16} /> {demo ? 'Nueva misión' : 'Nueva conversación'}</button></div>
       </header>
-      <motion.main key={page} initial={reduce ? false : { opacity: 0, y: 10, filter: 'blur(4px)' }} animate={reduce ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: .30, ease: [0.22, 1, 0.36, 1] }} className={'content ' + (page === 'inicio' ? 'content-home' : '')} aria-label={pages.find(item => item.id === page)?.name}>
+      <motion.main key={page} ref={main} tabIndex={-1} initial={reduce ? false : { opacity: 0, y: 10, filter: 'blur(4px)' }} animate={reduce ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }} transition={{ duration: .30, ease: [0.22, 1, 0.36, 1] }} className={'content ' + (page === 'inicio' ? 'content-home' : '')} aria-label={pages.find(item => item.id === page)?.name}>
         {children}
       </motion.main>
       <footer className="footer">Nexo <span>{mode}</span></footer>

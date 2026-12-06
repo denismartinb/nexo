@@ -2,7 +2,7 @@ import { richBlocks } from './rich-content'
 
 export function RichResponse({ text }: { text: string }) {
   return <div className="rich-response">{richBlocks(text).map((block, i) => {
-    if (block.kind === 'table') return <div className="rich-table" key={i}><table>
+    if (block.kind === 'table') return <div className="rich-table" key={i} tabIndex={0} role="region" aria-label="Tabla de la respuesta"><table>
       <thead><tr>{block.headings.map((cell, j) => <th key={j} scope="col">{cell}</th>)}</tr></thead>
       <tbody>{block.rows.map((row, j) => <tr key={j}>{row.map((cell, k) => <td key={k}>{cell}</td>)}</tr>)}</tbody>
     </table></div>

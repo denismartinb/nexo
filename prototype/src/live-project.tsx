@@ -80,12 +80,12 @@ export function LiveProject({ id, digest, updated, request, editable, revise, pr
         <label>Archivo <select value={file} onChange={event => setFile(event.target.value)}>
           {Object.keys(build.files).sort().map(name => <option key={name}>{name}</option>)}
         </select></label>
-        <pre className="demo-code"><code>{build.files[file]}</code></pre>
+        <pre className="demo-code" tabIndex={0} role="region" aria-label="Código del archivo"><code>{build.files[file]}</code></pre>
       </div>
       <div className="stack">
         <h3>Registro de pruebas</h3>
         <small>Compilación privada · SHA-256 {build.digest.slice(0, 12)}</small>
-        <pre className="demo-code">{build.logs}</pre>
+        <pre className="demo-code" tabIndex={0} role="region" aria-label="Salida de las pruebas">{build.logs}</pre>
       </div>
     </div>}
   </section>
