@@ -4,7 +4,8 @@ import test from 'node:test'
 import { readClaudeStream } from './claude.ts'
 import { conversationOutput } from './conversation.ts'
 import {
-  anthropicText, anthropicVertexTimeoutMs, AnthropicVertex, ModelFormatError, parseModelJson, reviewVerdictSchema, VertexQuotaError,
+  anthropicText, anthropicVertexTimeoutMs, AnthropicVertex, ModelFormatError, OpenAIOnVertex, parseModelJson,
+  reviewVerdictSchema, Vertex, vertexReviewMaxTokens, VertexQuotaError,
 } from './model.ts'
 
 test('emite la respuesta de chat sin mostrar el marcador ni esperar al resultado', () => {
@@ -142,6 +143,66 @@ test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium'
   assert.equal(log.input_tokens, 321)
   assert.equal(log.output_tokens, 54)
   assert.equal(log.effort, 'medium')
+})
+
+test('amplía y configura el presupuesto de tokens para revisiones y entregables finales', async () => {
+  assert.equal(vertexReviewMaxTokens({ kind: 'review' }, {}), 16_000)
+  assert.equal(vertexReviewMaxTokens({ kind: 'step', final: true }, {}), 16_000)
+  assert.equal(vertexReviewMaxTokens({ kind: 'step' }, {}), undefined)
+  assert.equal(vertexReviewMaxTokens({ kind: 'review' }, { NEXO_VERTEX_REVIEW_MAX_TOKENS: '12000' }), 12_000)
+
+  const anthropicRequests: { data: Record<string, any> }[] = []
+  const anthropicAuth = {
+    getClient: async () => ({
+      request: async (options: { data: Record<string, any> }) => {
+        anthropicRequests.push(options)
+        return { data: { content: [{ type: 'text', text: '{"ok":true,"reason":"Cumple"}' }], stop_reason: 'end_turn' } }
+      },
+    }),
+  } as any
+  const anthropic = new AnthropicVertex({ project: 'test', model: 'claude-opus-5-5', auth: anthropicAuth })
+  const originalLog = console.log
+  console.log = (() => {}) as typeof console.log
+  try {
+    await anthropic.verify('Objetivo', 'Entregable', { kind: 'review' })
+    await anthropic.run('Objetivo', {
+      id: 'final', title: 'Entregable final', instruction: 'Entrega el resultado', tool: 'draft', dependsOn: [], risks: [],
+    }, [], undefined, { kind: 'step', final: true })
+    await anthropic.run('Objetivo', {
+      id: 'step', title: 'Análisis', instruction: 'Analiza', tool: 'research', dependsOn: [], risks: [],
+    }, [], undefined, { kind: 'step' })
+  } finally {
+    console.log = originalLog
+  }
+  assert.deepEqual(anthropicRequests.map(request => request.data.max_tokens), [16_000, 16_000, 5_000])
+
+  let geminiRequest: { data: Record<string, any> } | undefined
+  const geminiAuth = {
+    getClient: async () => ({
+      request: async (options: { data: Record<string, any> }) => {
+        geminiRequest = options
+        return { data: { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":true,"reason":"Cumple"}' }] } }] } }
+      },
+    }),
+  } as any
+  await new Vertex('test', 'gemini-2.5-flash', 'global', geminiAuth)
+    .verify('Objetivo', 'Entregable', { kind: 'review' })
+  assert.equal(geminiRequest!.data.generationConfig.maxOutputTokens, 16_000)
+
+  let openAiRequest: { data: Record<string, any> } | undefined
+  const openAiAuth = {
+    getClient: async () => ({
+      request: async (options: { data: Record<string, any> }) => {
+        openAiRequest = options
+        return { data: { choices: [{ finish_reason: 'stop', message: { content: 'Entrega final' } }] } }
+      },
+    }),
+  } as any
+  await new OpenAIOnVertex({ project: 'test', model: 'gpt-oss', location: 'us-central1', auth: openAiAuth })
+    .run('Objetivo', {
+      id: 'final', title: 'Entregable final', instruction: 'Entrega el resultado', tool: 'draft', dependsOn: [], risks: [],
+    }, [], undefined, { kind: 'step', final: true })
+  assert.equal(openAiRequest!.data.max_tokens, 16_000)
 })
 
 test('el timeout de chat es amplio y ambos timeouts se pueden configurar por entorno', async () => {

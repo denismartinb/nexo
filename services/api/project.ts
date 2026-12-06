@@ -144,7 +144,7 @@ export class ProjectWorkspace {
   }
   get available() { return this.workspace.available && !!this.objects }
   private path(id: string, digest: string) { return 'workspaces/' + id + '/' + digest + '.json' }
-  private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
+  private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal: string) {
     const signal = AbortSignal.timeout(125_000)
     let previous: z.infer<typeof draft> | undefined
     if (mission.projectDraft) {
@@ -154,7 +154,7 @@ export class ProjectWorkspace {
       if (!mission.projectRepair && !previous.pending?.length) return workspaceFiles.parse(previous.files)
     }
     progress(previous ? 'Localizando los archivos que hay que corregir.\n' : 'Preparando el manifiesto de archivos.\n')
-    let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(mission.goal, design, signal))
+    let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(goal, design, signal))
     const diagnostic = mission.projectRepair
     const state = mission.projectRepairState
     let repair: ProjectFileRequest['repair']
@@ -163,7 +163,7 @@ export class ProjectWorkspace {
     if (previous && diagnostic) {
       const attempts = state?.attempts ?? 0
       const request: ProjectRepairRequest = {
-        goal: mission.goal, design, manifest: entries, files: previous.files, diagnostic, failure: state?.failure ?? 'build',
+        goal, design, manifest: entries, files: previous.files, diagnostic, failure: state?.failure ?? 'build',
         strategy: attempts >= 3 || state?.repeated && state.lastStrategy === 'rewrite' ? 'replan' :
           attempts === 2 || state?.repeated ? 'rewrite' : 'patch',
         repeated: state?.repeated ?? false,
@@ -191,7 +191,7 @@ export class ProjectWorkspace {
       while (pending.length) {
         const group = pending.slice(0, 3)
         const batch = await Promise.allSettled(group.map(async file => file.path === testPath && revisedTest !== undefined ? revisedTest : writeFile(model.projectFile!.bind(model), {
-          goal: mission.goal, manifest: entries, design, file,
+          goal, manifest: entries, design, file,
           ...(repair ? { repair, diagnostic, previous: previous?.files[file.path] } : {}),
         }, signal)))
         for (const [index, item] of batch.entries()) {
@@ -237,11 +237,11 @@ export class ProjectWorkspace {
     mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files: validated })))
     return validated
   }
-  async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void) {
+  async build(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal = mission.goal) {
     if (!this.available || !model.projectManifest || !model.projectFile || !model.projectRepair) {
       throw new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')
     }
-    const files = await this.prepare(mission, model, design, progress)
+    const files = await this.prepare(mission, model, design, progress, goal)
     const result = await this.workspace.run(files, progress).catch(error => {
       if (error instanceof Problem) throw new ProjectProblem(error.status, error.message)
       throw error

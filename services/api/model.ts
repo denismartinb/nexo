@@ -19,7 +19,7 @@ export type ProjectFileRequest = {
 }
 export type ProjectSplitRequest = { manifest: ProjectFile[]; file: ProjectFile; slots: number; retry?: boolean }
 export type ModelCallKind = 'plan' | 'step' | 'review'
-export type ModelCallContext = { missionId?: string; kind?: ModelCallKind }
+export type ModelCallContext = { missionId?: string; kind?: ModelCallKind; final?: boolean }
 export type ModelResponseDiagnostic = { stop_reason?: string; text_preview: string }
 
 export const reviewVerdictSchema = z.object({
@@ -31,6 +31,12 @@ export function anthropicVertexTimeoutMs(json: boolean, env: NodeJS.ProcessEnv =
   const value = Number(env[json ? 'NEXO_ANTHROPIC_VERTEX_JSON_TIMEOUT_MS' : 'NEXO_ANTHROPIC_VERTEX_STEP_TIMEOUT_MS'])
   const fallback = json ? 90_000 : 180_000
   return Number.isSafeInteger(value) && value > 0 ? value : fallback
+}
+
+export function vertexReviewMaxTokens(context?: ModelCallContext, env: NodeJS.ProcessEnv = process.env) {
+  if (context?.kind !== 'review' && !context?.final) return undefined
+  const value = Number(env.NEXO_VERTEX_REVIEW_MAX_TOKENS)
+  return Number.isSafeInteger(value) && value > 0 ? value : 16_000
 }
 
 export interface Model {
@@ -237,7 +243,8 @@ export class Vertex extends PromptModel {
     const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
     this.url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${this.model}:generateContent`
   }
-  async ask(instruction: string, input: unknown, json = false, media?: string | ((delta: string) => void), signal?: AbortSignal, responseSchema?: Record<string, unknown>) {
+  async ask(instruction: string, input: unknown, json = false, media?: string | ((delta: string) => void), signal?: AbortSignal,
+    responseSchema?: Record<string, unknown>, context?: ModelCallContext) {
     const jpeg = typeof media === 'string' ? media : undefined
     const client = await this.auth.getClient()
     const { data } = await client.request<{ candidates?: Exclude<Parameters<typeof completeVertexText>[0], undefined>[] }>({
@@ -250,7 +257,8 @@ export class Vertex extends PromptModel {
         systemInstruction: { parts: [{ text: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : [])] }],
         generationConfig: {
-          maxOutputTokens: this.pro ? 8192 : json ? 4000 : 5000, temperature: 0.2, thinkingConfig: { thinkingBudget: this.pro ? 128 : 0 },
+          maxOutputTokens: vertexReviewMaxTokens(context) ?? (this.pro ? 8192 : json ? 4000 : 5000),
+          temperature: 0.2, thinkingConfig: { thinkingBudget: this.pro ? 128 : 0 },
           ...(json ? { responseMimeType: 'application/json' } : {}),
           ...(responseSchema ? { responseJsonSchema: responseSchema } : {}),
         },
@@ -337,7 +345,7 @@ export class AnthropicVertex extends PromptModel {
         signal,
         data: {
           anthropic_version: 'vertex-2023-10-16',
-          max_tokens: json ? 8192 : 5000,
+          max_tokens: vertexReviewMaxTokens(context) ?? (json ? 8192 : 5000),
           system: instruction + ' Responde en el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' +
             (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),
           ...(json ? { output_config: { effort: 'low' } }
@@ -393,7 +401,8 @@ export class OpenAIOnVertex extends PromptModel {
     const host = location === 'global' ? 'aiplatform.googleapis.com' : `${location}-aiplatform.googleapis.com`
     this.url = `https://${host}/v1beta1/projects/${project}/locations/${location}/endpoints/openapi/chat/completions`
   }
-  async ask(instruction: string, input: unknown, json = false, _media?: Media, signal?: AbortSignal) {
+  async ask(instruction: string, input: unknown, json = false, _media?: Media, signal?: AbortSignal,
+    _responseSchema?: Record<string, unknown>, context?: ModelCallContext) {
     const client = await this.auth.getClient()
     const { data } = await client.request<{ choices?: { finish_reason?: string; message?: { content?: string } }[] }>({
       url: this.url,
@@ -407,7 +416,7 @@ export class OpenAIOnVertex extends PromptModel {
           { role: 'system', content: instruction + (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : '') },
           { role: 'user', content: JSON.stringify(input) },
         ],
-        max_tokens: json ? 4000 : 5000,
+        max_tokens: vertexReviewMaxTokens(context) ?? (json ? 4000 : 5000),
         temperature: 0.2,
         ...(json ? { response_format: { type: 'json_object' } } : {}),
       },

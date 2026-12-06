@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Engine } from './engine.ts'
-import { checkedPlan, Problem } from './mission.ts'
+import { checkedPlan, OutputLimit, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, ModelFormatError, normalizeModelPlan, VertexQuotaError } from './model.ts'
@@ -161,6 +161,86 @@ test('persiste una corrección enviada mientras la misión sigue ejecutando un p
   assert.deepEqual((await store.read(id))?.chat.slice(-2), updated.chat.slice(-2))
 })
 
+test('la corrección mid-mission llega al siguiente paso y a la revisión final', async () => {
+  const { store, model, clock } = fixture()
+  const replyStarted = Promise.withResolvers<void>()
+  const releaseReply = Promise.withResolvers<void>()
+  const stepPrompts = new Map<string, string>()
+  let planPrompt = ''
+  let reviewPrompt = ''
+  model.plan = async goal => {
+    planPrompt = goal
+    return [node('first'), node('next', ['first'])]
+  }
+  model.run = async (goal, step) => {
+    stepPrompts.set(step.id, goal)
+    return 'Resultado ' + step.id
+  }
+  model.reply = async () => {
+    replyStarted.resolve()
+    await releaseReply.promise
+    return 'Respuesta del chat'
+  }
+  model.verify = async goal => {
+    reviewPrompt = goal
+    return { ok: true, reason: 'Cumple' }
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('mid-mission-guidance', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  await engine.work(id)
+
+  const correction = 'Añade una mitigación concreta para incidencias de portabilidad.'
+  const chat = engine.chat(id, correction)
+  await replyStarted.promise
+  assert.deepEqual((await store.read(id))?.chat.at(-1), { role: 'user', text: correction })
+
+  await engine.work(id)
+  await engine.work(id)
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.doesNotMatch(planPrompt, /Indicaciones del usuario durante la misión/)
+  assert.doesNotMatch(stepPrompts.get('first') ?? '', /Indicaciones del usuario durante la misión/)
+  assert.match(stepPrompts.get('next') ?? '', /Indicaciones del usuario durante la misión/)
+  assert.match(stepPrompts.get('next') ?? '', /incidencias de portabilidad/)
+  assert.match(reviewPrompt, /Indicaciones del usuario durante la misión/)
+  assert.match(reviewPrompt, /incidencias de portabilidad/)
+  assert.doesNotMatch(reviewPrompt, /Respuesta del chat/)
+
+  releaseReply.resolve()
+  await chat
+  const storedChat = (await store.read(id))?.chat ?? []
+  assert.ok(storedChat.some(message => message.role === 'user' && message.text === correction))
+  assert.ok(storedChat.some(message => message.role === 'assistant' && message.text === 'Respuesta del chat'))
+})
+
+test('limita la guía de chat a los últimos diez mensajes de usuario y 4.000 caracteres', async () => {
+  const { store, model, clock } = fixture()
+  let planPrompt = ''
+  model.plan = async goal => {
+    planPrompt = goal
+    return [node('one')]
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('bounded-chat-guidance', { goal: 'Preparar un brief' })
+  await store.change(id, current => {
+    for (let i = 0; i < 12; i++) {
+      current!.chat.push(
+        { role: 'user', text: `Cambio-${i} ${'x'.repeat(700)}` },
+        { role: 'assistant', text: `Respuesta-${i}` },
+      )
+    }
+    return { value: undefined, mission: current }
+  })
+
+  await engine.work(id)
+  const guidance = planPrompt.split('Indicaciones del usuario durante la misión:\n')[1] ?? ''
+  const messages = guidance.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2))
+  assert.match(guidance, /Cambio-11/)
+  assert.doesNotMatch(guidance, /Cambio-(?:0|1)(?!\d)/)
+  assert.doesNotMatch(guidance, /Respuesta-/)
+  assert.ok(messages.reduce((length, message) => length + message.length, 0) <= 4_000)
+})
+
 test('step.retrying atribuye al review su diagnóstico cuando falla la validación', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => [node('one')]
@@ -179,6 +259,52 @@ test('step.retrying atribuye al review su diagnóstico cuando falla la validaci�
   assert.match(retry?.detail ?? '', /kind=review/)
   assert.match(retry?.detail ?? '', /stop_reason=end_turn/)
   assert.match(retry?.detail ?? '', /text_preview=\{"ok":"sí"\}/)
+})
+
+test('la revisión final reintenta una vez OutputLimit con una instrucción concisa', async () => {
+  const { store, model, clock } = fixture()
+  const prompts: string[] = []
+  model.plan = async () => [node('one')]
+  model.run = async () => 'Entregable'
+  model.verify = async goal => {
+    prompts.push(goal)
+    if (prompts.length === 1) throw new OutputLimit()
+    return { ok: true, reason: 'Cumple' }
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('review-output-limit', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.work(id)
+
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(prompts.length, 2)
+  assert.doesNotMatch(prompts[0]!, /Sé conciso/)
+  assert.match(prompts[1]!, /Sé conciso/)
+})
+
+test('un paso review reintenta una vez OutputLimit con una instrucción concisa', async () => {
+  const { store, model, clock } = fixture()
+  const prompts: { goal: string; instruction: string }[] = []
+  model.plan = async () => [{ ...node('review'), tool: 'review' }]
+  model.run = async (goal, step) => {
+    prompts.push({ goal, instruction: step.instruction })
+    if (prompts.length === 1) throw new OutputLimit()
+    return 'Revisión breve'
+  }
+  model.verify = async () => ({ ok: true, reason: 'Cumple' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('review-step-output-limit', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.work(id)
+
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.equal(prompts.length, 2)
+  assert.doesNotMatch(prompts[0]!.goal, /Sé conciso/)
+  assert.match(prompts[1]!.goal, /Sé conciso/)
+  assert.match(prompts[1]!.instruction, /Sé conciso/)
 })
 
 test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {

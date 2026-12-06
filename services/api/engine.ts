@@ -45,6 +45,33 @@ function stepInputs(m: Mission, node: Node) {
   return [...visited].flatMap(id => m.steps[id].output ? [m.steps[id].output!] : [])
 }
 
+function missionUserGuidance(chat: Mission['chat']) {
+  const messages = chat.slice(1).filter(message => message.role === 'user').slice(-10)
+  let remaining = 4000
+  const selected: string[] = []
+  for (let i = messages.length - 1; i >= 0 && remaining > 0; i--) {
+    const text = messages[i]!.text.slice(0, remaining)
+    if (text) selected.unshift(text)
+    remaining -= text.length
+  }
+  return selected.length
+    ? '\n\nIndicaciones del usuario durante la misión:\n' + selected.map(text => '- ' + text).join('\n')
+    : ''
+}
+
+function conciseReviewPrompt(goal: string) {
+  return goal + '\n\nSé conciso: entrega únicamente lo esencial y respeta el formato solicitado.'
+}
+
+async function retryReviewOutputLimit<T>(call: (concise: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await call(false)
+  } catch (error) {
+    if (!(error instanceof OutputLimit)) throw error
+    return call(true)
+  }
+}
+
 export class Engine {
   private store: Store
   private selectModel: (m: Mission) => Model
@@ -62,6 +89,12 @@ export class Engine {
     this.projectWorkspace = projectWorkspace
     this.projectDelivery = projectDelivery
     this.selectCodeModel = selectCodeModel
+  }
+
+  private async promptedGoal(m: Mission, suffix = '') {
+    const current = await this.store.read(m.id)
+    if (current) m.chat = current.chat
+    return m.goal + missionUserGuidance(m.chat) + suffix
   }
 
   async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; project?: Mission['project'] }) {
@@ -249,8 +282,9 @@ export class Engine {
     if (!latest(m)) {
       try {
         const project = m.project === 'web' && this.projectWorkspace?.available
+        const goal = await this.promptedGoal(m)
         const publishPrivate = project && this.projectDelivery && model.projectRelease &&
-          z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(m.goal)).private
+          z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(goal)).private
         const nodes = project ? checkedPlan([
           { id: 'design', title: 'Diseñar la experiencia', instruction: 'Define la estructura visual, interacciones, criterios de aceptación y contenidos para una web de una página.',
             tool: 'draft', dependsOn: [], risks: [] },
@@ -262,7 +296,7 @@ export class Engine {
             instruction: 'Con aprobación del titular, activa una versión privada y vuelve a probar el HTML almacenado.',
             tool: 'project-release', dependsOn: ['preview'], risks: ['publication'] }] : []),
         ]) : checkedPlan(await model.plan(
-          m.goal + (m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
+          await this.promptedGoal(m, m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
           { missionId: m.id, kind: 'plan' },
         ))
         if (!project && nodes.some(node => ['browser', 'workspace', 'project-preview', 'project-release'].includes(node.tool))) {
@@ -298,18 +332,34 @@ export class Engine {
         try {
           if (node.tool === 'workspace') code = this.selectCodeModel?.(m)
           if (node.tool === 'expand') {
-            const { reason, node: extra } = revision.parse(await model.expand(m.goal, safeNode, inputs, { missionId: m.id, kind: 'plan' }))
+            const { reason, node: extra } = revision.parse(await model.expand(await this.promptedGoal(m), safeNode, inputs, { missionId: m.id, kind: 'plan' }))
             const extraId = 'step-' + randomUUID()
             const nodes = latest(m)!.nodes.map(n => n.dependsOn.includes(node.id) ? { ...n, dependsOn: [...n.dependsOn, extraId] } : n)
             this.publish(m, checkedPlan([...nodes, { ...extra, id: extraId, dependsOn: [node.id] }]), reason)
             m.steps[node.id] = { state: 'done', output: reason }
           } else {
+            const runStep = async (concise = false) => {
+              const goal = await this.promptedGoal(m)
+              const output = await model.run(
+                concise ? conciseReviewPrompt(goal) : goal,
+                concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
+                inputs,
+                progress(node.id),
+                {
+                  missionId: m.id,
+                  kind: node.tool === 'review' ? 'review' : 'step',
+                  ...(node.id === latest(m)!.nodes.at(-1)?.id ? { final: true } : {}),
+                },
+              )
+              if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
+              return output
+            }
             const output = node.tool === 'authorize'
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m) : Promise.reject(new Error('Navegador no configurado.')))
                 : node.tool === 'workspace'
-                  ? await (this.projectWorkspace?.build(m, code?.model ?? model, inputs, progress(node.id)) ??
+                  ? await (this.projectWorkspace?.build(m, code?.model ?? model, inputs, progress(node.id), await this.promptedGoal(m)) ??
                     Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
                   : node.tool === 'project-preview'
                     ? await (this.projectDelivery?.check(m, model) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
@@ -317,10 +367,9 @@ export class Engine {
                       ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
                         d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
                         : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
-                      : await model.run(m.goal, safeNode, inputs, progress(node.id), {
-                        missionId: m.id,
-                        kind: node.tool === 'review' ? 'review' : 'step',
-                      })
+                      : node.tool === 'review'
+                        ? await retryReviewOutputLimit(runStep)
+                        : await runStep()
             if (Buffer.byteLength(output) > 28_000) throw new OutputLimit()
             m.steps[node.id] = { state: 'done', output }
             if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
@@ -339,9 +388,13 @@ export class Engine {
           const verdict = plan.nodes.some(node => node.tool === 'project-preview') && m.projectPreview?.digest === m.projectBuild?.digest &&
             !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
-            : result ? reviewVerdictSchema.parse(
-            await model.verify(m.goal, result, { missionId: m.id, kind: 'review' }),
-          ) : { ok: false, reason: 'El plan no produjo un entregable.' }
+            : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
+              await model.verify(
+                concise ? conciseReviewPrompt(await this.promptedGoal(m)) : await this.promptedGoal(m),
+                result,
+                { missionId: m.id, kind: 'review' },
+              ),
+            )) : { ok: false, reason: 'El plan no produjo un entregable.' }
           if (verdict.ok) {
             m.verifiedVersion = plan.version
             event(m, 'mission.verified')
@@ -448,13 +501,20 @@ export class Engine {
   async chat(id: string, question: string) {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
-    if (m.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+    if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
     const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
-    const response = await this.selectModel(m).reply(m.goal, question, context, { missionId: id, kind: 'step' })
+    const saved = await this.store.change(id, current => {
+      if (!current) throw new Problem(404, 'Misión inexistente.')
+      if (current.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+      current.chat.push({ role: 'user', text: question })
+      event(current, 'chat.updated')
+      return { value: current, mission: current }
+    })
+    const response = await this.selectModel(saved).reply(saved.goal, question, context, { missionId: id, kind: 'step' })
     if (Buffer.byteLength(response) > 28_000) throw new OutputLimit()
     return this.store.change(id, current => {
-      if (!current || current.chat.length >= 19) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
-      current.chat.push({ role: 'user', text: question }, { role: 'assistant', text: response })
+      if (!current) throw new Problem(404, 'Misión inexistente.')
+      current.chat.push({ role: 'assistant', text: response })
       event(current, 'chat.updated')
       return { value: current, mission: current }
     })
