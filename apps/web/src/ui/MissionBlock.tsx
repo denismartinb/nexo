@@ -94,7 +94,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment>)
-  return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
+  return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}

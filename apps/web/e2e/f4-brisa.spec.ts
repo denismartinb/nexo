@@ -94,6 +94,7 @@ test('geometría Brisa del héroe y compositor, con movimiento reducido', async 
   await expect(canvas).toHaveAttribute('height', mobile ? '350' : '520')
   const composer = page.getByRole('form', { name: 'Nuevo encargo' })
   await geometry(composer, mobile ? [18, 330, 354, 58] : [340, 500, 760, 68], '999px')
+  await expect.poll(() => composer.getByRole('textbox').evaluate(input => getComputedStyle(input, '::placeholder').color)).toBe('rgb(117, 117, 117)')
   await expect(composer.locator('button[type=submit]')).toHaveCSS('height', mobile ? '44px' : '48px')
   if (mobile) {
     await expect(composer.getByPlaceholder('Pide lo que quieras…', { exact: true })).toHaveValue('')
