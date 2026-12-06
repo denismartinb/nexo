@@ -3,6 +3,7 @@ import { request } from 'node:https'
 import { imageSize } from 'image-size'
 import { Problem } from './mission.ts'
 import { monitorUrl, publicAddress } from './monitor.ts'
+import { publicHttpsRedirect } from './outbound-policy.ts'
 
 const imageTypes = new Map([['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp']])
 
@@ -37,7 +38,7 @@ export async function missionImage(value: string, hops = 0, signal = AbortSignal
       headers: { Accept: 'image/png,image/jpeg,image/webp', 'User-Agent': 'NexoImage/1.0' } }, res => {
       if ([301, 302, 303, 307, 308].includes(res.statusCode ?? 0) && res.headers.location) {
         res.destroy()
-        try { void missionImage(new URL(res.headers.location, url).href, hops + 1, signal).then(resolve, reject) }
+        try { void missionImage(publicHttpsRedirect(url, res.headers.location).href, hops + 1, signal).then(resolve, reject) }
         catch { reject(new Problem(422, 'Redirección de imagen no admitida.')) }
         return
       }

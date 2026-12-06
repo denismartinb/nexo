@@ -1,5 +1,6 @@
 import { GoogleAuth } from 'google-auth-library'
 import type { Mission } from './mission.ts'
+import { traceHeaders } from './observability.ts'
 
 export class MissionTasks {
   private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
@@ -16,7 +17,7 @@ export class MissionTasks {
           scheduleTime: new Date(Math.max(Date.now(), m.nextRunAt)).toISOString(),
           dispatchDeadline: '350s',
           httpRequest: {
-            url: service + '/internal/mission', httpMethod: 'POST', headers: { 'Content-Type': 'application/json' },
+            url: service + '/internal/mission', httpMethod: 'POST', headers: { 'Content-Type': 'application/json', ...traceHeaders() },
             body: Buffer.from(JSON.stringify({ id: m.id })).toString('base64'),
             oidcToken: { serviceAccountEmail: identity, audience: service },
           },

@@ -43,4 +43,10 @@ export class MemoryOutputStore implements OutputStore {
     if (text === undefined) throw new Problem(404, 'Resultado inexistente.')
     return text
   }
+  exportMission(id: string) {
+    return [...this.items.entries()].filter(([key]) => key.startsWith('outputs/' + id + '/')).map(([key, text]) => ({ key, text }))
+  }
+  eraseMission(id: string) {
+    for (const key of this.items.keys()) if (key.startsWith('outputs/' + id + '/')) this.items.delete(key)
+  }
 }

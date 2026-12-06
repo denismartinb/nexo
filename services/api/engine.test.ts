@@ -408,7 +408,7 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
     return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0 } :
       { ok: true, errors: 0, passed: 1, denied: 0, jpeg: '/9j/' }
   } }, objects, 'nexo-artifacts-test')
-  const engine = new Engine(store, model, clock, undefined, workspace, delivery)
+  const engine = new Engine(store, model, clock, undefined, workspace, delivery, undefined, undefined, undefined, 'a'.repeat(32))
   const { id } = await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })
   for (let i = 0; i < 4; i++) await engine.work(id)
   assert.equal((await store.read(id))?.steps.build.state, 'queued')
@@ -425,6 +425,7 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   const complete = (await store.read(id))!
   assert.equal(complete.state, 'completed')
   assert.equal(complete.projectRelease?.active, 1)
+  assert.equal(complete.events.find(event => event.type === 'project.release')?.approvedBy, 'test-user')
   assert.equal(inspected.length, 4)
   assert.equal(inspected[2], inspected[3])
   assert.equal(await delivery.releasedHtml(complete), inspected[3])

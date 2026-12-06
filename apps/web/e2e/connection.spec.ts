@@ -1,5 +1,11 @@
 import { test, expect } from '@playwright/test'
 
+test('una ruta antigua no redirige al chat', async ({ page }) => {
+  await page.goto('/mision/' + 'a'.repeat(64))
+  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/mision/' + 'a'.repeat(64))
+})
+
 test('un fallo de conexión nunca activa la demo y permite reintentar', async ({ page }) => {
   let unavailable = true
   await page.route('**/v1/health', route => unavailable

@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
-export function webDocumentPolicy(html: string) {
+export function webDocumentPolicy(html: string, googleLogin = false) {
   const hashes = Array.from(html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi), match =>
     "'sha256-" + createHash('sha256').update(match[1]).digest('base64') + "'")
-  return "script-src 'self' " + hashes.join(' ') + "; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; frame-src 'self'"
+  const gis = googleLogin ? ' https://accounts.google.com/gsi/' : ''
+  return "script-src 'self' " + hashes.join(' ') + gis + "; style-src 'self' 'unsafe-inline'" + gis +
+    "; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; frame-src 'self'" + gis
 }
 // An independent, opaque HTTP document: its inline scripts cannot access Nexo.
 export const generatedPreviewHeaders = {

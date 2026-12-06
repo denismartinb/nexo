@@ -1,8 +1,6 @@
-# API de Nexo
+# API de Nexo Agente
 
-`nexo-api` sirve React y la API del mismo origen en Cloud Run (Bélgica). IAM exige un invocador autenticado; no hay vínculo público. Es un espacio privado único: concede `roles/run.invoker` **solo** a identidades que deban acceder a sus misiones. La imagen se crea desde la raíz con `docker build -f services/api/Dockerfile .`; el stack recibe su digest de Artifact Registry por `TF_VAR_nexo_api_image`.
-
-Imagen desplegada de fase 2: `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-api@sha256:7bd980e649991ff1718c080c44a66f2c366061f02f33c8420edc708fb75bc946`.
+La entrada web sirve Brisa y la API del mismo origen; callbacks es una entrada privada separada para tareas y webhooks. La imagen se construye desde la raíz con `docker build -f services/api/Dockerfile .`. La configuración de la beta no se aplica al servicio legado `nexo-api`.
 
 ## Lienzo privado y configuración guiada
 
@@ -18,19 +16,23 @@ Para una misión terminada, **Lienzo y entregables** crea una página estática 
 
 En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.
 
+## Acceso público en beta
+
+Activa el proveedor Google de Identity Platform en el proyecto; registra el origen web en Identity Platform y en el cliente OAuth web de Google. En la entrada web usa `NEXO_AUTH_MODE=identity`, `NEXO_ENTRYPOINT=web`, `NEXO_IDENTITY_API_KEY`, `NEXO_GOOGLE_CLIENT_ID` y `NEXO_PUBLIC_ORIGIN` (origen HTTPS sin barra final). No configures IAP en esta entrada. Mantén autenticación de infraestructura en el servicio privado de callbacks y el modo IAP en las webs internas.
+
+`NEXO_ALLOWED_EMAILS` admite al titular por correo verificado. El resto queda en la lista de espera de Firestore. Para invitar a alguien, genera un código aleatorio de alta entropía, entrega el código por privado e incluye solo su SHA-256 (hexadecimal) en `NEXO_INVITE_HASHES`, separado por comas. Cada código funciona una sola vez y el acceso queda asociado al UID de Identity Platform. La sesión web dura 55 minutos y se guarda en una cookie HttpOnly. La identidad de esta entrada es un espacio distinto del UID IAP interno; no migra sus datos sin un proceso explícito.
+
+### Cuotas y datos
+
+La beta usa el plan gratuito: 3 encargos simultáneos (se incluyen los que esperan aprobación), hasta 10 rutinas, 100 MiB para archivos y 20 USD de cómputo por día UTC. Incluye en **web y callbacks** las tarifas de Opus contratado en Vertex: `NEXO_OPUS_INPUT_MICROS_PER_TOKEN` y `NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN` (numéricamente iguales a USD por millón de tokens para tarifas enteras). Sin ambas tarifas, los encargos públicos no pueden hacer llamadas. Una llamada reserva su máximo estimado y liquida los tokens comunicados por Vertex; si Vertex no devuelve uso tras el envío, se conserva la reserva como estimación. No se cobra al usuario.
+
+El exportador y el borrado de la beta usan las colecciones prefijadas de Nexo Agente y los objetos de las misiones en sus buckets de resultados y workspace. Antes de activar la web pública, comprueba que no utiliza buckets compartidos y concede a su cuenta de servicio `storage.objects.list/get/delete` en dichos buckets. Si hay una misión con concesión vigente, el borrado bloquea la cuenta y pide reintentar al expirar la concesión. Se conserva una marca irreversiblemente derivada del UID para impedir reanudar trabajo en segundo plano. El acceso público no usa el worker de sesiones compartido, la cuenta personal de Claude ni guarda secretos de conectores.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).
 
-Con una identidad autorizada (autentícate en `gcloud` y solicita un vínculo de invocador a un administrador si lo necesitas):
-
-```sh
-gcloud run services proxy nexo-api --project mov-dev19 --region europe-west1 --port 8080
-```
-
-Abre http://localhost:8080. Con `?demo` se abre la simulación sin enviar objetivos a Vertex. El HTML autocontenido en `prototype/dist/` también abre la demo sin servidor.
-
-Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `prototype`, `npm ci && npm run build && npm test`. Con ADC autorizadas para Firestore y Vertex, `npm start` sirve la API en :8080 y `npm run dev` desde `prototype` conecta al backend local. En local, un `POST /internal/tick` procesa misiones cuando no hay Scheduler.
+Sigue el [arranque local](../../README.md#arranque-local). Ejecuta `npm run check` y `NEXO_STORE=memory NEXO_MODEL=scripted npm test` en este directorio. En local, un `POST /internal/tick` procesa misiones cuando no hay Scheduler.
 
 ## API
 

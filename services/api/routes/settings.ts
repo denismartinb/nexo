@@ -1,9 +1,30 @@
 import type { Express } from 'express'
-import type { Config } from '../config.ts'
-import { SettingsStore, settingsInput } from '../user-settings.ts'
+import { z } from 'zod'
+import type { ApiContext } from '../services.ts'
+import { requireUserId } from '../user-context.ts'
+import { onboardingInput, settingsInput } from '../user-settings.ts'
 
-export function registerSettings(app: Express, config: Config) {
-  const settings = new SettingsStore(config)
+export function registerSettings(app: Express, { config, settings, accounts, usage, store, automations }: ApiContext) {
   app.get('/v1/me/settings', async (_req, res) => res.json(await settings.read()))
   app.patch('/v1/me/settings', async (req, res) => res.json(await settings.save(settingsInput.parse(req.body))))
+  app.get('/v1/me', async (_req, res) => res.json(await settings.profile()))
+  app.post('/v1/me/onboarding', async (req, res) => res.json(await settings.finishOnboarding(onboardingInput.parse(req.body))))
+  if (!config.identityMode) return
+  app.get('/v1/me/usage', async (_req, res) => {
+    const report = await usage.month(requireUserId())
+    const routines = new Map((await automations.list()).map(rule => [rule.id, rule.title]))
+    const missions = await Promise.all(report.missions.map(async item => {
+      const mission = await store.read(item.id)
+      return { ...item, title: mission?.goal.trim().slice(0, 120) ?? 'Encargo ' + item.id.slice(0, 8) }
+    }))
+    res.json({ ...report, missions, routines: report.routines.map(item => ({ ...item, title: routines.get(item.id) ?? 'Rutina eliminada' })) })
+  })
+  app.get('/v1/me/export', async (_req, res) => res.attachment('nexo-datos.json').json(await accounts.export(requireUserId())))
+  app.get('/v1/me/account-status', async (_req, res) => res.json({ deleting: await accounts.isDeleted(requireUserId()) }))
+  app.post('/v1/me/delete', async (req, res) => {
+    z.object({ confirm: z.literal('BORRAR') }).strict().parse(req.body)
+    await accounts.erase(requireUserId())
+    await res.locals.eraseIdentity()
+    res.json({ deleted: true })
+  })
 }

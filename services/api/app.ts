@@ -7,9 +7,12 @@ import { z } from 'zod'
 import { loadConfig,type Config } from './config.ts'
 import { allowedEntrypoint,requiresWebOwner } from './entrypoint.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
+import { registerIdentity } from './identity.ts'
 import { Problem } from './mission.ts'
 import { allowedOrigin } from './origin.ts'
+import { traceRequest } from './observability.ts'
 import { ownerMiddleware } from './owner.ts'
+import { registerAudit } from './routes/audit.ts'
 import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
@@ -23,22 +26,24 @@ import { createServices } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig()) {
-  const context = createServices(config)
+export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3], context = createServices(config)) {
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 
   app.disable('x-powered-by')
+  if (config.env.NEXO_COLLECTION_PREFIX === 'agente_')
+    app.use((req, _res, next) => traceRequest(req.get('traceparent'), req.get('X-Cloud-Trace-Context'), next))
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
 
-  app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
+  if (config.identityMode) registerIdentity(app, config, context.accounts, identity)
+  else app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
     ...(!memoryMode && config.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
       new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), config.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
   }))
 
   app.use(async (req, res, next) => {
-    if (!allowedEntrypoint(entrypoint, req.path)) { res.sendStatus(404); return }
+    if (!allowedEntrypoint(entrypoint, req.path, req.method)) { res.sendStatus(404); return }
     next()
   })
   app.use((_req, res, next) => {
@@ -50,29 +55,33 @@ export function createApp(config: Config = loadConfig()) {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
-    if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
+    if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (config.identityMode
+      ? origin !== config.env.NEXO_PUBLIC_ORIGIN
+      : origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site')))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
   }, express.json({ limit: '16kb' }))
 
   registerModels(app, context)
-  registerSettings(app, config)
+  registerSettings(app, context)
+  registerAudit(app, context.audit)
   registerMissions(app, context)
-  registerThreads(app, context)
+  if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)
   registerCanvas(app, context)
   registerBrowser(app, context)
-  registerAuth(app, context)
+  if (!config.identityMode) registerAuth(app, context)
   registerInternal(app, context)
 
   let policy: string | undefined
   app.use((_req, res, next) => {
-    if (!policy) { try { policy = webDocumentPolicy(readFileSync(resolve(config.env.NEXO_WEB_DIR, 'index.html'), 'utf8')) } catch {} }
+    if (!policy) { try { policy = webDocumentPolicy(readFileSync(resolve(config.env.NEXO_WEB_DIR, 'index.html'), 'utf8'), config.identityMode) } catch {} }
     if (policy) res.set('Content-Security-Policy', policy)
+    if (config.identityMode) res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
     next()
   })
   app.use(express.static(resolve(config.env.NEXO_WEB_DIR), { index: 'index.html' }))
   app.get('/{*path}', (req, res, next) => {
-    if (/^\/(v1|internal|hooks)(?:\/|$)/i.test(req.path) || !req.accepts('html')) { next(); return }
+    if (/^\/(v1|internal|hooks|auth)(?:\/|$)/i.test(req.path) || !req.accepts('html')) { next(); return }
     res.sendFile(resolve(config.env.NEXO_WEB_DIR, 'index.html'))
   })
 

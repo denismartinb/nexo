@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { htmlDigest } from './canvas.ts'
 import { Problem } from './mission.ts'
+import { assertPublishable } from './publication-policy.ts'
 import { releaseInput, type GcsSiteObjects } from './site-release.ts'
 
 export const projectReleaseInput = releaseInput.extend({
@@ -18,6 +19,7 @@ export async function releaseProject(enabled: boolean, input: unknown, open: (bu
   if (Buffer.byteLength(html) > 350_000 || htmlDigest(html) !== sha256) {
     throw new Problem(409, 'La compilación no coincide con la huella aprobada.')
   }
+  assertPublishable(html)
   if (!(await verify(html)).ok) throw new Problem(422, 'La vista de proyecto no supera las comprobaciones previas.')
   const objects = open(bucket)
   const base = `projects/${mission}`

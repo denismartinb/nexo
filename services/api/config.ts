@@ -11,7 +11,11 @@ const schema = z.object({
   PORT: count('8080', 1, 65535),
   NEXO_STORE: z.enum(['memory', 'firestore']).default('firestore'),
   NEXO_MODEL: z.literal('scripted').optional(),
-  NEXO_AUTH_MODE: z.enum(['iap', 'local']).optional(),
+  NEXO_AUTH_MODE: z.enum(['iap', 'local', 'identity']).optional(),
+  NEXO_IDENTITY_API_KEY: optional,
+  NEXO_GOOGLE_CLIENT_ID: optional,
+  NEXO_PUBLIC_ORIGIN: optionalUrl,
+  NEXO_INVITE_HASHES: optional,
   NEXO_LOCAL_OWNER: z.literal('1').optional(),
   NEXO_OWNER_IAP_AUDIENCE: optional,
   NEXO_ALLOWED_EMAILS: optional,
@@ -26,7 +30,22 @@ const schema = z.object({
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),
   NEXO_BROWSER_URL: optionalUrl,
   NEXO_BROWSER_CA_PEM: optional,
+  NEXO_BROWSER_CAPTURE_BUCKET: optional,
+  NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
+  NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
+  NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
+  NEXO_OPUS_INPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
+  NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
+  NEXO_VERTEX_RATES: z.string().optional().transform((value, ctx) => {
+    if (!value) return {}
+    try {
+      return z.record(z.string(), z.object({ input: z.number().positive(), output: z.number().positive() }).strict()).parse(JSON.parse(value))
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'Configura las tarifas Vertex por modelo como objetos input/output.' })
+      return z.NEVER
+    }
+  }),
   NEXO_WORKSPACE_BUCKET: optional,
   NEXO_WORKSPACE_ENDPOINT: optional,
   NEXO_WORKSPACE_IMAGE: optional,
@@ -44,14 +63,17 @@ const schema = z.object({
 })
 
 export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
-  const env = schema.parse(values)
-  const authConfig = authConfiguration(env)
+  const { NEXO_VERTEX_RATES: vertexRates, ...env } = schema.parse(values)
+  const callbacks = env.NEXO_ENTRYPOINT === 'callbacks'
+  const authConfig = callbacks ? { local: false, allowedEmails: [] } : authConfiguration(env)
+  const identityMode = !callbacks && env.NEXO_AUTH_MODE === 'identity'
   const memoryMode = env.NEXO_STORE === 'memory'
   const scriptedMode = env.NEXO_MODEL === 'scripted'
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
+  if (callbacks && env.NODE_ENV === 'production' && !env.NEXO_APPROVAL_HMAC_KEY) throw new Error('Callbacks requiere NEXO_APPROVAL_HMAC_KEY.')
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
-  return { env, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
-    memoryMode, scriptedMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
+  return { env, vertexRates, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
+    memoryMode, scriptedMode, identityMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
 }
 export type Config = ReturnType<typeof loadConfig>

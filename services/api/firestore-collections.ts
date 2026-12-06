@@ -6,6 +6,9 @@ export const firestoreCollections = {
   threads: 'nexo_threads_v1',
   userMigrations: 'nexo_user_migrations_v1',
   userSettings: 'nexo_user_settings_v1',
+  betaAdmissions: 'nexo_beta_admissions_v1',
+  accountQuotas: 'nexo_account_quotas_v1',
+  usageEvents: 'nexo_usage_events_v1',
   threadArtifacts: 'artifacts',
 } as const
 

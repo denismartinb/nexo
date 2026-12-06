@@ -3,6 +3,7 @@ import type { CollectionReference, Query } from '@google-cloud/firestore'
 import { Problem } from './mission.ts'
 
 export type UserIdentity = { uid: string; email: string; name?: string }
+export const identityUidPrefix = 'identity:'
 const users = new AsyncLocalStorage<UserIdentity>()
 export const currentUser = () => users.getStore()
 export const enterTestUser = (user: UserIdentity) => users.enterWith(user)

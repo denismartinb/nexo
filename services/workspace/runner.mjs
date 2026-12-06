@@ -73,6 +73,20 @@ export async function buildProject(files, workdir, modules, progress = () => {})
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  const trace = /^00-([a-f0-9]{32})-([a-f0-9]{16})-01$/.exec(process.env.NEXO_TRACE_PARENT ?? '')
+  const project = process.env.NEXO_TRACE_PROJECT ?? ''
+  const missionId = process.env.NEXO_TRACE_MISSION ?? ''
+  const uid = process.env.NEXO_TRACE_UID ?? ''
+  const seq = Number(process.env.NEXO_TRACE_SEQ ?? '-1')
+  const correlated = trace && /^[a-z][a-z0-9-]{4,62}$/.test(project) && /^[a-f0-9]{64}$/.test(missionId) &&
+    uid && Number.isSafeInteger(seq) && seq >= 0
+  const log = event => {
+    if (correlated) console.log(JSON.stringify({ event, missionId, uid, seq, 'logging.googleapis.com/trace': `projects/${project}/traces/${trace[1]}`,
+      'logging.googleapis.com/spanId': trace[2] }))
+  }
+  const pulse = setInterval(() => log('runner.heartbeat'), 5000)
+  pulse.unref()
+  log('runner.started')
   try {
     const files = JSON.parse(process.env.NEXO_PROJECT_INPUT ?? '')
     delete process.env.NEXO_PROJECT_INPUT
@@ -82,5 +96,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch {
     console.log('NEXO_RESULT {"ok":false,"logs":"No se pudo preparar el entorno de compilación."}')
     process.exitCode = 1
+  } finally {
+    clearInterval(pulse)
+    log('runner.finished')
   }
 }

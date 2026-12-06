@@ -3,9 +3,9 @@ data "google_project" "nexo" {
 }
 
 locals {
-  automation_service_url = "https://nexo-callbacks-${data.google_project.nexo.number}.${local.region}.run.app"
-  legacy_task_audience   = "https://nexo-api-${data.google_project.nexo.number}.${local.region}.run.app"
-  automation_queue_name  = "nexo-automations"
+  automation_service_url = "https://nexo-agente-callbacks-${data.google_project.nexo.number}.${local.region}.run.app"
+  legacy_task_audience   = "https://nexo-agente-${data.google_project.nexo.number}.${local.region}.run.app"
+  automation_queue_name  = "nexo-agente-automations"
   automation_env = {
     NEXO_SERVICE_URL   = local.automation_service_url
     NEXO_TASK_QUEUE    = "projects/${local.project}/locations/${local.region}/queues/${local.automation_queue_name}"
@@ -28,7 +28,8 @@ resource "google_project_service" "gmail" {
 }
 
 resource "google_secret_manager_secret" "email_sender" {
-  secret_id = "nexo-email-sender"
+  secret_id  = "nexo-agente-email-sender"
+  depends_on = [google_project_service.api["secretmanager.googleapis.com"]]
   replication {
     user_managed {
       replicas {
@@ -72,7 +73,7 @@ resource "google_cloud_tasks_queue" "automations" {
 }
 
 resource "google_cloud_tasks_queue" "missions" {
-  name     = "nexo-missions"
+  name     = "nexo-agente-missions"
   location = local.region
   rate_limits {
     max_dispatches_per_second = 4
@@ -95,7 +96,7 @@ resource "google_cloud_tasks_queue_iam_member" "mission_enqueue" {
 }
 
 resource "google_service_account" "automation" {
-  account_id   = "nexo-automation"
+  account_id   = "nexo-agente-automation"
   display_name = "Nexo · Entrega de Cloud Tasks y Pub/Sub"
 }
 
@@ -112,19 +113,13 @@ resource "google_service_account_iam_member" "automation_act_as" {
   member             = google_service_account.nexo["api"].member
 }
 
-resource "google_cloud_run_v2_service_iam_member" "automation_invoke" {
-  name     = google_cloud_run_v2_service.api.name
-  location = local.region
-  role     = "roles/run.invoker"
-  member   = google_service_account.automation.member
-}
-
 resource "google_pubsub_topic" "automation_events" {
-  name = "nexo-automation-events"
+  name = "nexo-agente-automation-events"
   message_storage_policy {
     allowed_persistence_regions = [local.region]
     enforce_in_transit          = true
   }
+  depends_on = [google_project_service.api["pubsub.googleapis.com"]]
 }
 
 resource "google_pubsub_topic_iam_member" "automation_publish" {
@@ -140,13 +135,13 @@ resource "google_service_account_iam_member" "automation_push_token" {
 }
 
 resource "google_pubsub_subscription" "automation_push" {
-  name  = "nexo-automation-events-push"
+  name  = "nexo-agente-automation-events-push"
   topic = google_pubsub_topic.automation_events.id
   push_config {
-    push_endpoint = "${google_cloud_run_v2_service.callbacks.uri}/internal/automation/pubsub"
+    push_endpoint = "${module.callbacks.url}/internal/automation/pubsub"
     oidc_token {
       service_account_email = google_service_account.automation.email
-      audience              = google_cloud_run_v2_service.callbacks.uri
+      audience              = module.callbacks.url
     }
   }
   ack_deadline_seconds = 30
@@ -157,16 +152,16 @@ resource "google_pubsub_subscription" "automation_push" {
 }
 
 resource "google_cloud_scheduler_job" "automations" {
-  name             = "nexo-automations"
+  name             = "nexo-agente-automations"
   region           = local.region
   schedule         = "* * * * *"
   attempt_deadline = "30s"
   http_target {
-    uri         = "${google_cloud_run_v2_service.callbacks.uri}/internal/automation/tick"
+    uri         = "${module.callbacks.url}/internal/automation/tick"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
-      audience              = google_cloud_run_v2_service.callbacks.uri
+      audience              = module.callbacks.url
     }
   }
   depends_on = [

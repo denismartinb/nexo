@@ -4,8 +4,8 @@ import { spawnSync } from 'node:child_process'
 const { KUBE_TOKEN, NEXO_WORKSPACE_SMOKE_IMAGE, TF_VAR_cluster_dns_endpoint } = process.env
 const namespace = 'nexo-workspace'
 const name = 'nexo-workspace-smoke-' + randomUUID().slice(0, 8)
-if (!KUBE_TOKEN || !/^[a-z0-9-]+\.europe-west1\.gke\.goog$/.test(TF_VAR_cluster_dns_endpoint ?? '') ||
-    !/^europe-west1-docker\.pkg\.dev\/mov-dev19\/nexo\/nexo-(?:api|workspace)@sha256:[a-f0-9]{64}$/.test(NEXO_WORKSPACE_SMOKE_IMAGE ?? '')) {
+if (!KUBE_TOKEN || !/^[a-z0-9-]+\.[a-z0-9-]+\.gke\.goog$/.test(TF_VAR_cluster_dns_endpoint ?? '') ||
+    !/^[a-z0-9-]+-docker\.pkg\.dev\/[a-z0-9-]+\/nexo-agente\/nexo-(?:api|workspace)@sha256:[a-f0-9]{64}$/.test(NEXO_WORKSPACE_SMOKE_IMAGE ?? '')) {
   console.error('Falta el token, endpoint DNS de Nexo o imagen fijada por digest.')
   process.exit(1)
 }
