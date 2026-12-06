@@ -1,40 +1,66 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { request, sessionUserKey } from '../client'
-import type { Mission, ModelCatalog } from '../mission-types'
+import type { AttentionItem, MissionSummary } from '@nexo/contracts'
+import type { Item, Mission } from '../mission-types'
 import type { Rule, Agenda } from '../live-automations'
+import { missionFromEvents, type MissionDocument } from './f1-mission'
+import { useUserStream } from './stream'
 
-type TimelinePage = { missions: Mission[]; nextCursor: string | null }
-type Day = { working: number; pending: number; missions: Mission[] }
-export function useBrisaData(timelineEnabled = true) {
+type Snapshot = MissionDocument | Mission | Item
+type TimelinePage = { missions: Snapshot[]; nextCursor?: string | number | null }
+
+export function useBrisaData(targetId?: string) {
   const client = useQueryClient()
-  const scope = ['brisa', sessionUserKey()] as const
-  const day = useQuery({ queryKey: [...scope, 'day'], queryFn: ({ signal }) => request<Day>('day', { signal }),
-    refetchInterval: query => query.state.data?.working ? 1200 : 5000, gcTime: 0 })
+  const uid = sessionUserKey()
+  const scope = ['brisa', uid] as const
+  const onRoutine = useCallback(() => {
+    void client.invalidateQueries({ queryKey: ['brisa', uid, 'routines'] })
+    void client.invalidateQueries({ queryKey: ['brisa', uid, 'agenda'] })
+  }, [client, uid])
+  const stream = useUserStream(onRoutine)
   const timeline = useInfiniteQuery({
-    enabled: timelineEnabled,
-    queryKey: [...scope, 'timeline'], initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => request<TimelinePage>('timeline' + (pageParam ? '?before=' + encodeURIComponent(pageParam) : ''), { signal }),
+    queryKey: [...scope, 'timeline'], initialPageParam: null as string | number | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const page = await request<TimelinePage | Snapshot[]>('missions' + (pageParam ? '?cursor=' + encodeURIComponent(pageParam) : ''), { signal })
+      return Array.isArray(page) ? { missions: page, nextCursor: null } : page
+    },
     getNextPageParam: page => page.nextCursor,
-    refetchInterval: query => query.state.data?.pages.some(page => page.missions.some(mission => ['queued', 'running'].includes(mission.state))) ? 1200 : 5000,
-    gcTime: 0,
   })
-  const models = useQuery({ queryKey: [...scope, 'models'], queryFn: ({ signal }) => request<ModelCatalog>('models', { signal }), refetchInterval: 15_000, gcTime: 0 })
-  const routines = useQuery({ queryKey: [...scope, 'routines'], queryFn: ({ signal }) => request<Rule[]>('automations', { signal }), refetchInterval: 5000, gcTime: 0 })
-  const agenda = useQuery({ queryKey: [...scope, 'agenda'], queryFn: ({ signal }) => request<Agenda>('agenda', { signal }), refetchInterval: 5000, gcTime: 0 })
-  const missions = Array.from(new Map(timeline.data?.pages.flatMap(page => page.missions).map(mission => [mission.id, mission])).values())
-    .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
+  const detail = useQuery({ queryKey: [...scope, 'mission', targetId], enabled: !!targetId,
+    queryFn: ({ signal }) => request<Mission | MissionDocument>('missions/' + encodeURIComponent(targetId!), { signal }) })
+  const f1 = timeline.data?.pages.some(page => page.missions.some(isF1)) || !!detail.data && isF1(detail.data)
+  const attention = useQuery({ enabled: !!f1, queryKey: [...scope, 'attention'],
+    queryFn: async ({ signal }) => {
+      const result = await request<AttentionItem[] | { items: AttentionItem[] }>('attention?state=open', { signal })
+      return Array.isArray(result) ? result : result.items
+    } })
+  const routines = useQuery({ queryKey: [...scope, 'routines'], queryFn: ({ signal }) => request<Rule[]>('automations', { signal }) })
+  const agenda = useQuery({ queryKey: [...scope, 'agenda'], queryFn: ({ signal }) => request<Agenda>('agenda', { signal }) })
+  const snapshots = new Map<string, Snapshot>()
+  for (const mission of timeline.data?.pages.flatMap(page => page.missions) ?? []) snapshots.set(mission.id, mission)
+  if (detail.data) snapshots.set(detail.data.id, detail.data)
+  for (const [id, summary] of stream.summaries) if (!snapshots.has(id)) snapshots.set(id, summary)
+  const missions = [...snapshots.values()].map(snapshot => {
+    if (isF1(snapshot)) return missionFromEvents(snapshot, stream.summaries.get(snapshot.id), stream.events.get(snapshot.id),
+      attention.data?.filter(item => item.missionId === snapshot.id))
+    return 'chat' in snapshot ? snapshot : { ...snapshot, chat: [], decisions: [], plan: [], steps: {}, events: [] }
+  }).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
+  const counters = stream.counters
   const refresh = () => client.invalidateQueries({ queryKey: scope })
-  const currentError = (timelineEnabled ? timeline.error : null) ?? day.error ?? routines.error ?? agenda.error ?? models.error
-  const [error, setError] = useState<Error | null>(null)
-  const recovered = [day, routines, agenda, models, ...(timelineEnabled ? [timeline] : [])].every(query => query.isSuccess)
-  // An unsuccessful query clears its error while refetching. Keep the notice
-  // until recovery is confirmed, rather than resizing the chat every poll.
-  useEffect(() => {
-    if (currentError) setError(currentError)
-    else if (recovered) setError(null)
-  }, [currentError, recovered])
-  return { missions, day: day.data, models: models.data, rules: routines.data ?? [], agenda: agenda.data,
-    loading: day.isPending || timelineEnabled && timeline.isPending, error,
-    more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh }
+  const refetchRoutines = () => client.invalidateQueries({ queryKey: [...scope, 'routines'] })
+  const refetchAgenda = () => client.invalidateQueries({ queryKey: [...scope, 'agenda'] })
+  const refetchMission = () => client.invalidateQueries({ queryKey: [...scope, 'mission', targetId] })
+  const activeMission = targetId && (detail.data || stream.summaries.has(targetId)) ? missions.find(mission => mission.id === targetId) : undefined
+  return { missions, activeMission, detailLoading: !!targetId && detail.isPending,
+    working: counters?.running ?? missions.filter(mission => mission.state === 'running' || mission.state === 'queued').length,
+    pending: counters?.attentionOpen ?? missions.reduce((sum, mission) => sum + (mission.f1?.attentionCount ?? Number(mission.state === 'waiting')), 0),
+    rules: routines.data ?? [], agenda: agenda.data, loading: timeline.isPending,
+    error: detail.error ?? timeline.error ?? routines.error ?? agenda.error ?? attention.error,
+    more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(),
+    refresh, refetchRoutines, refetchAgenda, refetchMission }
+}
+
+function isF1(snapshot: Snapshot): snapshot is MissionSummary & MissionDocument {
+  return 'attentionCount' in snapshot
 }

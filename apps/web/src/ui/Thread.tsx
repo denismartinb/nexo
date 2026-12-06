@@ -34,7 +34,7 @@ export function Thread({ mission, state, actions, loading }: {
     seenUserTurns.current = userTurns
     if (follow.current) element.scrollTop = element.scrollHeight
   }, [signature, userTurns])
-  return <div className={s.thread} ref={scroll} aria-label="Chat de esta misión" onScroll={event => {
+  return <div className={s.thread} ref={scroll} id="mission-thread" tabIndex={-1} aria-label="Chat de esta misión" onScroll={event => {
     const element = event.currentTarget
     const atEnd = element.scrollHeight - element.clientHeight - element.scrollTop < 32
     // A queued scroll may arrive after the composer resized but before its

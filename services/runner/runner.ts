@@ -1,0 +1,160 @@
+import { randomUUID } from 'node:crypto'
+import type { AttentionItem, Usage } from '../../packages/contracts/src/events.ts'
+import { addUsage, emptyUsage } from './budget.ts'
+import type { AgentSession } from './session.ts'
+import type { Control, MissionMessage, MissionRecord, RunnerStore } from './store.ts'
+import type { ToolContext } from './tools/types.ts'
+import type { LocalRunnerWorkspace } from './workspace.ts'
+
+type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project'> & {
+  session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number
+}
+
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, signal, dailyBudgetCents = 2500 }: Settings) {
+  const initial = await store.mission()
+  if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
+  const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
+  if (attention?.state === 'open') return
+  const inbox = new Map<string, MissionMessage>()
+  let controller: AbortController | undefined
+  let command: Control | undefined
+  let controlId: string | undefined
+  let externallyStopped = false
+  let listeningFailed = false
+  let waiting = false
+  let terminated = signal.aborted
+  let usage = initial.usage ?? emptyUsage()
+  let output = ''
+  let warned = usage.costCents >= usage.budgetCents * 0.8
+  const terminate = () => { terminated = true; controller?.abort() }
+  signal.addEventListener('abort', terminate, { once: true })
+  const handleError = () => { listeningFailed = true; controller?.abort() }
+  const handleMission = (row: MissionRecord) => {
+    if (row.control && (!row.controlId || row.controlId !== row.handledControlId)) {
+      command = row.control
+      controlId = row.controlId
+    }
+    if (row.state === 'cancelled') { command = 'cancel'; externallyStopped = true }
+    if (row.state === 'paused' && !waiting) { command = 'pause'; externallyStopped = true }
+    if (command === 'cancel') controller?.abort()
+  }
+  handleMission(initial)
+  const stopMessages = store.watchMessages(rows => {
+    for (const row of rows) inbox.set(row.id, row)
+  }, handleError)
+  const stopMission = store.watchMission(handleMission, handleError)
+  const heartbeat = setInterval(() => { void store.patch({ heartbeatAt: Date.now() }).catch(handleError) }, 20_000)
+  heartbeat.unref()
+  async function save() {
+    const checkpoint = await session.checkpoint()
+    if (checkpoint) await store.patch({ checkpoint, heartbeatAt: Date.now() })
+  }
+  async function ask(id: string, details: Parameters<ToolContext['ask']>[1], budgetScope?: 'mission' | 'daily') {
+    const previous = await store.attention(id)
+    if (previous?.resolution && previous.state === 'resolved') return previous.resolution
+    waiting = true
+    if (!previous) {
+      const item: AttentionItem & { budgetScope?: 'mission' | 'daily' } =
+        { ...details, missionId, id, state: 'open', createdAt: Date.now(), ...(budgetScope ? { budgetScope } : {}) }
+      await store.openAttention(item)
+    }
+    return undefined
+  }
+  async function pause(reason: 'user' | 'budget') {
+    if (externallyStopped) return
+    await store.emit({ type: 'mission.paused', reason }, { state: 'paused', ...(controlId ? { handledControlId: controlId } : {}), control: null })
+  }
+  async function cancel() {
+    if (externallyStopped) return
+    await store.emit({ type: 'mission.cancelled' }, { state: 'cancelled', ...(controlId ? { handledControlId: controlId } : {}), control: null })
+  }
+  try {
+    if (initial.checkpoint) await session.restore(initial.checkpoint)
+    if (command === 'cancel') { await cancel(); return }
+    if (command === 'pause') { await pause('user'); return }
+    await store.emit({ type: initial.checkpoint || initial.state !== 'queued' ? 'mission.resumed' : 'mission.started' },
+      { state: 'running', heartbeatAt: Date.now(), pendingAttentionId: null })
+    let prompt = initial.checkpoint ? 'Continúa el objetivo a partir del trabajo guardado.' : initial.goal
+    if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)
+      + (attention.resolution.edit ? '\nTexto aportado por el usuario: ' + attention.resolution.edit : '')
+    while (!terminated) {
+      if ((command as Control | undefined) === 'cancel') { await cancel(); return }
+      if (command === 'pause') { await pause('user'); return }
+      if (listeningFailed) throw new Error('Se perdió la conexión de la misión.')
+      if (store.allowed && !await store.allowed()) return
+      const daily = await store.dailyUsage(Date.now())
+      const dailyLeft = dailyBudgetCents + daily.extraCents - daily.costCents
+      const missionLeft = usage.budgetCents - usage.costCents
+      if (!store.allowed && (missionLeft <= 0 || dailyLeft <= 0)) {
+        const scope = missionLeft <= 0 ? 'mission' : 'daily'
+        const suffix = scope === 'mission' ? 'budget-' + usage.budgetCents : 'daily-' + new Date().toISOString().slice(0, 10) + '-' + daily.extraCents
+        await ask(missionId + '-' + suffix, { kind: 'decision', title: '¿Quieres ampliar el presupuesto para continuar?',
+          options: [{ id: 'increase', label: 'Ampliar presupuesto', style: 'primary' }] }, scope)
+        await store.emit({ type: 'mission.paused', reason: 'budget' })
+        return
+      }
+      for (const message of await store.messages()) inbox.set(message.id, message)
+      const delivered = [...inbox.values()].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      inbox.clear()
+      controller = new AbortController()
+      let extraCents = 0
+      const childSignal = controller.signal
+      const timeout = setTimeout(() => controller?.abort(), 480_000)
+      let canContinue = true
+      try {
+        const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
+          { store, workspace, missionId, search, fetchPage, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal },
+          Math.max(1, Math.min(dailyLeft, missionLeft)), controller)
+        usage = addUsage(usage, turn.model, turn.usage, extraCents)
+        await save()
+        for (const message of delivered) {
+          await store.deliver(message.id)
+          inbox.delete(message.id)
+        }
+        if (store.recordTurn) canContinue = await store.recordTurn(turn.usage)
+        else {
+          await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
+          const updatedDaily = await store.dailyUsage(Date.now())
+          const dailyLimit = dailyBudgetCents + updatedDaily.extraCents
+          if (daily.costCents < dailyLimit * 0.8 && updatedDaily.costCents >= dailyLimit * 0.8) {
+            await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: 'Me estoy acercando al límite de presupuesto diario.' })
+          }
+        }
+        if (!store.recordTurn && !warned && usage.costCents >= usage.budgetCents * 0.8) {
+          warned = true
+          await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: 'Me estoy acercando al límite de presupuesto de esta misión.' })
+        }
+        if (turn.text && !waiting && canContinue) {
+          output = turn.text
+          await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: output })
+        }
+      } catch (error) {
+        if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) throw error
+      } finally {
+        clearTimeout(timeout)
+        controller = undefined
+      }
+      if ((command as Control | undefined) === 'cancel') { await cancel(); return }
+      if (terminated) { await save(); return }
+      if (waiting) { await save(); return }
+      if (!canContinue) return
+      if (command === 'pause') { await pause('user'); return }
+      const currentDaily = await store.dailyUsage(Date.now())
+      if (!store.allowed && (usage.costCents >= usage.budgetCents || currentDaily.costCents >= dailyBudgetCents + currentDaily.extraCents)) continue
+      if (!inbox.size && !(await store.messages()).length) {
+        await store.emit({ type: 'mission.completed', summary: output.slice(0, 700) || 'Terminé tu objetivo.', artifactIds: await store.artifacts() },
+          { state: 'completed' })
+        return
+      }
+      prompt = 'Continúa teniendo en cuenta la última indicación.'
+    }
+  } catch {
+    if (terminated) return
+    await store.emit({ type: 'mission.failed', message: 'No he podido terminar el objetivo. Puedes volver a intentarlo.', retryable: true }, { state: 'failed' })
+  } finally {
+    clearInterval(heartbeat)
+    stopMission()
+    stopMessages()
+    signal.removeEventListener('abort', terminate)
+  }
+}

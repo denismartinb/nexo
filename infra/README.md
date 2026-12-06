@@ -1,4 +1,22 @@
-# Nexo · Fase 0 en Google Cloud
+# Nexo · Infraestructura en Google Cloud
+
+## Runner F1
+
+La activación requiere `nexo_engine = "runner"` y el mismo digest privado `nexo_runner_image` en ambos stacks. El broker y los Jobs se ejecutan en el namespace dedicado `nexo-agente-runner`. En el stack de clúster, configurar `nexo_runner_callbacks_url` con la URI de Cloud Run de callbacks y `nexo_runner_broker_tls_secret` con un Secret TLS de ese namespace. Crear el Secret antes de arrancar el broker; el certificado debe cubrir el nombre DNS usado por el Job. Los servicios `nexo-agente-model-proxy`, `nexo-agente-search-proxy` y `nexo-agente-api` apuntan al mismo broker en el puerto 8443. Configurar `nexo_runner_store_url` como `https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443` y `nexo_runner_proxy_ca` con el certificado de la CA si es privada.
+
+El proxy npm se provisiona por separado en ese mismo namespace, con la etiqueta `app=nexo-agente-npm-proxy`; si se usa, configurar `nexo_runner_npm_registry` como `https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443`. La política permite esos destinos y DNS de clúster. El Job no tiene acceso directo a Internet, metadatos, Cloud Storage ni Firestore.
+
+Por defecto Terraform crea la cuenta del broker y concede su rol de Vertex. Para un preflight sin permisos de IAM de proyecto, se puede usar una cuenta existente con Vertex configurando el mismo `nexo_runner_broker_service_account` en ambos stacks. Esto da al broker los permisos ya existentes de esa cuenta; para producción se prefiere la identidad dedicada. El clúster también acepta `nexo-agente-runner-callbacks` como destino de preflight; usar un prefijo Firestore sintético distinto de `agente_` y mantener `nexo_engine = "legacy"` en los servicios activos hasta validar la integración.
+
+Cada Job solicita y limita 4 GiB de memoria; la cuota dedicada de 17 GiB permite hasta cuatro pods de ese tamaño y deja margen para el broker. La cola `nexo-agente-runner` de Cloud Tasks despacha a `nexo-callbacks`; el barrido `nexo-agente-runner-heartbeat` se habilita cada cinco minutos al seleccionar runner.
+
+El stack configura el motor en callbacks, no en el servicio compartido `nexo-api`. Configurar `NEXO_ENGINE=runner` y la cola dedicada en el host de `nexo-agente` al activar F1.
+
+Para un preflight remoto guionizado, usar `NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE=1` en la API dedicada y `NEXO_COLLECTION_PREFIX=agente_f1prueba_` (nunca `agente_`). El Job recibe el flag y el prefijo solo para el modelo `scripted`. No usar `NEXO_MODEL=scripted` con Firestore.
+
+Mantener `NEXO_ENGINE=legacy` en el host activo mientras se necesite Claude personal para nuevas misiones. Las respuestas y los reintentos por las rutas legacy mantienen el motor original. F1 admite `execution.provider` y el broker puede enrutar el proveedor personal del propietario configurado, pero no habilitar `NEXO_CLAUDE_OWNER_UID` en la API ni configurar `NEXO_CLAUDE_RELAY_URL` en el broker hasta contar con un relay compatible que conserve OAuth en el worker dedicado.
+
+## Fase 0
 
 Proyecto compartido `mov-dev19`; región `europe-west1` (Bélgica). Los stacks crean recursos de Nexo y usan IAM aditivo; no deben importar ni modificar recursos de Movistar Studio.
 

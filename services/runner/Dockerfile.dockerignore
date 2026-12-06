@@ -1,0 +1,12 @@
+**
+!services/
+!services/api/
+!services/api/monitor.ts
+!services/claude-worker/
+!services/claude-worker/runner-user-id.mjs
+!services/runner/
+!services/runner/**
+services/runner/node_modules/
+services/runner/templates/
+services/runner/*.test.ts
+services/runner/spike/

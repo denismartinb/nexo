@@ -1,4 +1,5 @@
 import type { labels,risks,stepLabels } from './mission-utils'
+import type { AttentionItem } from '@nexo/contracts'
 
 export type MissionState = keyof typeof labels
 export type StepState = keyof typeof stepLabels
@@ -7,6 +8,7 @@ export type ModelChoice = { id: string; label: string; provider: 'claude' | 'ver
 export type ModelCatalog = { default: string; models: ModelChoice[] }
 export type Node = { id: string; title: string; instruction: string; tool?: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
 export type Mission = Omit<Item, 'pending' | 'blocked'> & {
+  f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean }
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
   projectPreview?: { digest: string; sha256: string }
   activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }

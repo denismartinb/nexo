@@ -1,0 +1,67 @@
+import { createServer } from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { pipeline } from 'node:stream/promises'
+import type { Readable } from 'node:stream'
+import type { GoogleAuth } from 'google-auth-library'
+
+export const opus = 'claude-opus-5-5'
+
+export function googleCredentials(raw?: string) {
+  if (!raw) return undefined
+  return JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'))
+}
+
+export async function startVertex(auth: GoogleAuth, project: string, model = opus) {
+  const client = await auth.getClient()
+  const key = randomBytes(32).toString('base64url')
+  const server = createServer(async (req, res) => {
+    const fail = (status: number, message: string) => {
+      if (res.headersSent) { res.destroy(); return }
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ type: 'error', error: { type: status === 429 ? 'rate_limit_error' : 'api_error', message } }))
+    }
+    if (req.headers['x-api-key'] !== key && req.headers.authorization !== 'Bearer ' + key) {
+      fail(401, 'Identidad local no válida.'); return
+    }
+    if (req.method !== 'POST' || new URL(req.url ?? '/', 'http://localhost').pathname !== '/v1/messages') {
+      fail(404, 'Ruta no disponible.'); return
+    }
+    const controller = new AbortController()
+    res.on('close', () => controller.abort())
+    try {
+      const chunks: Buffer[] = []
+      let bytes = 0
+      for await (const chunk of req) {
+        bytes += chunk.length
+        if (bytes > 2_000_000) { fail(413, 'Solicitud demasiado grande.'); return }
+        chunks.push(chunk)
+      }
+      const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      delete input.model
+      delete input.context_management
+      input.anthropic_version = 'vertex-2023-10-16'
+      if (input.thinking?.display === 'updates') input.thinking.display = 'summarized'
+      for (const message of input.messages) delete message.output_config
+      input.max_tokens = Math.min(input.max_tokens, 4096)
+      const method = input.stream ? 'streamRawPredict?alt=sse' : 'rawPredict'
+      const response = await client.request<Readable>({
+        url: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/anthropic/models/${model}:${method}`,
+        method: 'POST', data: input, responseType: 'stream', signal: controller.signal, timeout: 90_000, retry: false,
+      })
+      res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' })
+      await pipeline(response.data, res)
+    } catch (error) {
+      const status = (error as { response?: { status?: number; data?: Readable } }).response?.status
+      const stream = (error as { response?: { data?: Readable } }).response?.data
+      stream?.destroy?.()
+      fail(status ?? 502, 'El modelo no ha podido completar la solicitud.')
+    }
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const addr = server.address()
+  if (!addr || typeof addr === 'string') throw new Error('No se pudo abrir el modelo.')
+  return { url: `http://127.0.0.1:${addr.port}`, key, close: () => { server.closeAllConnections(); server.close() } }
+}

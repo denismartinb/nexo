@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { base as test, test as f1, expect } from './f1-fixture'
 import { createMission, openMission, waitForState } from './helpers'
 
 test('las pills admiten gestos horizontales sin desplazar verticalmente el carrusel ni Inicio', async ({ page }, info) => {
@@ -68,10 +68,9 @@ test('acompaña altura y desplazamiento del visual viewport sin reservar hueco a
   await expect(nav).toBeVisible()
 })
 
-test('un sondeo fallido no hace desaparecer el aviso ni mueve el compositor durante el reintento', async ({ page, request }) => {
-  const mission = await createMission(request, 'Informe de conexión estable ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, mission.id, 'completed')
-  let failed = true, hold = false
+f1('una actualización del stream fallida no hace desaparecer el aviso ni mueve el compositor durante el reintento', async ({ page, api }) => {
+  const mission = api.seed('Informe de conexión estable')
+  let failed = false, hold = false
   let release!: () => void, reached!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   const waiting = new Promise<void>(resolve => { reached = resolve })
@@ -80,8 +79,14 @@ test('un sondeo fallido no hace desaparecer el aviso ni mueve el compositor dura
     if (failed) await route.fulfill({ status: 500, json: { error: 'La operación no se pudo completar.' } })
     else await route.continue()
   })
+  const initialLoad = page.waitForResponse(response => response.url().endsWith('/v1/automations') && response.ok())
   await openMission(page, mission)
+  await initialLoad
   const notice = page.getByRole('alert')
+  await expect(notice).toBeHidden()
+  await expect.poll(() => api.connected).toBe(1)
+  failed = true
+  api.publish({ type: 'routine.fired', routineId: 'routine-1', state: 'started' })
   await expect(notice).toBeVisible()
   const form = page.getByRole('form', { name: 'Responder a Nexo' })
   const before = (await form.boundingBox())!.y
@@ -107,18 +112,11 @@ test('dos envíos en el mismo turno de eventos generan una única petición de c
   expect(posts).toHaveLength(1)
 })
 
-test('los eventos internos no arrastran hacia abajo a quien está leyendo el chat', async ({ page, request }) => {
-  const mission = await createMission(request, 'Lectura sin saltos ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, mission.id, 'completed')
-  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
-  const eventId = detail.events.at(-1).id
-  let phase = 'planning'
-  // Fixture de estrés y progreso: el resto de flujos usa el backend local real.
-  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: {
-    ...detail, state: 'running', events: [...detail.events, { id: eventId + (phase === 'planning' ? 1 : 2) }],
-    activity: { phase, heartbeatAt: Date.now(), startedAt: 0, stepIds: [] },
-    chat: Array.from({ length: 50 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', text: ('Mensaje ' + index + ' con contexto. ').repeat(30) })),
-  } }))
+f1('los eventos internos no arrastran hacia abajo a quien está leyendo el chat', async ({ page, api }) => {
+  const mission = api.seed('Lectura sin saltos', 'running')
+  for (let index = 0; index < 50; index++) {
+    api.message(mission, index % 2 ? 'assistant' : 'user', ('Mensaje ' + index + ' con contexto. ').repeat(30))
+  }
   const article = await openMission(page, mission)
   const thread = page.getByLabel('Chat de esta misión', { exact: true })
   await expect(article).toContainText('Entendiendo lo que necesitas')
@@ -127,7 +125,8 @@ test('los eventos internos no arrastran hacia abajo a quien está leyendo el cha
     element.dispatchEvent(new Event('scroll'))
     return element.scrollTop
   })
-  phase = 'verifying'
+  await expect.poll(() => api.connected).toBe(1)
+  api.emit(mission, { type: 'status.changed', phrase: 'Comprobando el resultado' })
   await expect(article).toContainText('Comprobando el resultado')
   expect(Math.abs(await thread.evaluate(element => element.scrollTop) - before)).toBeLessThan(1)
   await thread.evaluate(element => { element.scrollTop = element.scrollHeight; element.dispatchEvent(new Event('scroll')) })
@@ -150,10 +149,10 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
   await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toBeVisible()
 })
 
-test('enviar desde una posición anterior muestra el turno nuevo al final', async ({ page, request }) => {
+f1('enviar desde una posición anterior muestra el turno nuevo al final', async ({ page, api }) => {
   const goal = 'Informe extenso ' + crypto.randomUUID().slice(0, 8) + ': ' + 'Texto de referencia para analizar. '.repeat(45)
-  const mission = await createMission(request, goal)
-  await waitForState(request, mission.id, 'completed')
+  const mission = api.seed(goal)
+  api.message(mission, 'assistant', 'Contexto del informe.\n\n'.repeat(40))
   const article = await openMission(page, mission)
   const thread = page.getByLabel('Chat de esta misión', { exact: true })
   await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(200)
@@ -165,9 +164,8 @@ test('enviar desde una posición anterior muestra el turno nuevo al final', asyn
   await expect.poll(() => thread.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThanOrEqual(1)
 })
 
-test('una aprobación pendiente no queda debajo de una pregunta posterior ni oculta el turno nuevo', async ({ page, request }) => {
-  const mission = await createMission(request, 'Prepara un borrador y decide si compartirlo ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, mission.id, 'waiting')
+f1('una aprobación pendiente no queda debajo de una pregunta posterior ni oculta el turno nuevo', async ({ page, api }) => {
+  const mission = api.seed('Prepara un borrador y decide si compartirlo', 'waiting_user')
   const article = await openMission(page, mission)
   const approval = article.getByLabel('Decisión pendiente', { exact: true })
   await expect(approval).toBeVisible()
@@ -183,10 +181,9 @@ test('una aprobación pendiente no queda debajo de una pregunta posterior ni ocu
   expect(later.y + later.height).toBeLessThanOrEqual(viewport.y + viewport.height)
 })
 
-test('la entrega terminada permanece antes de la réplica de cuatro líneas y no la oculta', async ({ page, request }) => {
+f1('la entrega terminada permanece antes de la réplica de cuatro líneas y no la oculta', async ({ page, api }) => {
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 700 })
-  const mission = await createMission(request, 'Informe sencillo ' + crypto.randomUUID().slice(0, 8))
-  await waitForState(request, mission.id, 'completed')
+  const mission = api.seed('Informe sencillo')
   const article = await openMission(page, mission)
   const question = 'Añade tres prioridades.\nSepara los responsables.\nIndica las dependencias.\nCierra con una conclusión.'
   await page.getByLabel('Pide lo que quieras', { exact: true }).fill(question)
