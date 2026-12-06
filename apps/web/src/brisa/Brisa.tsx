@@ -78,7 +78,13 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
     window.addEventListener('online', update); window.addEventListener('offline', update)
     return () => { clearInterval(timer); clearTimeout(listeningTimer.current); viewport?.removeEventListener('resize', resize); window.removeEventListener('resize', resize); window.removeEventListener('online', update); window.removeEventListener('offline', update) }
   }, [])
-  function openChat(id?: string) { navigate('/chat' + (id ? '?m=' + id : '')) }
+  function openChat(id?: string) {
+    const next = new URLSearchParams()
+    if (id) next.set('m', id)
+    const panel = params.get('lienzo')
+    if (id && id === canvasId && panel) next.set('lienzo', panel)
+    navigate('/chat' + (next.size ? '?' + next : ''))
+  }
   function openResult(mission: Mission, kind: ResultKind) { navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id)) }
   function closePanel() { const next = new URLSearchParams(params); next.delete('lienzo'); next.delete('ajustes'); navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true }) }
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }

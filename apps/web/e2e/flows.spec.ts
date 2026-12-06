@@ -10,7 +10,7 @@ test('la tarea en una web usa el operador real, no una respuesta de texto simula
   await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveValue('Comprueba https://example.com')
 })
 
-test('crea desde Inicio, entrega en la conversación única y permite corregir', async ({ page, request }) => {
+test('crea desde Inicio, entrega en la conversación única y permite corregir', async ({ page, request }, info) => {
   const goal = 'Prepara un informe de lectura ' + crypto.randomUUID().slice(0, 8)
   await page.goto('/')
   await accessible(page)
@@ -20,11 +20,23 @@ test('crea desde Inicio, entrega en la conversación única y permite corregir',
   const article = page.getByRole('article', { name: goal, exact: true })
   await expect(article).toContainText('Respuesta del proveedor de pruebas')
   await accessible(page)
+  const desktop = info.project.name === 'desktop'
+  if (desktop) {
+    await article.getByRole('button', { name: 'Abrir documento', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
+  }
+  const canvas = new URL(page.url()).searchParams.get('lienzo')
   await article.getByRole('button', { name: 'Responder', exact: true }).click()
   const correction = 'Añade una conclusión sobre accesibilidad.'
   await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
   await page.getByRole('button', { name: 'Pedir', exact: true }).click()
   await expect(article).toContainText(correction)
+  if (desktop) {
+    await expect(page).toHaveURL(url => url.searchParams.get('lienzo') === canvas)
+    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).not.toBeVisible()
+  }
   const id = new URL(page.url()).searchParams.get('m')!
   await expect.poll(async () => (await (await request.get('/v1/missions/' + id)).json()).chat.at(-1)?.role).toBe('assistant')
   await page.reload()
