@@ -32,6 +32,9 @@ const diagnosis = z.object({
   instruction: z.string().trim().min(1).max(1500),
   paths: z.array(workspacePath).min(1).max(12),
   add: z.array(entry).max(10).optional(),
+  testEdits: z.array(z.object({
+    before: z.string().min(1).max(500), after: z.string().max(500), occurrences: z.number().int().min(1).max(24),
+  }).strict()).min(1).max(8).optional(),
 }).strict()
 const treeHash = (files: Record<string, string>) => htmlDigest(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))))
 
@@ -137,6 +140,7 @@ export class ProjectWorkspace {
     const diagnostic = mission.projectRepair
     const state = mission.projectRepairState
     let repair: ProjectFileRequest['repair']
+    let revisedTest: string | undefined
     let pending = previous?.pending ? entries.filter(file => previous.pending!.includes(file.path)) : entries
     if (previous && diagnostic) {
       const attempts = state?.attempts ?? 0
@@ -158,6 +162,19 @@ export class ProjectWorkspace {
       if (plan.paths.some(path => !Object.hasOwn(previous.files, path))) {
         throw new ModelFormatError('La reparación seleccionó una ruta inexistente sin declararla como módulo nuevo.')
       }
+      if (plan.testEdits) {
+        if (plan.cause !== 'expectation' || !plan.paths.includes(testPath)) {
+          throw new ModelFormatError('Los cambios puntuales del test requieren justificar la expectativa incorrecta.')
+        }
+        revisedTest = previous.files[testPath]
+        for (const edit of plan.testEdits) {
+          const parts: string[] = revisedTest.split(edit.before)
+          if (parts.length - 1 !== edit.occurrences) {
+            throw new ModelFormatError('La edición propuesta no coincide con el archivo de pruebas.')
+          }
+          revisedTest = parts.join(edit.after)
+        }
+      }
       const additions = plan.add ?? []
       if (additions.length && request.strategy !== 'replan') throw new ModelFormatError('Solo una replanificación puede añadir módulos.')
       entries = manifest.parse([...entries, ...additions])
@@ -168,7 +185,7 @@ export class ProjectWorkspace {
     try {
       while (pending.length) {
         const group = pending.slice(0, 3)
-        const batch = await Promise.allSettled(group.map(file => writeFile(model.projectFile!.bind(model), {
+        const batch = await Promise.allSettled(group.map(async file => file.path === testPath && revisedTest !== undefined ? revisedTest : writeFile(model.projectFile!.bind(model), {
           goal: mission.goal, manifest: entries, design, file,
           ...(repair ? { repair, diagnostic, previous: previous?.files[file.path] } : {}),
         }, signal)))

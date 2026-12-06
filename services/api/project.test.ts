@@ -146,6 +146,43 @@ test('validarEmail debe retornar true para emails válidos', () => {
   assert.equal(working.projectRepair, undefined)
 })
 
+test('corrige el dato fijo de un test de reserva sin reescribirlo ni reducir aserciones', async () => {
+  const working = structuredClone(mission)
+  const objects = new Map<string, string>()
+  const suite = 'test/app.test.js'
+  const fixedDate = "'2024-12-25'"
+  const future = 'futureDate()'
+  const original = `import assert from 'node:assert/strict'
+import test from 'node:test'
+const futureDate = () => new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+test('fecha futura', () => assert.ok(new Date(${fixedDate}) > new Date()))
+test('fecha de reserva', () => assert.ok(new Date(${fixedDate}) > new Date()))`
+  const output = 'TAP version 13\nnot ok 1 - fecha futura'
+  let jobs = 0
+  const project = new ProjectWorkspace({ available: true, run: async submitted => {
+    if (++jobs === 1) return { ok: false, logs: output }
+    assert.equal(submitted[suite], original.replaceAll(fixedDate, future))
+    assert.equal(submitted['src/App.jsx'], files['src/App.jsx'])
+    return { ok: true, html: '<html>Cafetería</html>', logs: '# pass 2' }
+  } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  const repairModel: Model = {
+    ...model,
+    projectRepair: async request => {
+      assert.equal(request.diagnostic, output)
+      assert.equal(request.files[suite], original)
+      return { cause: 'expectation', instruction: 'El caso válido requiere una fecha futura', paths: [suite],
+        testEdits: [{ before: fixedDate, after: future, occurrences: 2 }] }
+    },
+    projectFile: async ({ file, repair }) => {
+      assert.equal(repair, undefined)
+      return { done: true, code: file.path === suite ? original : files['src/App.jsx'] }
+    },
+  }
+  await assert.rejects(project.build(working, repairModel, [], () => {}), { status: 422 })
+  await project.build(working, repairModel, [], () => {})
+  assert.equal(jobs, 2)
+})
+
 test('replanifica un import ausente añadiendo un módulo sin cambiar el test', async () => {
   const objects = new Map<string, string>()
   const working = structuredClone(mission)
