@@ -8,6 +8,7 @@ import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
+import { eachConcurrent } from './concurrency.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
 } from './model.ts'
@@ -142,9 +143,7 @@ export class Engine {
 
   async tick() {
     const ids = await this.store.due(this.clock())
-    for (let i = 0; i < ids.length; i += 2) {
-      await Promise.all(ids.slice(i, i + 2).map(id => this.work(id)))
-    }
+    await eachConcurrent(ids, 4, id => this.work(id))
   }
 
   async work(id: string) {

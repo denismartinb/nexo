@@ -4,6 +4,7 @@ import express from 'express'
 import type { ErrorRequestHandler, Response } from 'express'
 import { z } from 'zod'
 import { Engine } from './engine.ts'
+import { eachConcurrent } from './concurrency.ts'
 import { event, Problem, stepIdPattern, summary, terminal, type Mission } from './mission.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { conversationInstruction, conversationOutput, Threads } from './conversation.ts'
@@ -534,7 +535,7 @@ app.post('/internal/mission', express.json({ limit: '4kb' }), async (req, res) =
   res.status(204).end()
 })
 app.post('/internal/tick', async (_req, res) => {
-  await Promise.all((await store.due(Date.now())).map(workAndSchedule))
+  await eachConcurrent(await store.due(Date.now()), 4, workAndSchedule)
   res.status(204).end()
 })
 
