@@ -14,9 +14,10 @@ import { prototypeHtml } from './prototype-artifact.ts'
 import { Workspace } from './workspace.ts'
 import { ProjectWorkspace } from './project.ts'
 import { ProjectDelivery } from './project-delivery.ts'
+import { PublicProjects, publicProjectTarget } from './public-project.ts'
 import { GcsSiteObjects } from './site-release.ts'
-import { Vertex } from './model.ts'
 import { Images, imageId, imagePrompt } from './images.ts'
+import { Vertex } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { FirestoreStore } from './store.ts'
 import { Automations, FirestoreAutomations, GoogleTriggers } from './automations.ts'
@@ -40,11 +41,17 @@ const browser = new BrowserWorker(process.env.NEXO_BROWSER_URL, process.env.NEXO
 const canvases = new Canvases(store)
 const workspaceBucket = process.env.NEXO_WORKSPACE_BUCKET
 const projectObjects = workspaceBucket ? new GcsSiteObjects(workspaceBucket) : undefined
-const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WORKSPACE_ENDPOINT, process.env.NEXO_WORKSPACE_IMAGE),
 const images = new Images(project, process.env.NEXO_IMAGEN_MODEL, projectObjects)
+const projectWorkspace = new ProjectWorkspace(new Workspace(process.env.NEXO_WORKSPACE_ENDPOINT, process.env.NEXO_WORKSPACE_IMAGE),
   projectObjects)
 const projectDelivery = workspaceBucket && projectObjects && browser.available && process.env.NEXO_PROJECT_DELIVERY === 'true'
   ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
+const publicProjects = new PublicProjects(store,
+  publicProjectTarget(process.env.NEXO_ENABLE_PUBLIC_RELEASE, process.env.NEXO_PUBLIC_BUCKET, process.env.NEXO_PUBLIC_ORIGIN),
+  async mission => {
+    if (!projectDelivery) throw new Problem(404, 'No hay una versión privada verificada.')
+    return projectDelivery.releasedHtml(mission)
+  }, bucket => new GcsSiteObjects(bucket))
 const engine = new Engine(store, mission => mission.execution?.provider === 'claude' ? new SubscriptionModel(claude, gemini, fallbackBudget, mission) : gemini,
   Date.now, mission => {
     if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
@@ -130,6 +137,14 @@ app.get('/v1/projects/:id/release', async (req, res) => {
   if (!mission || !projectDelivery) throw new Problem(404, 'No hay una versión privada activa.')
   res.set(previewHeaders).attachment('nexo-proyecto-v' + mission.projectRelease?.active + '.html')
     .send(await projectDelivery.releasedHtml(mission))
+})
+app.get('/v1/projects/:id/publication', async (req, res) => {
+  await requireOwner(req, res)
+  res.json(await publicProjects.status(id.parse(req.params.id)))
+})
+app.post('/v1/projects/:id/publication', async (req, res) => {
+  await requireOwner(req, res)
+  res.json(await publicProjects.approve(id.parse(req.params.id), req.body))
 })
 app.post('/v1/projects/:id/revisions', async (req, res) => {
   await requireOwner(req, res)
@@ -357,21 +372,6 @@ app.get('/v1/threads/:id', async (req, res) => {
   if (!thread) throw new Problem(404, 'Conversación inexistente.')
   res.json({ ...thread, active: undefined })
 })
-app.get('/v1/threads/:id/artifacts/:version/:operation', async (req, res, next) => {
-  const operation = req.params.operation
-  if (operation !== 'preview' && operation !== 'download') return next()
-  const version = z.coerce.number().int().min(1).max(12).parse(req.params.version)
-  const artifact = await threads.readArtifact(threadId.parse(req.params.id), version)
-  if (!artifact) throw new Problem(404, 'Versión inexistente.')
-  if (operation === 'download') res.attachment('nexo-artefacto-v' + version + '.html')
-  res.set(previewHeaders).type('html').send('blocks' in artifact ? prototypeHtml(artifact) : previewHtml(artifact))
-})
-app.post('/v1/threads/:id/artifacts/restore', async (req, res) => {
-  const { version } = z.object({ version: z.number().int().min(1).max(12) }).strict().parse(req.body)
-  const thread = await threads.restoreArtifact(threadId.parse(req.params.id), version)
-  res.json({ ...thread, active: undefined })
-})
-app.post('/v1/threads/:id/mission', async (req, res) => {
 app.post('/v1/threads/:id/images', async (req, res) => {
   if (!images.available) throw new Problem(503, 'La generación de imágenes no está disponible.')
   const key = threadId.parse(req.params.id)
@@ -392,6 +392,21 @@ app.get('/v1/threads/:id/images/:image', async (req, res) => {
   if (!thread?.messages.some(message => message.image === image)) throw new Problem(404, 'Imagen privada inexistente.')
   res.type('jpeg').send(await images.read(key, image))
 })
+app.get('/v1/threads/:id/artifacts/:version/:operation', async (req, res, next) => {
+  const operation = req.params.operation
+  if (operation !== 'preview' && operation !== 'download') return next()
+  const version = z.coerce.number().int().min(1).max(12).parse(req.params.version)
+  const artifact = await threads.readArtifact(threadId.parse(req.params.id), version)
+  if (!artifact) throw new Problem(404, 'Versión inexistente.')
+  if (operation === 'download') res.attachment('nexo-artefacto-v' + version + '.html')
+  res.set(previewHeaders).type('html').send('blocks' in artifact ? prototypeHtml(artifact) : previewHtml(artifact))
+})
+app.post('/v1/threads/:id/artifacts/restore', async (req, res) => {
+  const { version } = z.object({ version: z.number().int().min(1).max(12) }).strict().parse(req.body)
+  const thread = await threads.restoreArtifact(threadId.parse(req.params.id), version)
+  res.json({ ...thread, active: undefined })
+})
+app.post('/v1/threads/:id/mission', async (req, res) => {
   const key = threadId.parse(req.params.id)
   const { provider, fallbackCents } = z.object({ provider: conversationProvider, fallbackCents: z.number().int().min(10).max(10000).optional() }).strict().parse(req.body)
   const thread = await threads.read(key)
