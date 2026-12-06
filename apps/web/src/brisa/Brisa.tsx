@@ -36,6 +36,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const hasPanel = settings || !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [browserTask, setBrowserTask] = useState(false)
   const draftKey = chat && selected ? selected : 'new'
   const draft = drafts[draftKey] ?? ''
   const setDraft = (change: string | ((current: string) => string)) => setDrafts(current => ({ ...current, [draftKey]: typeof change === 'function' ? change(current[draftKey] ?? '') : change }))
@@ -47,8 +48,9 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   const data = useBrisaData(selected)
   const { missions, working, activeMission } = data
   const actions = useBrisaActions({ missions, draft, setDraft, quality: theme.qualityIsServerSetting ? undefined : theme.quality,
+    legacyBrowserTask: browserTask && !theme.qualityIsServerSetting,
     refetchRoutines: data.refetchRoutines, refetchAgenda: data.refetchAgenda, activeId: chat ? selected : undefined,
-    onSent: () => setBurstSignal(value => value + 1), openChat })
+    onSent: () => { if (!chat) setBrowserTask(false); setBurstSignal(value => value + 1) }, openChat })
   const pending = data.pending + (data.agenda?.pendingEmail.length ?? 0)
   const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
   const loading = data.loading || !!data.error && !missions.length
@@ -80,11 +82,11 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
   function openResult(mission: Mission, kind: ResultKind) { navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id)) }
   function closePanel() { const next = new URLSearchParams(params); next.delete('lienzo'); next.delete('ajustes'); navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true }) }
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
-  function startNew() { setDrafts(current => ({ ...current, new: '' })); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
+  function startNew() { setBrowserTask(false); setDrafts(current => ({ ...current, new: '' })); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
   const showChatComposer = !!selected && (!activeMission || !!activeMission.f1)
-  const composer = <Composer value={draft} onChange={setDraft} onSubmit={actions.send} busy={actions.busy} chat={chat} typing={typing} ready={online && (!chat || !!activeMission?.f1)} />
+  const composer = <Composer value={draft} onChange={setDraft} onSubmit={actions.send} busy={actions.busy} chat={chat} typing={typing} ready={online && (chat ? !!activeMission?.f1 : !browserTask || !theme.loading)} />
   return <><div className={s.app} data-brisa-main>
     <div className="sr-only" role="status" aria-live="polite">{status}</div>
     <a className={s.skip} href={chat ? selected ? showChatComposer ? '#chat-goal' : '#mission-thread' : '#chats-list' : '#goal'}>
@@ -94,7 +96,7 @@ export function Brisa({ ownerAccess }: { ownerAccess?: boolean }) {
       <Hero firstName={theme.firstName} loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
-      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setDraft(preset.text); typing(); focusComposer() }}>
+      <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.map(preset => <button key={preset.id} onClick={() => { setBrowserTask(preset.id === 'browser'); setDraft(preset.text); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
       {error && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {!online && <p className={s.notice} role="status">{copy.offline}</p>}

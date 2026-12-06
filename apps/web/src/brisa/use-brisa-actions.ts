@@ -4,7 +4,7 @@ import type { Mission } from '../mission-types'
 import type { Quality } from './use-theme-settings'
 
 type Options = {
-  missions: Mission[]; draft: string; quality?: Quality;
+  missions: Mission[]; draft: string; quality?: Quality; legacyBrowserTask?: boolean;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>; openChat: (id?: string) => void;
   activeId?: string; onSent: () => void;
@@ -33,7 +33,9 @@ export function useBrisaActions(options: Options) {
         if (!active.f1) throw new Error('Esta misión anterior es de solo lectura.')
         await post('missions/' + encodeURIComponent(active.id) + '/messages', { text })
       } else {
-        const payload = { goal: text, ...(options.quality && options.quality !== 'equilibrada' && { quality: options.quality }) }
+        const browserUrl = options.legacyBrowserTask ? text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '') : undefined
+        if (options.legacyBrowserTask && !browserUrl) throw new Error('Incluye la URL https:// de la web para que pueda abrirla.')
+        const payload = { goal: text, ...(browserUrl ? { browserUrl } : options.quality && options.quality !== 'equilibrada' && { quality: options.quality }) }
         const serialized = JSON.stringify(payload)
         if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
         const next = await post<{ id: string }>('missions', payload, { 'Idempotency-Key': requestKey.current.key })
