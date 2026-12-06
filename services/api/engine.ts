@@ -377,8 +377,10 @@ export class Engine {
       }
       const ready = m.block ? [] : latest(m)!.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node)).slice(0, 3)
       await Promise.all(ready.map(async node => {
-        if ((needsDecision(node) || node.tool === 'project-release') && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve' &&
-            (!this.approvalKey || verifyApproval(this.approvalKey, m.userId, d, node)))) {
+        const approval = m.decisions.find(d => d.stepId === node.id && d.choice === 'approve' &&
+          (node.tool !== 'project-release' || d.projectSha256 === m.projectPreview?.sha256) &&
+          (!this.approvalKey || verifyApproval(this.approvalKey, m.userId, d, node)))
+        if ((needsDecision(node) || node.tool === 'project-release') && !approval) {
           m.steps[node.id] = { state: 'waiting' }
           m.decisions = m.decisions.filter(d => d.stepId !== node.id)
           m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, requestedAt: now, expiresAt: now + decisionReminder, chatIndex: m.chat.length,
@@ -430,8 +432,7 @@ export class Engine {
                   : node.tool === 'project-preview'
                     ? await (this.projectDelivery?.check(m, model, signal) ?? Promise.reject(new ProjectProblem(403, 'El operador de vista privada no está habilitado.')))
                     : node.tool === 'project-release'
-                      ? await (this.projectDelivery && m.projectPreview && m.decisions.some(d => d.stepId === node.id &&
-                        d.choice === 'approve' && d.projectSha256 === m.projectPreview!.sha256) ? this.projectDelivery.release(m)
+                      ? await (this.projectDelivery && m.projectPreview && approval ? this.projectDelivery.release(m)
                         : Promise.reject(new ProjectProblem(403, 'Falta aprobación para la huella de la versión privada.')))
                       : node.tool === 'review'
                         ? await retryReviewOutputLimit(runStep)
@@ -439,8 +440,11 @@ export class Engine {
             signal.throwIfAborted()
             m.steps[node.id] = { state: 'done', ...await this.packOutput(m.id, node.id, output) }
             if (node.tool === 'browser' || node.tool === 'project-release') {
+              const approvedBy = approval?.proof?.actor
+              if (node.tool === 'project-release') event(m, 'project.release', approval!.id, approvedBy)
               await this.audit?.write(node.tool === 'browser' ? 'browser.completed' : 'project.release',
-                m.id, 'completed', m.userId, 'nexo').catch(() => console.error('No se pudo guardar el evento de auditoría.'))
+                approval?.id ?? m.id, 'completed', m.userId, 'nexo', approvedBy)
+                .catch(() => console.error('No se pudo guardar el evento de auditoría.'))
             }
             if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
               delete m.projectRepairState

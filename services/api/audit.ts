@@ -6,8 +6,8 @@ import { firestoreDatabaseId } from './firestore-database.ts'
 import { requireUserId } from './user-context.ts'
 
 export type AuditAction = 'mission.decision' | 'canvas.decision' | 'project.release' | 'project.rollback' |
-  'browser.decision' | 'browser.completed' | 'email.decision' | 'email.delivery' | 'site.release'
-type Entry = { id: string; at: number; actor: string; action: AuditAction; resource: string; result: string }
+  'browser.decision' | 'browser.completed' | 'browser.submit' | 'email.decision' | 'email.delivery' | 'site.release'
+type Entry = { id: string; at: number; actor: string; action: AuditAction; resource: string; result: string; approvedBy?: string }
 export const auditCursor = z.object({ at: z.number().int().nonnegative(), id: z.uuid() }).strict()
 type Cursor = z.infer<typeof auditCursor>
 
@@ -25,8 +25,8 @@ export class Audit {
   }
 
   async write(action: AuditAction, resource: string, result: string,
-    userId = requireUserId(), actor = userId) {
-    const entry = { id: randomUUID(), at: Date.now(), actor, action, resource, result }
+    userId = requireUserId(), actor = userId, approvedBy?: string) {
+    const entry = { id: randomUUID(), at: Date.now(), actor, action, resource, result, ...(approvedBy ? { approvedBy } : {}) }
     if (this.db) await this.db.collection(auditCollection(userId)).doc(entry.id).create(entry)
     else this.memory.set(userId, [...(this.memory.get(userId) ?? []), entry])
   }

@@ -22,7 +22,11 @@ de la app y disponer de denuncia, revisión y retirada de sitios.
 
 - `GET /v1/audit?limit=30&before=…` requiere sesión y responde `private, no-store`.
   En Brisa: **Cuenta y ajustes → Registro de auditoría**. Incluye fecha, actor,
-  acción, referencia y resultado; no incluye prompts, correos, URLs, cookies ni secretos.
+  acción, referencia, resultado y aprobador si hay constancia autenticada; no
+  incluye prompts, correos, URLs, cookies ni secretos. Los envíos de navegador,
+  activaciones, cambios de versión y publicaciones privadas de una misión
+  también se registran en sus `events`; el correo de automatización no tiene
+  misión asociada y queda en el registro de usuario.
 - La colección `nexo_audit_v1/<sha256(uid)>/events` respeta `NEXO_COLLECTION_PREFIX`.
   No requiere backfill: una prueba histórica sin actor autenticado no se puede reconstruir.
   El exportado y borrado de cuenta deben recorrer esa subcolección, no solo su documento padre.
@@ -42,6 +46,21 @@ de la app y disponer de denuncia, revisión y retirada de sitios.
   proceso cae entre el efecto y la escritura de auditoría, este no es un registro
   transaccional completo; el estado `uncertain` no confirma un envío. No reintentar
   manualmente un efecto incierto sin verificarlo en destino.
+
+## Convergencia con la arquitectura objetivo §11
+
+- Las observaciones web y los resultados de misión que se envían al modelo se
+  envuelven y etiquetan como contenido no fiable. Los envíos del navegador y las
+  activaciones de sitios siguen sujetos a aprobación explícita.
+- Esta rama usa `Mission.decisions` como registro de aprobación firmado y los
+  `events` del documento de misión actual. Al integrar el runtime objetivo,
+  trasladar la verificación al documento `attention` y los efectos a la
+  subcolección de eventos del nuevo contrato.
+- La separación del runner y su permiso limitado al prefijo de misión, el
+  almacén de tokens OAuth de los conectores y las políticas de otros namespaces
+  dedicados corresponden a sus respectivos componentes. No extender esta
+  política al namespace compartido `nexo`. La checklist legal debe aprobarse
+  antes de abrir el acceso a terceros.
 
 ## Despliegue (no ejecutado)
 

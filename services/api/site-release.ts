@@ -53,9 +53,9 @@ export async function releaseSite(enabled: boolean, request: Input, canvases: Pi
   const { mission, version, bucket, sha256, previousGeneration } = releaseInput.parse(request)
   const canvas = await canvases.read(mission)
   const revision = canvas.revisions.find(item => item.version === version)
-  if (!revision || revision.htmlDigest !== sha256 || revision.checkedAt === undefined ||
-      !canvas.approvals.some(item => item.version === version && item.digest === revision.digest &&
-        item.destination === 'private' && item.result === 'approve')) {
+  const approval = canvas.approvals.findLast(item => item.version === version && item.digest === revision?.digest &&
+    item.destination === 'private' && item.result === 'approve')
+  if (!revision || revision.htmlDigest !== sha256 || revision.checkedAt === undefined || !approval) {
     throw new Problem(409, 'La versión debe estar verificada y haber sido aprobada en el Lienzo.')
   }
   const html = previewHtml(revision)
@@ -70,5 +70,5 @@ export async function releaseSite(enabled: boolean, request: Input, canvases: Pi
   }
   const active = `sites/${mission}/active.json`
   const generation = await objects.put(active, JSON.stringify({ version, sha256, artifact }), 'application/json', previousGeneration)
-  return { generation, uri: `gs://${bucket}/${active}` }
+  return { generation, uri: `gs://${bucket}/${active}`, approvedBy: approval.approvedBy }
 }

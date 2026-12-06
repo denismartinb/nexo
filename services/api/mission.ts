@@ -20,7 +20,7 @@ export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; outputRef?: OutputReference; error?: string; retries?: number }
 export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number; proof?: { actor: string; mac: string } }
-export type Event = { id: number; type: string; at: number; detail?: string }
+export type Event = { id: number; type: string; at: number; detail?: string; approvedBy?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
 export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
 export type Activity = {
@@ -83,8 +83,9 @@ export function checkedPlan(value: unknown): Node[] {
   return nodes
 }
 
-export function event(mission: Mission, type: string, detail?: string) {
-  mission.events.push({ id: mission.events.length + 1, at: Date.now(), type, ...(detail ? { detail } : {}) })
+export function event(mission: Mission, type: string, detail?: string, approvedBy?: string) {
+  mission.events.push({ id: mission.events.length + 1, at: Date.now(), type,
+    ...(detail ? { detail } : {}), ...(approvedBy ? { approvedBy } : {}) })
 }
 
 export function latest(m: Mission) { return m.plan.at(-1) }

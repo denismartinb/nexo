@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { generateCanvas,htmlDigest,previewHeaders,previewHtml } from '../canvas.ts'
 import { event,Problem,terminal } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
+import { requireUserId } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 
 export function registerCanvas(app: Express, context: ApiContext) {
@@ -64,10 +65,11 @@ export function registerCanvas(app: Express, context: ApiContext) {
         throw new Problem(409, 'La versión activa ha cambiado.')
       }
       current.projectRelease = mission.projectRelease
-      event(current, 'project.rollback', String(version))
+      event(current, 'project.rollback', String(version), requireUserId())
       return { value: current.projectRelease, mission: current }
     })
-    await audit.write('project.rollback', target, String(version))
+    const user = requireUserId()
+    await audit.write('project.rollback', target, String(version), user, 'nexo', user)
     res.json(release)
   })
 

@@ -17,6 +17,7 @@ test('el operador entrega una captura al modelo y pausa al preparar el formulari
     assert.equal(jpeg, 'abc')
     assert.equal(json, true)
     assert.equal((input as { observation: { title: string } }).observation.title, 'Example')
+    assert.equal((input as { observation: { trust: string } }).observation.trust, 'untrusted')
     return '{"kind":"prepare","index":0}'
   } }, 'test', observation.url, 'Rellenar y preparar un formulario'), BrowserWaiting)
 })

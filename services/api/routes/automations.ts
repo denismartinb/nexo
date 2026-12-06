@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { eventKey,exposedRule,ruleId,ruleInput } from '../automation-types.ts'
 import { Problem } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
+import { requireUserId } from '../user-context.ts'
 
 export function registerAutomations(app: Express, context: ApiContext) {
   const { automations, audit, id } = context
@@ -40,7 +41,7 @@ export function registerAutomations(app: Express, context: ApiContext) {
     const result = await automations.resolveEmail(key, choice)
     await audit.write('email.decision', key, choice)
     if (choice === 'approve' && result.delivery) {
-      await audit.write('email.delivery', key, result.delivery.state, result.userId, 'nexo')
+      await audit.write('email.delivery', key, result.delivery.state, result.userId, 'nexo', requireUserId())
     }
     res.json(result)
   })
