@@ -33,13 +33,11 @@ export function registerCanvas(app: Express, context: ApiContext) {
     const current = mission.designs?.at(-1)
     const patch = designProperties.partial().extend({ version: z.number().int().nonnegative() }).strict().parse(req.body)
     if ((current?.version ?? 0) !== patch.version) throw new Problem(409, 'El diseño ha cambiado. Vuelve a intentarlo.')
-    const next = current
-      ? { title: current.title, subtitle: current.subtitle, action: current.action, background: patch.background ?? current.background,
-          titleSize: patch.titleSize ?? current.titleSize }
-      : await composeDesign(selectModel(mission), mission, 'Prepara el primer cartel según el encargo.')
+    const { version, ...properties } = patch
+    const design = current ?? await composeDesign(selectModel(mission), mission, 'Prepara el primer cartel según el encargo.')
     const revision = await store.change(key, saved => {
       if (!saved?.design) throw new Problem(404, 'Diseño inexistente.')
-      return { value: saveDesign(saved, patch.version, next), mission: saved }
+      return { value: saveDesign(saved, version, { ...design, ...properties }), mission: saved }
     })
     res.status(201).json(revision)
   })

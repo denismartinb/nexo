@@ -80,6 +80,51 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   expect(conflict.status()).toBe(409)
 })
 
+test('Marco y Comentar guardan el anclaje y conservan la versión anterior al recargar', async ({ page, request }, info) => {
+  const started = await request.post('/v1/missions', {
+    data: { goal: 'Diseña un cartel para la inauguración', model: 'scripted', design: true },
+    headers: { 'Idempotency-Key': crypto.randomUUID() },
+  })
+  expect(started.status()).toBe(202)
+  const mission = await started.json()
+  await waitForState(request, mission.id, 'completed')
+  const article = await openMission(page, mission)
+  const open = article.getByRole('button', { name: 'Abrir lienzo de diseño' })
+  await open.click()
+  const editor = page.getByRole('region', { name: 'Editor de diseño' })
+  await editor.getByRole('button', { name: 'Preparar el cartel' }).click()
+  const options = editor.getByLabel('Más opciones del cartel')
+  const tools = info.project.name === 'mobile' ? editor : page.getByRole('group', { name: 'Herramientas' })
+  if (info.project.name === 'mobile') await options.click()
+  await tools.getByRole('button', { name: 'Marco', exact: true }).click()
+  const versions = editor.getByLabel('Versión')
+  if (info.project.name === 'mobile') await expect(versions).toHaveValue('2')
+  const poster = editor.getByRole('group', { name: 'Vista del cartel' })
+  const frame = poster.getByRole('img', { name: 'Marco 1' })
+  await expect(frame).toBeVisible()
+  await tools.getByRole('button', { name: 'Comentar', exact: true }).click()
+  const form = editor.getByRole('form', { name: 'Nueva nota del cartel' })
+  await form.getByRole('textbox', { name: 'Nota' }).fill('Revisar el título')
+  const box = (await poster.boundingBox())!
+  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.65)
+  await form.getByRole('button', { name: 'Guardar nota' }).click()
+  await expect(form).not.toBeVisible()
+  await page.reload()
+  await expect(frame).toBeVisible()
+  const pin = poster.getByLabel('Nota 1')
+  await pin.click()
+  await expect(poster.getByText('Revisar el título')).toBeVisible()
+  const saved = (await (await request.get('/v1/missions/' + mission.id + '/design')).json()).revisions
+  expect(saved[2].notes[0]).toMatchObject({ text: 'Revisar el título' })
+  expect(saved[2].notes[0].x).toBeCloseTo(0.25, 2)
+  expect(saved[2].notes[0].y).toBeCloseTo(0.65, 2)
+  await options.click()
+  await versions.selectOption('1')
+  await expect(frame).toHaveCount(0)
+  await expect(pin).toHaveCount(0)
+  await expect(editor.getByRole('button', { name: 'Aumentar tamaño del título' })).toBeDisabled()
+})
+
 async function geometry(element: Locator, expected: [number, number, number, number], radius?: string) {
   await expect(element).toBeVisible()
   await expect.poll(() => element.evaluate((node, target) => {

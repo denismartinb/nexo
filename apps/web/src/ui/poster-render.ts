@@ -31,6 +31,7 @@ export function drawPoster(canvas: HTMLCanvasElement, design: DesignRevision) {
   ctx.fillStyle = design.background
   ctx.fillRect(0, 0, width, height)
   ctx.strokeStyle = ink
+  for (const frame of design.frame ?? []) ctx.strokeRect(frame.x * width, frame.y * height, frame.width * width, frame.height * height)
   ctx.globalAlpha = .55
   ctx.beginPath(); ctx.arc(189, 61, 39, 0, Math.PI * 2); ctx.stroke()
   ctx.globalAlpha = 1

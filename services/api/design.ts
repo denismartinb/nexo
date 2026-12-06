@@ -2,16 +2,25 @@ import { z } from 'zod'
 import { event, Problem, type Mission } from './mission.ts'
 import { parseModelJson, type Model } from './model.ts'
 
-export const designProperties = z.object({
+const appearance = z.object({
   background: z.string().regex(/^#[\da-f]{6}$/i),
   titleSize: z.number().int().min(18).max(48),
 })
-const poster = designProperties.extend({
+const coordinate = z.number().min(0).max(1)
+const frame = z.object({
+  x: coordinate, y: coordinate, width: coordinate.gt(0), height: coordinate.gt(0),
+}).strict().refine(box => box.x <= 1 - box.width && box.y <= 1 - box.height)
+const note = z.object({ x: coordinate, y: coordinate, text: z.string().trim().min(1).max(120) }).strict()
+export const designProperties = appearance.extend({
+  frame: z.array(frame).max(10).optional(),
+  notes: z.array(note).max(10).optional(),
+})
+const poster = appearance.extend({
   title: z.string().trim().min(1).max(64),
   subtitle: z.string().trim().max(100),
   action: z.string().trim().max(28),
 }).strict()
-export type Poster = z.infer<typeof poster>
+export type Poster = z.infer<typeof poster> & Pick<z.infer<typeof designProperties>, 'frame' | 'notes'>
 export type DesignRevision = Poster & { version: number; at: number }
 
 export async function composeDesign(model: Model, mission: Mission, request: string, previous?: DesignRevision) {
@@ -23,7 +32,7 @@ export async function composeDesign(model: Model, mission: Mission, request: str
       action: previous.action, background: previous.background, titleSize: previous.titleSize }) : undefined },
     true, undefined, signal, { missionId: mission.id, kind: 'step', signal },
   )
-  try { return poster.parse(parseModelJson(output)) }
+  try { return { ...previous, ...poster.parse(parseModelJson(output)) } }
   catch { throw new Problem(502, 'No he podido preparar un cartel válido. Inténtalo de nuevo.') }
 }
 

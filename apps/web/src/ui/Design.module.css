@@ -4,7 +4,7 @@
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1.5fr); gap: var(--br-12); }
 .layers, .properties { display: flex; flex-direction: column; gap: var(--br-8); }
 .layers button[aria-pressed=true] { background: var(--nx-ink); color: var(--nx-ink-inverse); }
-.stage { display: grid; align-content: center; justify-items: center; gap: var(--br-12); padding: var(--br-12); background: var(--nx-inset) var(--nx-canvas-grid-desktop); background-size: var(--br-16) var(--br-16); border-radius: var(--br-12); }
+.stage { position:relative; display: grid; align-content: center; justify-items: center; gap: var(--br-12); padding: var(--br-12); background: var(--nx-inset) var(--nx-canvas-grid-desktop); background-size: var(--br-16) var(--br-16); border-radius: var(--br-12); }
 .stage p { margin: 0; padding: var(--br-8); background: var(--nx-surface); border-radius: var(--br-10); }
 .note canvas { flex:none; }
 .zoomed { position:relative; width:var(--br-250); max-width:100%; height:340px; padding:var(--br-22); display:flex; flex-direction:column; gap:var(--br-10); border-radius:var(--br-6); box-shadow:var(--nx-shadow-poster); transform:scale(var(--poster-zoom,1)); }
@@ -14,6 +14,16 @@
 .zoomed [data-layer=action] { align-self:flex-start; padding:var(--br-7) var(--br-12); border-radius:var(--nx-radius-pill); background:color-mix(in srgb,var(--nx-design-light) 92%,transparent); color:var(--nx-design-dark); font-size:var(--br-10); font-weight:600; }
 .zoomed .posterShape { position:absolute; top:var(--br-22); right:var(--br-22); width:var(--br-80); height:var(--br-80); border:1.5px solid currentColor; border-radius:50%; opacity:.6; }
 .zoomed [data-layer][aria-pressed=true],.zoomed[data-selected=background] { outline:var(--br-2) solid var(--nx-select); outline-offset:var(--br-3); }
+.frame { position:absolute; border:1px solid currentColor; pointer-events:none; }
+.pin { position:absolute; transform:translate(-50%,-50%); z-index:1; }
+.pin[open] { z-index:2; }
+.pin summary,.pin:is(span) { display:grid; place-items:center; width:var(--br-28); height:var(--br-28); border-radius:50%; background:var(--nx-ink); color:var(--nx-ink-inverse); font-size:var(--br-12); }
+.pin:is(span) { pointer-events:none; }
+.pin summary { cursor:pointer; list-style:none; }
+.pin span { position:absolute; left:0; width:120px; padding:var(--br-8); border-radius:var(--br-8); background:var(--nx-surface); color:var(--nx-ink); overflow-wrap:anywhere; }
+.pin[data-right=true] span { left:auto; right:0; }
+.pin[data-bottom=true] span { bottom:100%; }
+.comment { position:absolute; top:var(--br-8); left:var(--br-8); z-index:3; padding:var(--br-8); display:grid; gap:var(--br-4); border-radius:var(--br-8); background:var(--nx-surface); box-shadow:var(--nx-shadow-note); }
 .tools,.headerZoom,.detailZoom { display:flex; align-items:center; gap:var(--br-2); }
 .tools { padding:var(--br-3); border-radius:var(--nx-radius-12); background:var(--nx-subtle); }
 .tools button,.headerZoom button { display:grid; place-items:center; width:var(--br-36); height:var(--br-36); border:0; border-radius:var(--nx-radius-9); background:transparent; }
@@ -38,7 +48,7 @@
   .layers::before { content:'Capas'; padding:var(--br-4) var(--br-8) var(--br-8); }
   .layers::before,.selection span { color:var(--nx-muted); font-size:var(--br-11); font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
   .layers button { min-height:var(--br-34); padding:0 var(--br-10); border-radius:var(--nx-radius-9); background:transparent; font-size:var(--br-13); text-align:left; }
-  .stage { position:relative; border-radius:0; overflow:hidden; }
+  .stage { border-radius:0; overflow:hidden; }
   .stage .note { position:absolute; left:var(--br-14); bottom:var(--br-14); max-width:var(--br-240); display:flex; gap:var(--br-8); box-sizing:content-box; padding:var(--br-10) var(--br-12); border-radius:var(--br-14) var(--br-14) var(--br-14) var(--br-4); box-shadow:var(--nx-shadow-note); font-size:var(--br-12); line-height:1.4; }
   .properties { padding:var(--br-14); border-left:var(--br-separator); gap:var(--br-14); }
   .selection { display:grid; gap:var(--br-4); }
