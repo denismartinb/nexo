@@ -26,8 +26,8 @@
   .homeComposer { width:auto; margin:var(--br-home-composer-mobile-overlap) var(--br-18) 0; }
   .presets { margin:var(--br-14) 0 0; height:calc(var(--br-40) + var(--br-6)); padding:var(--br-3) var(--br-18); justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain none; touch-action:pan-x; scrollbar-width:none; }
   .presets button { min-height:var(--br-40); flex:none; box-shadow:var(--nx-shadow-frost-mobile); }
-  .app:has(textarea:focus) .bottomNav { display:none; }
-  .app:has(textarea:focus) .chatComposer { margin-bottom:var(--br-12); }
+  :global(html[data-brisa-keyboard]) .bottomNav { display:none; }
+  :global(html[data-brisa-keyboard]) .chatComposer { margin-bottom:var(--br-12); }
   .bottomNav { position:absolute; z-index:var(--nx-z-m-nav); left:50%; bottom:calc(var(--br-nav-bottom) + env(safe-area-inset-bottom,0px)); transform:translateX(-50%); padding:var(--br-nav-pad); display:flex; border:var(--br-frost-border); border-radius:var(--nx-radius-pill); background:var(--nx-surface); box-shadow:var(--nx-shadow-nav-mobile); }
   .bottomNav button { min-height:var(--br-nav-minheight); width:var(--br-110); display:flex; align-items:center; justify-content:center; gap:var(--br-6); border:0; border-radius:var(--nx-radius-pill); background:transparent; font-size:var(--br-13); font-weight:500; }.bottomNav [aria-current] { background:var(--nx-ink); color:var(--nx-ink-inverse); }.bottomNav span { padding:var(--br-2) var(--br-6); border-radius:var(--nx-radius-pill); background:var(--nx-accent-bg); color:var(--nx-accent-ink); font-size:var(--br-10); }
   .chatBackdrop { display:block; position:absolute; left:var(--br-10); right:var(--br-10); top:calc(var(--br-10) + env(safe-area-inset-top,0px)); height:var(--br-64); border-radius:var(--nx-radius-30); background-color:var(--nx-halftone-base); background-image:var(--br-halftone-mobile); background-size:var(--br-halftone-size); pointer-events:none; }
