@@ -1,11 +1,6 @@
 terraform {
   required_version = "~> 1.13"
 
-  backend "gcs" {
-    bucket = "nexo-tfstate-mov-dev19"
-    prefix = "phase0/base"
-  }
-
   required_providers {
     google = {
       source  = "hashicorp/google"
@@ -15,13 +10,25 @@ terraform {
 }
 
 locals {
-  project = "mov-dev19"
-  region  = "europe-west1"
+  project = var.project
+  region  = var.region
   apis = toset([
     "cloudkms.googleapis.com",
     "container.googleapis.com",
     "firestore.googleapis.com",
     "iamcredentials.googleapis.com",
+    "iam.googleapis.com",
+    "sts.googleapis.com",
+    "compute.googleapis.com",
+    "aiplatform.googleapis.com",
+    "logging.googleapis.com",
+    "artifactregistry.googleapis.com",
+    "run.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "secretmanager.googleapis.com",
+    "pubsub.googleapis.com",
+    "monitoring.googleapis.com",
+    "iap.googleapis.com",
   ])
   service_accounts = {
     api           = "API"
@@ -42,16 +49,8 @@ locals {
   }
 }
 
-provider "google" {
-  project        = local.project
-  region         = local.region
-  default_labels = { app = "nexo" }
-}
-
 data "google_storage_project_service_account" "gcs" {
   project = local.project
-
-  depends_on = [google_storage_bucket.tfstate]
 }
 
 resource "google_project_service" "api" {
@@ -64,7 +63,7 @@ resource "google_project_service" "api" {
 
 resource "google_service_account" "nexo" {
   for_each     = local.service_accounts
-  account_id   = "nexo-${each.key}"
+  account_id   = "nexo-agente-${each.key}"
   display_name = "Nexo · ${each.value}"
 }
 
@@ -79,7 +78,8 @@ resource "google_project_iam_member" "runtime" {
 
 resource "google_artifact_registry_repository" "nexo" {
   location      = local.region
-  repository_id = "nexo"
+  repository_id = "nexo-agente"
+  depends_on    = [google_project_service.api["artifactregistry.googleapis.com"]]
   description   = "Imágenes de Nexo"
   format        = "DOCKER"
 
@@ -89,14 +89,14 @@ resource "google_artifact_registry_repository" "nexo" {
 }
 
 resource "google_kms_key_ring" "nexo" {
-  name     = "nexo"
+  name     = "nexo-agente"
   location = local.region
 
   depends_on = [google_project_service.api["cloudkms.googleapis.com"]]
 }
 
 resource "google_kms_crypto_key" "data" {
-  name            = "nexo-data"
+  name            = "nexo-agente-data"
   key_ring        = google_kms_key_ring.nexo.id
   rotation_period = "7776000s"
 
@@ -111,88 +111,39 @@ resource "google_kms_crypto_key_iam_member" "storage" {
   member        = "serviceAccount:${data.google_storage_project_service_account.gcs.email_address}"
 }
 
-resource "google_storage_bucket" "artifacts" {
-  name                        = "nexo-artifacts-${local.project}"
-  location                    = local.region
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
-  force_destroy               = false
-
-  encryption {
-    default_kms_key_name = google_kms_crypto_key.data.id
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  depends_on = [google_kms_crypto_key_iam_member.storage]
-}
-
 resource "google_storage_bucket_iam_member" "artifacts" {
   for_each = local.bucket_roles
-  bucket   = google_storage_bucket.artifacts.name
+  bucket   = module.data.artifacts_bucket
   role     = each.value
   member   = google_service_account.nexo[each.key].member
 }
 
-resource "google_storage_bucket" "tfstate" {
-  name                        = "nexo-tfstate-${local.project}"
-  location                    = local.region
-  uniform_bucket_level_access = true
-  public_access_prevention    = "enforced"
-  force_destroy               = false
-
-  versioning {
-    enabled = true
-  }
-
-  lifecycle {
-    prevent_destroy = true
-  }
-}
-
-resource "google_firestore_database" "nexo" {
-  name                              = "nexo"
-  location_id                       = local.region
-  type                              = "FIRESTORE_NATIVE"
-  delete_protection_state           = "DELETE_PROTECTION_ENABLED"
-  deletion_policy                   = "ABANDON"
-  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_DISABLED"
-
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  depends_on = [google_project_service.api["firestore.googleapis.com"]]
-}
-
 resource "google_compute_network" "nexo" {
-  name                    = "nexo-vpc"
+  name                    = "nexo-agente-vpc"
   auto_create_subnetworks = false
   routing_mode            = "REGIONAL"
 }
 
 resource "google_compute_subnetwork" "nexo" {
-  name                     = "nexo-subnet"
+  name                     = "nexo-agente-subnet"
   network                  = google_compute_network.nexo.id
   region                   = local.region
   ip_cidr_range            = "10.20.0.0/24"
   private_ip_google_access = true
 
   secondary_ip_range {
-    range_name    = "nexo-pods"
+    range_name    = "nexo-agente-pods"
     ip_cidr_range = "10.21.0.0/20"
   }
 
   secondary_ip_range {
-    range_name    = "nexo-services"
+    range_name    = "nexo-agente-services"
     ip_cidr_range = "10.22.0.0/24"
   }
 }
 
 resource "google_container_cluster" "autopilot" {
-  name                = "nexo-autopilot"
+  name                = "nexo-agente-autopilot"
   location            = local.region
   network             = google_compute_network.nexo.id
   subnetwork          = google_compute_subnetwork.nexo.id
@@ -210,8 +161,8 @@ resource "google_container_cluster" "autopilot" {
   }
 
   ip_allocation_policy {
-    cluster_secondary_range_name  = "nexo-pods"
-    services_secondary_range_name = "nexo-services"
+    cluster_secondary_range_name  = "nexo-agente-pods"
+    services_secondary_range_name = "nexo-agente-services"
   }
 
   private_cluster_config {
@@ -241,7 +192,7 @@ resource "google_container_cluster" "autopilot" {
 resource "google_service_account_iam_member" "claude_workload" {
   service_account_id = google_service_account.nexo["claude-runner"].name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "serviceAccount:${local.project}.svc.id.goog[nexo/nexo-claude-runner]"
+  member             = "serviceAccount:${local.project}.svc.id.goog[nexo-agente/nexo-claude-runner]"
 
   depends_on = [google_container_cluster.autopilot]
 }
@@ -252,4 +203,16 @@ output "cluster_dns_endpoint" {
 
 output "api_service_account" {
   value = google_service_account.nexo["api"].email
+}
+
+module "data" {
+  source     = "./modules/data"
+  project    = var.project
+  region     = var.region
+  kms_key    = google_kms_crypto_key.data.id
+  depends_on = [google_kms_crypto_key_iam_member.storage, google_project_service.api["firestore.googleapis.com"]]
+}
+
+output "api_service_account_unique_id" {
+  value = google_service_account.nexo["api"].unique_id
 }

@@ -72,6 +72,9 @@ jobs:
 
   terraform:
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        stack: [dev, dev/cluster, prod, prod/cluster]
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -79,9 +82,18 @@ jobs:
           terraform_version: 1.13.5
       - run: terraform fmt -check -recursive infra/terraform
       - run: terraform init -backend=false -input=false
-        working-directory: infra/terraform
+        working-directory: infra/terraform/envs/${{ matrix.stack }}
       - run: terraform validate
-        working-directory: infra/terraform
+        working-directory: infra/terraform/envs/${{ matrix.stack }}
+
+  evals:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm test --prefix evals
 
   e2e:
     runs-on: ubuntu-24.04

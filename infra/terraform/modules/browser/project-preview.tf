@@ -7,7 +7,7 @@ resource "kubernetes_network_policy_v1" "project_preview" {
   for_each = local.project_preview
   metadata {
     name      = "nexo-project-preview"
-    namespace = kubernetes_namespace_v1.nexo.metadata[0].name
+    namespace = var.namespace
   }
   spec {
     pod_selector {
@@ -29,7 +29,7 @@ resource "kubernetes_deployment_v1" "project_preview" {
   for_each = local.project_preview
   metadata {
     name      = "nexo-project-preview"
-    namespace = kubernetes_namespace_v1.nexo.metadata[0].name
+    namespace = var.namespace
   }
   spec {
     replicas = 1
@@ -69,6 +69,12 @@ resource "kubernetes_deployment_v1" "project_preview" {
               path = "/health"
             }
           }
+          liveness_probe {
+            http_get {
+              port = "8080"
+              path = "/health"
+            }
+          }
           volume_mount {
             name       = "tmp"
             mount_path = "/tmp"
@@ -88,10 +94,22 @@ resource "kubernetes_service_v1" "project_preview" {
   for_each = local.project_preview
   metadata {
     name      = "nexo-project-preview"
-    namespace = kubernetes_namespace_v1.nexo.metadata[0].name
+    namespace = var.namespace
   }
   spec {
     selector = local.project_preview_label
     port { port = 8080 }
+  }
+}
+
+resource "kubernetes_pod_disruption_budget_v1" "project_preview" {
+  for_each = local.project_preview
+  metadata {
+    name      = "nexo-project-preview"
+    namespace = var.namespace
+  }
+  spec {
+    max_unavailable = "0"
+    selector { match_labels = local.project_preview_label }
   }
 }

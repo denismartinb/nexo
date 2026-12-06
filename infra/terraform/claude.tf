@@ -10,6 +10,10 @@ variable "nexo_claude_url" {
 variable "nexo_enable_claude_codes" {
   type    = bool
   default = false
+  validation {
+    condition     = !var.nexo_enable_claude_codes || var.nexo_claude_url != null
+    error_message = "Los códigos de Claude requieren un worker privado."
+  }
 }
 
 locals {
@@ -34,7 +38,7 @@ variable "nexo_claude_private_ip" {
 
 resource "google_compute_address" "claude_worker" {
   count        = var.nexo_claude_private_ip == null ? 0 : 1
-  name         = "nexo-claude-private"
+  name         = "nexo-agente-claude-private"
   address      = var.nexo_claude_private_ip
   address_type = "INTERNAL"
   purpose      = "SHARED_LOADBALANCER_VIP"
@@ -59,19 +63,19 @@ resource "google_kms_crypto_key_iam_member" "claude_disk" {
 
 resource "google_artifact_registry_repository_iam_member" "claude_pull" {
   location   = local.region
-  repository = "nexo"
+  repository = google_artifact_registry_repository.nexo.name
   role       = "roles/artifactregistry.reader"
   member     = google_service_account.nexo["gke-nodes"].member
 }
 
 resource "google_compute_router" "claude_egress" {
-  name    = "nexo-egress"
+  name    = "nexo-agente-egress"
   network = google_compute_network.nexo.id
   region  = local.region
 }
 
 resource "google_compute_router_nat" "claude_egress" {
-  name                               = "nexo-egress"
+  name                               = "nexo-agente-egress"
   router                             = google_compute_router.claude_egress.name
   region                             = local.region
   nat_ip_allocate_option             = "AUTO_ONLY"

@@ -1,25 +1,21 @@
-variable "nexo_enable_iap" {
-  type    = bool
-  default = false
-}
-
 locals {
-  owner_iap_audience = var.nexo_enable_iap ? "/projects/${data.google_project.nexo.number}/locations/${local.region}/services/nexo-api" : ""
+  web_emails         = setunion(var.owner_emails, toset(var.environment == "dev" ? ["nexo-agente-eval-dev@${var.project}.iam.gserviceaccount.com"] : []))
+  owner_iap_audience = "/projects/${data.google_project.nexo.number}/locations/${local.region}/services/nexo-agente"
 }
 
 resource "google_cloud_run_v2_service_iam_member" "iap_invoker" {
-  count    = var.nexo_enable_iap ? 1 : 0
-  name     = google_cloud_run_v2_service.api.name
+  name     = module.api.name
   location = local.region
   role     = "roles/run.invoker"
   member   = "serviceAccount:service-${data.google_project.nexo.number}@gcp-sa-iap.iam.gserviceaccount.com"
 }
 
 resource "google_iap_web_cloud_run_service_iam_member" "owner" {
-  count                  = var.nexo_enable_iap ? 1 : 0
+  for_each               = local.web_emails
   project                = local.project
   location               = local.region
-  cloud_run_service_name = google_cloud_run_v2_service.api.name
+  cloud_run_service_name = module.api.name
   role                   = "roles/iap.httpsResourceAccessor"
-  member                 = "user:denis.martinbarroso@telefonica.com"
+  member                 = "${endswith(each.value, ".gserviceaccount.com") ? "serviceAccount" : "user"}:${each.value}"
+  depends_on             = [google_service_account.github]
 }

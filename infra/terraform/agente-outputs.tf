@@ -9,6 +9,15 @@ resource "google_storage_bucket" "agente_outputs" {
     default_kms_key_name = google_kms_crypto_key.data.id
   }
 
+  versioning { enabled = true }
+  lifecycle_rule {
+    action { type = "Delete" }
+    condition {
+      days_since_noncurrent_time = 90
+      with_state                 = "ARCHIVED"
+    }
+  }
+
   lifecycle {
     prevent_destroy = true
   }
