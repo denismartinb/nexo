@@ -15,7 +15,9 @@ export class MemoryStore implements Store {
   async read(id: string) { return structuredClone(this.items.get(id)) }
   async list() { return structuredClone([...this.items.values()].sort((a, b) => b.createdAt - a.createdAt)) }
   async due(at: number) {
-    return [...this.items.values()].filter(mission => mission.nextRunAt !== null && mission.nextRunAt <= at).map(mission => mission.id)
+    return [...this.items.values()].filter(mission => ['queued', 'running', 'waiting'].includes(mission.state) &&
+      mission.nextRunAt !== null && mission.nextRunAt <= at)
+      .sort((a, b) => a.nextRunAt! - b.nextRunAt!).slice(0, 20).map(mission => mission.id)
   }
   async change<T>(id: string, update: (mission?: Mission) => { value: T; mission?: Mission }) {
     const { value, mission } = update(structuredClone(this.items.get(id)))
@@ -35,7 +37,8 @@ export class FirestoreStore implements Store {
     return query.docs.map(doc => doc.data() as Mission)
   }
   async due(at: number) {
-    const query = await this.collection.where('nextRunAt', '>=', 0).where('nextRunAt', '<=', at).limit(2).get()
+    const query = await this.collection.where('state', 'in', ['queued', 'running', 'waiting'])
+      .where('nextRunAt', '>=', 0).where('nextRunAt', '<=', at).orderBy('nextRunAt').limit(20).get()
     return query.docs.map(doc => doc.id)
   }
   async change<T>(id: string, update: (current: Mission | undefined) => { value: T; mission?: Mission }) {
