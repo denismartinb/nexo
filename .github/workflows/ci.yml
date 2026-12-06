@@ -43,8 +43,13 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: services/api/package-lock.json
+          cache-dependency-path: |
+            services/api/package-lock.json
+            services/projects/package-lock.json
+            services/runner/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix ../projects
+      - run: npm ci --prefix ../runner
       - run: npm run check
       - run: npm test
 
@@ -114,7 +119,11 @@ jobs:
           cache-dependency-path: |
             apps/web/package-lock.json
             services/api/package-lock.json
+            services/projects/package-lock.json
+            services/runner/package-lock.json
       - run: npm ci --prefix ../../services/api
+      - run: npm ci --prefix ../../services/projects
+      - run: npm ci --prefix ../../services/runner
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
