@@ -98,7 +98,7 @@ test('AnthropicVertex usa global por defecto y limita el esfuerzo en JSON', asyn
   const model = new AnthropicVertex({ project: 'test', model: 'claude-opus-5-5', auth })
   await model.prompt('plan', {}, true)
   assert.match(request!.url, /^https:\/\/aiplatform\.googleapis\.com\/v1\/projects\/test\/locations\/global\//)
-  assert.equal(request!.data.max_tokens, 8192)
+  assert.equal(request!.data.max_tokens, 16_000)
   assert.deepEqual(request!.data.output_config, { effort: 'low' })
   assert.equal(request!.timeout, anthropicVertexTimeoutMs(true))
 })
@@ -130,7 +130,7 @@ test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium'
   } finally {
     console.log = originalLog
   }
-  assert.equal(request!.data.max_tokens, 8192)
+  assert.equal(request!.data.max_tokens, 16_000)
   assert.equal(request!.timeout, anthropicVertexTimeoutMs(false))
   assert.deepEqual(request!.data.output_config, { effort: 'medium' })
   const log = JSON.parse(logs[0]!)
