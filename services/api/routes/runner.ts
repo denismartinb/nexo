@@ -120,9 +120,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post(['/v1/missions/:id/messages', '/v1/missions/:id/chat'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
     if (!await runner.read(uid, missionId)) return next()
-    const input = z.object({ text: z.string().trim().min(1).max(20_000), attachments }).strict().parse(req.body)
+    const { text, attachments: sources } = z.object({ text: z.string().trim().min(1).max(20_000),
+      attachments: z.union([attachments, missionInputs]).default([]) }).strict().parse(req.body)
+    const files = sources.length && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const messageKey = key.optional().parse(req.get('Idempotency-Key'))
-    res.status(202).json(await runner.message(uid, missionId, input, messageKey))
+    res.status(202).json(await runner.message(uid, missionId, {
+      text, attachments: files ? [] : attachments.parse(sources), ...(files ? { files } : {}),
+    }, messageKey))
   })
   app.post('/v1/missions/:id/steps/:stepId/:action', async (req, res) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id), stepId = segment.parse(req.params.stepId)

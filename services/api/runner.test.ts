@@ -190,6 +190,31 @@ test('POST messages deduplica reenvíos concurrentes y conserva la respuesta des
   assert.equal(events.filter(event => event.type === 'message.completed' && event.messageId === first.id).length, 1)
 })
 
+test('POST messages guarda una vez el adjunto y lo entrega a la siguiente ejecución', async t => {
+  const context = createServices(config)
+  const app = createApp(config, undefined, context)
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const runner = context.runner!
+  const mission = await runner.create('local-owner', 'attachment-followup', input, 'routine', { routineNotice: 'Listo' })
+  const attachments = [{ name: 'gastos.csv', data: Buffer.alloc(18_000, 65).toString('base64') }]
+  const post = (text: string) => fetch(origin + '/v1/missions/' + mission.id + '/messages', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'upload-followup-1' },
+    body: JSON.stringify({ text, attachments }),
+  })
+  const first = await post('Adjunto el documento.')
+  assert.equal(first.status, 202)
+  const repeated = await post('Adjunto el documento.')
+  assert.equal(repeated.status, 202)
+  assert.deepEqual(await repeated.json(), await first.json())
+  assert.equal((await post('Otro mensaje')).status, 409)
+  const resumed = (await runner.read('local-owner', mission.id))!
+  assert.equal(resumed.launchSeq, mission.launchSeq + 1)
+  assert.deepEqual(await runner.runnerInputs({ userId: 'local-owner', missionId: mission.id, seq: resumed.launchSeq }, resumed.jobToken!), attachments)
+})
+
 test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
   const service = 'https://tag---callbacks.example'
   const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',

@@ -56,7 +56,7 @@ export function useBrisaActions(options: Options) {
     }
   }
   function send(suggestion?: string) {
-    const text = (suggestion ?? options.draft).trim()
+    const text = (suggestion ?? options.draft).trim() || (options.activeId && options.files?.length ? 'Adjunto el documento.' : '')
     if (!text || busy) return
     const active = options.missions.find(mission => mission.id === options.activeId)
     void perform(async () => {
@@ -67,15 +67,21 @@ export function useBrisaActions(options: Options) {
         const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
         await queueMessage(sessionUserKey(), { clientId: crypto.randomUUID(), at: Date.now(),
           path: active ? 'missions/' + active.id + '/messages' : 'missions',
-          body: active ? { text } : { goal: text, ...(attachments ? { attachments } : {}), ...(options.runnerQuality ? { quality: options.runnerQuality } : {}) } })
+          body: active ? { text, ...(attachments ? { attachments } : {}) } : { goal: text, ...(attachments ? { attachments } : {}), ...(options.runnerQuality ? { quality: options.runnerQuality } : {}) } })
         options.setDraft(''); options.onSent()
         return
       }
       if (options.routine) await saveRoutine({ text })
       else if (active) {
-        await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), {
+        const attachments = active.f1 && options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
+        const payload = {
           text: !suggestion && options.planContext ? options.planContext + '\n' + text : text,
-        })
+          ...(attachments ? { attachments } : {}),
+        }
+        const serialized = JSON.stringify([active.id, payload])
+        if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
+        await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), payload, { 'Idempotency-Key': requestKey.current.key })
+        requestKey.current = null
         if (options.runner && !active.runner) await options.refetchMission(active.id)
       } else if (options.runner) {
         const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined

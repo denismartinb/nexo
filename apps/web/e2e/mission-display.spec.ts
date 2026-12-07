@@ -2,6 +2,18 @@ import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 import type { AttentionItem } from '@nexo/contracts'
 
+test('el clip envía el adjunto al hilo abierto, no a una misión nueva', async ({ page, api }) => {
+  const mission = api.seed('Analiza un informe')
+  await openMission(page, mission)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Adjuntar archivos' }).click()
+  await (await chooser).setFiles({ name: 'prueba.csv', mimeType: 'text/csv', buffer: Buffer.from('total\n25\n') })
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect.poll(() => api.requests.find(entry => entry.method === 'POST' && entry.path === '/v1/missions/' + mission.id + '/messages')?.body)
+    .toEqual({ text: 'Adjunto el documento.', attachments: [{ name: 'prueba.csv', data: Buffer.from('total\n25\n').toString('base64') }] })
+  await expect(page.getByRole('list', { name: 'Adjuntos' })).toHaveCount(0)
+})
+
 test('Aprobar todo envía solo las decisiones de conector que estaban visibles', async ({ page, api }) => {
   const mission = api.seed('Prepara los avisos del equipo', 'running')
   const makeItem = (id: string, body: string): AttentionItem => ({

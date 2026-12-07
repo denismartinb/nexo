@@ -20,6 +20,7 @@ const active = (mission: F1Mission) => mission.state === 'queued' || mission.sta
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
 type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string }
+const inputRef = (file: MissionInputs[number]) => createHash('sha256').update(JSON.stringify([file.name, file.data])).digest('hex')
 type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
@@ -168,7 +169,7 @@ export class RunnerService {
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
     f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail'> = {}) {
     const { files, ...request } = input
-    const refs = files?.map(file => createHash('sha256').update(JSON.stringify([file.name, file.data])).digest('hex')) ?? []
+    const refs = files?.map(inputRef) ?? []
     const attachments = files ? refs : request.attachments
     const execution = input.execution ?? { provider: 'gemini' }
     if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))
@@ -247,8 +248,10 @@ export class RunnerService {
     }
   }
 
-  async message(uid: string, id: string, input: { text: string; attachments: string[] }, key: string = randomUUID(),
+  async message(uid: string, id: string, { files, ...request }: { text: string; attachments: string[]; files?: MissionInputs }, key: string = randomUUID(),
     stepCommand?: { id: string; action: 'skip' | 'stop' }) {
+    const refs = files?.map(inputRef) ?? []
+    const input = { ...request, attachments: files ? refs : request.attachments }
     const messageId = 'user-' + createHash('sha256').update(key).digest('hex')
     const messagePath = this.store.mission(uid, id) + '/messages/' + messageId
     const replay = ({ deliveredAt: _deliveredAt, ...message }: MissionMessage) => {
@@ -268,6 +271,9 @@ export class RunnerService {
       const existing = await tx.get<MissionMessage>(messagePath)
       if (existing) return { m, message: replay(existing), added: false }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
+      if (files?.length && (active(m) || m.externalApprovalSweepAt !== undefined ||
+          m.deferredAttention || m.attentionCount > 0 || m.browserUrl))
+        throw new Problem(409, 'Espera a que termine la ejecución o resuelve la acción pendiente antes de adjuntar archivos.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       if ((m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-') ||
@@ -292,6 +298,20 @@ export class RunnerService {
         this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
       }
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
+      if (files?.length) {
+        const existing = (await Promise.all(m.attachments.map(ref => tx.get<MissionInputs[number]>(path + '/inputs/' + ref))))
+          .filter((file): file is MissionInputs[number] => !!file)
+        const names = new Set(existing.map(file => file.name.toLowerCase()))
+        const additions = files.filter(file => !existing.some(saved => inputRef(saved) === inputRef(file)))
+        if (additions.some(file => names.has(file.name.toLowerCase())))
+          throw new Problem(409, 'Ya hay un adjunto con ese nombre. Cambia el nombre del archivo.')
+        if (additions.length && existing.length + additions.length > 20)
+          throw new Problem(409, 'Este encargo alcanzó el límite de archivos adjuntos.')
+        if (additions.length) {
+          m.attachments = [...new Set([...m.attachments, ...refs])]
+          additions.forEach(file => tx.set(path + '/inputs/' + inputRef(file), file))
+        }
+      }
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
       if (!active(m) && m.externalApprovalSweepAt === undefined && !m.deferredAttention) { m.restartCount = 0; this.nextLaunch(m, at) }
