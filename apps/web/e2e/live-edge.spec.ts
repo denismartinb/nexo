@@ -1,4 +1,4 @@
-import { expect, test } from './f1-fixture'
+import { base, expect, test } from './f1-fixture'
 
 for (const width of [320, 393]) test(`Pedir recibe el clic con dos misiones activas a ${width}px`, async ({ api, page }, testInfo) => {
   const first = api.seed('Preparar el viaje', 'running')
@@ -13,23 +13,77 @@ for (const width of [320, 393]) test(`Pedir recibe el clic con dos misiones acti
   const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
   await expect(edge.getByRole('button')).toHaveCount(2)
   const composer = page.getByRole('form', { name: 'Nuevo encargo' })
+  const input = composer.getByRole('textbox')
   const send = composer.getByRole('button', { name: 'Pedir', exact: true })
   const goal = 'Compara los vuelos del viernes y prepara un resumen de las opciones.\nIncluye el equipaje y los horarios.'
   for (const draft of ['Otra tarea', goal]) {
-    await composer.getByRole('textbox').fill(draft)
+    await input.fill(draft)
     await expect(send).toBeEnabled()
+    await expect.poll(() => input.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
+    const form = (await composer.boundingBox())!, text = (await input.boundingBox())!
+    expect(text.width).toBeGreaterThanOrEqual(form.width - 34)
+    expect(text.y).toBeGreaterThanOrEqual(form.y + 10)
     await expect.poll(() => send.evaluate(button => {
       const bounds = button.getBoundingClientRect()
       return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2))
     })).toBe(true)
     const button = (await send.boundingBox())!, activity = (await edge.boundingBox())!
+    expect(button.y).toBeGreaterThanOrEqual(text.y + text.height)
+    expect(activity.x).toBeCloseTo(form.x, 0)
+    expect(activity.width).toBeCloseTo(form.width, 0)
     expect(activity.y >= button.y + button.height || activity.y + activity.height <= button.y ||
       activity.x >= button.x + button.width || activity.x + activity.width <= button.x).toBe(true)
   }
+  const suggestions = page.getByRole('group', { name: 'Sugerencias de encargo' })
+  for (const suggestion of await suggestions.getByRole('button').all()) {
+    const bounds = (await suggestion.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(18)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 18)
+    await suggestion.click({ trial: true })
+  }
+  await page.setViewportSize({ width: width === 320 ? 393 : 320, height: 852 })
+  await expect.poll(() => input.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
+  await page.setViewportSize({ width, height: 852 })
+  await expect.poll(() => input.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
   if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath(`inicio-actividad-${width}.png`) })
   await send.click()
   await expect.poll(() => api.requests.filter(request => request.method === 'POST' && request.path === '/v1/missions')
     .map(request => (request.body as { goal: string }).goal)).toEqual([goal])
+})
+
+for (const width of [320, 393]) test(`Inicio encaja con tres tareas activas a ${width}px`, async ({ api, page }, testInfo) => {
+  for (const goal of ['Preparar el viaje', 'Comparar las tarifas', 'Revisar el consumo']) api.seed(goal, 'running')
+  await page.setViewportSize({ width, height: 852 })
+  await page.goto('/')
+  await expect.poll(() => api.connected).toBe(1)
+  const suggestions = page.getByRole('group', { name: 'Sugerencias de encargo' })
+  await expect(suggestions.getByRole('button')).toHaveCount(3)
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  await expect(edge.getByRole('button')).toHaveCount(3)
+  for (const container of [suggestions, edge]) for (const button of await container.getByRole('button').all()) {
+    const bounds = (await button.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(18)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 18)
+    expect(await button.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+    await button.click({ trial: true })
+  }
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath(`inicio-tres-tareas-${width}.png`) })
+})
+
+for (const width of [320, 393]) base(`las cuatro sugerencias Legacy quedan completas a ${width}px`, async ({ page }) => {
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
+  await page.setViewportSize({ width, height: 852 })
+  await page.goto('/')
+  const suggestions = page.getByRole('group', { name: 'Sugerencias de encargo' }).getByRole('button')
+  await expect(suggestions).toHaveCount(4)
+  await expect.poll(() => page.getByRole('main').evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+  for (const suggestion of await suggestions.all()) {
+    const bounds = (await suggestion.boundingBox())!
+    expect(bounds.x).toBeGreaterThanOrEqual(18)
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width - 18)
+    expect(await suggestion.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+    await suggestion.click({ trial: true })
+  }
 })
 
 test('una misión parada no sale en Necesita tu OK aunque quede una atención antigua', async ({ api, page }) => {
