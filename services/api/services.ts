@@ -381,6 +381,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
             actionApplied = false
           }
           if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
+          else if (frame.phase === 'manual' && request.action.kind === 'request_user')
+            return runner.waitForBrowserControl(launch, token)
         }
       }
       if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id,

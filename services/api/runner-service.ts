@@ -37,7 +37,7 @@ export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
   notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, browserCredentialUsed,
-  browserCredentialRecovery, browserCredentialSubmission, ...mission }: F1Mission) { return mission }
+  browserCredentialRecovery, browserCredentialSubmission, browserControlPending, ...mission }: F1Mission) { return mission }
 
 const uncertainResult = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.'
 
@@ -139,6 +139,7 @@ export class RunnerService {
     m.jobToken = randomBytes(32).toString('hex')
     delete m.control
     delete m.controlId
+    delete m.browserControlPending
     m.state = 'queued'
     m.heartbeatAt = m.updatedAt = at
   }
@@ -331,6 +332,25 @@ export class RunnerService {
           { id: 'submitted-unsaved', label: 'Enviado sin guardar', style: 'secondary' }, { id: 'skip', label: 'Omitir', style: 'secondary' }] })
       return { state: 'pending' as const }
     })
+  }
+
+  async waitForBrowserControl(launch: RunnerLaunch, token: string) {
+    return this.change(launch.userId, launch.missionId, async (_tx, m, _path, at) => {
+      this.authorize(m, launch.seq, token, 'checkpoint')
+      if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede esperar el control del navegador ahora.')
+      m.state = 'waiting_user'
+      m.browserControlPending = true
+      m.updatedAt = at
+      return { state: 'pending' as const }
+    })
+  }
+
+  async resumeBrowser(uid: string, id: string) {
+    const mission = await this.change(uid, id, async (_tx, m, _path, at) => {
+      if (m.state === 'waiting_user' && m.browserControlPending && !m.attentionCount) this.nextLaunch(m, at)
+      return m
+    })
+    await this.schedule(mission)
   }
 
   async requestApproval(launch: RunnerLaunch, token: string, action: RunnerAction, preview: RunnerApprovalPreview, expiresAt?: number) {

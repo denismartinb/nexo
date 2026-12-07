@@ -118,6 +118,58 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
   assert.equal((await runner.read(launch.userId, id))?.state, 'completed')
 })
 
+test('devolver el control solicitado por el Runner reanuda la misión en la página manual', async t => {
+  let phase = 'agent', revision = 1, url = 'https://shop.example/'
+  const worker = createServer(async (req, res) => {
+    const [, , id, endpoint] = req.url!.split('/')
+    if (endpoint === 'agent' || endpoint === 'control') {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) chunks.push(chunk)
+      const input = JSON.parse(Buffer.concat(chunks).toString())
+      const action = input.action ?? input
+      assert.equal(action.revision, revision++)
+      if (action.kind === 'request_user') phase = 'manual'
+      else if (action.kind === 'navigate') url = action.url
+      else if (action.kind === 'resume') phase = 'agent'
+      else assert.fail('Acción inesperada: ' + action.kind)
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision, phase, frameSequence: 1, width: 960, height: 600, url, title: '',
+      expiresAt: Date.now() + 60_000, ...(phase === 'agent' ? { tree: 'textbox Contraseña [ref=7]' } : {}) }))
+  })
+  const workerUrl = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = { ...loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
+    NEXO_LOCAL_OWNER: '1', NEXO_BROWSER_FULL_URL: workerUrl }), localMode: false }
+  const context = createServices(config)
+  const api = createServer(createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const post = (path: string, body: object) => fetch(base + path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'runner-full-manual-handoff' }, body: JSON.stringify(body) })
+  const created = await post('/v1/missions', { goal: 'Haz login en shop.example' })
+  assert.equal(created.status, 202)
+  const { id } = await created.json()
+  const runner = context.runner!
+  const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  const initial = (await runner.read(launch.userId, id))!
+  assert.deepEqual(await context.runnerBrowser(launch, initial.jobToken!,
+    { revision: 1, action: { kind: 'request_user', reason: 'Abre el formulario de acceso.' } }), { state: 'pending' })
+  assert.equal((await runner.read(launch.userId, id))?.state, 'waiting_user')
+  const path = '/v1/missions/' + id + '/browser'
+  const login = 'https://login.example/form'
+  assert.equal((await post(path + '/control', { kind: 'navigate', revision: 2, url: login })).status, 200)
+  const response = await post(path + '/release', { revision: 3 })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).phase, 'agent')
+  const resumed = (await runner.read(launch.userId, id))!
+  assert.equal(resumed.state, 'running')
+  assert.equal(resumed.launchSeq, 2)
+  const observed = await context.runnerBrowser({ ...launch, seq: 2 }, resumed.jobToken!, {})
+  assert.equal('url' in observed && observed.url, login)
+  assert.match('tree' in observed ? observed.tree ?? '' : '', /Contraseña/)
+})
+
 for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'recovery-denied', 'uncertain']) test(mode === 'otp' ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
   : mode === 'recovery' ? 'un envío SSO recupera FULL y cifra una sola vez para la solicitud nueva'
   : mode === 'recovery-race' ? 'un 409 antes del envío permite recuperar y reenviar una sola vez'

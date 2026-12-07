@@ -8,8 +8,12 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
+const accountControl = /\b(?:[aá]rea (?:de )?clientes?|mi cuenta|mis cuentas|inici[ao]r? sesi[oó]n|acceso (?:a la cuenta|clientes)|my account|sign in|log in|login|connexion|mon compte)\b/iu
 const safeUrl = (value, origin = false) => {
-  try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
+  try {
+    const url = new URL(value)
+    return url.origin === 'null' ? '' : origin ? url.origin : url.origin + url.pathname
+  }
   catch { return '' }
 }
 const input = 'input,textarea,select,[contenteditable],[role=textbox]'
@@ -18,6 +22,19 @@ const otpTtl = 120_000
 const credentialTtl = 3_600_000
 const otpContext = (uid, session, { id, origin, revision, fieldRef, expiresAt }) =>
   [id, origin, uid, session, revision, fieldRef, expiresAt, 'otp']
+
+function samlReturn(credential, req, url, body) {
+  if (!credential.recipientOrigin || !credential.nativePost || credential.returned ||
+      url.origin !== credential.origin || !req.isNavigationRequest() || req.resourceType() !== 'document' ||
+      safeUrl(req.frame().url(), true) !== credential.recipientOrigin ||
+      req.headers().origin !== credential.recipientOrigin || !body || body.length > 256 * 1024 ||
+      req.headers()['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return false
+  const fields = new URLSearchParams(body.toString('utf8'))
+  const assertions = fields.getAll('SAMLResponse')
+  return assertions.length === 1 && /^[A-Za-z0-9+/]+={0,2}$/.test(assertions[0]) &&
+    [...fields.keys()].every(key => ['SAMLResponse', 'RelayState', 'service'].includes(key)) &&
+    ['RelayState', 'service'].every(key => fields.getAll(key).length <= 1)
+}
 
 export class FullSession {
   phase = 'agent'
@@ -137,6 +154,7 @@ export class FullSession {
       if (this.protectedPage) return await abort('protected_page')
       let url = publicTarget(address, this.blocked)
       let method = req.method()
+      let body = req.postDataBuffer()
       if (type === 'ping' || type === 'beacon') return await abort('beacon')
       const credential = this.credentialNavigation
       let credentialResponse = false
@@ -145,17 +163,26 @@ export class FullSession {
             req.frame() !== credential.page.mainFrame())) return await abort('credential_scope')
         if (!read.has(method)) {
           if (!credential.submitting || req.frame() !== credential.page.mainFrame() ||
-              method !== 'POST' || url.href !== credential.target || credential.sent) return await abort('credential_scope')
-          credential.sent = true
+              method !== 'POST') return await abort('credential_scope')
+          let stage
+          if (!credential.sent && url.href === credential.target) {
+            credential.sent = true
+            credential.nativePost = req.isNavigationRequest()
+            stage = 'post'
+          } else if (samlReturn(credential, req, url, body)) {
+            credential.returned = true
+            delete credential.status
+            delete credential.resultDocument
+            stage = 'saml_return'
+          } else return await abort('credential_scope')
           credentialResponse = true
-          console.info(JSON.stringify({ event: 'browser.credential_submit', stage: 'post', type }))
+          console.info(JSON.stringify({ event: 'browser.credential_submit', stage, type }))
         }
         if (credential.sent && req.isNavigationRequest() && req.frame() === credential.page.mainFrame())
           credentialResponse = true
       }
       reason = 'network_error'
       const headers = await req.allHeaders()
-      let body = req.postDataBuffer()
       if (body && body.length > 24 * 1024 * 1024) return await abort('body_limit')
       for (let hop = 0; hop <= 8; hop++) {
         const response = await this.fetcher(url, { method, headers, body, budget: this.budget })
@@ -376,8 +403,8 @@ export class FullSession {
       const levels = new Map()
       const fieldDescendants = new Set()
       this.refs.clear()
-      const tree = []
-      let size = 0
+      const tree = [], controls = []
+      let size = 0, controlSize = 0
       for (const node of nodes) {
         const depth = levels.get(node.parentId) ?? 0
         if (fieldDescendants.has(node.parentId)) {
@@ -391,14 +418,20 @@ export class FullSession {
         const filled = ['textbox', 'searchbox'].includes(node.role?.value) && node.value?.value
         const line = ' '.repeat(Math.min(depth, 10)) + node.role?.value + ' ' + this.externalText(node.name?.value, 180) +
           (ref ? ' [ref=' + ref + ']' : '') + (filled ? ' [campo relleno; valor oculto]' : '')
-        size += line.length
-        if (size > 9500) break
-        if (ref) this.refs.add(ref)
-        tree.push(line)
+        if (size + line.length + 1 <= 8500) {
+          size += line.length + 1
+          if (ref) this.refs.add(ref)
+          tree.push(line)
+        } else if (ref && !this.refs.has(ref) && ['link', 'button'].includes(node.role?.value) &&
+            accountControl.test(node.name?.value ?? '') && controlSize + line.length + 1 <= 900) {
+          controlSize += line.length + 1
+          this.refs.add(ref)
+          controls.push(line.trimStart())
+        }
       }
       const tabs = await Promise.all([...this.tabs].map(async ([id, page]) => ({ id, url: this.externalUrl(page.url()), title: this.externalText(await page.title().catch(() => '')) })))
       if (this.phase !== 'agent' || this.pending || this.busy || revision !== this.revision) return this.view(true)
-      return { ...this.view(true), tree: this.redact(tree.join('\n')), tabs,
+      return { ...this.view(true), tree: this.redact([...tree, ...controls].join('\n')), tabs,
         downloads: this.credentialValues ? [] : [...this.downloads.values()] }
     } finally { await cdp.detach().catch(() => {}) }
   }
@@ -680,14 +713,24 @@ export class FullSession {
         navigation.status === undefined ? 'no_response' : 'http_error'
       if (!navigation.sent || navigation.blocked || !(navigation.status < 400)) throw new Error()
       stage = 'verify'
-      const result = await page.waitForFunction(({ address, resultDocument }) => {
-        if (resultDocument && location.href.split('#')[0] !== resultDocument) return false
-        const form = !!document.querySelector('input[type=password]')
-        const error = [...document.querySelectorAll('[role=alert],[aria-invalid=true]')].some(el => el.checkVisibility())
-        return document.readyState !== 'loading' && (location.href !== address || !form || error) && { form, error }
-      }, { address: source.href, resultDocument: navigation.resultDocument }, { timeout: 5000 }).then(async handle => {
-        try { return await handle.jsonValue() } finally { await handle.dispose() }
-      })
+      let result
+      const deadline = Date.now() + 5000
+      while (!result && !navigation.blocked && Date.now() < deadline) {
+        if (navigation.status !== undefined && navigation.status >= 400) {
+          stage = 'http_error'
+          break
+        }
+        if (navigation.status !== undefined) result = await page.evaluate(({ address, resultDocument, recipientOrigin }) => {
+          if (resultDocument && location.href.split('#')[0] !== resultDocument) return
+          if (location.origin === 'null' || document.readyState === 'loading' ||
+              location.origin === recipientOrigin && document.querySelector('form input[name="SAMLResponse"]')) return
+          const form = !!document.querySelector('input[type=password]')
+          const error = [...document.querySelectorAll('[role=alert],[aria-invalid=true]')].some(el => el.checkVisibility())
+          if (location.href !== address || !form || error) return { form, error }
+        }, { address: source.href, resultDocument: navigation.resultDocument, recipientOrigin: navigation.recipientOrigin }).catch(() => undefined)
+        if (!result) await delay(100)
+      }
+      if (!result) throw new Error()
       if (await this.prepareOtp(safeUrl(page.url(), true) === target.origin ? target.origin : source.origin)) {
         log('verify', 'otp')
         return

@@ -276,23 +276,30 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   assert.ok(!JSON.stringify(authenticated).includes(password))
 })
 
-for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'resultado incierto']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
+for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'retorno SAML por POST', 'resultado incierto']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
   const xhr = mode === 'XHR autorizado'
   const prepares = mode === 'preparación por JS'
   const uncertain = mode === 'resultado incierto'
+  const saml = mode === 'retorno SAML por POST'
   const info = t.mock.method(console, 'info', () => {})
   const work = await mkdtemp('/tmp/nexo-test-sso-')
   const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
   const other = 'https://other.example'
-  const source = origin + '/login.html', target = recipientOrigin + '/login', posts = []
+  const source = origin + '/login.html', target = recipientOrigin + '/login', callback = origin + '/callback', posts = []
   const session = new FullSession({ id: 'sso', user: 'test', work, sandbox: false,
     fetcher: async (url, options) => {
       if (options.method === 'POST') {
         posts.push([url.href, options.body.toString()])
+        if (saml && url.href === target) return html(`<title>Volviendo</title>
+          <form method="post" action="${callback}"><input type="hidden" name="SAMLResponse" value="YWJj">
+          <input type="hidden" name="RelayState" value="fixture"></form>
+          <script>setTimeout(() => document.forms[0].submit(), 250)</script>`)
+        if (saml && url.href === callback) return redirect(origin + '/secure')
         if (uncertain) return { ...html('ok'), headers: { 'access-control-allow-origin': origin } }
         return xhr ? { ...html('ok'), headers: { 'access-control-allow-origin': origin } } : redirect(recipientOrigin + '/secure')
       }
       if (url.href === recipientOrigin + '/secure') return html('<title>Zona segura</title>')
+      if (saml && url.href === origin + '/secure') return html('<title>Zona segura</title><h1>Cuenta</h1>')
       if (url.href === origin + '/redirect') return redirect(recipientOrigin + '/secure')
       if (url.href === origin + '/ticket') return html('ticket')
       return html('<form method="post" action="' + target + '">' +
@@ -349,7 +356,7 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
     { id, origin, recipientOrigin, box: box([origin]) }), { status: 422 })
   assert.deepEqual(posts, [])
   const done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
-  assert.equal(done.url, xhr || uncertain ? source : recipientOrigin + '/secure')
+  assert.equal(done.url, xhr || uncertain ? source : (saml ? origin : recipientOrigin) + '/secure')
   if (!uncertain) assert.equal(done.title, 'Zona segura')
   assert.equal(done.credential, undefined)
   assert.equal(done.phase, uncertain ? 'manual' : 'agent')
@@ -359,7 +366,13 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
   }
   assert.deepEqual(posts, prepares
     ? [[target, 'username=usuario-ficticio&sso=ticket&password=sso-ficticio']]
-    : [[target, 'password=sso-ficticio']])
+    : saml ? [[target, 'password=sso-ficticio'], [callback, 'SAMLResponse=YWJj&RelayState=fixture']]
+      : [[target, 'password=sso-ficticio']])
+  if (saml) {
+    assert.match(done.summary, /ya no muestra el formulario/)
+    assert.equal(info.mock.calls.some(call => JSON.parse(call.arguments[0]).stage === 'saml_return'), true)
+    assert.ok(!JSON.stringify(done).includes('YWJj'))
+  }
   if (prepares) {
     const trace = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
       .filter(entry => entry.event === 'browser.credential_submit')
@@ -368,6 +381,23 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
     assert.ok(!JSON.stringify(trace).includes('ficticio'))
   }
   assert.equal(await session.page.evaluate(url => fetch(url).then(() => false, () => true), origin + '/redirect'), true)
+})
+
+test('el árbol conserva una referencia accionable al acceso de cuenta tras contenido extenso', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-account-link-')
+  const session = new FullSession({ id: 'account-link', user: 'test', work, sandbox: false,
+    fetcher: async url => html(url.pathname === '/login' ? '<h1>Acceso</h1>' :
+      '<main>' + '<p>' + ('<a href="/producto">Producto ' + 'x'.repeat(150) + '</a></p><p>').repeat(110) +
+      '</p></main><header style="position:fixed;top:0"><a href="/login">Área cliente</a></header>') })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  const { tree } = await session.observe()
+  assert.ok(tree.length < 10_000)
+  await action(session, 'agent', 'click', { ref: ref(tree, 'Área cliente') })
+  const { approval } = session.view()
+  assert.equal(approval.target, site + 'login')
+  await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
+  await until(() => session.page.url(), url => url === site + 'login')
 })
 
 test('la captura protegida oculta pseudoelementos sin desplazar el enlace que pulsa el usuario', async t => {

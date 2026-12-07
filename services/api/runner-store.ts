@@ -21,6 +21,7 @@ export type F1Mission = RunnerMission & {
   routineNotice?: string
   browserUrl?: string
   browserDiscovery?: true
+  browserControlPending?: true
   browserFrameSequence?: number
   browserCredentialUsed?: true
   browserCredentialRecovery?: { id: string; url: string }

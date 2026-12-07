@@ -204,7 +204,10 @@ async function browserControl(context: ApiContext, key: string, body: unknown) {
       return { value: undefined, mission }
     })
   }
-  return context.browser.operation(key, 'control', action)
+  const result = await context.browser.operation(key, 'control', action)
+  if (action.kind === 'resume' && result.phase === 'agent' && runner?.browserControlPending)
+    await context.runner!.resumeBrowser(runner.userId, key)
+  return result
 }
 
 function header(req: IncomingMessage, name: string) {
