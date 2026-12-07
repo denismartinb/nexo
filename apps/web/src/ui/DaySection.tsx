@@ -31,7 +31,7 @@ export function DaySection({ missions, rules, recent, reminders = [], remindersU
         return <article className={s.card} key={rule.id}><button className={s.newsTitle} onClick={() => openHistory(rule.id)}><span className={s.meta}><span><Repeat2 size={12} />{rule.title}</span><ArrowUpRight size={13} /></span></button>
           {latest && <strong>{typeof latest.value === 'number' ? new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(latest.value) : typeof latest.value === 'boolean' ? latest.value ? 'Sí' : 'No' : latest.value}</strong>}
           {values.length > 1 && <svg viewBox="0 0 220 46" preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones"><path d={line} /></svg>}
-          {rule.lastNotice && <p>{rule.lastNotice}</p>}<small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></button>
+          {rule.lastNotice && <p>{rule.lastNotice}</p>}<small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></article>
       })}</div>}</section>
     <HomeRoutines rules={rules.filter(rule => rule.trigger.kind !== 'monitor')} open={openRoutine} history={openHistory} edit={editRoutine ? id => { if (canEditRoutine?.(id)) editRoutine(id); else openRoutine(id) } : undefined} toggle={toggle} busy={busy} create={createRoutine} />
     <RemindersSection reminders={reminders} updating={remindersUpdating} open={id => open(id)} openRoutine={openHistory} />
@@ -47,7 +47,7 @@ export function DaySection({ missions, rules, recent, reminders = [], remindersU
             <p>{mission.f1?.statusPhrase ?? (running ? 'Me ocupo de ello' : mission.state === 'completed' ? 'El resultado está en tu misión' : 'Todo queda guardado en la misión')}</p>
             {running && total > 0 && <progress max={total} value={done} aria-label={done + ' de ' + total + ' pasos'} />}
             <footer><span>{total ? done + ' de ' + total + ' pasos' : 'Tu misión'}</span><span>Ver misión ↗</span></footer>
-        </article>
+          </button>
         })}</div>}
     </section>
   </div>
