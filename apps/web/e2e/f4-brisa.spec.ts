@@ -39,6 +39,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await geometry(poster, [80, 257, 230, 312], '6px')
   } else {
     const panel = page.getByRole('region', { name: /Cartel ·/ })
+    await expect(panel.getByRole('group', { name: 'Herramientas' }).locator('..')).toHaveCSS('column-gap', '6px')
     await expect(page.getByRole('button', { name: 'Ver todos los chats' }).locator('svg')).toBeVisible()
     await expect(panel.getByRole('group', { name: 'Controles de zoom' })).toHaveCSS('margin-left', '8px')
     await expect(editor.locator('output[aria-label="Tamaño del título"]')).toHaveText(/^\d+ px$/)
@@ -185,6 +186,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
     await expect(header.getByRole('button', { name: /^Nexo .* Inicio$/ })).toBeVisible()
     await expect(header.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(header.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+    await expect(page.getByRole('form', { name: 'Responder a Nexo' }).getByRole('textbox')).toHaveCSS('padding-inline-start', '2px')
     const send = page.getByRole('button', { name: 'Pedir', exact: true })
     await expect(send).toBeDisabled()
     await expect(send).toHaveCSS('background-color', 'rgb(20, 20, 20)')
