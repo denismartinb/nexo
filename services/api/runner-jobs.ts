@@ -29,12 +29,15 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
     } : {}),
   }
   // Chromium/Lighthouse necesitan CPU suficiente: una cuota fraccionaria distorsiona la verificación.
-  const resources = { cpu: '2', memory: '4Gi', 'ephemeral-storage': '1Gi' }
+  const resources = { cpu: '2', memory: '4Gi', 'ephemeral-storage': '2Gi' }
   return {
     apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace, labels: { app: 'nexo-agente-runner' } },
     spec: {
       backoffLimit: 0, activeDeadlineSeconds: 21600, ttlSecondsAfterFinished: 300,
-      template: { metadata: { labels: { app: 'nexo-agente-runner' } }, spec: {
+      // Autopilot admite Jobs prolongados sin retirarlos para reducir nodos.
+      // https://cloud.google.com/kubernetes-engine/docs/how-to/extended-duration-pods
+      template: { metadata: { labels: { app: 'nexo-agente-runner' },
+        annotations: { 'cluster-autoscaler.kubernetes.io/safe-to-evict': 'false' } }, spec: {
         runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: 'nexo-agente-runner',
         automountServiceAccountToken: false, terminationGracePeriodSeconds: 20,
         securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
@@ -45,7 +48,7 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
           resources: { requests: resources, limits: resources },
           volumeMounts: [{ name: 'work', mountPath: '/work' }, { name: 'tmp', mountPath: '/tmp' }],
         }],
-        volumes: [{ name: 'work', emptyDir: { sizeLimit: '768Mi' } }, { name: 'tmp', emptyDir: { sizeLimit: '256Mi' } }],
+        volumes: [{ name: 'work', emptyDir: { sizeLimit: '768Mi' } }, { name: 'tmp', emptyDir: { sizeLimit: '1Gi' } }],
       } },
     },
   }
