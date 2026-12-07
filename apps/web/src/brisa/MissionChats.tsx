@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { ArrowUpRight, Plus, Search, Trash2 } from 'lucide-react'
 import type { Mission } from '../mission-types'
 import { copy } from '../copy/es'
+import { plainExcerpt } from '../rich-content'
 import { BottomSheet } from '../ui/BottomSheet'
 import { filterMissions, missionDateGroup, needsYou, type MissionFilter } from './mission-list'
 import s from './MissionChats.module.css'
@@ -44,9 +45,9 @@ export function MissionChats({ missions, loading, more, loadingMore, open, loadM
         const working = ['running', 'queued'].includes(mission.state), waiting = needsYou(mission)
         return <li className={s.row} key={mission.id} data-waiting={waiting}>
           <button className={s.mission} onClick={() => open(mission.id)}><span className={s.missionIcon} aria-hidden="true">{working ? '◌' : waiting ? '◷' : '✓'}</span>
-            <span><strong>{mission.goal}</strong><small>{mission.f1?.statusPhrase ?? missionStatus(mission)}<span aria-hidden="true"> · </span><time dateTime={new Date(mission.createdAt ?? 0).toISOString()}>{new Date(mission.createdAt ?? 0).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time></small>
+            <span><strong>{plainExcerpt(mission.ficha?.title ?? mission.goal, 88)}</strong><small>{plainExcerpt(mission.f1?.statusPhrase ?? missionStatus(mission), 60)}<span aria-hidden="true"> · </span><time dateTime={new Date(mission.createdAt ?? 0).toISOString()}>{new Date(mission.createdAt ?? 0).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</time></small>
             <em>{missionStatus(mission)}</em></span><ArrowUpRight size={14} aria-hidden="true" /></button>
-          <button type="button" className={s.trash} aria-label={'Borrar misión: ' + mission.goal} onClick={() => { setTarget(mission); setError('') }}><Trash2 aria-hidden="true" size={15} /></button>
+          <button type="button" className={s.trash} aria-label={'Borrar misión: ' + plainExcerpt(mission.ficha?.title ?? mission.goal, 88)} onClick={() => { setTarget(mission); setError('') }}><Trash2 aria-hidden="true" size={15} /></button>
         </li>
       })}</ul></section>
     })}

@@ -2,7 +2,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { performance } from 'node:perf_hooks'
 import { createInterface } from 'node:readline'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { nodeSchema, OutputLimit, Problem, type Node } from './mission.ts'
+import { checkedPlan, nodeSchema, OutputLimit, Problem, type Node } from './mission.ts'
 import { observeModelUsage, traceHeaders } from './observability.ts'
 import { repairDiagnosis, repairResponseSchema } from './project-repair-schema.ts'
 import type { TestFailure } from './workspace.ts'
@@ -26,6 +26,15 @@ export type ModelCallContext = {
   missionId?: string; kind?: ModelCallKind; final?: boolean; signal?: AbortSignal
   routine?: 'available' | 'required'; webSearch?: boolean; imageGeneration?: boolean; browser?: boolean
   connectors?: import('./connectors/mission-tools.ts').ConnectorPlanTool[]
+  attachments?: import('./mission-inputs.ts').MissionInputs
+}
+
+function modelAttachment(file: NonNullable<ModelCallContext['attachments']>[number]) {
+  const mimeType = ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    gif: 'image/gif', webp: 'image/webp' } as Record<string, string>)[file.name.split('.').at(-1)!.toLowerCase()]
+  return mimeType ? { mimeType, data: file.data } : { text: /\.(?:csv|tsv|txt|md)$/i.test(file.name)
+    ? JSON.stringify({ name: file.name, content: Buffer.from(file.data, 'base64').toString('utf8') })
+    : JSON.stringify({ name: file.name, error: 'Formato no disponible para lectura directa. Pide CSV, PDF, imagen o texto.' }) }
 }
 export type ModelResponseDiagnostic = { stop_reason?: string; text_preview: string }
 
@@ -68,7 +77,7 @@ export interface Model {
   lastResponseDiagnostic?(): ModelResponseDiagnostic | undefined
 }
 
-const shape = 'Devuelve un array JSON de nodos con id (slug ASCII breve, máximo 64 caracteres), title, instruction, tool, dependsOn (array de ids) y risks (array).'
+      const shape = 'Devuelve un array JSON de nodos con id (slug ASCII breve, máximo 64 caracteres), title (hasta 120 caracteres), instruction (hasta 650 caracteres), tool, dependsOn (array de ids) y risks (array).'
 function planTools(context?: ModelCallContext) {
   const research = context?.webSearch
     ? 'research (búsqueda web real en Google con fecha actual y fuentes HTTPS verificadas; úsalo siempre que el objetivo requiera actualidad, noticias, precios, datos recientes o fuentes externas)'
@@ -139,14 +148,25 @@ export abstract class PromptModel implements Model {
     return this.responseDiagnostics.run({}, async () => {
     try {
       const connectors = context?.connectors
-      return normalizeModelPlan(parseModelJson(await this.ask(
+      const raw = await this.ask(
         'Diseña entre 1 y 6 pasos ejecutables. Eres el motor de decisiones de un agente autónomo que RESUELVE tareas hasta el final como una persona experta: nunca redactes guías paso a paso ni instrucciones manuales para que el usuario haga la tarea cuando exista una herramienta real para ejecutarla. ' +
         (context?.browser ? 'Si el objetivo implica abrir una web, hacer login o iniciar sesión, consultar una cuenta/factura/pedido, rellenar un formulario, comprar, reservar o interactuar con un servicio web concreto (aunque el usuario no escriba https://), devuelve UN único nodo con tool "browser" y el campo url con la dirección HTTPS pública real del sitio (p. ej. "https://www.movistar.es"); el navegador abrirá la web y cederá el control al usuario ante credenciales, 2FA o captcha. ' : '') +
-        'Para el resto de misiones diseña entre 2 y 6 pasos ejecutables y paraleliza los independientes. El último paso debe devolver el entregable completo, no solo comentarios de revisión. ' + shape + ' ' + planTools(context) +
+        'Para el resto de misiones diseña entre 2 y 6 pasos ejecutables y paraleliza los independientes. Si el plan requiere confirmar acceso a datos personales, coloca la autorización antes de cualquier búsqueda o consulta externa del encargo y declara esa dependencia. El último paso debe devolver el entregable completo, no solo comentarios de revisión. ' + shape + ' ' + planTools(context) +
           (connectors ? ' Para operaciones sobre correo, calendarios, archivos o canales privados usa primero los conectores autorizados. No sustituyas un conector que no esté disponible por browser o research; pide conectar el servicio o explica qué capacidad falta. Para una operación disponible usa tool "connector" y el campo connector: {name, input} con argumentos concretos del catálogo. Para una lectura, añade un paso draft dependiente que resuma los datos. No inventes identificadores, destinatarios ni datos. Catálogo: ' + JSON.stringify(connectors) : '') +
           (context?.routine ? ' ' + routineTool + (context.routine === 'required' ? ' Esta petición procede del formulario de creación de rutinas.' : '') : ''),
         { goal }, true, undefined, context?.signal, undefined, callContext(context, 'plan'),
-      )))
+      )
+      try { return checkedPlan(normalizeModelPlan(parseModelJson(raw))) }
+      catch (error) {
+        if (!(error instanceof z.ZodError || error instanceof ModelFormatError)) throw error
+        const issues = error instanceof z.ZodError ? error.issues.map(issue => ({ path: issue.path, code: issue.code })) : []
+        const repaired = await this.ask(
+          'Corrige el formato del plan anterior, no cambies el objetivo, las condiciones del usuario ni rebajes los riesgos. ' +
+          shape + ' ' + planTools(context),
+          { goal, plan: raw.slice(0, 12_000), issues }, true, undefined, context?.signal, undefined, callContext(context, 'plan'),
+        )
+        return checkedPlan(normalizeModelPlan(parseModelJson(repaired)))
+      }
     } catch (error) {
       throw attachModelResponseDiagnostic(error, this.lastResponseDiagnostic?.())
     }
@@ -296,7 +316,8 @@ export class Vertex extends PromptModel {
       signal,
       data: {
         systemInstruction: { parts: [{ text: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
-        contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : [])] }],
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : []),
+          ...context?.attachments?.map(modelAttachment).map(part => part.mimeType ? { inlineData: part } : part) ?? []] }],
         generationConfig: {
           maxOutputTokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
           temperature: 0.2, thinkingConfig: { thinkingBudget: this.pro ? 128 : 0 },
@@ -373,13 +394,19 @@ export class AnthropicVertex extends PromptModel {
     try {
       const client = await this.auth.getClient()
       const text = JSON.stringify(input)
-      const userContent = typeof media === 'string' ? [
-        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: media } },
+      const attachments = context?.attachments?.map(modelAttachment) ?? []
+      const userContent = typeof media === 'string' || attachments.length ? [
+        ...(typeof media === 'string' ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: media } }] : []),
         { type: 'text', text },
+        ...attachments.map(part => part.mimeType ? {
+          type: part.mimeType === 'application/pdf' ? 'document' : 'image',
+          source: { type: 'base64', media_type: part.mimeType, data: part.data },
+        } : { type: 'text', text: part.text }),
       ] : text
       const maxOutput = vertexReviewMaxTokens(context) ?? modelOutputTokens()
       settle = await this.meter?.(Buffer.byteLength(instruction) + Buffer.byteLength(text) +
-        (typeof media === 'string' ? media.length : 0) + 512, maxOutput)
+        (typeof media === 'string' ? media.length : 0) +
+        (context?.attachments?.reduce((total, file) => total + file.data.length, 0) ?? 0) + 512, maxOutput)
       attempted = true
       const { data } = await client.request<{
         content?: { type?: string; text?: string }[]

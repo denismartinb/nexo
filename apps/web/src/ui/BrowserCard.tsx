@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { isFullFrame, publishBrowserFrame, useBrowserFrame, type BrowserFrame, type FullFrame } from '../brisa/use-browser-frame'
 import { post } from '../client'
 import { copy } from '../copy/es'
@@ -59,7 +60,10 @@ export function BrowserCard({ id, url, open, active, legacy }: { id: string; url
       <img src={'data:image/jpeg;base64,' + frame.jpeg} alt={frame.title ? copy.browserCapture + ': ' + frame.title : copy.browserCapture} />
     </button>}
     <div className={s.browserStatus}><strong>{copy.browserActivity}</strong><span>{copy.browserNow}</span> {current}</div>
-    <button className="button secondary" onClick={() => full?.phase === 'agent' ? void takeControl() : open()}>{frame?.phase === 'agent' && full ? copy.browserTake : copy.browserOpen}</button>
+    <div className={s.browserActions}>
+      <Link className="button secondary" to={'/m/' + encodeURIComponent(id) + '/navegador'}>Ver en grande</Link>
+      <button className="button secondary" onClick={() => full?.phase === 'agent' ? void takeControl() : open()}>{frame?.phase === 'agent' && full ? copy.browserTake : copy.browserOpen}</button>
+    </div>
     {active && full && <BrowserApproval id={id} frame={full} />}
     {active && legacy && full?.credential && <CredentialCard key={full.credential.id}
       item={{ id: full.credential.id, missionId: id, title: 'Necesito que autorices el inicio de sesión',

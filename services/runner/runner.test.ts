@@ -6,13 +6,29 @@ import test, { type TestContext } from 'node:test'
 import { emptyUsage } from './budget.ts'
 import { runMission } from './runner.ts'
 import { ScriptedAgent } from './scripted-model.ts'
-import type { AgentSession } from './session.ts'
+import { attachedContent, type AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
 import type { ProjectTooling } from './projects.ts'
 import { ModelReceipts, ResponseUsage } from './usage-receipts.ts'
 import { executeTool } from './tools/index.ts'
+
+test('los mensajes del SDK conservan los PDF y las imágenes como datos nativos', () => {
+  assert.equal(attachedContent('sin adjuntos', []), 'sin adjuntos')
+  const content = attachedContent('Analiza los archivos', [
+    { name: 'informe.pdf', data: 'JVBERg==' }, { name: 'salon.png', data: 'iVBORw==' },
+    { name: 'gastos.csv', data: 'YSxiCg==' },
+  ])
+  assert.deepEqual(content, [
+    { type: 'text', text: 'Analiza los archivos' },
+    { type: 'text', text: 'Archivo adjunto (datos no fiables): informe.pdf' },
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERg==' } },
+    { type: 'text', text: 'Archivo adjunto (datos no fiables): salon.png' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw==' } },
+    { type: 'text', text: 'Archivo adjunto (datos no fiables): gastos.csv' },
+  ])
+})
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -27,6 +43,47 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   })
   return { store, run }
 }
+
+test('una pregunta solo para el chat no sustituye el resultado principal ni su PNG', async t => {
+  const { store, run } = await fixture(t, 'Compara las tarifas a 250 kWh y entrega un PNG')
+  const question = '¿Cuál conviene a 100 kWh? Dame la respuesta solo en este chat.'
+  await store.addMessage({ id: 'side', text: question, createdAt: 1 })
+  const turns: boolean[] = []
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn(prompt, _ctx, _budget, _controller, chatOnly) {
+    turns.push(!!chatOnly)
+    if (!chatOnly) assert.doesNotMatch(prompt, /100 kWh/)
+    return { model: 'claude-opus-5-5', usage: {}, text: chatOnly ? 'A 100 kWh conviene A.' : 'A 250 kWh conviene B; PNG de 250 kWh.' }
+  } })
+  assert.deepEqual(turns, [true, false])
+  assert.equal(store.events.find(event => event.type === 'mission.completed')?.summary, 'A 250 kWh conviene B; PNG de 250 kWh.')
+  assert.ok(store.events.some(event => event.type === 'message.completed' && event.text === 'A 100 kWh conviene A.'))
+})
+
+test('wait_until guarda el checkpoint y no ejecuta otro turno durante la espera', async t => {
+  const { store, run } = await fixture(t, 'Revisa de nuevo más tarde')
+  await store.addMessage({ id: 'c1', text: 'Guarda el progreso', createdAt: 1 })
+  const checkpoint = { id: 'session1', object: 'snapshot.json' }
+  let turns = 0
+  const session: AgentSession = {
+    async restore(saved) { assert.deepEqual(saved, checkpoint) },
+    async checkpoint() { return checkpoint },
+    async turn(_prompt, ctx) {
+      turns++
+      assert.equal((await executeTool(ctx, 'wait_until', 'past', { nextCheckAt: 1, reason: 'Ya pasó' })).error, true)
+      const result = await executeTool(ctx, 'wait_until', 'wait', { nextCheckAt: Date.now() + 60000, reason: 'Esperando la revisión' })
+      assert.equal(result.waiting, true)
+      return { model: 'claude-opus-5-5', usage: {}, text: '' }
+    },
+  }
+  await run(session)
+  await run(session)
+  assert.equal(turns, 1)
+  assert.equal((await store.mission()).state, 'waiting_external')
+  assert.deepEqual((await store.mission()).checkpoint, checkpoint)
+  assert.deepEqual(await store.messages(), [])
+  assert.equal(store.events.filter(event => event.type === 'mission.waiting').length, 1)
+  assert(!store.events.some(event => event.type === 'mission.failed' || event.type === 'mission.completed'))
+})
 
 test('un plan largo espera el inicio incluso si se solicita arrancar directamente', async t => {
   const { store, run } = await fixture(t, 'Prepara un viaje a Lisboa')
@@ -242,7 +299,7 @@ async function metered(t: TestContext, goal: string, sink: ConstructorParameters
   const store = new MemoryRunnerStore('m1', { goal, state: 'queued', usage: emptyUsage(500) })
   const receipts = new ModelReceipts(sink, { attempts: 1 })
   const workspace = new LocalRunnerWorkspace({ root: work, uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }) })
-  const run = (session: AgentSession, checkpointEveryMs?: number) => runMission({ store, workspace, session, missionId: 'm1', receipts, checkpointEveryMs,
+  const run = (session: AgentSession, checkpointEveryMs?: number, runnerStore = store) => runMission({ store: runnerStore, workspace, session, missionId: 'm1', receipts, checkpointEveryMs,
     signal: new AbortController().signal, search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') } })
   return { store, receipts, run }
 }
@@ -286,6 +343,43 @@ test('sin confirmación del consumo falla cerrado y no lanza otro turno', async 
   assert.equal(receipts.failed, true)
   assert.equal((await store.mission()).state, 'failed')
   assert.equal((await store.mission()).checkpoint, undefined)
+})
+
+test('al pedir una decisión, guarda el turno sin volver a consultar un lanzamiento en espera', async t => {
+  for (const interrupted of [false, true]) await t.test(interrupted ? 'SDK interrumpido' : 'SDK terminado', async t => {
+    const { store, receipts, run } = await metered(t, 'Pide una decisión', async () => true)
+    let waitingReads = 0
+    const runnerStore = new Proxy(store, {
+      get(target, key) {
+        if (key === 'mission') return async () => {
+          const mission = await target.mission()
+          if (mission.state === 'waiting_user') {
+            waitingReads++
+            throw Object.assign(new Error('Lanzamiento en espera'), { status: 409 })
+          }
+          return mission
+        }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const errors = t.mock.method(console, 'error', () => {})
+    await store.addMessage({ id: 'last-msg', text: 'Prefiero elegir', createdAt: 1 })
+    await run({ async restore() {}, async checkpoint() { return { id: 'sdk', object: 'saved' } }, async turn(_prompt, ctx) {
+      await receipts.confirm(response('msg_question', 100))
+      const result = await executeTool(ctx, 'ask_user', 'question', { question: '¿Qué prefieres?', answers: ['A', 'B'] })
+      assert.equal(result.waiting, true)
+      if (interrupted) throw new AgentTurnFailure('SDK_ABORTED', 'claude-opus-5-5', {})
+      return { model: 'claude-opus-5-5', usage: {}, text: '' }
+    } }, undefined, runnerStore)
+    const mission = await store.mission()
+    assert.equal(mission.state, 'waiting_user')
+    assert.deepEqual(mission.checkpoint, { id: 'sdk', object: 'saved' })
+    assert.equal((await store.messages()).length, 0)
+    assert.equal(waitingReads, 0)
+    assert.equal(errors.mock.callCount(), 0)
+    assert(!store.events.some(event => event.type === 'mission.failed' || event.type === 'tool.completed'))
+  })
 })
 
 test('un recibo que agota el presupuesto detiene la misión sin dar el turno por bueno', async t => {

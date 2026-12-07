@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Firestore, type Query, type Transaction } from '@google-cloud/firestore'
 import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission } from '@nexo/contracts'
+import type { Milestone } from '@nexo/contracts/v21'
 import type { BoundPolicy } from './runner-action.ts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
@@ -9,10 +10,13 @@ export type RunnerExecution = { provider: 'gemini' | 'claude-personal' }
 export type F1Mission = RunnerMission & {
   execution?: RunnerExecution
   restartCount: number
+  retryAt?: number
   progressSeq: number
   startedSeq?: number
   deleteSeq?: number
   attentionSweepAt?: number
+  waitSweepAt?: number
+  needsDocument?: true
   deferredAttention?: { id: string; until: number }
   requestedQuality?: RunnerMission['quality']
   jobToken?: string
@@ -25,8 +29,11 @@ export type F1Mission = RunnerMission & {
   browserUrl?: string
   browserFrameSequence?: number
   externalApprovalSweepAt?: number
-  notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }
+  notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget' | 'milestone'; body?: string }
   notificationPendingSeq?: number
+  longMission?: true
+  lastSeenAt?: number
+  lastSeenSeq?: number
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
@@ -42,7 +49,7 @@ export interface RunnerTransaction {
 }
 
 type Filter = { field: string; op: FirebaseFirestore.WhereFilterOp; value: unknown }
-const active = ['queued', 'running', 'waiting_user']
+const active = ['queued', 'running', 'waiting_user', 'waiting_external']
 const compare = (actual: unknown, { op, value }: Filter) => {
   if (op === 'in') return (value as unknown[]).includes(actual)
   if (op === '==') return actual === value
@@ -179,6 +186,8 @@ export class RunnerStore {
       { field: 'deleteSeq', op: '>=', value: 0 },
       { field: 'notificationPendingSeq', op: '>=', value: 1 },
       { field: 'externalApprovalSweepAt', op: '<=', value: at },
+      { field: 'waitSweepAt', op: '<=', value: at },
+      { field: 'retryAt', op: '<=', value: at },
     ]
     const ownMission = (path: string) => path.startsWith(this.users + '/') && /^[^/]+\/[^/]+\/missions\/[^/]+$/.test(path)
     if (!this.db) return [...this.documents].filter(([path, data]) => ownMission(path) && filters.some((filter, i) =>
@@ -195,6 +204,10 @@ export class RunnerStore {
     const path = this.mission(uid, id) + '/events'
     return after === undefined ? this.list<MissionEvent>(path, [], { field: 'seq', direction: 'desc', limit: 200 }).then(events => events.reverse())
       : this.list<MissionEvent>(path, [{ field: 'seq', op: '>', value: after }], { field: 'seq', direction: 'asc', limit: 200 })
+  }
+
+  milestones(uid: string, id: string, after = 0) {
+    return this.list<Milestone & { seq: number }>(this.mission(uid, id) + '/milestones', [{ field: 'seq', op: '>', value: after }])
   }
 
   watchMissions(uid: string, next: (missions: F1Mission[]) => void, error: () => void) {

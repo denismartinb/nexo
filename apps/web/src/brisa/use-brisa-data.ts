@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { optionalRequest, request, sessionUserKey } from '../client'
+import { optionalRequest, post, request, sessionUserKey } from '../client'
 import { mergeSnapshot } from '../live-sync'
 import type { AttentionItem, MissionSummary } from '@nexo/contracts'
 import type { Item, Mission, ModelCatalog } from '../mission-types'
 import type { Rule, Agenda } from '../live-automations'
 import { missionFromEvents, type MissionDocument } from './f1-mission'
+import { attentionCount } from './mission-list'
 import { useUserStream } from './stream'
 import { brisaMission } from './runner-mission'
 
@@ -75,6 +76,11 @@ export function useBrisaData(targetId?: string) {
   const refetchMission = (id: string) => client.invalidateQueries({ queryKey: [...scope, 'mission', id], exact: true })
   const refetchRoutines = () => client.invalidateQueries({ queryKey: [...scope, 'routines'] })
   const refetchAgenda = () => client.invalidateQueries({ queryKey: [...scope, 'agenda'] })
+  const since = detail.data && isF1(detail.data) ? detail.data.since : undefined
+  const markSeen = async (missionId: string, throughSeq: number) => {
+    await post('missions/' + encodeURIComponent(missionId) + '/seen', { throughSeq })
+    await refetchMission(missionId)
+  }
   const activeMission = targetId && (detail.data || stream.summaries.has(targetId)) ? missions.find(mission => mission.id === targetId) : undefined
   const expected = [attention, routines, agenda, ...(runner || !targetId ? [timeline] : []), ...(runner ? [] : [day]), ...(targetId ? [detail] : [])]
   const observedError = expected.find(query => query.error)?.error
@@ -86,8 +92,8 @@ export function useBrisaData(targetId?: string) {
   }, [observedError, recovered])
   return { missions, runner, ready, models: models.data, activeMission, detailLoading: !!targetId && detail.isPending,
     working: counters?.running ?? day.data?.working ?? missions.filter(mission => mission.state === 'running' || mission.state === 'queued').length,
-    pending: counters?.attentionOpen ?? day.data?.pending ?? missions.reduce((sum, mission) => sum + (mission.f1?.attentionCount ?? Number(mission.state === 'waiting')), 0),
-    rules: routines.data ?? [], agenda: agenda.data, loading: !ready || (!targetId && timeline.isPending) || (!runner && day.isPending),
+    pending: counters?.attentionOpen ?? day.data?.pending ?? missions.reduce((sum, mission) => sum + attentionCount(mission), 0),
+    rules: routines.data ?? [], agenda: agenda.data, flash: stream.flash, since, markSeen, loading: !ready || (!targetId && timeline.isPending) || (!runner && day.isPending),
     error,
     more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh, refetchMission, refetchRoutines, refetchAgenda }
 }

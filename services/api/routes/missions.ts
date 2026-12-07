@@ -14,7 +14,8 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
-    const pending = active.reduce((sum, mission) => sum + mission.decisions.filter(decision => !decision.choice).length + Number(!!mission.block), 0)
+    const pending = active.reduce((sum, mission) => sum + (mission.block || !['waiting', 'running'].includes(mission.state)
+      ? 0 : mission.decisions.filter(decision => !decision.choice).length), 0)
     const missions = active.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)).slice(0, 3)
     res.set('Cache-Control', 'private, no-store').json({ working, pending, missions: missions.map(summary) })
   })
@@ -34,7 +35,7 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.get('/v1/missions', async (_req, res) => {
     res.json((await store.list()).map(({ id, goal, state, createdAt, decisions, block }) => ({
-      id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0,
+      id, goal, state, createdAt, pending: !block && ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length : 0,
       blocked: !!block,
     })))
   })

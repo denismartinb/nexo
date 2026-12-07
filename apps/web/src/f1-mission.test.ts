@@ -55,6 +55,14 @@ test('una aprobación resuelta no reaparece si el GET de atención llegó tarde'
   assert.deepEqual(view.f1?.attention, [])
 })
 
+test('una misión fallida o pausada no cuenta una atención histórica abierta', () => {
+  for (const state of ['failed', 'paused'] as const) {
+    const view = missionFromEvents({ ...mission, state, attentionCount: 1, updatedAt: 12, events: [attention] }, undefined, undefined, [item])
+    assert.deepEqual(view.f1?.attention, [])
+    assert.equal(view.f1?.attentionCount, 0)
+  }
+})
+
 test('ancla la aprobación entre el borrador y la pregunta posterior', () => {
   const question: MissionEvent = { type: 'message.completed', missionId: 'm', at: 9, seq: 4, messageId: 'question', role: 'user', text: 'Espera a que lo revise.' }
   const view = missionFromEvents({ ...mission, events: [delta, attention, question] })

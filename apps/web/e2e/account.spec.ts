@@ -81,7 +81,7 @@ test('la app tiene manifiesto e instala el worker al activar avisos desde una de
   const mission = await createMission(request, 'Decide antes de preparar el aviso')
   await waitForState(request, mission.id, 'waiting')
   await openMission(page, mission)
-  await page.getByRole('button', { name: 'Activar avisos del navegador' }).click()
+  await page.getByRole('button', { name: 'Activar avisos', exact: true }).click()
   await expect.poll(() => page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration()
     return registration?.active?.scriptURL

@@ -2,6 +2,62 @@ import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 import type { AttentionItem } from '@nexo/contracts'
 
+test('una rutina creada desde el hilo se puede pausar y editar sin salir', async ({ page, api }) => {
+  const mission = api.seed('Vigila el precio del robot aspirador', 'running')
+  const id = crypto.randomUUID()
+  const instruction = 'Avísame si baja de 300 €'
+  const rule = { id, title: 'Precio del robot', active: true, instruction, humanSchedule: 'Vigilar cada 1440 min',
+    display: 'threshold', lastNotice: 'Bajó de 300 €',
+    lastDisplay: { display: 'threshold', data: { value: '289 €', current: 289, threshold: 300, rule: 'Por debajo de 300 €' } },
+    trigger: { kind: 'watch', url: 'https://example.com/precio', everyMinutes: 1440 },
+    action: { kind: 'mission', goal: instruction } }
+  let created = false
+  await page.route(/\/v1\/(automations|routines)$/, route => route.fulfill({ json: created ? [rule] : [] }))
+  await page.route('**/v1/automations/' + id + '/state', route => {
+    rule.active = route.request().postDataJSON().active
+    return route.fulfill({ json: rule })
+  })
+  await openMission(page, mission)
+  await expect.poll(() => api.connected).toBe(1)
+  created = true
+  api.emit(mission, { type: 'thread.item', item: { kind: 'routine_card', id: 'watch-added', routineId: id } })
+  const card = page.getByRole('article', { name: 'Precio del robot' })
+  await expect(card.getByText('289 €', { exact: true })).toBeVisible()
+  const toggle = card.getByRole('switch')
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await card.getByRole('button', { name: 'Editar rutina' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Editar rutina' })
+  await expect(dialog.getByLabel('Página HTTPS')).toHaveValue(rule.trigger.url)
+  await dialog.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page).toHaveURL('/chat?m=' + mission.id)
+})
+
+test('Mientras no estabas se puede marcar como visto y no vuelve al recargar', async ({ page, api }) => {
+  const mission = api.seed('Consulta el estado de mi solicitud', 'running')
+  let seen = false
+  await page.route('**/v1/missions/' + mission.id, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    await route.fulfill({ response, json: { ...document, ...(!seen ? { since: { missionId: mission.id, fromAt: 1,
+      throughSeq: 2, items: [{ id: 'reply', text: 'Ha llegado una respuesta', at: 2, tone: 'ok' }] } } : {}) } })
+  })
+  await page.route('**/v1/missions/' + mission.id + '/seen', async route => {
+    expect(route.request().postDataJSON()).toEqual({ throughSeq: 2 })
+    seen = true
+    await route.fulfill({ json: { lastSeenAt: 2 } })
+  })
+  await openMission(page, mission)
+  const card = page.getByRole('region', { name: 'Mientras no estabas' })
+  await expect(card.getByText('Ha llegado una respuesta')).toBeVisible()
+  await card.getByRole('button', { name: 'Entendido' }).click()
+  await expect(card).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('article', { name: mission.title })).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
 test('Aprobar todo envía solo las decisiones de conector que estaban visibles', async ({ page, api }) => {
   const mission = api.seed('Prepara los avisos del equipo', 'running')
   const makeItem = (id: string, body: string): AttentionItem => ({
@@ -11,7 +67,11 @@ test('Aprobar todo envía solo las decisiones de conector que estaban visibles',
     preview: { type: 'text', editable: false, content: JSON.stringify({ to: 'ana@example.org', body }) },
     options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }],
   })
-  const publish = (item: AttentionItem) => { api.items.set(item.id, item); api.emit(mission, { type: 'attention.requested', item }) }
+  const publish = (item: AttentionItem) => {
+    api.items.set(item.id, item)
+    mission.state = 'waiting_user'
+    api.emit(mission, { type: 'attention.requested', item })
+  }
   publish(makeItem('effect-uno', '<a href="https://example.org">Aviso 1</a>'))
   const article = await openMission(page, mission)
   await expect(article.getByRole('button', { name: 'Aprobar', exact: true })).toBeEnabled()
@@ -36,6 +96,18 @@ test('Aprobar todo envía solo las decisiones de conector que estaban visibles',
   await expect(article.getByText(/Aviso posterior/)).toBeVisible()
 })
 
+test('Adjuntar desde la aclaración envía el archivo en el mismo hilo', async ({ page, api }) => {
+  const mission = api.seed('Resume este PDF')
+  mission.needsDocument = true
+  await openMission(page, mission)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Adjuntar', exact: true }).click()
+  await (await chooser).setFiles({ name: 'prueba.pdf', mimeType: 'application/pdf', buffer: Buffer.from('sintético') })
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect.poll(() => api.requests.find(entry => entry.method === 'POST' && entry.path === '/v1/missions/' + mission.id + '/messages')?.body)
+    .toEqual({ text: 'Adjunto el documento.', attachments: [{ name: 'prueba.pdf', data: Buffer.from('sintético').toString('base64') }] })
+})
+
 test('la propuesta abre una ficha que recibe cambios sin salir de la misión', async ({ page, api }, info) => {
   const mission = api.seed('Prepara un viaje a Lisboa', 'running')
   const attentionId = 'ficha-start-' + mission.id + '-1'
@@ -51,12 +123,15 @@ test('la propuesta abre una ficha que recibe cambios sin salir de la misión', a
   api.emit(mission, { type: 'attention.resolved', itemId: attentionId, resolution: { choice: 'start', by: 'user' } })
   api.emit(mission, { type: 'ficha.started' })
   await article.getByRole('button', { name: 'Ver ficha' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Viaje a Lisboa')
   const section = page.getByRole('article', { name: 'Hotel' })
   const gate = { missionId: mission.id, id: 'review-lisbon-hotel', stepId: 'hotel', kind: 'decision' as const, title: '¿Elijo este hotel?',
     state: 'open' as const, createdAt: Date.now(), options: [{ id: 'choose', label: 'Elegir hotel', style: 'primary' as const }] }
   api.items.set(gate.id, gate)
   api.emit(mission, { type: 'attention.requested', item: gate })
   await expect(page.getByRole('region', { name: 'Ficha del viaje' }).getByRole('article').first()).toHaveAccessibleName('Hotel')
+  if (process.env.NEXO_V21_CAPTURES)
+    await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/ficha-espera-ok-' + info.project.name + '.png', animations: 'disabled' })
   await section.getByRole('button', { name: 'Elegir hotel' }).click()
   await expect(page.getByRole('region', { name: 'Ficha del viaje' }).getByRole('article').first()).toHaveAccessibleName('Vuelos')
   api.emit(mission, { type: 'section.updated', section: { key: 'hotel', state: 'done', body: { type: 'text', text: 'Hotel en Alfama' } } })

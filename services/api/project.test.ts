@@ -49,6 +49,25 @@ test('conserva archivos y pruebas de una compilación privada verificada por dig
   await assert.rejects(project.read(working), { status: 409 })
 })
 
+test('conserva el contrato de módulos cuando sus descripciones superan los 300 caracteres', async () => {
+  const objects = new Map<string, string>()
+  const purpose = 'Describe las responsabilidades e imports. '.repeat(10) + 'Exporta la función calculatePayment.'
+  const project = new ProjectWorkspace({
+    available: true,
+    run: async () => ({ ok: true, html: '<html></html>', logs: '# pass 1' }),
+  }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  const working = structuredClone(mission)
+  await project.build(working, {
+    ...model,
+    projectManifest: async () => entries.map(entry => ({ ...entry, purpose })),
+    projectFile: async request => {
+      assert.equal(request.file.purpose, purpose)
+      return model.projectFile!(request, new AbortController().signal)
+    },
+  }, [], () => {})
+  assert.ok(working.projectBuild)
+})
+
 test('genera archivos en paralelo, continúa tras el límite y cambia solo el archivo que falló', async () => {
   const working = structuredClone(mission)
   const objects = new Map<string, string>()

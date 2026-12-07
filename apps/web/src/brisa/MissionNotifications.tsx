@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import s from './Brisa.module.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { NotifyMode } from '@nexo/contracts/v21'
 import { post, request, sessionUserKey } from '../client'
+import { Bell } from 'lucide-react'
+import n from './MissionNotifications.module.css'
 
 const labels = {
   attention: 'Misiones que necesitan mi atención',
@@ -10,10 +13,10 @@ const labels = {
   budget: 'Avisos al llegar al 80 % del presupuesto',
 }
 type Kind = keyof typeof labels
-type Settings = { preferences: Record<Kind, boolean>; publicKey: string | null }
+type Settings = { preferences: Record<Kind, boolean>; mode?: NotifyMode; publicKey: string | null }
 const supported = () => 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window
-function settingsKey() { return ['brisa', sessionUserKey(), 'notifications'] }
-function useNotificationSettings(enabled: boolean) {
+export function settingsKey() { return ['brisa', sessionUserKey(), 'notifications'] }
+export function useNotificationSettings(enabled: boolean) {
   return useQuery({ queryKey: settingsKey(), queryFn: ({ signal }) => request<Settings>('notifications', { signal }), enabled })
 }
 async function subscribe(publicKey: string) {
@@ -30,15 +33,15 @@ async function subscribe(publicKey: string) {
   await post('notifications/subscriptions', { endpoint, keys })
 }
 
-function PushControl({ publicKey, onDone }: { publicKey: string; onDone?: () => void }) {
+function PushControl({ publicKey, onDone, label = 'Activar avisos del navegador' }: { publicKey: string; onDone?: () => void; label?: string }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  return <><button type="button" className="button" disabled={busy} onClick={async () => {
+  return <div className={n.control}><button type="button" className="button" disabled={busy} onClick={async () => {
     setBusy(true); setMessage('')
     try { await subscribe(publicKey); setMessage('Avisos del navegador activados.'); onDone?.() }
     catch (error) { setMessage(error instanceof Error ? error.message : 'No se pudieron activar los avisos.') }
     finally { setBusy(false) }
-  }}>Activar avisos del navegador</button>{message && <p role="status">{message}</p>}</>
+  }}>{label}</button>{message && <p role="status">{message}</p>}</div>
 }
 
 export function MissionNotificationPrompt({ waiting }: { waiting: boolean }) {
@@ -48,10 +51,12 @@ export function MissionNotificationPrompt({ waiting }: { waiting: boolean }) {
   const settings = useNotificationSettings(canAsk && waiting && !dismissed)
   if (!canAsk || !waiting || dismissed || !settings.data?.publicKey || !settings.data.preferences.attention) return null
   const close = () => { localStorage.setItem(key, '1'); setDismissed(true) }
-  return <aside className="surface stack" aria-label="Avisos de misión">
-    <p>¿Quieres que Nexo te avise cuando una misión necesite tu atención, incluso con esta pestaña cerrada?</p>
-    <PushControl publicKey={settings.data.publicKey} onDone={close} />
-    <button type="button" className="button" onClick={close}>Ahora no</button>
+  return <aside className={n.prompt} aria-label="Avisos de misión">
+    <div className={n.copy}><Bell size={18} aria-hidden="true" /><p><strong>¿Te aviso cuando haga falta?</strong><span>Si una misión necesita tu atención, incluso con esta pestaña cerrada.</span></p></div>
+    <div className={n.actions}>
+      <PushControl publicKey={settings.data.publicKey} onDone={close} label="Activar avisos" />
+      <button type="button" className="button" onClick={close}>Ahora no</button>
+    </div>
   </aside>
 }
 

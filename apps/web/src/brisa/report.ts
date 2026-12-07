@@ -1,7 +1,7 @@
 import { richBlocks } from '../rich-content.ts'
 
 export function reportSummary(text: string) {
-  const paragraphs = richBlocks(text).flatMap(block => block.kind === 'paragraph' &&
+  const paragraphs = richBlocks(text.replace(/^\s*(?:\*\*|__)?(?:per[ií]odo|fuentes?|metodolog[ií]a)\s*(?:\*\*|__)?\s*:.*$/gim, '')).flatMap(block => block.kind === 'paragraph' &&
     !/^\s*(?:\*\*|__)?(?:c[aá]lculo|metodolog[ií]a|detalle|resumen|recomendaci[oó]n)\s*:?(?:\*\*|__)?\s*:?\s*$/i.test(block.text)
     ? [block.text] : [])
   return paragraphs.find(paragraph => /^(?:\*\*|__)?(?:mi recomendaci[oó]n|recomendaci[oó]n|te recomiendo|recomiendo|la mejor opci[oó]n)\b/i.test(paragraph))
@@ -13,7 +13,11 @@ export function readReport(text: string, goal: string) {
   const table = blocks.find(block => block.kind === 'table')
   if (!table?.rows.length) return
   const title = blocks.flatMap(block => block.kind === 'heading' ? [block.text] : []).at(0) ?? 'Informe comparativo'
-  const description = reportSummary(text)
+  const headlineIndex = table.headings.findIndex(heading => /^(?:titular|noticia)$/i.test(heading.trim()))
+  const headline = headlineIndex >= 0 ? table.rows[0]?.[headlineIndex] : undefined
+  const keyFacts = headline ? table.rows[0].filter((cell, index) => index !== headlineIndex && cell.trim() &&
+    !/^(?:fuentes?|enlace|url|per[ií]odo|fecha)$/i.test(table.headings[index].trim())).join(' · ') : ''
+  const description = headline ? '**' + headline + '**' + (keyFacts ? ' — ' + keyFacts : '') : reportSummary(text)
   const graph = text.startsWith('<!-- nexo:chart -->') || /\bgr[aá]fic[oa]\b/i.test(goal)
   const prices = /\bprecios?\b/i.test(title + ' ' + goal)
   return { table, title, description, graph,

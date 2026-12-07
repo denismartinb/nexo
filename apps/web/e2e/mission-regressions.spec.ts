@@ -1,6 +1,18 @@
 import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 
+test('el extracto del informe no muestra las marcas Markdown de su descripción', async ({ page, api }) => {
+  const mission = api.seed('Sigue la final de la ACB y cuéntame el resultado', 'running')
+  const article = await openMission(page, mission)
+  await expect.poll(() => api.connected).toBe(1)
+  const final = '## Final ACB\n\nA 7 de diciembre **no se juega ninguna final**. El **Valencia Basket** ganó por **3–1**.\n\n| Equipo | Resultado |\n| --- | --- |\n| Valencia | 3 |\n| Barça | 1 |'
+  api.emit(mission, { type: 'message.completed', messageId: 'acb-final', role: 'assistant', text: final })
+  api.emit(mission, { type: 'mission.completed', summary: final, artifactIds: [] })
+  const card = article.getByRole('article').filter({ has: page.getByRole('button', { name: 'Abrir informe', exact: true }) })
+  await expect(card).toContainText('no se juega ninguna final')
+  await expect(card).not.toContainText('**')
+})
+
 test('una aprobación permanece en el hilo durante quince segundos', async ({ page, api }) => {
   const mission = api.seed('Aprueba el informe de biblioteca', 'waiting_user')
   const article = await openMission(page, mission)
@@ -131,4 +143,15 @@ test('muestra las respuestas de seguimiento con tabla tras completar la misión 
   await expect(article.getByRole('table')).toHaveCount(1)
   await expect(article.getByRole('cell', { name: '24,00 €' })).toBeVisible()
   await expect(article.getByText('Provisional')).toHaveCount(0)
+})
+
+test('el informe de noticias muestra el titular y el dato clave en el chat final', async ({ page, api }) => {
+  const mission = api.seed('Resume las noticias con un PNG', 'running')
+  const result = '## Noticias de hoy\n\n**Periodo:** hoy\n\n| Titular | Dato clave | Fuentes |\n| --- | --- | --- |\n| Abren dos bibliotecas | 120 plazas nuevas | Boletín |\n\n![Noticias](https://example.org/noticias.png)'
+  api.emit(mission, { type: 'message.completed', messageId: 'news', role: 'assistant', text: result })
+  api.emit(mission, { type: 'mission.completed', summary: result, artifactIds: [] })
+  const article = await openMission(page, mission)
+  await expect(article.getByText('Abren dos bibliotecas', { exact: true })).toBeVisible()
+  await expect(article.getByText(/120 plazas nuevas/).first()).toBeVisible()
+  await expect(article.getByText(/Periodo:/)).toHaveCount(0)
 })

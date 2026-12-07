@@ -10,6 +10,7 @@ import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPo
 import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
+import { missingDocumentQuestion } from './mission-intent.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerPurge, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
@@ -20,6 +21,7 @@ const active = (mission: F1Mission) => mission.state === 'queued' || mission.sta
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
 type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string }
+const inputRef = (file: MissionInputs[number]) => createHash('sha256').update(JSON.stringify([file.name, file.data])).digest('hex')
 type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
@@ -30,14 +32,19 @@ const micro = 1_000_000
 const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
 
 export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl?: string } {
-  const { id, title, state, statusPhrase, attentionCount, origin, createdAt, updatedAt } = mission
-  return { id, title, state, ...(statusPhrase ? { statusPhrase } : {}), attentionCount: Math.max(0, attentionCount - Number(!!mission.deferredAttention)), origin, createdAt, updatedAt,
+  const { id, title, state, statusPhrase, origin, createdAt, updatedAt } = mission
+  return { id, title, state, ...(statusPhrase ? { statusPhrase } : {}), attentionCount: activeAttentionCount(mission), origin, createdAt, updatedAt,
     ...(mission.browserUrl ? { browserUrl: mission.browserUrl } : {}) }
 }
 
-export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, deferredAttention, ...mission }: F1Mission) {
-  return { ...mission, attentionCount: Math.max(0, mission.attentionCount - Number(!!deferredAttention)) }
+export function activeAttentionCount(mission: F1Mission) {
+  return mission.state === 'waiting_user' ? Math.max(0, mission.attentionCount - Number(!!mission.deferredAttention)) : 0
+}
+
+export function runnerPublicMission(source: F1Mission) {
+  const { jobToken, routineContext, routineNotice, notificationEmail, notificationPending, notificationPendingSeq,
+    externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, waitSweepAt, retryAt, ...mission } = source
+  return { ...mission, attentionCount: activeAttentionCount(source) }
 }
 
 const uncertainResult = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.'
@@ -49,6 +56,7 @@ export class RunnerService {
   private jobs: RunnerJobs
   private now: () => number
   private scripted: boolean
+  private balancedModel: Config['env']['NEXO_RUNNER_BALANCED_MODEL']
   private claudeOwner?: string
   private runLocally: boolean
   private f2: F2Hooks
@@ -61,6 +69,7 @@ export class RunnerService {
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
     this.now = now
     this.scripted = config.scriptedMode || config.scriptedRemote
+    this.balancedModel = config.env.NEXO_RUNNER_BALANCED_MODEL
     this.claudeOwner = config.env.NEXO_CLAUDE_OWNER_UID
     this.runLocally = config.localMode && !jobs
     this.jobs = jobs ?? (config.memoryMode ? {
@@ -69,6 +78,18 @@ export class RunnerService {
   }
 
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
+
+  async markSeen(uid: string, id: string, throughSeq: number) {
+    return this.change(uid, id, async (tx, mission, path) => {
+      if (throughSeq > (mission.lastSeenSeq ?? 0)) {
+        const event = await tx.get<MissionEvent>(path + '/events/' + eventKey(throughSeq))
+        if (event?.type !== 'mission.milestone') throw new Problem(400, 'El hito no corresponde a esta misión.')
+        mission.lastSeenSeq = throughSeq
+        mission.lastSeenAt = event.at
+      }
+      return { lastSeenAt: mission.lastSeenAt ?? 0 }
+    })
+  }
 
   async erase(uid: string, id: string) {
     return this.store.change(async tx => {
@@ -143,11 +164,13 @@ export class RunnerService {
     tx.set(path + '/events/' + eventKey(event.seq), event)
     mission.updatedAt = at
     const kind = input.type === 'attention.requested' ? 'attention' : input.type === 'mission.completed' ? 'completed'
-      : input.type === 'mission.failed' ? 'failed' : input.type === 'usage.warning' ? 'budget' : undefined
+      : input.type === 'mission.failed' ? 'failed' : input.type === 'usage.warning' ? 'budget'
+      : input.type === 'mission.milestone' ? 'milestone' : undefined
     if (this.f2.notify && kind) {
       mission.notificationPendingSeq = event.seq
       mission.notificationPending = { seq: event.seq, kind,
-        ...(mission.routineNotice !== undefined && input.type === 'mission.completed' ? { body: input.summary.slice(0, 300) } : {}) }
+        ...(input.type === 'mission.milestone' ? { body: input.milestone.text }
+          : mission.routineNotice !== undefined && input.type === 'mission.completed' ? { body: input.summary.slice(0, 300) } : {}) }
     }
     return event
   }
@@ -157,22 +180,39 @@ export class RunnerService {
     m.jobToken = randomBytes(32).toString('hex')
     delete m.control
     delete m.controlId
+    delete m.retryAt
     m.state = 'queued'
     m.heartbeatAt = m.updatedAt = at
   }
 
   private async schedule(m: F1Mission) {
-    if (m.state === 'queued') await this.jobs.enqueue({ userId: m.userId, missionId: m.id, seq: m.launchSeq })
+    if (m.state === 'queued') await this.jobs.enqueue({ userId: m.userId, missionId: m.id, seq: m.launchSeq }, m.retryAt)
+  }
+
+  private recoverExecution(tx: RunnerTransaction, path: string, m: F1Mission, at: number) {
+    m.deleteSeq ??= m.launchSeq
+    if (m.restartCount >= 3) {
+      delete m.retryAt
+      m.state = 'failed'
+      this.emit(tx, path, m, at, { type: 'mission.failed', message: 'La ejecución se interrumpió varias veces. Puedes reintentar desde la misión.', retryable: true })
+      return
+    }
+    const retryAt = at + 30_000 * 2 ** m.restartCount++
+    this.nextLaunch(m, at)
+    m.retryAt = retryAt
   }
 
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
     f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail'> = {}) {
     const { files, ...request } = input
-    const refs = files?.map(file => createHash('sha256').update(JSON.stringify([file.name, file.data])).digest('hex')) ?? []
+    const refs = files?.map(inputRef) ?? []
     const attachments = files ? refs : request.attachments
+    const clarification = origin === 'user' && !attachments.length && !input.browserUrl && !input.projectId
+      ? missingDocumentQuestion(input.goal) : undefined
     const execution = input.execution ?? { provider: 'gemini' }
     if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))
       throw new Problem(403, 'Claude personal no está habilitado para este usuario.')
+    const override = execution.provider === 'gemini' && input.quality === 'equilibrada' ? this.balancedModel : undefined
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
@@ -188,19 +228,22 @@ export class RunnerService {
       const at = this.now()
       const mission: F1Mission = {
         ...request, execution, attachments, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
-        model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
+        model: this.scripted ? 'scripted' : override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
       }
       files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], file))
-      if (f2.routineNotice !== undefined) {
+      const immediate = f2.routineNotice ?? clarification
+      if (immediate !== undefined) {
         mission.state = 'completed'
+        if (clarification) mission.needsDocument = true
         delete mission.jobToken
-        tx.set(path + '/messages/routine-notice', { id: 'routine-notice', role: 'assistant',
-          text: f2.routineNotice, attachments: [], createdAt: at, deliveredAt: at })
-        this.emit(tx, path, mission, at, { type: 'message.completed', messageId: 'routine-notice', role: 'assistant', text: f2.routineNotice })
-        this.emit(tx, path, mission, at, { type: 'mission.completed', summary: f2.routineNotice, artifactIds: [] })
+        const messageId = clarification ? 'document-missing' : 'routine-notice'
+        tx.set(path + '/messages/' + messageId, { id: messageId, role: 'assistant',
+          text: immediate, attachments: [], createdAt: at, deliveredAt: at })
+        this.emit(tx, path, mission, at, { type: 'message.completed', messageId, role: 'assistant', text: immediate })
+        this.emit(tx, path, mission, at, { type: 'mission.completed', summary: immediate, artifactIds: [] })
       }
       tx.set(path, mission)
       return mission
@@ -222,17 +265,40 @@ export class RunnerService {
     await this.store.withWriter(launch.userId, launch.missionId, mission => this.startMission(launch, mission))
   }
 
+  private wakeDue(m: F1Mission, at: number) {
+    if (m.state !== 'waiting_external' || !m.wait || m.waitSweepAt === undefined || m.waitSweepAt > at) return
+    m.wait.resolvedAt = at
+    delete m.waitSweepAt
+    m.deleteSeq ??= m.launchSeq
+    m.restartCount = 0
+    this.nextLaunch(m, at)
+  }
+
+  async wake(launch: RunnerLaunch, wakeAt: number) {
+    const resume = await this.change(launch.userId, launch.missionId, async (_tx, m, _path, at) => {
+      if (m.wait?.nextCheckAt !== wakeAt) return
+      if (m.launchSeq === launch.seq) this.wakeDue(m, at)
+      if (m.state === 'queued' && m.launchSeq === launch.seq + 1) return m
+    }).catch(error => {
+      if (error instanceof Problem && error.status === 404) return
+      throw error
+    })
+    if (resume) await this.schedule(resume)
+  }
+
   private async startMission(launch: RunnerLaunch, m: F1Mission) {
     if (!active(m) || m.launchSeq !== launch.seq || m.startedSeq === launch.seq) return
     if (!await this.cleanup(m)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
     const latest = await this.read(m.userId, m.id)
     if (!latest || !active(latest) || latest.launchSeq !== launch.seq || latest.startedSeq === launch.seq) return
+    if ((latest.retryAt ?? 0) > this.now()) throw new Problem(503, 'La recuperación aún no está programada para empezar.')
     if (latest.jobToken && !await this.checkBudget(launch, latest.jobToken)) return
     await this.jobs.create(latest)
     const result = await this.change(m.userId, m.id, async (_tx, current, _path, at) => {
       if (current.launchSeq !== launch.seq || !active(current)) return 'delete'
       if (current.startedSeq === launch.seq) return 'keep'
       current.startedSeq = launch.seq
+      delete current.retryAt
       if (current.state === 'queued') { current.state = 'running'; current.heartbeatAt = current.updatedAt = at }
       return 'started'
     }).catch(error => {
@@ -247,8 +313,10 @@ export class RunnerService {
     }
   }
 
-  async message(uid: string, id: string, input: { text: string; attachments: string[] }, key: string = randomUUID(),
+  async message(uid: string, id: string, { files, ...request }: { text: string; attachments: string[]; files?: MissionInputs }, key: string = randomUUID(),
     stepCommand?: { id: string; action: 'skip' | 'stop' }) {
+    const refs = files?.map(inputRef) ?? []
+    const input = { ...request, attachments: files ? refs : request.attachments }
     const messageId = 'user-' + createHash('sha256').update(key).digest('hex')
     const messagePath = this.store.mission(uid, id) + '/messages/' + messageId
     const replay = ({ deliveredAt: _deliveredAt, ...message }: MissionMessage) => {
@@ -268,6 +336,9 @@ export class RunnerService {
       const existing = await tx.get<MissionMessage>(messagePath)
       if (existing) return { m, message: replay(existing), added: false }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
+      if (files?.length && (active(m) || m.state === 'waiting_external' || m.externalApprovalSweepAt !== undefined ||
+          m.deferredAttention || m.attentionCount > 0 || m.browserUrl))
+        throw new Problem(409, 'Espera a que termine la ejecución o resuelve la acción pendiente antes de adjuntar archivos.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       if ((m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-') ||
@@ -292,9 +363,28 @@ export class RunnerService {
         this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
       }
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
+      if (files?.length) {
+        const existing = (await Promise.all(m.attachments.map(ref => tx.get<MissionInputs[number]>(path + '/inputs/' + ref))))
+          .filter((file): file is MissionInputs[number] => !!file)
+        const names = new Set(existing.map(file => file.name.toLowerCase()))
+        const additions = files.filter(file => !existing.some(saved => inputRef(saved) === inputRef(file)))
+        if (additions.some(file => names.has(file.name.toLowerCase())))
+          throw new Problem(409, 'Ya hay un adjunto con ese nombre. Cambia el nombre del archivo.')
+        if (additions.length && existing.length + additions.length > 20)
+          throw new Problem(409, 'Este encargo alcanzó el límite de archivos adjuntos.')
+        if (additions.length) {
+          m.attachments = [...new Set([...m.attachments, ...refs])]
+          additions.forEach(file => tx.set(path + '/inputs/' + inputRef(file), file))
+        }
+      }
+      delete m.needsDocument
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
-      if (!active(m) && m.externalApprovalSweepAt === undefined && !m.deferredAttention) { m.restartCount = 0; this.nextLaunch(m, at) }
+      if (!active(m) && m.state !== 'waiting_external' && m.externalApprovalSweepAt === undefined && !m.deferredAttention) {
+        m.restartCount = 0
+        if (m.wait && !m.wait.resolvedAt) m.wait.resolvedAt = at
+        this.nextLaunch(m, at)
+      }
       return { m, message, added: true }
     })
     if (added) await this.f2.remember?.(uid, input.text)
@@ -316,6 +406,8 @@ export class RunnerService {
         m.control = action
         m.controlId = randomUUID()
         m.state = state
+        delete m.retryAt
+        delete m.waitSweepAt
         if (action === 'pause') this.emit(tx, path, m, at, { type: 'mission.paused', reason: 'user' })
         else {
           const items = await tx.children<StoredAttention>(path + '/attention', 'state', 'open')
@@ -333,6 +425,7 @@ export class RunnerService {
       if (action === 'resume' ? m.state !== 'paused' : m.state !== 'failed') throw new Problem(409, 'La misión no se puede reanudar en este estado.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
+      if (m.wait && !m.wait.resolvedAt) m.wait.resolvedAt = at
       m.restartCount = 0
       this.nextLaunch(m, at)
       return m
@@ -370,7 +463,8 @@ export class RunnerService {
 
   async inbox(uid: string) {
     const rank = (kind: AttentionItem['kind']) => kind === 'approval' ? 0 : kind === 'decision' ? 1 : 2
-    const cards = (await this.attentionRows(uid)).map(({ attention, mission }) => ({
+    const cards = (await this.attentionRows(uid)).filter(({ mission, attention }) => activeAttentionCount(mission) > 0 &&
+      (attention.kind !== 'decision' || attention.options.some(option => option.id !== 'open' && option.id !== 'pause'))).map(({ attention, mission }) => ({
       attention, missionTitle: mission.title, icon: mission.browserUrl ? 'web' : 'doc',
       actions: attention.kind === 'credential'
         ? [{ id: 'open', label: 'Abrir', primary: true, effect: 'open' }]
@@ -679,12 +773,12 @@ export class RunnerService {
   }
 
   async checkpoint(launch: RunnerLaunch, token: string, input: {
-    checkpointId: string; sessionRef?: string; delivered?: string[]; events?: EventInput[];
+    checkpointId: string; sessionRef?: string; delivered?: string[]; events?: EventInput[]; interrupted?: true;
   }) {
-    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+    const result = await this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       const receipt = path + '/checkpoints/' + input.checkpointId
       const saved = await tx.get<{ eventSeq: number; at: number }>(receipt)
-      if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
+      if (saved && m.jobToken === token && m.launchSeq === launch.seq) return { result: saved }
       this.authorize(m, launch.seq, token, 'checkpoint')
       m.heartbeatAt = at
       if (input.sessionRef !== undefined) m.sessionRef = input.sessionRef
@@ -697,13 +791,34 @@ export class RunnerService {
         if (input.events?.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         const result = { eventSeq: m.eventSeq, at }
         tx.set(receipt, result)
-        return result
+        return { result }
       }
+      const recordedMilestones = new Set<string>()
       for (const event of input.events ?? []) {
         if (!active(m)) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         switch (event.type) {
+          case 'mission.milestone': {
+            const receipt = path + '/milestones/' + event.milestone.id
+            if (recordedMilestones.has(receipt) || await tx.get(receipt)) continue
+            recordedMilestones.add(receipt)
+            tx.set(receipt, { ...event.milestone, at, seq: m.eventSeq + 1 })
+            break
+          }
           case 'mission.started':
-          case 'mission.resumed': m.state = 'running'; break
+          case 'mission.resumed':
+            m.state = 'running'
+            if (m.wait?.resolvedAt) { delete m.wait; delete m.statusPhrase }
+            break
+          case 'mission.waiting': {
+            if (m.state !== 'running' || event.wait.nextCheckAt > at + 30 * day)
+              throw new Problem(409, 'La revisión no corresponde a la ejecución actual.')
+            m.wait = { ...event.wait, missionId: m.id, kind: 'time', since: at, wakeOn: [] }
+            m.longMission = true
+            m.waitSweepAt = event.wait.nextCheckAt
+            m.statusPhrase = event.wait.reason
+            m.state = 'waiting_external'
+            break
+          }
           case 'attention.requested': {
             const { id, kind, title, action, preview, options, stepId } = event.item
             const item = { id, kind, title, ...(action ? { action } : {}), ...(preview ? { preview } : {}), ...(stepId ? { stepId } : {}), options,
@@ -775,8 +890,22 @@ export class RunnerService {
       }
       const result = { eventSeq: m.eventSeq, at }
       tx.set(receipt, result)
-      return result
+      if (input.interrupted && active(m)) {
+        this.recoverExecution(tx, path, m, at)
+        return { result, recovery: m }
+      }
+      return { result }
     })
+    const wait = input.events?.find(event => event.type === 'mission.waiting')
+    if (wait) {
+      try { await this.jobs.enqueueWake?.(launch, wait.wait.nextCheckAt) }
+      catch { console.warn('No se pudo programar el despertador; se recuperará en el barrido del Runner.') }
+    }
+    if (result.recovery) {
+      try { await this.schedule(result.recovery) }
+      catch { console.warn('No se pudo encolar la recuperación; se recuperará en el barrido del Runner.') }
+    }
+    return result.result
   }
 
   async checkBudget(launch: RunnerLaunch, token: string) {
@@ -829,6 +958,7 @@ export class RunnerService {
   async sweep() {
     await eachConcurrent(await this.store.sweepCandidates(this.now()), 4, async candidate => {
       const m = await this.change(candidate.userId, candidate.id, async (tx, m, path, at) => {
+        this.wakeDue(m, at)
         if (m.pendingAttentionId && m.externalApprovalSweepAt !== undefined && m.externalApprovalSweepAt <= at) {
           const id = m.pendingAttentionId
           const approvalPath = path + '/externalApprovals/' + id
@@ -851,16 +981,8 @@ export class RunnerService {
           }
           if (m.state === 'waiting_user' && m.attentionCount === 0) this.nextLaunch(m, at)
         }
-        if (active(m) && m.heartbeatAt <= at - stale) {
-          if (m.eventSeq > m.progressSeq) m.restartCount = 0
-          m.progressSeq = m.eventSeq
-          m.deleteSeq ??= m.launchSeq
-          if (m.restartCount >= 3) this.openAttention(tx, path, m, at, {
-            id: m.id + '-restart-' + m.launchSeq, missionId: m.id, kind: 'blocker', title: 'La misión se ha interrumpido varias veces. ¿Quieres reintentar?',
-            options: [{ id: 'retry', label: 'Reintentar', style: 'primary' }], state: 'open', createdAt: at,
-          })
-          else { m.restartCount++; this.nextLaunch(m, at) }
-        }
+        if (active(m) && m.heartbeatAt <= at - stale && (m.retryAt ?? 0) <= at - stale)
+          this.recoverExecution(tx, path, m, at)
         if (m.attentionSweepAt !== undefined && m.attentionSweepAt <= at) {
           const items = await tx.children<StoredAttention>(path + '/attention', 'state', 'open')
           delete m.attentionSweepAt

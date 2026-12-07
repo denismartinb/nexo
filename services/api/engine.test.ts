@@ -4,7 +4,7 @@ import { Engine } from './engine.ts'
 import { checkedPlan, OutputLimit, Problem } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
-import { completeVertexText, ModelFormatError, normalizeModelPlan, VertexQuotaError } from './model.ts'
+import { completeVertexText, ModelFormatError, normalizeModelPlan, PromptModel, VertexQuotaError } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
@@ -38,6 +38,64 @@ function fixture() {
   const clock = () => now
   return { store, model, clock, advance: (ms: number) => { now += ms } }
 }
+
+test('solicita el extracto o el PDF ausentes antes de invocar el planificador', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe planificar ni buscar el adjunto por su cuenta')
+  const engine = new Engine(store, model, clock)
+  for (const goal of ['Analiza este extracto y dime en qué gasto más', 'Resúmeme este PDF de 80 páginas']) {
+    const mission = await engine.create(goal, { goal })
+    await engine.work(mission.id)
+    const saved = (await store.read(mission.id))!
+    assert.match(saved.chat.at(-1)!.text, /adjuntar el documento o pegar/)
+    assert.deepEqual(saved.plan, [])
+    assert.deepEqual(saved.decisions, [])
+  }
+})
+
+test('una calculadora pedida directamente se crea como proyecto web si hay un sandbox', async () => {
+  const { store, model, clock } = fixture()
+  const workspace = new ProjectWorkspace({ available: true, run: async () => assert.fail('No ejecuta al crear') },
+    { read: async () => assert.fail('No lee al crear'), put: async () => assert.fail('No escribe al crear') })
+  const engine = new Engine(store, model, clock, undefined, workspace)
+  const mission = await engine.create('mortgage-project', { goal: 'Hazme una calculadora de hipoteca para comparar bancos' })
+  assert.equal(mission.project, 'web')
+})
+
+test('el planificador repara una instrucción larga sin truncar la condición final', async () => {
+  const original = { ...node('borrrador'), instruction: 'a'.repeat(660) + ' No envíes nada.' }
+  const repaired = { ...original, instruction: 'Prepara el borrador. No envíes nada.' }
+  const calls: unknown[] = []
+  class ModelUnderTest extends PromptModel {
+    protected async ask(_prompt: string, input: unknown) {
+      calls.push(input)
+      return JSON.stringify([calls.length === 1 ? original : repaired])
+    }
+  }
+  assert.deepEqual(await new ModelUnderTest().plan('Prepara un borrador'), [repaired])
+  assert.deepEqual((calls[1] as { issues: unknown }).issues, [{ path: [0, 'instruction'], code: 'too_big' }])
+})
+
+test('analiza un CSV adjunto sin plan de proyecto ni herramientas externas', async () => {
+  const { store, model, clock } = fixture()
+  const attachments = [{ name: 'gastos.csv', data: Buffer.from('Rubro,Total\nComida,80').toString('base64') }]
+  model.plan = async () => assert.fail('No debe pedir un plan con conectores')
+  model.run = async (_goal, step, _inputs, _progress, context) => {
+    assert.equal(step.id, 'analyse-inputs')
+    assert.deepEqual(context?.attachments, attachments)
+    return 'El mayor gasto fue Comida: 80 €. '
+  }
+  const engine = new Engine(store, model, clock)
+  const mission = await engine.create('analyse-csv', { goal: 'Analiza este extracto. No accedas a cuentas ni conectores.', attachments })
+  await engine.work(mission.id)
+  await engine.work(mission.id)
+  await engine.work(mission.id)
+  const saved = (await store.read(mission.id))!
+  assert.equal(saved.project, undefined)
+  assert.equal(saved.state, 'completed')
+  assert.deepEqual(saved.decisions, [])
+  assert.match(saved.result!, /Comida: 80/)
+})
 
 test('las preguntas posteriores conservan la posición de una aprobación antigua sin autorizarla', async () => {
   const { store, model, clock } = fixture()
@@ -232,6 +290,38 @@ test('la corrección mid-mission llega al siguiente paso y a la revisión final'
   const storedChat = (await store.read(id))?.chat ?? []
   assert.ok(storedChat.some(message => message.role === 'user' && message.text === correction))
   assert.ok(storedChat.some(message => message.role === 'assistant' && message.text === 'Respuesta del chat'))
+})
+
+test('una consulta solo en el chat no cambia el informe original que sigue en curso', async () => {
+  const { store, model, clock } = fixture()
+  const original = 'A 250 kWh conviene B: 49,50 €.\n![Gráfico 250 kWh](https://example.org/tarifas.png)'
+  const question = 'Sin esperar el PNG, ¿qué tarifa conviene a 100 kWh? Dame la respuesta solo en este chat.'
+  model.plan = async () => [node('calculate'), node('report', ['calculate'])]
+  model.run = async goal => {
+    assert.match(goal, /250 kWh/)
+    assert.doesNotMatch(goal, /100 kWh/)
+    return original
+  }
+  model.verify = async (goal, result) => {
+    assert.doesNotMatch(goal, /100 kWh/)
+    assert.equal(result, original)
+    return { ok: true, reason: 'Cumple' }
+  }
+  model.reply = async (_goal, text) => {
+    assert.equal(text, question)
+    return 'A 100 kWh conviene A.'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('chat-only-comparison', { goal: 'Compara a 250 kWh y entrega un informe con PNG.' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.chat(id, question)
+  await engine.work(id)
+  await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(saved.result, original)
+  assert.ok(saved.chat.some(message => message.text === 'A 100 kWh conviene A.'))
 })
 
 test('limita la guía de chat a los últimos diez mensajes de usuario y 4.000 caracteres', async () => {

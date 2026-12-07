@@ -1,9 +1,11 @@
 import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStatus, PlanStep, Usage } from '@nexo/contracts'
+import type { SinceSummary } from '@nexo/contracts/v21'
 import type { Mission } from '../mission-types'
 import { newFicha, updateFicha, type Ficha } from '../../../../packages/contracts/src/ficha.ts'
 
 export type MissionDocument = MissionSummary & {
   goal?: string
+  needsDocument?: true
   browserUrl?: string
   display?: MissionDisplay
   template?: MissionTemplate
@@ -12,9 +14,10 @@ export type MissionDocument = MissionSummary & {
   planStatus?: PlanStatus
   ficha?: Ficha
   usage?: Pick<Usage, 'costCents'>
+  since?: SinceSummary
 }
 
-const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' ? 'waiting' : state
+const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' || state === 'waiting_external' ? 'waiting' : state
 const stepState = { pending: 'queued', active: 'running', done: 'done', skipped: 'rejected', waiting_user: 'waiting', failed: 'failed' } as const
 
 export function missionFromEvents(document: MissionDocument, summary?: MissionSummary, incoming?: Map<number, MissionEvent>, openItems: AttentionItem[] = []): Mission {
@@ -27,6 +30,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   const attentionAt: Record<string, number> = Object.create(null)
   const chat = new Map<string, Mission['chat'][number]>()
   const outputs = new Map<string, NonNullable<Mission['outputs']>[number]>()
+  const routines = new Map<string, NonNullable<Mission['routineCards']>[number]>()
   let state = stateFor(base.state)
   let statusPhrase = base.statusPhrase, costCents = document.usage?.costCents
   let plan = document.plan ?? [], result: string | undefined, error: string | undefined
@@ -38,6 +42,9 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
     const current = event.at > base.updatedAt || (!liveSummary && event.at === base.updatedAt)
     switch (event.type) {
       case 'mission.started': case 'mission.resumed': if (current) state = 'running'; break
+      case 'mission.waiting':
+        if (current) { state = 'waiting'; statusPhrase = event.wait.reason }
+        break
       case 'mission.paused': if (current) state = 'paused'; break
       case 'mission.cancelled':
         if (current) state = 'cancelled'
@@ -88,6 +95,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
       case 'thread.item':
         if (event.item.kind === 'output') {
           outputs.set(event.item.id, { item: event.item, index: outputs.get(event.item.id)?.index ?? chat.size })
+        } else if (event.item.kind === 'routine_card') {
+          if (!routines.has(event.item.routineId)) routines.set(event.item.routineId, { routineId: event.item.routineId, index: chat.size })
         } else if (presentation) presentation.suggestions = event.item.items
         break
       case 'attention.requested':
@@ -118,17 +127,19 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         break
     }
   }
-  const items = [...attention.values()].filter(item => item.state === 'open')
+  const items = state === 'waiting' || state === 'running' ? [...attention.values()].filter(item => item.state === 'open') : []
   return {
     id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true, routineRun: base.origin === 'routine',
     browserUrl: document.browserUrl,
     presentation: presentation ?? (document.display && { display: document.display, template: document.template, index: 1 }),
     outputs: [...outputs.values()],
+    routineCards: [...routines.values()],
     ficha,
     threadPlan: plan.length && (presentation?.display ?? document.display) === 'plan'
       ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,
           durationMs: planStarted !== undefined && planEnded !== undefined ? planEnded - planStarted : undefined } : undefined,
-    f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
+    f1: { attention: items, attentionAt, attentionCount: state === 'waiting' ? Math.max(base.attentionCount, items.length) : 0,
+      statusPhrase, costCents, error, retryable, needsDocument: document.needsDocument && state === 'completed' },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),
     chat: [...chat.values()], decisions: [], result, events: ordered,

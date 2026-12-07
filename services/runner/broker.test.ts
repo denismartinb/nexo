@@ -45,14 +45,15 @@ test('el broker reenvía los puentes F2 con el token del lanzamiento y solo por 
   const call = (endpoint: string, suppliedToken = token) => fetch(
     'http://127.0.0.1:' + broker.port + '/internal/runner/' + endpoint,
     { method: 'POST', headers: { 'content-type': 'application/json', 'x-nexo-runner-token': suppliedToken }, body: JSON.stringify(envelope) })
-  for (const endpoint of ['inputs', 'connector', 'browser']) {
+  for (const endpoint of ['inputs', 'connector', 'browser', 'artifact-tool']) {
     const response = await call(endpoint)
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { ok: true })
   }
   assert.equal((await call('browser', 'invalid')).status, 403)
   assert.equal((await call('unlisted')).status, 404)
-  assert.deepEqual(seen, ['/internal/runner/inputs', '/internal/runner/connector', '/internal/runner/browser'])
+  assert.equal((await call('artifact-tool-extra')).status, 404)
+  assert.deepEqual(seen, ['/internal/runner/inputs', '/internal/runner/connector', '/internal/runner/browser', '/internal/runner/artifact-tool'])
 })
 
 test('Claude personal transmite SSE y herramientas al relay, solo para el UID autenticado por callbacks', async t => {

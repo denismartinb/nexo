@@ -6,7 +6,7 @@ export type LegacyFrame = {
   approval?: { id: string; target: string; fields: string[] }; effect?: string
 }
 export type FullFrame = Omit<LegacyFrame, 'fields' | 'forms' | 'approval'> & {
-  frameSequence: number; width: number; height: number; reason?: string; manualControl?: boolean; sessionApproval?: string
+  frameSequence: number; width: number; height: number; reason?: string; summary?: string; manualControl?: boolean; sessionApproval?: string
   approval?: { id: string; target: string; label: string; fields: { name: string; value: string }[]; canApproveAll?: boolean }
   credential?: { id: string; origin: string; fieldRef?: string }
 }
