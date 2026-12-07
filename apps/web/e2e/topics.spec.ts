@@ -54,6 +54,54 @@ test('el carrusel de Tu día no recorta sus filtros de escritorio', async ({ pag
   await expect(day.getByRole('button', { name: 'Rutinas', exact: true })).toBeInViewport({ ratio: 1 })
 })
 
+test('Tu día alinea las tarjetas y sus botones sin desplazar la pantalla a 1568×902', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Móvil muestra los encargos en una lista.')
+  await page.setViewportSize({ width: 1568, height: 902 })
+  const nodes = Array.from({ length: 3 }, (_, index) => ({
+    id: String(index), title: 'Un paso del encargo ' + index, instruction: 'Continuar el encargo.', risks: [], dependsOn: [],
+  }))
+  const missions = [
+    'Comprueba la web',
+    'Recuerda en una hora que tengo que preparar la cena para varias personas',
+    'Compara las ventas online de octubre con las del mes anterior, por tienda, comarca y tiempo de envío',
+    'Diseña un cartel',
+    'Redacta una guía breve para organizar una biblioteca de artículos',
+    'Haz una tabla de contenidos con ideas para cada día de esta semana y la siguiente',
+  ].map((goal, index) => ({
+    id: String(index + 1).repeat(64), goal, state: index < 3 ? 'running' : 'completed',
+    plan: [{ version: 1, reason: 'Contrasta las fuentes disponibles y prepara un resumen con datos claros y comparables.', nodes }],
+    steps: {}, decisions: [], events: [], chat: [],
+  }))
+  await page.route('**/v1/day', route => route.fulfill({ json: { missions, pending: 0, working: 3 } }))
+  await page.route('**/v1/timeline', route => route.fulfill({ json: { missions, nextCursor: null } }))
+  await page.goto('/')
+  const day = page.getByRole('region', { name: 'Tu día' })
+  const cards = day.getByRole('article').filter({ has: page.getByRole('button', { name: /^(Abrir en el chat|Ver resultado)/ }) })
+  await expect(cards).toHaveCount(6)
+  await page.evaluate(() => document.fonts.ready)
+  for (const card of await cards.all()) await expect(card).toBeInViewport({ ratio: 1 })
+  const boxes = await cards.evaluateAll(items => items.map(item => {
+    const { top, bottom } = item.getBoundingClientRect()
+    const title = item.querySelector('h3')!
+    const { height } = title.getBoundingClientRect()
+    return { top, bottom, lines: height / parseFloat(getComputedStyle(title).lineHeight),
+      action: item.querySelector('button')!.getBoundingClientRect().bottom,
+      description: item.querySelector('p')?.getBoundingClientRect().top,
+      progress: item.querySelector('progress')?.getBoundingClientRect().top }
+  }))
+  for (const box of boxes) {
+    expect(box.top).toBe(boxes[0].top)
+    expect(box.bottom).toBe(boxes[0].bottom)
+    expect(box.action).toBe(boxes[0].action)
+    expect(box.lines).toBeCloseTo(3, 1)
+    if (box.progress !== undefined) {
+      expect(box.progress).toBe(boxes[0].progress)
+      expect(box.description).toBe(boxes[0].description)
+    }
+  }
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+})
+
 test('cada filtro de Tu día explica qué falta cuando está vacío', async ({ page }, info) => {
   test.skip(info.project.name === 'mobile', 'Móvil muestra grupos en lugar de filtros.')
   await page.route('**/v1/automations', route => route.fulfill({ json: [] }))

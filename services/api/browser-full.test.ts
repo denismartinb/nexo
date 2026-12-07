@@ -32,6 +32,7 @@ test('el Runner registra la acción exacta del broker y solo la aplica tras la d
     for await (const chunk of req) raw += chunk
     const payload = raw ? JSON.parse(raw) : {}
     const [, , id, endpoint] = (req.url ?? '').split('/')
+    if (endpoint === 'open') assert.equal(payload.url, 'https://www.example.com/acceso')
     if (endpoint === 'control') {
       assert.deepEqual(payload.action, { kind: 'decision', id: approvalId, revision: 2, choice: 'approve' })
       assert.deepEqual(payload.delegation, signBrowserDelegation(signingKey, id, 'local-owner', payload.action, payload.delegation.expires - 30_000))
@@ -56,15 +57,26 @@ test('el Runner registra la acción exacta del broker y solo la aplica tras la d
   const config = loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_LOCAL_OWNER: '1',
     NEXO_BROWSER_FULL_URL: full, NEXO_BROWSER_HMAC_KEY: signingKey, NEXO_APPROVAL_HMAC_KEY: approvalKey })
   const context = createServices(config)
+  context.browser.resolveRedirects = async url => {
+    assert.equal(url, 'https://example.com/')
+    return 'https://www.example.com/acceso'
+  }
   const api = createServer(createApp(config, undefined, context))
   const base = await start(api)
   t.after(() => { api.closeAllConnections(); api.close() })
   const result = await fetch(base + '/v1/missions', { method: 'POST', headers: {
     'Content-Type': 'application/json', 'Idempotency-Key': 'runner-browser-integration',
-  }, body: JSON.stringify({ goal: 'Abrir el navegador', browserUrl: 'https://example.com/' }) })
+  }, body: JSON.stringify({ goal: 'Haz login en example.com siguiendo la guía de https://other.example' }) })
   assert.equal(result.status, 202)
   const { id, browserUrl } = await result.json()
   assert.equal(browserUrl, 'https://example.com/')
+  const create = (goal: string, attachments?: string[]) => fetch(base + '/v1/missions', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ goal, attachments }) })
+  assert.equal((await create('Haz login donde indica https://other.example')).status, 400)
+  assert.equal((await create('Haz login en example.com/#acceso')).status, 400)
+  const withFile = await create('Haz login en example.com', ['guia.txt'])
+  assert.equal(withFile.status, 202)
+  assert.equal((await withFile.json()).browserUrl, undefined)
   const stored = (await context.runner!.read('local-owner', id))!
   assert.equal(await context.store.read(id), undefined)
   const launch = { userId: 'local-owner', missionId: id, seq: 1 }

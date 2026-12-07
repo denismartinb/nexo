@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import s from './Brisa.module.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { post, request, sessionUserKey } from '../client'
 
@@ -66,9 +67,10 @@ export function NotificationSettings() {
     finally { setBusy(false) }
   }
   return <section className="surface stack"><h3>Notificaciones</h3>
-    {query.data ? (Object.keys(labels) as Kind[]).map(kind => <label key={kind}>
-      <input type="checkbox" checked={query.data.preferences[kind]} disabled={busy} onChange={event => void change(kind, event.target.checked)} /> {labels[kind]}
-    </label>) : query.isError ? <button type="button" className="button" onClick={() => void query.refetch()}>Reintentar cargar avisos</button> : <p role="status">Leyendo tus avisos…</p>}
+    {query.data ? (Object.keys(labels) as Kind[]).map(kind => <button key={kind} type="button" role="switch"
+      className={s.settingsSwitch} aria-checked={query.data.preferences[kind]} disabled={busy}
+      onClick={() => void change(kind, !query.data!.preferences[kind])}>{labels[kind]}<span aria-hidden="true" /></button>)
+      : query.isError ? <button type="button" className="button" onClick={() => void query.refetch()}>Reintentar cargar avisos</button> : <p role="status">Leyendo tus avisos…</p>}
     {error && <p role="alert">{error}</p>}
     {query.data?.publicKey && supported() && <PushControl publicKey={query.data.publicKey} />}
   </section>

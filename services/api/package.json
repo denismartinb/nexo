@@ -14,13 +14,14 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@nexo/contracts": "file:../../packages/contracts",
     "@google-cloud/firestore": "^7.11.0",
+    "@nexo/contracts": "file:../../packages/contracts",
     "cron-parser": "^5.10.7",
     "cronstrue": "^3.64.0",
     "express": "^5.1.0",
     "google-auth-library": "^10.0.0",
     "image-size": "^2.0.4",
+    "tldts": "^7.6.6",
     "typescript": "^5.8.3",
     "web-push": "^4.0.0",
     "ws": "^8.18.3",

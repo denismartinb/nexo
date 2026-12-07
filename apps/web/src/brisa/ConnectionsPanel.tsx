@@ -83,9 +83,10 @@ export function ConnectionsPanel({ ownerAccess }: { ownerAccess?: boolean }) {
       {error && <p className="notice error" role="alert">{error}</p>}
       {items.map(item => {
         const connected = item.status === 'connected'
+        const google = item.provider.startsWith('google_') || item.provider === 'gmail'
         const busy = busyProvider === item.provider
         const badgeClass = connected ? s.connected : item.configured ? s.disconnected : s.unconfigured
-        const badgeLabel = connected ? 'Conectado' : item.configured ? 'Sin conectar' : 'Pendiente de configurar'
+        const badgeLabel = connected ? 'Conectado' : item.configured ? 'Sin conectar' : 'Disponible pronto'
         return (
           <article key={item.provider} className={s.card} data-connector={item.provider}>
             <div className={s.head}>
@@ -120,16 +121,16 @@ export function ConnectionsPanel({ ownerAccess }: { ownerAccess?: boolean }) {
                 >
                   {busy ? 'Desconectando…' : 'Desconectar'}
                 </button>
-              ) : (
+              ) : item.configured ? (
                 <button
                   type="button"
                   className="button primary"
-                  disabled={busy || !item.configured}
+                  disabled={busy}
                   onClick={() => void connect(item.provider)}
                 >
-                  {busy ? 'Conectando…' : item.configured ? 'Conectar' : 'Sin configurar'}
+                  {busy ? 'Conectando…' : google ? 'Conectar con Google' : 'Conectar'}
                 </button>
-              )}
+              ) : null}
             </div>
           </article>
         )

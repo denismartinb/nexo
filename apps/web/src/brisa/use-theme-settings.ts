@@ -5,7 +5,7 @@ import { preference, savePreference } from './preferences'
 import { applyTheme, savedTheme, type ThemeChoice } from './theme'
 
 export type Quality = 'rapida' | 'equilibrada' | 'maxima'
-type Profile = { theme?: ThemeChoice; firstName?: string; quality?: Quality }
+type Profile = { theme?: ThemeChoice; firstName?: string; quality?: Quality; provider?: 'vertex' | 'claude'; vertexModel?: string }
 export function useThemeSettings() {
   const uid = sessionUserKey(), cache = useQueryClient(), key = ['brisa', uid, 'settings']
   const profile = useQuery({ queryKey: key, queryFn: ({ signal }) => request<Profile>('me/settings', { signal }), gcTime: 0 })
@@ -13,6 +13,7 @@ export function useThemeSettings() {
   const qualityKey = 'quality'
   const [localQuality, setLocalQuality] = useState<Quality>(() => preference(qualityKey, ['rapida', 'equilibrada', 'maxima'], 'equilibrada'))
   const [qualityPending, setQualityPending] = useState(false), [qualityError, setQualityError] = useState('')
+  const [modelPending, setModelPending] = useState(false), [modelError, setModelError] = useState('')
   const saving = useRef(false)
   useEffect(() => {
     if (!profile.data?.theme || saving.current) return
@@ -43,7 +44,18 @@ export function useThemeSettings() {
       if (sessionUserKey() === uid) setQualityError(reason instanceof Error ? reason.message : 'No se ha guardado la calidad.')
     } finally { saving.current = false; setQualityPending(false) }
   }
+  async function changeModel(input: Pick<Profile, 'provider' | 'vertexModel'>) {
+    if (saving.current) return
+    saving.current = true; setModelPending(true); setModelError('')
+    try {
+      const result = await request<Profile>('me/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
+      if (sessionUserKey() === uid) cache.setQueryData<Profile>(key, current => ({ ...current, ...result }))
+    } catch {
+      if (sessionUserKey() === uid) setModelError('No se ha guardado el modelo. Vuelve a intentarlo.')
+    } finally { saving.current = false; setModelPending(false) }
+  }
   return { choice, change, pending, error, firstName: profile.data?.firstName, loading: profile.isPending, unavailable: profile.isError,
+    provider: profile.data?.provider ?? 'vertex', vertexModel: profile.data?.vertexModel, changeModel, modelPending, modelError,
     quality: profile.data?.quality ?? localQuality, qualityIsServerSetting: profile.data?.quality !== undefined,
     changeQuality, qualityPending, qualityError, retry: () => void profile.refetch() }
 }

@@ -1,0 +1,26 @@
+.dialog { width:min(var(--br-520), calc(100% - 2 * var(--br-16))); max-height:calc(100dvh - 2 * var(--br-16)); border:var(--br-line); padding:0; border-radius:var(--nx-radius-28); background:var(--nx-surface); color:var(--nx-ink); box-shadow:var(--nx-shadow-panel); overscroll-behavior:contain; }
+.dialog::backdrop { background:var(--br-dark-glass); backdrop-filter:var(--nx-blur-chip-dark); }
+.form { display:grid; gap:var(--br-16); padding:var(--br-24); }
+.form h2 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--nx-text-30); line-height:1.1; margin:0; }
+.form header p { margin-top:var(--br-6); color:var(--nx-muted); }
+.form fieldset { min-width:0; border:0; margin:0; padding:0; }
+.form legend,.field { font-size:var(--br-14); font-weight:600; }
+.form legend { margin-bottom:var(--br-8); padding:0; }
+.field { display:grid; gap:var(--br-8); }
+.form input { border:var(--br-line); border-radius:var(--nx-radius-14); padding:var(--br-10) var(--br-12); min-height:var(--br-44); min-width:0; background:var(--nx-ground); color:var(--nx-ink); font:inherit; }
+.form input::placeholder { color:var(--nx-muted); }
+.options,.days,.time { display:flex; flex-wrap:wrap; gap:var(--br-6); align-items:center; }
+.options button,.days button { min-height:var(--br-38); border:var(--br-line); padding:0 var(--br-12); border-radius:var(--nx-radius-pill); background:var(--nx-ground); color:var(--nx-ink); font-size:var(--br-13); font-weight:600; cursor:pointer; }
+.days { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); }
+.days button { padding:0; }
+.form [aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
+.form button[aria-pressed=false]:hover { background:var(--nx-subtle); }
+.time input { width:var(--br-56); text-align:center; font-variant-numeric:tabular-nums; }
+.time small { color:var(--nx-muted); margin-left:var(--br-8); }
+.summary { padding:var(--br-10) var(--br-12); border-radius:var(--nx-radius-14); background:var(--nx-subtle); font-size:var(--br-14); }
+.form footer { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--br-8); }
+@media (max-width:767px) {
+  .dialog { width:100%; max-width:none; max-height:calc(100dvh - var(--br-16)); margin:auto 0 0; border-radius:var(--nx-radius-28) var(--nx-radius-28) 0 0; }
+  .form { padding:var(--br-20) var(--br-16) calc(var(--br-16) + env(safe-area-inset-bottom, 0px)); }
+  .form footer > button { flex:1; }
+}

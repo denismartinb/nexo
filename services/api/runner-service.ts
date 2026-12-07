@@ -9,7 +9,7 @@ import { bindExternalApproval, type RunnerAction, type RunnerApproval, type Runn
 import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
-import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
+import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerPurge, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
 
 const day = 86_400_000
@@ -65,6 +65,44 @@ export class RunnerService {
   }
 
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
+
+  async erase(uid: string, id: string) {
+    return this.store.change(async tx => {
+      const receipt = this.store.purgePath(id), path = this.store.mission(uid, id)
+      const previous = await tx.get<RunnerPurge>(receipt)
+      if (previous) return previous.userId === uid
+      const mission = await tx.get<F1Mission>(path)
+      if (mission?.userId !== uid) return false
+      const at = this.now()
+      tx.set(receipt, { userId: uid, id, deletedAt: at, retryAt: at,
+        sequences: [...new Set([mission.launchSeq, ...(mission.deleteSeq ? [mission.deleteSeq] : [])])] } satisfies RunnerPurge)
+      tx.delete(path)
+      return true
+    })
+  }
+
+  async purge(work: (purge: RunnerPurge) => Promise<void>, id?: string) {
+    const pending = id ? [await this.store.get<RunnerPurge>(this.store.purgePath(id))] : await this.store.pendingPurges(this.now())
+    await eachConcurrent(pending, 4, async purge => {
+      if (!purge || purge.retryAt === null) return
+      let retryAt: number | null = this.now() + 60_000
+      try {
+        const stopped = await Promise.all(purge.sequences.map(seq => this.jobs.delete(purge.id, seq)))
+        if (stopped.every(Boolean) && !await this.store.hasWriters(purge.id)) {
+          await this.store.eraseMissionData(purge.userId, purge.id)
+          await work(purge)
+          retryAt = null
+        }
+      } catch {
+        retryAt = this.now() + 300_000
+      }
+      await this.store.change(async tx => {
+        const path = this.store.purgePath(purge.id)
+        const current = await tx.get<RunnerPurge>(path)
+        if (current && current.retryAt !== null) tx.set(path, { ...current, retryAt })
+      })
+    })
+  }
 
   async change<T>(uid: string, id: string, update: (tx: RunnerTransaction, m: F1Mission, path: string, at: number) => Promise<T>) {
     const { result, pending } = await this.store.change(async tx => {
@@ -133,6 +171,7 @@ export class RunnerService {
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
+      if (await tx.get(this.store.purgePath(id))) throw new Problem(404, 'Misión inexistente.')
       const current = await tx.get<F1Mission>(path)
       if (current) {
         if (current.goal !== input.goal || (current.execution?.provider ?? 'gemini') !== execution.provider || (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
@@ -175,8 +214,11 @@ export class RunnerService {
   }
 
   async start(launch: RunnerLaunch) {
-    const m = await this.read(launch.userId, launch.missionId)
-    if (!m || !active(m) || m.launchSeq !== launch.seq || m.startedSeq === launch.seq) return
+    await this.store.withWriter(launch.userId, launch.missionId, mission => this.startMission(launch, mission))
+  }
+
+  private async startMission(launch: RunnerLaunch, m: F1Mission) {
+    if (!active(m) || m.launchSeq !== launch.seq || m.startedSeq === launch.seq) return
     if (!await this.cleanup(m)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
     const latest = await this.read(m.userId, m.id)
     if (!latest || !active(latest) || latest.launchSeq !== launch.seq || latest.startedSeq === launch.seq) return
@@ -188,6 +230,9 @@ export class RunnerService {
       current.startedSeq = launch.seq
       if (current.state === 'queued') { current.state = 'running'; current.heartbeatAt = current.updatedAt = at }
       return 'started'
+    }).catch(error => {
+      if (error instanceof Problem && error.status === 404) return 'delete'
+      throw error
     })
     if (result === 'delete') await this.jobs.delete(m.id, launch.seq)
     if (result === 'started' && this.runLocally && latest.jobToken) {
@@ -402,7 +447,7 @@ export class RunnerService {
       }
       return { item: resolved, m, execution }
     })
-    if (execution) await this.finishApproved(uid, missionId, id, execution)
+    if (execution) await this.store.withWriter(uid, missionId, () => this.finishApproved(uid, missionId, id, execution))
     else await this.schedule(m)
     return item
   }
@@ -662,7 +707,11 @@ export class RunnerService {
           }
         }
         return m
+      }).catch(error => {
+        if (error instanceof Problem && error.status === 404) return
+        throw error
       })
+      if (!m) return
       await this.cleanup(m)
       await this.schedule(m)
     })

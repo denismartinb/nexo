@@ -14,6 +14,7 @@ import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
 import { Poster } from './Poster'
 import { missionBlockMessage } from '../brisa/mission-message'
+import { chatProse, readReport } from '../brisa/report'
 import s from './Thread.module.css'
 
 export type ResultKind = 'document' | 'web' | 'browser' | 'design' | `artifact/${string}`
@@ -54,7 +55,8 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
     .join(' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|`/g, '').slice(0, 180), [text])
   const artifact = latestWebArtifact(mission.events)
   const hasPreview = !!html || !!mission.projectBuild || !!artifact
-  const series = useMemo(() => hasPreview ? undefined : insightSeries(text), [hasPreview, text])
+  const report = hasPreview ? undefined : readReport(text, mission.goal)
+  const series = useMemo(() => hasPreview || report ? undefined : insightSeries(text), [hasPreview, report, text])
   if (!text && !hasPreview) return null
   return <article className={s.result}>
     {hasPreview ? <><div className={s.url}><span aria-hidden="true" />Vista previa · privada</div><div className={s.thumbnail}>
@@ -62,10 +64,13 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
         : mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
         : html ? <iframe srcDoc={sandboxedDocument(html)} sandbox="allow-scripts" title="Vista previa privada" aria-hidden="true" inert tabIndex={-1} referrerPolicy="no-referrer" />
           : <p>Abre el resultado para ver los detalles.</p>}</div></>
-      : series ? <InsightSummary series={series} />
+      : report ? <RichResponse text={['| ' + report.table.headings.join(' | ') + ' |',
+        '| ' + report.table.headings.map(() => '---').join(' | ') + ' |',
+        ...report.table.rows.slice(0, 2).map(row => '| ' + row.map(cell => cell.replaceAll('|', '\\|')).join(' | ') + ' |')].join('\n')} />
+        : series ? <InsightSummary series={series} />
         : <div className={s.documentPreview} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg><span>{preview || 'Abre el documento para ver el contenido.'}</span></div>}
-    <div className={s.resultFooter}><span><small>{hasPreview ? mission.project ? 'Tu web' : 'Vista previa' : copy.document}</small><strong>{mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
-    <button className={s.resultOverlay} onClick={() => open(mission, hasPreview ? 'web' : 'document')} aria-label={hasPreview ? 'Abrir vista previa' : 'Abrir documento'} />
+    <div className={s.resultFooter}><span><small>{hasPreview ? mission.project ? 'Tu web' : 'Vista previa' : report ? report.graph ? 'Gráfico' : 'Informe' : copy.document}</small><strong>{report?.title ?? mission.goal}</strong></span><b>{hasPreview ? 'Abrir web' : report?.action ?? copy.openCanvas} ↗</b></div>
+    <button className={s.resultOverlay} onClick={() => open(mission, hasPreview ? 'web' : 'document')} aria-label={hasPreview ? 'Abrir vista previa' : report?.action ?? 'Abrir documento'} />
   </article>
 }
 
@@ -77,9 +82,15 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
+  const progress = mission.state === 'completed' ? 'He terminado de preparar el resultado.'
+    : mission.state === 'failed' ? 'No he podido completar el encargo.'
+      : mission.state === 'cancelled' ? 'El encargo se ha cancelado.'
+        : mission.state === 'paused' ? 'El encargo está en pausa.'
+          : mission.state === 'waiting' ? 'Necesito tu respuesta antes de continuar.' : activity
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
     : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-      : <RichResponse key={'chat-' + index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla en el lienzo.' : message.text} />)
+      : <RichResponse key={'chat-' + index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla desde aquí.'
+        : readReport(message.text, mission.goal)?.summary ?? chatProse(message.text)} />)
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
@@ -87,7 +98,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>}
+      {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary>
+        <p>{progress}</p>{mission.model && <p>Modelo: {mission.model}</p>}</details>}
       {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>

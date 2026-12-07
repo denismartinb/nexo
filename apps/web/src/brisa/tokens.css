@@ -150,7 +150,7 @@
   --nx-space-30: 30px;
 
   --nx-app-min-height: 760px;
-  --nx-hero-height: 520px;
+  --nx-hero-height: 420px;
   --nx-hero-margin: 12px;
   --nx-hero-pad-x: 28px;
   --nx-composer-home-width: min(760px, calc(100% - 48px));
@@ -220,7 +220,6 @@
   --nx-z-hero-word: 1;
   --nx-z-hero-canvas: 2;
   --nx-z-hero-ui: 3;
-  --nx-z-hero-flash: 4;
   --nx-z-composer: 5;
   --nx-z-m-composer: 2;
   --nx-z-m-nav: 4;
@@ -246,7 +245,6 @@
   --nx-dur-shimmer: 2.6s;
   --nx-dur-sweep: 1.5s;
   --nx-dur-dot: 1.2s;
-  --nx-dur-flash: .7s;
   --nx-dur-breathe: 5s;
   --nx-dur-glow: 3s;
   --nx-dur-drift: 24s;

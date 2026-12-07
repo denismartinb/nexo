@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { Firestore, type Query, type Transaction } from '@google-cloud/firestore'
 import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission } from '@nexo/contracts'
 import type { BoundPolicy } from './runner-action.ts'
@@ -27,12 +28,14 @@ export type F1Mission = RunnerMission & {
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
+export type RunnerPurge = { userId: string; id: string; deletedAt: number; retryAt: number | null; sequences: number[] }
 export type StoredAttention = AttentionItem & { reminder?: 1 | 3 | 14; budgetScope?: 'mission' | 'daily'; canRemember?: true }
 export const eventKey = (seq: number) => String(seq).padStart(16, '0')
 
 export interface RunnerTransaction {
   get<T>(path: string): Promise<T | undefined>
   set<T extends object>(path: string, value: T): void
+  delete(path: string): void
   children<T>(path: string, field: string, equals: unknown): Promise<T[]>
 }
 
@@ -51,15 +54,18 @@ export class RunnerStore {
   private memoryListeners = new Set<(changed: Set<string>) => void>()
   private pending = Promise.resolve()
   private users: string
+  private purges: string
 
   constructor(config: Config) {
     this.users = (config.env.NEXO_COLLECTION_PREFIX ?? '') + 'users'
+    this.purges = (config.env.NEXO_COLLECTION_PREFIX ?? '') + 'runnerMissionPurges'
     if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
   }
 
   user(uid: string) { return this.users + '/' + uid }
   missions(uid: string) { return this.user(uid) + '/missions' }
   mission(uid: string, id: string) { return this.missions(uid) + '/' + id }
+  purgePath(id: string) { return this.purges + '/' + id }
   async get<T>(path: string): Promise<T | undefined> {
     return (this.db ? (await this.db.doc(path).get()).data() : structuredClone(this.documents.get(path))) as T | undefined
   }
@@ -67,29 +73,77 @@ export class RunnerStore {
   async change<T>(update: (tx: RunnerTransaction) => Promise<T>): Promise<T> {
     const db = this.db
     if (db) return db.runTransaction(async (tx: Transaction) => {
-      const writes: [string, object][] = []
+      const writes: [string, object | null][] = []
       const result = await update({
         get: async <V>(path: string) => (await tx.get(db.doc(path))).data() as V | undefined,
         set: (path, value) => writes.push([path, value]),
+        delete: path => writes.push([path, null]),
         children: async <V>(path: string, field: string, equals: unknown) =>
           (await tx.get(db.collection(path).where(field, '==', equals))).docs.map(doc => doc.data() as V),
       })
-      for (const [path, value] of writes) tx.set(db.doc(path), value)
+      for (const [path, value] of writes) {
+        if (value === null) tx.delete(db.doc(path))
+        else tx.set(db.doc(path), value)
+      }
       return result
     })
     const operation = this.pending.then(async () => {
-      const writes = new Map<string, object>()
+      const writes = new Map<string, object | null>()
       const result = await update({
         get: path => this.get(path),
         set: (path, value) => writes.set(path, structuredClone(value)),
+        delete: path => writes.set(path, null),
         children: async (path, field, value) => this.memoryQuery(path, [{ field, op: '==', value }]),
       })
-      for (const [path, value] of writes) this.documents.set(path, value)
+      for (const [path, value] of writes) {
+        if (value === null) this.documents.delete(path)
+        else this.documents.set(path, value)
+      }
       for (const listener of this.memoryListeners) listener(new Set(writes.keys()))
       return result
     })
     this.pending = operation.then(() => {}, () => {})
     return operation
+  }
+
+  async withWriter<T>(uid: string, id: string, work: (mission: F1Mission) => Promise<T>) {
+    const path = this.purgePath(id) + '/writers/' + randomUUID()
+    const mission = await this.change(async tx => {
+      const current = await tx.get<F1Mission>(this.mission(uid, id))
+      if (current) tx.set(path, { startedAt: Date.now() })
+      return current
+    })
+    if (!mission) return
+    try { return await work(mission) }
+    finally { await this.change(async tx => { tx.delete(path) }) }
+  }
+
+  async pendingPurges(at: number) {
+    return this.list<RunnerPurge>(this.purges, [{ field: 'retryAt', op: '>', value: 0 }, { field: 'retryAt', op: '<=', value: at }],
+      { field: 'retryAt', direction: 'asc', limit: 10 })
+  }
+
+  async hasWriters(id: string) {
+    const path = this.purgePath(id) + '/writers'
+    return this.db ? !(await this.db.collection(path).limit(1).get()).empty : this.memoryQuery(path).length > 0
+  }
+
+  async eraseMissionData(uid: string, id: string) {
+    const mission = this.mission(uid, id), index = this.user(uid) + '/attention'
+    if (this.db) {
+      const links = await this.db.collection(index).where('missionId', '==', id).get()
+      const shares = await this.db.collection(this.users.slice(0, -'users'.length) + 'nexo_artifact_shares_v1')
+        .where('missionId', '==', id).where('uid', '==', uid).get()
+      const writer = this.db.bulkWriter()
+      const deletions = [...links.docs, ...shares.docs].map(doc => writer.delete(doc.ref))
+      await Promise.all([writer.close(), ...deletions])
+      await this.db.recursiveDelete(this.db.doc(mission))
+    } else await this.change(async tx => {
+      for (const path of this.documents.keys()) {
+        const link = path.startsWith(index + '/') ? await tx.get<{ missionId: string }>(path) : undefined
+        if (path.startsWith(mission + '/') || link?.missionId === id) tx.delete(path)
+      }
+    })
   }
 
   private memoryQuery<T>(path: string, filters: Filter[] = []): T[] {

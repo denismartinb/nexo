@@ -41,7 +41,7 @@ try {
           const selectors = {
             root: '[data-brisa-main]', hero: '[aria-label="Tu equipo, en marcha"]', word: '[class*="_word_"]',
             wordFirst: '[class*="_word_"] > span', wordCenter: '[class*="_anchor_"]', heroCanvas: '[class*="_particles_"]',
-            heroHead: '[aria-label="Tu equipo, en marcha"] > header', selector: '[aria-label="Palabra del héroe"]',
+            heroHead: '[aria-label="Tu equipo, en marcha"] > header',
             heroCounters: '[class*="_counters_"] > button', count: '[class*="_counters_"] strong', intro: '[class*="_intro_"]',
             composer: 'form', submit: 'form button[type=submit]', presets: '[aria-label="Sugerencias de encargo"]',
             chip: '[aria-label="Sugerencias de encargo"] button', day: '#day-title', filter: '[aria-label="Filtrar tu día"] button',

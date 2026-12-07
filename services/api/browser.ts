@@ -2,6 +2,7 @@ import { request } from 'node:https'
 import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
 import { signBrowserDelegation } from './browser-delegation.ts'
+import { resolveBrowserRedirects } from './browser-redirect.ts'
 import { Problem } from './mission.ts'
 import { parseModelJson } from './model.ts'
 import { publicHttpsTarget } from './outbound-policy.ts'
@@ -57,6 +58,7 @@ export class BrowserWorker {
   private fullRoot?: string
   private local: boolean
   private fullKey?: string
+  resolveRedirects = resolveBrowserRedirects
   constructor(url?: string, root?: string, options: {
     audience?: string; delegationKey?: string; capture?: (id: string, frame: BrowserView) => Promise<void>;
     fullUrl?: string; fullRoot?: string; local?: boolean;
@@ -106,7 +108,7 @@ export class BrowserWorker {
     return JSON.parse(response)
   }
   async snapshot(id: string) { return this.frame(id, await this.call('/sessions/' + id)) }
-  async open(id: string, url: string) { return this.frame(id, await this.call('/sessions/' + id, { url })) }
+  async open(id: string, url: string) { return this.frame(id, await this.call('/sessions/' + id, { url: await this.resolveRedirects(url) })) }
   private async frame(id: string, value: unknown) {
     const frame = view.parse(value)
     if (frame.id === id && frame.jpeg) await this.capture?.(id, frame)
@@ -117,7 +119,8 @@ export class BrowserWorker {
   async inspectProject(html: string, checks: ProjectChecks) {
     return projectReport.parse(await this.call('/project-preview', { html, checks }))
   }
-  action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
+  async action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
+    if (action.kind === 'navigate') action = { ...action, url: await this.resolveRedirects(action.url) }
     const payload = this.audience === 'nexo-agente-browser-worker'
       ? { action, ...(actor === 'user' ? { delegation: this.delegate(id, action) } : {}) }
       : { actor, action }
@@ -129,6 +132,10 @@ export class BrowserWorker {
   }
   async operation(id: string, endpoint: 'status' | 'approval' | 'open' | 'observe' | 'agent' | 'control', data?: unknown) {
     let payload = data
+    if (endpoint === 'open') {
+      const open = z.object({ uid: z.string(), url: browserUrl }).strict().parse(data)
+      payload = { ...open, url: await this.resolveRedirects(open.url) }
+    }
     if (endpoint === 'control') {
       if (!this.fullKey && !this.local) throw new Problem(503, 'Delegación de navegador no configurada.')
       payload = { action: data, ...(this.fullKey ? { delegation: signBrowserDelegation(this.fullKey, id, requireUserId(), data) } : {}) }

@@ -8,6 +8,12 @@ Con `NEXO_ENGINE=runner NEXO_STORE=memory NEXO_MODEL=scripted NEXO_AUTH_MODE=loc
 
 La API escribe en `{NEXO_COLLECTION_PREFIX}users/{uid}/missions/{id}` y sus subcolecciones `events`, `messages`, `artifacts` y `attention`. El documento de misión guarda el contador `eventSeq`; cada evento lo registra como `seq`, y `launchSeq` identifica una ejecución distinta. El stream público multiplexa todas las misiones del titular; al reconectar se reanuda la misión del último evento y las demás pueden reenviarse (deduplicar por `missionId, seq`).
 
+### Purga de chats Runner
+
+`DELETE /v1/missions/:id` comprueba el UID y retira el documento de misión en la misma transacción que guarda un recibo con `deletedAt` en `<prefijo>runnerMissionPurges`. El recibo impide que un reintento con la misma clave recree la misión. El barrido existente de callbacks retira el Job y espera las escrituras registradas antes de borrar mensajes, decisiones, eventos, entregables y el índice de atención. No borra versiones publicadas como proyectos independientes.
+
+Para purgar sesiones y entregables de GCS, la cuenta de servicio `google_service_account.callbacks` necesita `storage.objects.list` en `NEXO_RUNNER_ARTIFACT_BUCKET` y `storage.objects.delete` para objetos bajo `users/<uid>/missions/<id>/` del mismo bucket. La política Terraform `callbacks_outputs` ya concede ambos en el bucket predeterminado mediante `roles/storage.objectUser`; si se cambia el bucket, verificar el grant sobre el destino. Las escrituras quedan registradas en la subcolección `writers`; si un proceso muere, no se debe retirar su marcador hasta confirmar que ya no puede escribir. Si falla la purga de GCS, el recibo sigue pendiente y el chat no reaparece.
+
 ## Protocolo interno del Job
 
 El Job recibe `USER_ID`, `MISSION_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_MODEL`, `NEXO_RUNNER_STORE_URL` y `NEXO_RUNNER_TOKEN`. El prefijo de la API es `/internal/runner`; toda llamada del Job requiere la cabecera `X-Nexo-Runner-Token` de su ejecución. No se concede acceso directo a Firestore al pod. El proxy interno autentica las llamadas a Cloud Run mediante IAM y conserva el token de ejecución; no debe retransmitir rutas arbitrarias.

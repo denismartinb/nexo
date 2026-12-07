@@ -10,9 +10,15 @@ export function canEraseIapData(config: ApiContext['config']) {
   return !config.identityMode && !config.localAccess && !!config.env.NEXO_OWNER_IAP_AUDIENCE
 }
 
-export function registerSettings(app: Express, { config, settings, accounts, usage, store, automations }: ApiContext) {
+export function registerSettings(app: Express, { config, settings, accounts, usage, store, automations, modelCatalog }: ApiContext) {
   app.get('/v1/me/settings', async (_req, res) => res.json(await settings.read()))
-  app.patch('/v1/me/settings', async (req, res) => res.json(await settings.save(settingsInput.parse(req.body))))
+  app.patch('/v1/me/settings', async (req, res) => {
+    const input = settingsInput.parse(req.body)
+    if (input.vertexModel && (await modelCatalog.resolve(input.vertexModel)).provider !== 'vertex')
+      throw new Problem(400, 'Selecciona un modelo Vertex.')
+    if (input.provider === 'claude') await modelCatalog.resolve('claude')
+    res.json(await settings.save(input))
+  })
   app.get('/v1/me/preferences', async (_req, res) => res.json(await settings.readAccount()))
   app.patch('/v1/me/preferences', async (req, res) => res.json(await settings.saveAccount(accountInput.parse(req.body))))
   app.get('/v1/me/budget', async (_req, res) => res.json({

@@ -1,5 +1,6 @@
 import { GoogleAuth } from 'google-auth-library'
 import { Problem } from './mission.ts'
+import { GcsSiteObjects } from './site-release.ts'
 export { maxRunnerObject } from '../runner/transfer.ts'
 
 export class RunnerObjects {
@@ -8,6 +9,12 @@ export class RunnerObjects {
   private readonly bucket?: string
 
   constructor(bucket?: string) { this.bucket = bucket }
+
+  async eraseMission(uid: string, id: string) {
+    const prefix = `users/${uid}/missions/${id}/`
+    if (this.bucket) await new GcsSiteObjects(this.bucket).erasePrefix(prefix)
+    else for (const path of this.memory.keys()) if (path.startsWith(prefix)) this.memory.delete(path)
+  }
 
   async write(path: string, bytes: Buffer) {
     if (this.bucket) {

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { publicDeliverable } from './deliverable-text.ts'
 import { z } from 'zod'
 import type { Audit } from './audit.ts'
 import { signApproval, verifyApproval } from './approval-signature.ts'
@@ -496,9 +497,10 @@ export class Engine {
           } else {
             const runStep = async (concise = false) => {
               const goal = await this.promptedGoal(m)
-              const output = await model.run(
+              const run = (rewrite = false) => model.run(
                 concise ? conciseReviewPrompt(goal) : goal,
-                concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
+                rewrite ? { ...safeNode, instruction: safeNode.instruction + ' Entrega el resultado en castellano natural y Markdown. Usa una tabla Markdown para datos tabulares. No devuelvas JSON.' }
+                  : concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
                 inputs,
                 progress(node.id),
                 {
@@ -508,7 +510,7 @@ export class Engine {
                   ...(node.id === latest(m)!.nodes.at(-1)?.id ? { final: true } : {}),
                 },
               )
-              return output
+              return node.tool === 'review' ? run() : publicDeliverable(run, () => run(true))
             }
             const output = node.tool === 'authorize'
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'

@@ -13,7 +13,7 @@ test('pantalla Conexiones: muestra Gmail, Calendar, Drive y Slack, conecta y des
 
   const gmailCard = panel.locator('[data-connector="gmail"]')
   await expect(gmailCard).toContainText('Sin conectar')
-  await gmailCard.getByRole('button', { name: 'Conectar' }).click()
+  await gmailCard.getByRole('button', { name: 'Conectar con Google', exact: true }).click()
 
   await expect(panel.getByRole('status')).toContainText('Conexión actualizada correctamente.')
   await expect(gmailCard).toContainText('Conectado')
@@ -24,5 +24,5 @@ test('pantalla Conexiones: muestra Gmail, Calendar, Drive y Slack, conecta y des
 
   await gmailCard.getByRole('button', { name: 'Desconectar' }).click()
   await expect(gmailCard).toContainText('Sin conectar')
-  await expect(gmailCard.getByRole('button', { name: 'Conectar' })).toBeVisible()
+  await expect(gmailCard.getByRole('button', { name: 'Conectar con Google', exact: true })).toBeVisible()
 })

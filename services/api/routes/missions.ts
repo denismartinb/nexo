@@ -7,6 +7,7 @@ import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
+import { browserTarget } from '../browser-intent.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
@@ -41,8 +42,13 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions', async (req, res) => {
     const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
     const config = input.parse(req.body)
-    const defaultModel = publicModel?.id ?? (await modelCatalog.list()).default
-    const modelId = config.model ?? (config.execution?.provider === 'claude' ? 'claude' : defaultModel)
+    if (!config.browserUrl && !config.recipe && !config.project && !config.design && !config.attachments && browser.available) {
+      config.browserUrl = browserTarget(config.goal)
+    }
+    const saved = await settings.read()
+    const defaultModel = publicModel?.id ?? (context.scriptedMode ? 'scripted' : saved.vertexModel ?? 'claude-opus-5-5')
+    const modelId = config.model ?? (config.execution?.provider === 'claude' ||
+      (!config.execution && !config.browserUrl && !publicModel && saved.provider === 'claude') ? 'claude' : defaultModel)
     if (publicModel && modelId !== publicModel.id) throw new Problem(400, 'Nexo selecciona el modelo del encargo.')
     const selected = publicModel ?? await modelCatalog.resolve(modelId)
     if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {

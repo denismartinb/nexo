@@ -9,8 +9,10 @@ import type { Config } from './config.ts'
 const settings = z.object({
   theme: z.enum(['system', 'light', 'dark']).optional(),
   quality: z.enum(['rapida', 'equilibrada', 'maxima']).optional(),
+  provider: z.enum(['vertex', 'claude']).optional(),
+  vertexModel: z.string().min(1).max(100).optional(),
 }).strict()
-export const settingsInput = settings.refine(value => value.theme !== undefined || value.quality !== undefined)
+export const settingsInput = settings.refine(value => Object.values(value).some(item => item !== undefined))
 export const accountInput = z.object({ memory: z.string().trim().max(1500) }).strict()
 export type UserSettings = z.infer<typeof settingsInput>
 export const onboardingInput = z.object({
@@ -30,9 +32,12 @@ export class SettingsStore {
   }
   async read() {
     const stored = await this.stored()
-    const saved = settings.safeParse(stored && { theme: stored.theme, quality: stored.quality }).data
+    const saved = settings.safeParse(stored && { theme: stored.theme, quality: stored.quality,
+      provider: stored.provider, vertexModel: stored.vertexModel }).data
     const firstName = (onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name)?.trim().split(/\s+/)[0]
-    return { theme: saved?.theme ?? 'system', ...(saved?.quality ? { quality: saved.quality } : {}), ...(firstName ? { firstName } : {}) }
+    return { theme: saved?.theme ?? 'system', ...(saved?.quality ? { quality: saved.quality } : {}),
+      ...(saved?.provider ? { provider: saved.provider } : {}), ...(saved?.vertexModel ? { vertexModel: saved.vertexModel } : {}),
+      ...(firstName ? { firstName } : {}) }
   }
   async save(input: UserSettings) {
     await this.update(settingsInput.parse(input))

@@ -113,32 +113,74 @@ test('Tu día muestra una rutina real y permite pausarla y reactivarla', async (
   await accessible(page)
 })
 
-test('Ajustes se abre en el lienzo y vuelve al chat con Escape', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: /Cuenta y ajustes/ }).click()
-  const heading = page.getByRole('heading', { name: 'Ajustes', exact: true })
-  await expect(heading).toBeVisible()
-  await expect(heading).toBeFocused()
-  await accessible(page)
-  await page.keyboard.press('Escape')
-  await expect(heading).not.toBeVisible()
-  await expect(page).toHaveURL(/\/chat$/)
-  await expect(page.getByRole('button', { name: /Cuenta y ajustes/ })).toBeFocused()
+test('Ajustes cambia los avisos con interruptores accesibles', async ({ page }) => {
+  const preferences = { attention: true, completed: true, failed: true, budget: true }
+  await page.route('**/v1/notifications', route => route.fulfill({ json: { preferences, publicKey: null } }))
+  await page.route('**/v1/notifications/preferences', route => {
+    expect(route.request().postDataJSON()).toEqual({ kind: 'completed', enabled: false })
+    preferences.completed = false
+    return route.fulfill({ json: { preferences, publicKey: null } })
+  })
+  await page.goto('/chat?ajustes=1')
+  const toggle = page.getByRole('switch', { name: 'Misiones completadas' })
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  await toggle.press('Space')
+  await expect(toggle).toHaveAttribute('aria-checked', 'false')
 })
 
-test('conserva la palabra elegida y respeta reduced motion', async ({ page }, info) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  if (info.project.name === 'mobile') await page.setViewportSize({ width: 1440, height: 900 })
+test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page }, info) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'LISTO', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'LISTO', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.reload()
-  await expect(page.getByRole('button', { name: 'LISTO', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  if (info.project.name === 'mobile') await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('region', { name: 'Tu equipo, en marcha', exact: true }).click({ position: { x: 200, y: 180 } })
-  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toBeVisible()
+  const settings = page.getByRole('region', { name: 'Tu equipo, en marcha' }).getByRole('button', { name: 'Ajustes', exact: true })
+  await expect(settings).toHaveText('Ajustes')
+  await expect(settings).toHaveAttribute('title', 'Ajustes')
+  await expect(settings).toHaveCSS('cursor', 'pointer')
+  await expect(settings.locator('svg')).toBeVisible()
+  if (info.project.name === 'mobile') {
+    const button = await settings.boundingBox()
+    const greeting = await page.getByRole('heading', { level: 1 }).boundingBox()
+    expect(button!.y + button!.height).toBeLessThanOrEqual(greeting!.y)
+  }
+  await settings.click()
+  const heading = page.getByRole('heading', { name: 'Ajustes', exact: true })
+  await expect(heading).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tus chats' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Tu día' })).toHaveCount(0)
+  const theme = page.getByRole('group', { name: 'Tema' })
+  await expect(theme.getByRole('button')).toHaveText(['Sistema', 'Claro', 'Oscuro'])
+  const provider = page.getByRole('group', { name: 'Conexión para tareas nuevas' })
+  await expect(provider.getByRole('button', { name: 'Vertex', exact: true })).toBeVisible()
+  const shots = process.env.NEXO_SETTINGS_SHOTS
+  if (shots) {
+    await theme.getByRole('button', { name: 'Oscuro' }).click()
+    await expect(theme.getByRole('button', { name: 'Oscuro' })).toHaveAttribute('aria-pressed', 'true')
+    await page.screenshot({ path: shots + '/ajustes-30-noche-' + info.project.name + '.png', animations: 'disabled', fullPage: true })
+    await theme.getByRole('button', { name: 'Sistema' }).click()
+  }
   await accessible(page)
+  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await expect(heading).not.toBeVisible()
+  await expect(page).toHaveURL('/')
+  await settings.focus()
+  await settings.press('Enter')
+  await expect(heading).toBeVisible()
 })
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`el héroe sigue visible después de pulsarlo (${reducedMotion})`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion })
+    await page.goto('/')
+    const hero = page.getByRole('region', { name: 'Tu equipo, en marcha', exact: true })
+    const position = { x: 200, y: 180 }
+    if (info.project.name === 'mobile') await hero.tap({ position })
+    else await hero.click({ position })
+    await expect(hero.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(hero.locator('canvas[class*="_particles_"]')).toBeVisible()
+    await expect(hero.locator('[class*="_flash_"]')).toHaveCount(0)
+    await expect(hero.getByRole('button', { name: /^(HAZLO|HECHO|LISTO)$/ })).toHaveCount(0)
+    await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toBeVisible()
+    await accessible(page)
+  })
+}
 
 test('sin conexión mantiene el borrador y desactiva el envío', async ({ page, context }) => {
   await page.goto('/')
@@ -162,9 +204,9 @@ test('el héroe y el compositor conservan las cajas Brisa', async ({ page }, inf
   expect(hero!.x).toBe(mobile ? 10 : 12)
   expect(hero!.y).toBe(mobile ? 10 : 12)
   expect(hero!.width).toBe(mobile ? 370 : 1416)
-  expect(hero!.height).toBe(mobile ? 350 : 520)
+  expect(hero!.height).toBe(mobile ? 350 : 420)
   expect(form!.height).toBe(mobile ? 58 : 68)
-  expect(form!.y).toBe(mobile ? 330 : 500)
+  expect(form!.y).toBe(mobile ? 330 : 400)
   expect(form!.width).toBe(mobile ? 354 : 760)
   const type = await page.getByRole('heading', { level: 1 }).evaluate(element => {
     const style = getComputedStyle(element)

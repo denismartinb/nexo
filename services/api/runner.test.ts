@@ -6,6 +6,7 @@ import express from 'express'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
 import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
+import { RunnerObjects } from './runner-objects.ts'
 import { RunnerService } from './runner-service.ts'
 import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
@@ -19,6 +20,86 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('la papelera runner aísla por UID y solo purga después de parar el Job y cerrar las escrituras', async () => {
+  let now = 1, stopped = false
+  const cancelled: number[] = []
+  const runner = new RunnerService(config, {
+    enqueue: async () => {}, create: async () => {},
+    delete: async (_id, seq) => { cancelled.push(seq); return stopped },
+  }, () => now)
+  const uid = 'pilot'
+  const mission = await runner.create(uid, 'runner-delete', input)
+  const path = runner.store.mission(uid, mission.id)
+  const index = runner.store.user(uid) + '/attention/'
+  const data = ['messages/m1', 'attention/d1', 'externalApprovals/a1', 'artifacts/a/versions/1', 'events/1']
+  await runner.store.change(async tx => {
+    for (const child of data) tx.set(path + '/' + child, { test: true })
+    tx.set(index + 'd1', { missionId: mission.id })
+    tx.set(index + 'other', { missionId: 'other' })
+  })
+  const started = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>()
+  const writer = runner.store.withWriter(uid, mission.id, async () => { started.resolve(); await finished.promise })
+  await started.promise
+  assert.equal(await runner.erase('other', mission.id), false)
+  assert.ok(await runner.read(uid, mission.id))
+  assert.equal(await runner.erase(uid, mission.id), true)
+  assert.equal(await runner.erase(uid, mission.id), true)
+  assert.equal(await runner.read(uid, mission.id), undefined)
+  assert.deepEqual(await runner.store.list(runner.store.missions(uid)), [])
+  await assert.rejects(runner.create(uid, 'runner-delete', input), { status: 404 })
+  await assert.rejects(runner.runnerSnapshot({ userId: uid, missionId: mission.id, seq: 1 }, mission.jobToken!), { status: 404 })
+  let earlyPurges = 0
+  const purge = async () => { earlyPurges++ }
+  await runner.purge(purge, mission.id)
+  assert.deepEqual(cancelled, [1])
+  assert.ok(await runner.store.get(path + '/messages/m1'))
+  now += 60_000
+  stopped = true
+  await runner.purge(purge, mission.id)
+  assert.ok(await runner.store.get(path + '/messages/m1'))
+  assert.equal(earlyPurges, 0)
+  finished.resolve()
+  await writer
+  now += 60_000
+  await runner.purge(async () => { throw new Error('GCS 403') })
+  for (const child of data) assert.equal(await runner.store.get(path + '/' + child), undefined)
+  assert.equal(await runner.store.get(index + 'd1'), undefined)
+  assert.ok(await runner.store.get(index + 'other'))
+  now += 300_000
+  let purged = false
+  await runner.purge(async receipt => { assert.equal(receipt.id, mission.id); purged = true })
+  assert.equal(purged, true)
+  assert.deepEqual(await runner.store.pendingPurges(now), [])
+})
+
+test('la purga de objetos Runner no cruza el prefijo de la misión ni del usuario', async () => {
+  const objects = new RunnerObjects()
+  const bytes = Buffer.from('fixture')
+  const erased = ['users/pilot/missions/one/sessions/session.tar.gz', 'users/pilot/missions/one/artifacts/artifact.tar.gz']
+  const kept = ['users/pilot/missions/one-more/sessions/session.tar.gz', 'users/other/missions/one/artifacts/artifact.tar.gz']
+  for (const path of [...erased, ...kept]) await objects.write(path, bytes)
+  await objects.eraseMission('pilot', 'one')
+  for (const path of erased) await assert.rejects(objects.read(path), { status: 404 })
+  for (const path of kept) assert.deepEqual(await objects.read(path), bytes)
+})
+
+test('DELETE de runner quita la misión de la lista y es idempotente', async () => {
+  const server = createApp(config).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const endpoint = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/missions'
+  try {
+    const created = await fetch(endpoint, { method: 'POST', headers: {
+      'Content-Type': 'application/json', 'Idempotency-Key': 'runner-delete-http',
+    }, body: JSON.stringify(input) })
+    assert.equal(created.status, 202)
+    const { id } = await created.json()
+    assert.deepEqual(await (await fetch(endpoint + '/' + id, { method: 'DELETE' })).json(), { deleted: true })
+    assert.equal((await fetch(endpoint + '/' + id)).status, 404)
+    assert.deepEqual((await (await fetch(endpoint)).json()).missions, [])
+    assert.deepEqual(await (await fetch(endpoint + '/' + id, { method: 'DELETE' })).json(), { deleted: true })
+  } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
+})
 
 test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {
   const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_AUTH_MODE: 'local', NEXO_ENGINE: 'runner' }))

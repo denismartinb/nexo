@@ -22,6 +22,16 @@ test('la preferencia pertenece a la identidad verificada y no acepta otro uid ni
   for (const input of [{ theme: 'sepia' }, { theme: 'dark', userId: 'bob' }, {}]) assert.equal(settingsInput.safeParse(input).success, false)
 })
 
+test('el proveedor y modelo Vertex se guardan por usuario sin perder la apariencia', async () => {
+  const store = new SettingsStore(loadConfig({ NEXO_STORE: 'memory', NEXO_LOCAL_OWNER: '1' }))
+  await asUser({ uid: 'alice', email: 'alice@example.org' }, async () => {
+    await store.save({ theme: 'dark', provider: 'vertex', vertexModel: 'claude-opus-5-5' })
+    await store.save({ provider: 'claude' })
+    assert.deepEqual(await store.read(), { theme: 'dark', provider: 'claude', vertexModel: 'claude-opus-5-5' })
+  })
+  await asUser({ uid: 'bob', email: 'bob@example.org' }, async () => assert.deepEqual(await store.read(), { theme: 'system' }))
+})
+
 test('CSP autoriza el hash exacto del arranque y no permite inline en la app ni acceso a Nexo desde una vista generada', () => {
   const code = "document.documentElement.dataset.theme='dark'"
   const policy = webDocumentPolicy('<script id="theme">' + code + '</script><script src="/app.js"></script>')

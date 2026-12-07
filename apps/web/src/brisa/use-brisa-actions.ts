@@ -1,15 +1,15 @@
 import { useRef, useState } from 'react'
 import { post, request, RequestError } from '../client'
-import type { Mission, ModelCatalog } from '../mission-types'
+import type { Mission } from '../mission-types'
 import type { EditableRoutine, RoutineInput } from '../ui/RoutineForm'
 
 type Options = {
-  missions: Mission[]; draft: string; quality?: string; runner: boolean; runnerQuality?: string; models?: ModelCatalog;
+  missions: Mission[]; draft: string; runner: boolean; runnerQuality?: string;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
   refetchMission: (id: string) => Promise<unknown>;
   refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>;
-  activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; routine: boolean; provider: string;
+  activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; routine: boolean;
   files?: File[];
   onRoutine: (rule?: EditableRoutine) => void;
 }
@@ -73,22 +73,13 @@ export function useBrisaActions(options: Options) {
         requestKey.current = null
         options.openChat(next.id)
       } else {
-        const available = options.models?.models.filter(model => model.available) ?? []
-        if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
-        const connected = options.browser ? undefined : available.find(model => model.provider === 'claude')
-        const projectModels = available.filter(model => model.provider !== 'claude')
-        const projectDefault = projectModels.find(model => model.id === options.models?.default)?.id ?? projectModels[0]?.id
-        const projectModel = options.quality === 'fast' ? projectModels.find(model => model.id.includes('flash'))?.id ?? projectDefault
-          : (options.quality === 'maximum' ? projectModels.find(model => model.id.includes('opus'))?.id : undefined) ?? projectDefault
-        const model = options.provider === 'claude' ? connected?.id : options.provider === 'project' ? projectModel : connected?.id ?? projectModel
-        if (!model) throw new Error('Todavía estoy preparando la conexión. Vuelve a intentarlo en un momento.')
         let browserUrl: string | undefined
         if (options.browser) {
           browserUrl = text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '')
           if (!browserUrl) throw new Error('Pega la dirección de la página que quieres que abra, por ejemplo https://ejemplo.com.')
         }
         const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
-        const payload = { goal: text, model, ...(options.project || attachments ? { project: 'web' } : {}),
+        const payload = { goal: text, ...(options.project || attachments ? { project: 'web' } : {}),
           ...(options.design ? { design: true } : {}), ...(browserUrl ? { browserUrl } : {}), ...(attachments ? { attachments } : {}) }
         const serialized = JSON.stringify(payload)
         if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
@@ -100,12 +91,20 @@ export function useBrisaActions(options: Options) {
       options.onSent()
     })
   }
-  const resolve = (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void perform(async () => {
+  async function resolvePending(work: () => Promise<unknown>) {
+    try { await work() }
+    catch (reason) {
+      if (!(reason instanceof RequestError) || reason.status !== 409) throw reason
+      await options.refresh()
+      throw new Error('La solicitud ha cambiado. Revisa lo que queda pendiente antes de intentarlo de nuevo.')
+    }
+  }
+  const resolve = (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void perform(() => resolvePending(async () => {
     await post('decisions/' + decision.id + '/resolve', { choice, version: decision.version })
-    if (options.runner && options.activeId) await options.refetchMission(options.activeId)
-  })
+    if (options.runner) await options.refresh()
+  }))
   const resolveAttention = (id: string, choice: string, edit?: string, remember?: boolean) =>
-    void perform(() => post('attention/' + encodeURIComponent(id) + '/resolve', { choice, edit, remember }))
+    void perform(() => resolvePending(() => post('attention/' + encodeURIComponent(id) + '/resolve', { choice, edit, remember })))
   const control = (id: string, action: 'cancel' | 'retry') => void perform(async () => {
     const mission = options.missions.find(m => m.id === id)
     if (mission?.f1) await post('missions/' + id + '/control', { action })

@@ -4,8 +4,9 @@ import { z } from 'zod'
 import { Problem, summary } from '../mission.ts'
 import { missionInputs } from '../mission-inputs.ts'
 import { browserUrl, fullAgentAction } from '../browser.ts'
+import { browserTarget } from '../browser-intent.ts'
 import { runnerPublicMission, runnerSummary, type RunnerService } from '../runner-service.ts'
-import type { F1Mission } from '../runner-store.ts'
+import type { F1Mission, RunnerPurge } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
@@ -19,7 +20,10 @@ const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, modelCatalog, requireOwner }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner }: ApiContext) {
+  const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
+    ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
+  const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments: z.union([attachments, missionInputs]).default([]),
     quality: quality.optional(), projectId: segment.optional(), project: z.literal('web').optional(), model: z.string().max(100).optional(),
@@ -27,7 +31,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     execution: z.object({ provider: z.enum(['gemini', 'claude', 'claude-personal']) }).strict().optional(),
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
-    const body = req.body ?? {}
+    let body = req.body ?? {}
+    const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
+    if (browser.full && withoutAttachments && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
+        !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field))) {
+      const target = browserTarget(body.goal)
+      if (target) req.body = body = { ...body, browserUrl: target }
+    }
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
     const browserMission = browser.full && Object.hasOwn(body, 'browserUrl')
     if (['recipe', 'design'].some(field => Object.hasOwn(body, field)) ||
@@ -36,13 +46,17 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const uid = requireUserId()
     const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(req.body)
     const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
+    const saved = await settings.read()
     const provider = execution ? execution.provider === 'gemini' ? 'gemini' : 'claude-personal'
-      : uid === config.env.NEXO_CLAUDE_OWNER_UID && !config.scriptedRemote && (await modelCatalog.list()).default === 'claude'
+      : !input.browserUrl && uid === config.env.NEXO_CLAUDE_OWNER_UID && !config.scriptedRemote && saved.provider === 'claude'
         ? 'claude-personal' : 'gemini'
     if (provider === 'claude-personal' && uid === config.env.NEXO_CLAUDE_OWNER_UID) await requireOwner(req, res)
+    const vertexQuality = saved.vertexModel === 'claude-haiku-5-5' ? 'rapida' :
+      saved.vertexModel === 'claude-sonnet-5-5' ? 'equilibrada' : 'maxima'
     const mission = await createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
       ...input, execution: { provider }, attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
-      quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
+      quality: selected ?? (provider === 'gemini' && saved.vertexModel ? vertexQuality : saved.quality) ??
+        (provider === 'gemini' ? vertexQuality : 'equilibrada'),
     })
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })
@@ -73,6 +87,12 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       runner.store.list<Artifact>(path + '/artifacts')])
     res.json({ ...runnerPublicMission(mission), events, artifacts })
   })
+  app.delete('/v1/missions/:id', async (req, res, next) => {
+    const missionId = id.parse(req.params.id)
+    if (!await runner.erase(requireUserId(), missionId)) return next()
+    if (config.memoryMode) await runner.purge(purgeObjects, missionId)
+    res.json({ deleted: true })
+  })
   app.get('/v1/missions/:id/events', async (req, res, next) => {
     const missionId = id.parse(req.params.id), uid = requireUserId()
     if (!await runner.read(uid, missionId)) {
@@ -86,7 +106,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     res.json(await runner.store.events(uid, missionId, after))
   })
   app.get('/v1/missions/:id/artifacts/:aid', async (req, res) => {
-    const path = runner.store.mission(requireUserId(), id.parse(req.params.id))
+    const uid = requireUserId(), missionId = id.parse(req.params.id)
+    if (!await runner.read(uid, missionId)) throw new Problem(404, 'Entregable inexistente.')
+    const path = runner.store.mission(uid, missionId)
     const artifact = await runner.store.get<Artifact>(path + '/artifacts/' + segment.parse(req.params.aid))
     if (!artifact) throw new Problem(404, 'Entregable inexistente.')
     res.json(artifact)
@@ -173,8 +195,6 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const launchInput = z.object({ userId: z.string().refine(isRunnerUserId), missionId: id, seq: z.number().int().positive() }).strict()
     const envelope = z.object({ launch: launchInput, payload: z.unknown().optional() }).strict()
     const token = (header: string | undefined) => z.string().regex(/^[a-f0-9]{64}$/).parse(header)
-    const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
-      ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
     const delivery = runnerDelivery(config)
     app.post('/internal/runner/project', express.json({ limit: '4kb' }), async (req, res) => {
       const launch = launchInput.parse(req.body)
@@ -199,6 +219,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.status(204).end()
     })
     app.post('/internal/runner/heartbeat-sweep', async (_req, res) => {
+      await runner.purge(purgeObjects)
       await runner.sweep()
       res.status(204).end()
     })
@@ -261,28 +282,33 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const launch = launchInput.parse({ userId: req.query.userId, missionId: req.query.missionId, seq: Number(req.query.seq) })
       const kind = z.enum(['sessions', 'artifacts']).parse(req.query.kind)
       const object = z.uuid().parse(req.query.id)
-      const mission = await runner.read(launch.userId, launch.missionId)
       const upload = Buffer.isBuffer(req.body)
-      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')), kind === 'sessions' && upload ? 'checkpoint' : 'none')
+      const secret = token(req.get('X-Nexo-Runner-Token'))
       const path = `users/${launch.userId}/missions/${launch.missionId}/${kind}/${object}.tar.gz`
       if (upload) {
-        if (req.body.length < 2 || req.body[0] !== 31 || req.body[1] !== 139) throw new Problem(400, 'El objeto debe estar comprimido.')
-        if (kind === 'artifacts' && req.query.delivery === '1') {
-          if (!delivery) throw new Problem(503, 'La entrega no está configurada.')
-          if (mission?.state !== 'running') throw new Problem(409, 'Esta ejecución ya no está activa.')
-          if (req.query.part !== undefined) {
-            await delivery.part(launch, object, z.coerce.number().int().parse(req.query.part), req.body)
-            res.status(204).end()
-            return
+        const stored = await runner.store.withWriter(launch.userId, launch.missionId, async mission => {
+          runner.authorize(mission, launch.seq, secret, kind === 'sessions' ? 'checkpoint' : 'none')
+          if (req.body.length < 2 || req.body[0] !== 31 || req.body[1] !== 139) throw new Problem(400, 'El objeto debe estar comprimido.')
+          if (kind === 'artifacts' && req.query.delivery === '1') {
+            if (!delivery) throw new Problem(503, 'La entrega no está configurada.')
+            if (mission.state !== 'running') throw new Problem(409, 'Esta ejecución ya no está activa.')
+            if (req.query.part !== undefined) {
+              await delivery.part(launch, object, z.coerce.number().int().parse(req.query.part), req.body)
+              return { partial: true } as const
+            }
+            const bytes = req.query.parts === undefined ? req.body :
+              await delivery.assemble(launch, object, z.coerce.number().int().parse(req.query.parts))
+            return { payload: await deliveryResult(delivery.receive(launch, object, bytes, mission.projectId)) }
           }
-          const bytes = req.query.parts === undefined ? req.body :
-            await delivery.assemble(launch, object, z.coerce.number().int().parse(req.query.parts))
-          res.json(await deliveryResult(delivery.receive(launch, object, bytes, mission.projectId)))
-          return
-        }
-        if (req.body.length > maxRunnerObject) throw new Problem(413, 'El objeto es demasiado grande.')
-        res.json({ uri: await objects.write(path, req.body) })
+          if (req.body.length > maxRunnerObject) throw new Problem(413, 'El objeto es demasiado grande.')
+          return { payload: { uri: await objects.write(path, req.body) } }
+        })
+        if (!stored) throw new Problem(403, 'Identidad del agente no autorizada.')
+        if (stored.partial) res.status(204).end()
+        else res.json(stored.payload)
       } else {
+        const mission = await runner.read(launch.userId, launch.missionId)
+        runner.authorize(mission, launch.seq, secret)
         if (kind !== 'sessions' || !mission?.sessionRef?.endsWith(':' + object)) throw new Problem(404, 'Objeto inexistente.')
         res.type('application/gzip').send(await objects.read(path))
       }

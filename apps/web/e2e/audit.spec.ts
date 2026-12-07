@@ -11,6 +11,7 @@ test('Brisa muestra en Ajustes la decisión registrada con su autor', async ({ p
   })).status()).toBe(200)
 
   await page.goto('/chat?ajustes=1')
+  await page.locator('summary').getByText('Registro de auditoría', { exact: true }).click()
   const audit = page.getByRole('region', { name: 'Registro de auditoría' })
   const entry = audit.getByRole('listitem').filter({ has: page.getByTitle(decision.id) })
   await expect(entry).toContainText('Decisión de misión')
