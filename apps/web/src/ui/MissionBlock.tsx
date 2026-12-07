@@ -37,7 +37,14 @@ export type MissionActions = {
 const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
 const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
 const OutputCard = lazy(() => import('../outputs/OutputCard').then(module => ({ default: module.OutputCard })))
-export const resultText = (mission: Mission) => mission.result ?? (mission.state === 'completed' ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined) ?? ''
+const completedResult = (mission: Mission) => {
+  const summary = mission.result
+  if (!summary) return
+  return mission.chat.find(message => message.role === 'assistant' &&
+    (message.text === summary || (mission.runner && summary.length === 700 && message.text.startsWith(summary))))
+}
+export const resultText = (mission: Mission) => completedResult(mission)?.text ?? mission.result ??
+  (mission.state === 'completed' ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
   message.role === 'assistant' ? [extractHtmlDocument(message.text)] : []).find((html): html is string => !!html)
 
@@ -86,13 +93,20 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const latestCompletion = mission.events.slice().reverse().find(event => 'type' in event && event.type === 'mission.completed')
   const finalIds = latestCompletion && 'artifactIds' in latestCompletion ? latestCompletion.artifactIds : []
   const latestUser = mission.chat.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
-  const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
-    : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-      : readReport(message.text, mission.goal) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
-        : <RichResponse key={'chat-' + index} missionId={mission.id} text={chatProse(message.text)} />)
+  const result = completedResult(mission)
+  const resultTurn = result ? mission.chat.indexOf(result) : -1
+  const messages = mission.chat.map((message, index) => {
+    if (message.role === 'user') return index === 0 && message.text === mission.goal ? null
+      : <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
+    if (extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text))) return null
+    const report = readReport(message.text, mission.goal)
+    if (report && (resultTurn < 0 || index < resultTurn) &&
+        !mission.chat.slice(1, index).some(turn => turn.role === 'user')) return null
+    return <RichResponse key={'chat-' + index} missionId={mission.id}
+      text={report && index === resultTurn ? report.description ?? report.summary : chatProse(message.text)} />
+  })
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.
-  const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
@@ -107,7 +121,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : finished && (finalIds.length ? <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)} finalIds={finalIds}
         open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense> :
-          (presentation?.display !== 'answer' || resultTurn < 0) && <ResultCard mission={mission} open={actions.openResult} />)}
+          (presentation?.display !== 'answer' || resultTurn < 0 || !!readReport(resultText(mission), mission.goal)) &&
+            <ResultCard mission={mission} open={actions.openResult} />)}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} active={active && !mission.readOnly} legacy={!mission.f1}
         open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
@@ -158,3 +173,4 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     </div></div>
   </article>
 }
+      {finished && actions.busy && latestUser === mission.chat.length - 1 && <p className={s.thinking} role="status">Respondiendo…<span aria-hidden="true"><i /><i /><i /></span></p>}

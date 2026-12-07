@@ -88,3 +88,26 @@ test('solo ofrece el informe final y su tabla mantiene las celdas legibles', asy
     await expect(cell).not.toContainText('**')
   }
 })
+
+test('una comparativa presenta la recomendación, grafica el total mensual y conserva el seguimiento', async ({ page, api }) => {
+  const mission = api.seed('Compara los costes mensuales con un gráfico', 'running')
+  api.emit(mission, { type: 'mission.display', display: 'answer' })
+  const final = '**Cálculo**\n\n| Plan | Cuota 5/12 | TOTAL mensual |\n| --- | --- | --- |\n| A | 5 € | 52,50 € |\n| B | 12 € | 49,50 € |\n\n' +
+    'Se tuvieron en cuenta todas las cuotas del plan anual. '.repeat(15) + '\n\n**Recomendación:** elige B: cuesta 49,50 € al mes.'
+  api.emit(mission, { type: 'message.completed', messageId: 'final-cost', role: 'assistant', text: final })
+  api.emit(mission, { type: 'mission.completed', summary: final.slice(0, 700), artifactIds: [] })
+  const article = await openMission(page, mission)
+  await expect(article.getByText(/elige B: cuesta 49,50 € al mes/).first()).toBeVisible()
+  await expect(article.getByText('Cálculo', { exact: true })).toHaveCount(0)
+  await article.getByRole('button', { name: 'Ver gráfico' }).click()
+  const metric = page.getByLabel('Comparar por')
+  await expect(metric.locator('option:checked')).toHaveText('TOTAL mensual')
+  await metric.selectOption({ label: 'Cuota 5/12' })
+  await expect(metric.locator('option:checked')).toHaveText('Cuota 5/12')
+  await page.getByRole('button', { name: 'Cerrar lienzo' }).click()
+  await expect.poll(() => api.connected).toBe(1)
+  api.emit(mission, { type: 'message.completed', messageId: 'question', role: 'user', text: '¿Cuál es el plazo?' })
+  api.emit(mission, { type: 'message.completed', messageId: 'followup', role: 'assistant',
+    text: '| Plan | Plazo |\n| --- | --- |\n| B | Doce meses |' })
+  await expect(article.getByRole('cell', { name: 'Doce meses' })).toBeVisible()
+})

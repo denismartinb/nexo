@@ -42,6 +42,18 @@ export function numericColumns(headings: string[], rows: string[][]) {
 
 export const searchText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('es')
 
+export function primaryMetric<T extends { heading: string }>(columns: T[]): T | undefined {
+  const priority = (heading: string) => {
+    const text = searchText(heading)
+    if (/\b(?:subtotal|ahorro|descuento|diferencia|impuestos?|iva)\b/.test(text)) return -1
+    if (/\b(?:total|final)\b/.test(text) && /\b(?:mensual|mes)\b/.test(text)) return 3
+    if (/\b(?:total|final)\b/.test(text)) return 2
+    return 0
+  }
+  return columns.reduce<T | undefined>((best, column) =>
+    !best || priority(column.heading) > priority(best.heading) ? column : best, undefined)
+}
+
 export function csvText(headings: string[], rows: string[][]) {
   const escape = (cell: string) => {
     const safe = /^[\s]*[=+@-]/.test(cell) && !/^-?\d+(?:[.,]\d+)?%?$/.test(cell.trim()) ? "'" + cell : cell
