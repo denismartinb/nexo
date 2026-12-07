@@ -1,5 +1,6 @@
 import { isIP } from 'node:net'
 import { Problem } from './mission.ts'
+import { isConnectorHost } from './connectors/mission-tools.ts'
 
 const normalized = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const login = /^(?:(?:haz\s+(?:el\s+)?)?log[ -]?in|loguea(?:te|me|r)?|inicia(?:r)?\s+sesion|identifica(?:te|r)?|conecta(?:te|r)?|accede(?:r)?\s+a\s+(?:mi\s+|la\s+)?cuenta|entra(?:r)?\s+en\s+(?:mi\s+|la\s+)?cuenta)\b/
@@ -38,6 +39,7 @@ export function browserTarget(goal: string) {
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || isLogin && text.includes('#') || !url.hostname.includes('.') ||
       isIP(url.hostname) || url.hostname.endsWith('.internal') || url.hostname.endsWith('.local') || url.href.length > 800) throw new Error()
     url.hash = ''
+    if (isConnectorHost(url.hostname) && !isLogin && !/^(?:abre|abrir|visita|visitar|navega(?:r)?\s+a)\b/.test(request(goal))) return
     return url.href
   } catch { throw new Problem(400, 'Indica una dirección HTTPS pública, sin parámetros ni credenciales.') }
 }
