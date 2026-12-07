@@ -235,6 +235,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           send={activeMission.readOnly || actions.busy ? undefined : actions.send} />
           : <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined, suggest: actions.send,
+          approveConnectors: actions.approveConnectors,
           outputAction: actions.outputAction, planStep: actions.planStep, openFicha: () => switchFicha('ficha'),
           editPlan: step => { setPlanContext({ mission: selected, step }); focusComposer() } }} loading={!activeMission && data.detailLoading} />
           : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />

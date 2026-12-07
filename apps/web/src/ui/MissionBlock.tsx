@@ -16,6 +16,7 @@ import { Poster } from './Poster'
 import { canRetryMission, missionBlockMessage } from '../brisa/mission-message'
 import { MissionProgress } from './MissionProgress'
 import { chatProse, readReport } from '../brisa/report'
+import { approvalDetails, canApproveConnectorAttention } from '../brisa/approval'
 import { LiveLine } from '../mission/LiveLine'
 import { PlanCard } from '../mission/PlanCard'
 import { fichaTitles } from '../../../../packages/contracts/src/ficha'
@@ -25,10 +26,12 @@ import presentationStyle from '../mission/presentation.module.css'
 import s from './Thread.module.css'
 
 export type ResultKind = 'document' | 'web' | 'browser' | 'design' | `artifact/${string}`
+export type ConnectorDecision = { kind: 'legacy'; id: string; version: number } | { kind: 'runner'; id: string }
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
   resolve: (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void;
   resolveAttention: (id: string, choice: string, edit?: string, remember?: boolean) => void;
+  approveConnectors?: (decisions: ConnectorDecision[]) => void;
   cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
   control?: (action: 'pause' | 'resume') => void;
   suggest?: (prompt: string) => void;
@@ -79,6 +82,13 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
 export function MissionBlock({ mission, last, state, actions }: { mission: Mission; last: boolean; state: ParticleZState; actions: MissionActions }) {
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
+  const connectorDecisions: ConnectorDecision[] = mission.readOnly ? [] : [
+    ...pending.filter(decision => {
+      const details = approvalDetails(mission, decision)
+      return details.isConnector && details.canApprove
+    }).map(({ id, version }) => ({ kind: 'legacy' as const, id, version })),
+    ...(mission.f1?.attention ?? []).filter(canApproveConnectorAttention).map(({ id }) => ({ kind: 'runner' as const, id })),
+  ]
   const thinking = ['queued', 'running'].includes(mission.state)
   const presentation = mission.presentation
   const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
@@ -171,7 +181,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     inserts.push({
       index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
       element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item} />
-        : <ApprovalCard key={item.id} item={item} actions={actions} />,
+        : <ApprovalCard key={item.id} item={item} actions={actions} readOnly={mission.readOnly} />,
     })
   }
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
@@ -179,6 +189,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
+      {connectorDecisions.length > 1 && actions.approveConnectors &&
+        <button type="button" className="button secondary" disabled={actions.busy}
+          onClick={() => actions.approveConnectors?.(connectorDecisions)}>Aprobar todo ({connectorDecisions.length})</button>}
       {finished && actions.busy && latestUser === mission.chat.length - 1 && <p className={s.thinking} role="status">Respondiendo…<span aria-hidden="true"><i /><i /><i /></span></p>}
       {finished && presentation?.suggestions && !mission.readOnly && actions.suggest &&
         <div className={presentationStyle.suggestions}>{presentation.suggestions.map(item =>
