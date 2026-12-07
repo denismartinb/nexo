@@ -49,7 +49,11 @@ function fixture(call: ConnectorCall, response: () => Response, browserPlan = fa
     fetchFn: async (url, init) => { requests.push({ host: new URL(String(url)).hostname, method: init?.method ?? 'GET' }); return response() } })
   let now = Date.now()
   const engine = new Engine(store, model, () => now, async () => assert.fail('No abrir un navegador para un conector'),
-    undefined, undefined, undefined, undefined, undefined, approvalKey, undefined, undefined, undefined, undefined, connector)
+    undefined, undefined, undefined, undefined, undefined, approvalKey, undefined, undefined, undefined, undefined, {
+      listMissionTools: async uid => connector.mcp.listTools(await connector.connectedProviders(uid)),
+      authorizeMissionTool: connector.authorizeMissionTool.bind(connector),
+      invokeMissionTool: connector.invokeMissionTool.bind(connector),
+    })
   async function link(provider: ConnectorProvider, scopes: string[]) {
     await connections.save({ userId: uid, provider, status: 'connected', scopes, updatedAt: now })
     await tokens.save(uid, provider, { accessToken: 'fixture-token', scope: scopes.join(' ') })

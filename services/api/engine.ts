@@ -5,7 +5,7 @@ import type { Audit } from './audit.ts'
 import { signApproval, verifyApproval } from './approval-signature.ts'
 import { browserUrl as browserUrlSchema, BrowserWaiting } from './browser.ts'
 import type { ConnectorService } from './connectors/connector-service.ts'
-import { connectorAction, isConnectorHost, wantsConnector } from './connectors/mission-tools.ts'
+import { type ConnectorPlanTool, connectorAction, isConnectorHost, wantsConnector } from './connectors/mission-tools.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
@@ -145,7 +145,9 @@ export class Engine {
   private createRoutine?: RoutineCreate
   private webSearch?: WebSearcher
   private imageGenerator?: ImageGenerator
-  private readonly connectors?: Pick<ConnectorService, 'connectedProviders' | 'mcp' | 'authorizeMissionTool' | 'invokeMissionTool'>
+  private readonly connectors?: Pick<ConnectorService, 'authorizeMissionTool' | 'invokeMissionTool'> & {
+    listMissionTools(uid: string): Promise<ConnectorPlanTool[]>
+  }
   private running = new Map<string, Set<AbortController>>()
   constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission, signal?: AbortSignal) => Promise<string>,
     projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery, selectCodeModel?: (m: Mission) => CodeModel,
@@ -482,8 +484,7 @@ export class Engine {
       try {
         const project = m.project === 'web' && this.projectWorkspace?.available
         const connectorIntent = !!this.connectors && wantsConnector(m.goal)
-        const connectors = !project && this.connectors
-          ? this.connectors.mcp.listTools(await this.connectors.connectedProviders(m.userId)) : undefined
+        const connectors = !project ? await this.connectors?.listMissionTools(m.userId) : undefined
         const goal = await this.promptedGoal(m)
         const publishPrivate = project && this.projectDelivery && model.projectRelease &&
           z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(goal, signal)).private

@@ -4,7 +4,15 @@ import { connectorManifests, evaluateConnectorPolicy, findToolManifest } from '.
 
 export type ConnectorPlanTool = { name: string; description: string; inputSchema: Record<string, unknown>; annotations: { readOnlyHint: boolean } }
 
+export const gmailIndexTool: ConnectorPlanTool = {
+  name: 'gmail.important_index',
+  description: 'Primera opción para «qué correos importantes tengo»: consulta el índice reciente y su fecha de sincronización. No lo uses para otras búsquedas de correo.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true },
+}
+
 export function connectorAction(call: ConnectorCall) {
+  if (call.name === gmailIndexTool.name) return
   const evaluation = evaluateConnectorPolicy(call.name, call.input, { untrustedContent: true })
   if (evaluation.decision === 'deny') throw new Problem(403, 'Herramienta de conector no disponible.')
   if (evaluation.risk === 'read' && evaluation.decision === 'allow') return

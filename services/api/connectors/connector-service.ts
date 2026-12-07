@@ -136,6 +136,13 @@ export class ConnectorService {
     return new Set(records.filter(r => r.status === 'connected').map(r => r.provider))
   }
 
+  async gmailIndexConnection(uid: string) {
+    const record = await this.connections.get(uid, 'gmail')
+    if (record?.status !== 'connected' || !record.accountEmail || record.connectedAt === undefined) return
+    try { checkConnectorScope('gmail.search', record.scopes) } catch { return }
+    return { accountEmail: record.accountEmail, connectedAt: record.connectedAt }
+  }
+
   async startOAuth(uid: string, provider: ConnectorProvider, baseUrl: string) {
     const mode = this.providerMode(provider)
     if (mode === 'unconfigured') {

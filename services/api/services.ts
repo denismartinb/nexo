@@ -20,6 +20,8 @@ import { missionInputs } from './mission-inputs.ts'
 import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
 import { ConnectorService } from './connectors/connector-service.ts'
 import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
+import { gmailIndexRuntime } from './connectors/gmail-index-runtime.ts'
+import { gmailIndexTool } from './connectors/mission-tools.ts'
 import { evaluateConnectorPolicy } from './connectors/manifest.ts'
 import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
@@ -237,10 +239,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     },
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
     (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator, {
-      connectedProviders: uid => connectors.connectedProviders(uid),
-      get mcp() { return connectors.mcp },
+      listMissionTools,
       authorizeMissionTool: (uid, tool) => connectors.authorizeMissionTool(uid, tool),
-      invokeMissionTool: (uid, tool, args, approval) => connectors.invokeMissionTool(uid, tool, args, approval),
+      invokeMissionTool: (uid, tool, args, approval) => tool === gmailIndexTool.name && gmailIndex
+        ? gmailIndex.call(uid, args) : connectors.invokeMissionTool(uid, tool, args, approval),
     })
 
   const missionTasks = new MissionTasks()
@@ -318,13 +320,24 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     },
   })
 
+  const gmailIndex = gmailIndexRuntime(config, connectors)
+
+  async function listMissionTools(uid: string) {
+    const tools = connectors.mcp.listTools(await connectors.connectedProviders(uid))
+    return [...tools, ...(gmailIndex ? await gmailIndex.listTools(uid) : [])]
+  }
+
   async function runnerConnector(launch: RunnerLaunch, token: string, request: { tool?: string; input?: Record<string, unknown> }) {
     if (!runner) throw new Problem(404, 'Runner no configurado.')
     runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token, 'checkpoint')
     if (!request.tool) {
-      return { tools: connectors.mcp.listTools(await connectors.connectedProviders(launch.userId)) }
+      return { tools: await listMissionTools(launch.userId) }
     }
     const input = request.input ?? {}
+    if (request.tool === gmailIndexTool.name && gmailIndex) {
+      runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token)
+      return gmailIndex.call(launch.userId, input)
+    }
     const evaluation = evaluateConnectorPolicy(request.tool, input, { untrustedContent: true })
     if (evaluation.decision === 'deny') throw new Problem(403, 'Herramienta de conector no disponible.')
     if (evaluation.decision === 'allow' && evaluation.risk === 'read') {
@@ -512,6 +525,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gmailIndex, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>
