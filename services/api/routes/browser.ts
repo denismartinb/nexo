@@ -167,6 +167,15 @@ async function manualInput(context: ApiContext, key: string, data: unknown) {
   const runner = await browserMission(context, key, 'control')
   const action = input.parse(data)
   const frame = await context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
+    .catch(async error => {
+      if (action.input.event !== 'click' || !(error instanceof Problem) || ![502, 503, 504].includes(error.status)) throw error
+      for (const pause of [0, 350, 650]) {
+        if (pause) await delay(pause)
+        const current = await context.browser.operation(key, 'status').catch(() => undefined)
+        if (current && current.revision > action.revision) return current
+      }
+      throw new Problem(error.status, 'No se pudo confirmar el clic. Comprueba la página antes de repetirlo.')
+    })
   if (runner?.jobToken && runner.state !== 'completed' && frame.approval) await context.recordBrowserApproval(
     { userId: runner.userId, missionId: key, seq: runner.launchSeq }, runner.jobToken, frame)
     .catch(error => {
@@ -283,14 +292,10 @@ export function registerBrowser(app: Express, context: ApiContext) {
       res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }).flushHeaders()
       const end = Date.now() + 20_000
       let revision = 0, frameSequence = 0
+      let reference: string | undefined
       while (!res.destroyed && Date.now() < end) {
         try {
           const frame = await browser.operation(key, 'status')
-          if (frame.frameSequence !== frameSequence && frame.reference) {
-            if (mission) await context.runner!.browserFrame(mission.userId, key, frame.frameSequence,
-              { type: 'browser.frame', href: frame.reference, url: frame.url, title: frame.title, mode: frame.phase === 'manual' ? 'user' : 'agent' })
-            if (!emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
-          }
           if (frame.revision !== revision || frame.frameSequence !== frameSequence) {
             if (mission?.jobToken && mission.state !== 'completed' && frame.approval && frame.revision !== revision) {
               await context.recordBrowserApproval({ userId: mission.userId, missionId: key, seq: mission.launchSeq }, mission.jobToken, frame)
@@ -299,6 +304,12 @@ export function registerBrowser(app: Express, context: ApiContext) {
             if (!emit(res, 'frame', frame)) break
             revision = frame.revision
             frameSequence = frame.frameSequence
+          }
+          if (frame.reference && frame.reference !== reference) {
+            if (mission) await context.runner!.browserFrame(mission.userId, key, frame.frameSequence,
+              { type: 'browser.frame', href: frame.reference, url: frame.url, title: frame.title, mode: frame.phase === 'manual' ? 'user' : 'agent' })
+            if (!emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
+            reference = frame.reference
           }
           if (frame.phase === 'finished') break
         } catch (error) {

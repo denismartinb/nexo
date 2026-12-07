@@ -605,6 +605,57 @@ test('un fallo de captura protegida tras el logout no sustituye el último fotog
   assert.notEqual(next.jpeg, live.jpeg)
 })
 
+test('el clic manual se confirma y se ve el documento aunque sigan pendientes la fuente y el archivo', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-live-frame-')
+  let fontRequested = false
+  const font = Promise.withResolvers()
+  const upload = Promise.withResolvers()
+  const session = new FullSession({ id: 'live-frame', user: 'owner', work, sandbox: false,
+    artifacts: { load: async () => undefined, save: async () => {},
+      frame: async () => { await upload.promise; return 'gs://fixture/frame' } },
+    fetcher: async url => {
+      if (url.pathname === '/font.woff2') {
+        fontRequested = true
+        await font.promise
+        return { status: 404, headers: {}, body: '' }
+      }
+      if (url.pathname === '/home') return html(`<style>
+        @font-face { font-family: Slow; src: url(/font.woff2) } h1 { font-family: Slow, sans-serif }
+      </style><h1>Portada</h1>`)
+      return html('<a href="/home">Cerrar sesión</a>')
+    } })
+  t.after(async () => {
+    font.resolve()
+    upload.resolve()
+    await session.close()
+    await rm(work, { recursive: true, force: true })
+  })
+  await session.open(site)
+  session.rememberCredential('valor-ficticio')
+  await action(session, 'user', 'take')
+  const capture = session.capture.bind(session)
+  const inputCapture = Promise.withResolvers()
+  const deferredCapture = t.mock.method(session, 'capture', () => inputCapture.promise)
+  try {
+    const box = await session.page.getByRole('link', { name: 'Cerrar sesión' }).boundingBox()
+    const response = await Promise.race([
+      action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) }),
+      delay(2000).then(() => assert.fail('El clic no debe esperar la captura.')),
+    ])
+    assert.equal(response.phase, 'manual')
+    assert.equal(response.approval, undefined)
+  } finally { deferredCapture.mock.restore(); inputCapture.resolve() }
+  await until(() => fontRequested, Boolean)
+  await capture(true)
+  const frame = await until(() => session.view(), view => view.url === site + 'home' && !!view.jpeg)
+  assert.equal(await session.page.evaluate(() => document.fonts.status), 'loading')
+  assert.equal(frame.reference, undefined)
+  upload.resolve()
+  const archived = await until(() => session.view(), view => !!view.reference)
+  assert.equal(archived.frameSequence, frame.frameSequence)
+  assert.equal(archived.jpeg, frame.jpeg)
+})
+
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
   const work = await mkdtemp('/tmp/nexo-test-otp-')
   const otp = '654321', posted = [], captured = []

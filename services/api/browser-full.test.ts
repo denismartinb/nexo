@@ -118,6 +118,61 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
   assert.equal((await runner.read(launch.userId, id))?.state, 'completed')
 })
 
+test('un clic manual con respuesta perdida se reconcilia sin reenviarlo y el lienzo no espera el archivo', async t => {
+  const archive = Promise.withResolvers<void>()
+  const url = 'https://example.com/', reference = 'gs://fixture/frames/login.jpg'
+  let clicks = 0, statusChecks = 0, ready = false
+  const worker = createServer(async (req, res) => {
+    const [, , id, endpoint] = req.url!.split('/')
+    if (endpoint === 'control') {
+      clicks++
+      res.writeHead(502).end()
+      return
+    }
+    assert.equal(endpoint, 'status')
+    const latest = ++statusChecks >= 2
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision: latest ? 3 : 2, phase: 'manual', frameSequence: latest ? 2 : 1,
+      width: 960, height: 600, url: latest ? url + 'login' : url, title: '', expiresAt: Date.now() + 60_000,
+      ...(latest ? { jpeg: 'YWJj', ...(ready ? { reference } : {}) } : {}) }))
+  })
+  const workerUrl = await start(worker)
+  t.after(() => { archive.resolve(); worker.closeAllConnections(); worker.close() })
+  const config = { ...loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
+    NEXO_LOCAL_OWNER: '1', NEXO_BROWSER_FULL_URL: workerUrl }), localMode: false }
+  const context = createServices(config)
+  const api = createServer(createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const post = (path: string, body: object) => fetch(base + path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'manual-click-reconcile' }, body: JSON.stringify(body) })
+  const created = await post('/v1/missions', { goal: 'Cierra sesión', browserUrl: url })
+  assert.equal(created.status, 202)
+  const { id } = await created.json()
+  const click = await post('/v1/missions/' + id + '/browser/input', { revision: 2, input: { event: 'click', x: 20, y: 20 } })
+  assert.equal(click.status, 200)
+  assert.equal((await click.json()).url, url + 'login')
+  assert.equal(clicks, 1)
+  assert.equal(statusChecks, 2)
+  const abort = new AbortController()
+  try {
+    const response = await fetch(base + '/v1/browser/' + id + '/frames', { signal: abort.signal })
+    const reader = response.body!.getReader()
+    const readUntil = async (event: string) => {
+      let received = ''
+      while (!received.includes('event: ' + event + '\n')) {
+        const { value, done } = await reader.read()
+        assert.equal(done, false)
+        received += new TextDecoder().decode(value)
+      }
+      return received
+    }
+    assert.match(await readUntil('frame'), /"jpeg":"YWJj"/)
+    ready = true
+    assert.match(await readUntil('browser.frame'), /"sequence":2/)
+  } finally { abort.abort() }
+})
+
 test('devolver el control solicitado por el Runner reanuda la misión en la página manual', async t => {
   let phase = 'agent', revision = 1, url = 'https://shop.example/'
   const worker = createServer(async (req, res) => {

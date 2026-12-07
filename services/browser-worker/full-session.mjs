@@ -5,6 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
 import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, reportBrowserFailure } from './network.mjs'
 
+process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = '1'
+
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
@@ -116,7 +118,10 @@ export class FullSession {
           delete this.manualRedirect
         this.refs.clear()
         this.revision++
-        if (this.phase === 'manual') this.logManualNavigation('committed', frame.url())
+        if (this.phase === 'manual') {
+          this.logManualNavigation('committed', frame.url())
+          if (!this.busy) void this.capture(true).catch(() => {})
+        }
       }
     })
     page.on('close', () => {
@@ -312,16 +317,25 @@ export class FullSession {
       if (!current()) return
       if (this.frame?.hash === hash && this.frame.url === url && this.frame.title === title &&
           this.frame.manual === manual) return
-      let reference
-      try { reference = await this.artifacts?.frame?.(this.id, this.user, jpeg) }
-      catch (error) { throw new BrowserStageError('upload', error) }
-      if (!current()) return
-      this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64'), reference }
+      this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64') }
       this.frameSequence++
+      if (manual) this.logManualNavigation('captured', url)
+      void this.archiveFrame()
     } catch (error) {
       if (error?.name !== 'TimeoutError') throw error
       reportBrowserFailure('screenshot', error)
     } finally { this.capturing = false }
+  }
+  async archiveFrame() {
+    if (!this.artifacts?.frame || this.archiving || this.closing || !this.frame) return
+    this.archiving = true
+    const frame = this.frame
+    try { frame.reference = await this.artifacts.frame(this.id, this.user, Buffer.from(frame.jpeg, 'base64')) }
+    catch (error) { reportBrowserFailure('upload', error) }
+    finally {
+      this.archiving = false
+      if (frame !== this.frame) void this.archiveFrame()
+    }
   }
   async captureProtected(page, secrets, options) {
     const opaque = 'iframe,frame,object,embed,canvas,video,img,svg,[contenteditable],input[autocomplete=one-time-code]'
@@ -336,7 +350,10 @@ export class FullSession {
         ...secrets.map(secret => page.getByText(secret.trim().replace(/\s+/g, ' ')))]
       return await page.screenshot({ ...options, mask, animations: 'disabled',
         style: '* { background-image: none !important; list-style-image: none !important } iframe,frame,object,embed { opacity: 0 !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
-    } catch { return undefined }
+    } catch (error) {
+      if (error?.name === 'TimeoutError') reportBrowserFailure('screenshot', error)
+      return undefined
+    }
   }
   rememberCredential(value) {
     this.credentialValues ??= new Set()
@@ -935,7 +952,8 @@ export class FullSession {
         else if (actor === 'user' && this.phase === 'manual' && action.kind === 'resume') await this.resume()
         else if (actor === 'user' && this.phase === 'manual' && action.kind === 'input') await this.execute(actor, action)
         else throw new Rejected(409, 'El navegador está esperando aprobación.')
-        await this.capture(true).catch(() => {})
+        if (action.kind === 'input') void this.capture(true).catch(() => {})
+        else await this.capture(true).catch(() => {})
         return this.view()
       }
       else if (action.kind === 'take' && actor === 'user' && this.phase === 'agent') this.phase = 'manual'
@@ -946,7 +964,10 @@ export class FullSession {
       }
       this.revision++
       this.scheduleExpiry()
-      if (this.phase !== 'finished') await this.capture(['submit_credential', 'decision'].includes(action.kind)).catch(() => {})
+      if (this.phase !== 'finished') {
+        const capture = this.capture(['submit_credential', 'decision', 'input'].includes(action.kind)).catch(() => {})
+        if (action.kind !== 'input') await capture
+      }
       return this.view(actor === 'agent')
     } finally { this.busy = false }
   }
