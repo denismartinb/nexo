@@ -39,7 +39,7 @@ const stageScript = [
   '} catch (error) { fs.rmSync(stage, { recursive: true, force: true }); throw error; }',
 ].join(' ')
 
-export function projectBuildWorkspace(workspace: RunnerWorkspace, cwd: string): RunnerWorkspace {
+export function projectBuildWorkspace(workspace: RunnerWorkspace, cwd: string, screenshot?: (bytes: Buffer) => Buffer): RunnerWorkspace {
   return {
     exec: workspace.exec.bind(workspace), readFile: workspace.readFile.bind(workspace), writeFile: workspace.writeFile.bind(workspace),
     async uploadArtifact(_dir, meta) {
@@ -49,7 +49,13 @@ export function projectBuildWorkspace(workspace: RunnerWorkspace, cwd: string): 
       if (staged.code || staged.timedOut || !/^[.]nexo-delivery-[A-Za-z0-9]+$/.test(name)) {
         throw new Error('No se pudo preparar el build verificado y sus fuentes.')
       }
-      try { return await workspace.uploadArtifact(name, meta) }
+      try {
+        if (screenshot) {
+          const path = name + '/screenshot.png'
+          await workspace.writeFile(path, screenshot(await workspace.readFile(path)))
+        }
+        return await workspace.uploadArtifact(name, meta)
+      }
       finally { await workspace.exec('rm -rf -- ' + name) }
     },
   }

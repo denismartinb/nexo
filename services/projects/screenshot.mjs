@@ -4,6 +4,7 @@ const signature = Buffer.from('89504e470d0a1a0a', 'hex')
 const maxBytes = 16 * 1024 * 1024
 const maxSide = 16_384
 const maxPixels = 8 * 1024 * 1024
+export const screenshotLimits = Object.freeze({ maxBytes, maxSide, maxPixels })
 
 export function validScreenshot(png) {
   if (!Buffer.isBuffer(png) || png.length > maxBytes || !png.subarray(0, 8).equals(signature)) return false

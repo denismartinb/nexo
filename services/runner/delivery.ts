@@ -7,11 +7,11 @@ import { generateDeliverable } from './artifacts/model.ts'
 import type { Tokens } from './budget.ts'
 import type { HttpRunnerObjects } from './objects.ts'
 import type { ProjectTooling } from './projects.ts'
-import type { HttpRunnerStore, RunnerHttp } from './remote.ts'
+import { RunnerHttpError, type HttpRunnerStore, type RunnerHttp } from './remote.ts'
 import type { DeliverableTool } from './tools/types.ts'
 import { designPrompt, verifyProject } from './verify-project.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
-import { visionTiles } from './vision.ts'
+import { projectScreenshot, visionTiles } from './vision.ts'
 import { modelRequestTimeoutMs, sdkOutputTokens } from './model-limits.ts'
 import { modelJsonShape, parseModelJson, parseReviewProblems } from './model-json.ts'
 
@@ -72,7 +72,7 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
       }
       return blocks
     }
-    const result = await verifyProject(projectBuildWorkspace(workspace, input.cwd), { ...input,
+    const result = await verifyProject(projectBuildWorkspace(workspace, input.cwd, projectScreenshot), { ...input,
       startRound: used + 1,
       onRound: round => { rounds.set(key, round) },
       async review({ round, screenshots: paths, checklist }) {
@@ -115,6 +115,7 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
     } catch (error) {
       // Operator-only diagnostics: no model content, source, URLs, exception text or capabilities.
       if (!signal?.aborted) console.error(JSON.stringify({ event: 'runner.delivery_failed', stage,
+        ...(error instanceof RunnerHttpError ? { status: error.status } : {}),
         ...(stage === 'review_parse' ? { format: modelJsonShape(reviewResponse) } : {}) }))
       throw error
     } finally {
