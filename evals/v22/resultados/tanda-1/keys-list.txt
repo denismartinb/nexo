@@ -1,0 +1,2 @@
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~b57ed93b48ed78511d1988a328d4f7bb6241aed1$" --format=json
+[]
