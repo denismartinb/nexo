@@ -5,6 +5,7 @@ import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { currentUser, requireUserId } from './user-context.ts'
 import type { Config } from './config.ts'
+import { profileInitials, validatePhoto } from './profile-photo.ts'
 
 const settings = z.object({
   theme: z.enum(['system', 'light', 'dark']).optional(),
@@ -22,8 +23,9 @@ export const onboardingInput = z.object({
   }),
 }).strict()
 type Onboarding = z.infer<typeof onboardingInput>
+type StoredSettings = Partial<UserSettings & { profile: Onboarding; photo: string | null }>
 export class SettingsStore {
-  private memory = new Map<string, Partial<UserSettings & { profile: Onboarding }>>()
+  private memory = new Map<string, StoredSettings>()
   private account = new Map<string, z.infer<typeof accountInput>>()
   private collection?: FirebaseFirestore.CollectionReference
   constructor(config: Config) {
@@ -51,12 +53,22 @@ export class SettingsStore {
     await this.update({ profile: onboardingInput.parse(profile) })
     return this.profile()
   }
+  async avatar() {
+    const stored = await this.stored()
+    const user = currentUser()
+    const name = onboardingInput.safeParse(stored?.profile).data?.name ?? user?.name
+    return { initials: profileInitials(name, user?.email), photo: typeof stored?.photo === 'string' ? stored.photo : null }
+  }
+  async saveAvatar(photo: string | null) {
+    await this.update({ photo: photo === null ? null : validatePhoto(photo) })
+    return this.avatar()
+  }
   eraseMemory(uid: string) { this.memory.delete(uid); this.account.delete(uid) }
   private async stored() {
     const uid = requireUserId()
     return this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)
   }
-  private async update(data: Partial<UserSettings & { profile: Onboarding }>) {
+  private async update(data: StoredSettings) {
     const uid = requireUserId()
     if (this.collection) await this.collection.doc(this.key(uid)).set({ ...data, userId: uid }, { merge: true })
     else this.memory.set(uid, { ...this.memory.get(uid), ...data })

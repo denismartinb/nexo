@@ -29,7 +29,7 @@ svg { flex:none; }
 .rich-image figcaption { font-size:11px; color:var(--nx-muted); }
 .rich-table { overflow-x:auto; max-width:100%; }
 .rich-table table { border-collapse:collapse; min-width:100%; font-size:var(--br-13); }
-.rich-table th,.rich-table td { padding:var(--br-10); text-align:left; border-bottom:var(--br-line); vertical-align:top; }
+.rich-table th,.rich-table td { min-width:var(--br-64); padding:var(--br-10); text-align:left; border-bottom:var(--br-line); vertical-align:top; }
 .rich-table th { background:var(--nx-inset); font-weight:600; }
 .rich-chart ul { list-style:none; padding:0; display:grid; gap:var(--br-12); }
 .rich-chart li { display:grid; grid-template-columns:1fr 2fr auto; gap:var(--br-12); align-items:center; }

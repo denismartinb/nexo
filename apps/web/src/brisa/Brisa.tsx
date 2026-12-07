@@ -6,7 +6,6 @@ import { optionalRequest, post, RequestError, sessionUserKey } from '../client'
 import type { Mission } from '../mission-types'
 import { copy } from '../copy/es'
 import { Hero } from '../ui/Hero'
-import { SettingsButton } from '../ui/SettingsButton'
 import { ParticleOrb, type ParticleZState } from '../ui/ParticleZ'
 import { Composer } from '../ui/Composer'
 import { DaySection } from '../ui/DaySection'
@@ -21,6 +20,8 @@ import { useVisualViewport } from './use-visual-viewport'
 import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
 import { useThemeSettings } from './use-theme-settings'
+import { useProfileAvatar } from './use-profile-avatar'
+import { useChatDeletion } from './use-chat-deletion'
 import { MissionNotificationPrompt } from './MissionNotifications'
 import { HomeSuggestions } from './MemoryReview'
 import { FirstUse } from './FirstUse'
@@ -44,6 +45,9 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const canvasKind: ResultKind = selection === 'web' || selection === 'browser' || selection === 'design' ? selection
     : selection?.startsWith('artifact/') && validId(selection.slice(9)) ? `artifact/${selection.slice(9)}` : 'document'
   const settings = params.has('ajustes')
+  const avatar = useProfileAvatar((!chat || settings) && ownerAccess !== false && !sessionExpired)
+  const fromHome = (location.state as { homeDistance?: number } | null)?.homeDistance
+  const routineOpen = chat && !selected && !!validId(params.get('rutina'))
   const hasPanel = !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({}), [project, setProject] = useState(false)
@@ -62,8 +66,10 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const [typingSignal, setTypingSignal] = useState(0), [burstSignal, setBurstSignal] = useState(0)
   const listeningTimer = useRef<number | undefined>(undefined)
   const data = useBrisaData(selected)
+  const deletion = useChatDeletion(data.refresh)
   const routine = chat && !selected ? data.rules.find(rule => rule.id === params.get('rutina')) : undefined
-  const { missions, activeMission, working } = data
+  const { activeMission, working } = data
+  const missions = data.missions.filter(mission => !deletion.isRemoved(mission.id))
   const routineCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'routines-capability'],
     queryFn: async ({ signal }) => await optionalRequest<EditableRoutine[]>('routines', { signal }) ?? null })
   const browserCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'browser-capability'], enabled: !chat && !data.runner && ownerAccess !== false,
@@ -112,10 +118,20 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     if (id) next.set('m', id)
     const panel = params.get('lienzo')
     if (id && id === canvasId && panel) next.set('lienzo', panel)
-    navigate('/chat' + (next.size ? '?' + next : ''))
+    const sameChat = id && id === selected
+    const homeDistance = id ? (!chat ? 1 : sameChat ? fromHome : undefined) : undefined
+    navigate('/chat' + (next.size ? '?' + next : ''), { state: homeDistance ? { homeDistance } : null, replace: !!sameChat })
   }
-  function openResult(mission: Mission, kind: ResultKind) { navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id)) }
-  function closePanel() { const next = new URLSearchParams(params); next.delete('lienzo'); next.delete('ajustes'); navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true }) }
+  function openResult(mission: Mission, kind: ResultKind) {
+    const homeDistance = !chat ? 1 : fromHome && mission.id === selected ? fromHome + 1 : undefined
+    navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id), { state: homeDistance ? { homeDistance } : null })
+  }
+  function closePanel() {
+    if (fromHome && fromHome > 1) { navigate(-1); return }
+    const next = new URLSearchParams(params)
+    next.delete('lienzo'); next.delete('ajustes')
+    navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true, state: location.state })
+  }
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
   function startNew() { setDrafts(current => ({ ...current, new: '' })); setFiles([]); resetPreset(); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
@@ -136,7 +152,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   if (settings) return <main className={s.settingsScreen}>
     <button className="button secondary" onClick={() => navigate('/')}><span aria-hidden="true">‹ </span>{copy.home}</button>
     <h1>{copy.settings}</h1>
-    <Suspense fallback={<p role="status">Abriendo ajustes…</p>}><Settings theme={theme} runner={data.runner} ownerAccess={ownerAccess} signOut={signOut} canEraseIapData={canEraseIapData} models={data.models ?? undefined} /></Suspense>
+    <Suspense fallback={<p role="status">Abriendo ajustes…</p>}><Settings theme={theme} runner={data.runner} ownerAccess={ownerAccess} signOut={signOut} canEraseIapData={canEraseIapData} models={data.models ?? undefined} avatar={avatar} /></Suspense>
   </main>
   return <><div className={s.app} data-brisa-main>
     {routinePanel}
@@ -146,7 +162,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     </a>
     {!chat ? <main className={s.home}>
       <Hero firstName={theme.firstName} loading={loading} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
-        onChat={() => openChat()} onApproval={pending && waitingId ? () => openChat(waitingId) : undefined} onHome={() => navigate('/')} onSettings={() => navigate('/chat?ajustes=1')} />
+        onChat={() => openChat()} onApproval={pending && waitingId ? () => openChat(waitingId) : undefined} onHome={() => navigate('/')} onSettings={() => navigate('/chat?ajustes=1')} avatar={avatar} />
       <div className={s.homeComposer}>{composer}</div>
       <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.filter(preset => preset.id !== 'browser' || !data.runner && browserCapability.data?.available).map(preset => <button key={preset.id} onClick={() => { setDraft(preset.id === 'browser' ? '' : preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); if (preset.id === 'browser' || preset.id === 'design') setFiles([]); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
@@ -156,30 +172,29 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       {notice}
       <HomeSuggestions open={openChat} active={online && ownerAccess !== false} />
       {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} open={openChat}
-        openRoutine={id => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString())} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
+        openRoutine={id => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString(), { state: { homeDistance: 1 } })} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
         canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
-      <header className={s.chatHeader}>{!selected && !routine && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
-        {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}><span aria-hidden="true">‹</span> Chats</button>}
+      <header className={s.chatHeader}>{!selected && !routineOpen && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
+        {(selected || routineOpen) && <button className={s.chatsButton} aria-label={fromHome ? 'Volver a Inicio' : 'Ver todos los chats'} onClick={() => fromHome ? navigate(-fromHome) : openChat()}><span aria-hidden="true">‹</span> {fromHome ? copy.home : 'Chats'}</button>}
         <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
         {selected && <button className={s.chatBrand} onClick={() => navigate('/')}>
           <ParticleOrb size={22} state={missionState} typingSignal={typingSignal} burstSignal={burstSignal} />
           <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>
           <span className="sr-only">{copy.home}</span>
         </button>}
-        <SettingsButton className={s.settings} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} />
       </header>
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={`${s.chatColumn} ${!selected ? s.chatList : ''}`}>
         {notice}{error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
         {editableRoutine && !routinePanel && <button className="button secondary" onClick={() => editRoutine(editableRoutine)}>Editar rutina</button>}
-        {!selected && !routine && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} settings={() => navigate('/chat?ajustes=1')} dismiss={dismissFirstUse} />}
+        {!selected && !routineOpen && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} dismiss={dismissFirstUse} />}
         <MissionNotificationPrompt waiting={!sessionExpired && (selected ? activeMission?.state === 'waiting' : missions.some(mission => mission.state === 'waiting'))} />
         {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined }} loading={!activeMission && data.detailLoading} />
           : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
-            : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} loadMore={data.loadMore} />}
+            : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} loadMore={data.loadMore} remove={deletion.remove} />}
         {data.agenda?.pendingEmail.filter(email => routine ? email.ruleId === routine.id : !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id} aria-label="Correo por revisar">
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}

@@ -10,15 +10,6 @@ import s from './DaySection.module.css'
 export type DayActions = MissionActions & { error: string; resolveEmail: (id: string, choice: 'approve' | 'reject') => void }
 export type PendingMail = { id: string; missionId?: string; title: string; notice?: string; delivery?: { to?: string } }
 
-export function canRetryMission(mission: Mission) {
-  if (mission.f1) return !mission.readOnly && mission.state === 'failed'
-  if (mission.state === 'waiting' && mission.block) return true
-  if (mission.state !== 'failed' || mission.browserUrl) return false
-  const plan = mission.plan.at(-1)
-  return !plan || plan.nodes.some(node => mission.steps[node.id]?.state === 'failed' &&
-    node.dependsOn.every(id => mission.steps[id]?.state === 'done'))
-}
-
 export function DayMissionActions({ mission, actions, email, open }: {
   mission: Mission; actions: DayActions; email?: PendingMail; open: () => void;
 }) {
@@ -50,8 +41,5 @@ export function DayMissionActions({ mission, actions, email, open }: {
       <button className="button secondary" onClick={close}>Cerrar</button>
     </dialog>
   </div>
-  return canRetryMission(mission) ? <div className={s.dayActions}>
-    <button className={s.open} disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button>
-    <button className={s.secondaryAction} onClick={open}>Ver</button>
-  </div> : view
+  return view
 }

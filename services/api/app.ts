@@ -32,6 +32,7 @@ import { registerThreads } from './routes/threads.ts'
 import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
+import { photoBodyLimit } from './profile-photo.ts'
 
 export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3] | Parameters<typeof projectsMiddleware>[1], context = createServices(config),
   createProjects?: Parameters<typeof projectsMiddleware>[1]) {
@@ -62,6 +63,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
 
   const regularBody = express.json({ limit: '16kb' })
   const missionBody = express.json({ limit: '100kb' })
+  const photoBody = express.json({ limit: photoBodyLimit })
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
@@ -72,7 +74,11 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
     next()
   })
   if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined)))
-  app.use('/v1', (req, res, next) => (req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody)(req, res, next))
+  app.use('/v1', (req, res, next) => {
+    const parser = req.method === 'PATCH' && /^\/me\/avatar\/?$/i.test(req.path) ? photoBody
+      : req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody
+    parser(req, res, next)
+  })
 
   registerModels(app, context)
   registerSettings(app, context)

@@ -246,6 +246,11 @@ export class Engine {
   }
 
   async work(id: string) {
+    if (this.store.withWrites) await this.store.withWrites(id, () => this.workMission(id))
+    else await this.workMission(id)
+  }
+
+  private async workMission(id: string) {
     const owner = randomUUID()
     const claimed = await this.store.change<Mission | undefined>(id, m => {
       const now = this.clock()
@@ -630,6 +635,12 @@ export class Engine {
     })
   }
 
+  async erase(id: string) {
+    if (!this.store.erase) throw new Problem(404, 'Misión inexistente.')
+    await this.store.erase(id)
+    for (const controller of this.running.get(id) ?? []) controller.abort()
+  }
+
   async cancel(id: string) {
     const mission = await this.store.change(id, m => {
       if (!m) throw new Problem(404, 'Misión inexistente.')
@@ -696,6 +707,13 @@ export class Engine {
   }
 
   async chat(id: string, question: string) {
+    if (!this.store.withWrites) return this.reply(id, question)
+    const result = await this.store.withWrites(id, () => this.reply(id, question))
+    if (!result) throw new Problem(404, 'Misión inexistente.')
+    return result
+  }
+
+  private async reply(id: string, question: string) {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')

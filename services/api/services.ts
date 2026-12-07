@@ -159,6 +159,11 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
 
   const outputBucket = config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project
   const outputs = memoryMode ? new MemoryOutputStore() : new GcsOutputStore(outputBucket)
+  const purgeMission = (missionId: string) => store.purge(missionId, async workspace => {
+    if (outputs instanceof MemoryOutputStore) { outputs.eraseMission(missionId); return }
+    await new GcsSiteObjects(outputBucket).erasePrefix('outputs/' + missionId + '/')
+    if (workspace) await workspaceObjects?.erasePrefix('workspaces/' + missionId + '/')
+  })
   const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
   const runner: RunnerService | undefined = config.engineMode === 'runner' ? new RunnerService(config, undefined, Date.now, {
     async executeApproved(uid, missionId, id, action, choice) {
@@ -486,6 +491,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

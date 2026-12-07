@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { copy } from '../copy/es'
 import { useDictation } from './use-dictation'
+import { useComposerExample } from './use-composer-example'
 import s from './Composer.module.css'
 
 const mobileComposer = '(max-width:767px)'
@@ -18,6 +19,8 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   const [fileError, setFileError] = useState('')
+  const [focused, setFocused] = useState(false)
+  const example = useComposerExample(!chat && !focused && !value)
   const dictation = useDictation(text => { onChange((value.trimEnd() + (value.trim() ? ' ' : '') + text).slice(0, 2000)); typing?.() })
   function addFiles(picked: FileList) {
     const next = [...files ?? [], ...Array.from(picked)]
@@ -40,7 +43,8 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}
-      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : copy.ask + '…'}
+      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : example}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={event => { onChange(event.target.value); typing?.() }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

@@ -36,7 +36,7 @@ export function RoutineDialog({ editing, initial, allowWeekdays, busy, error, sa
     onCancel={event => { event.preventDefault(); if (!busy) close() }}
     onClick={event => { if (event.target === event.currentTarget && !busy) close() }}>
     <form className={s.form} onSubmit={submit}>
-      <header><h2 id={title}>{editing ? 'Editar rutina' : 'Crear rutina'}</h2>
+      <header><h2 id={title} tabIndex={-1} autoFocus>{editing ? 'Editar rutina' : 'Crear rutina'}</h2>
         <p>Elige qué quieres que haga Brisa y cuándo.</p></header>
       <label className={s.field}>Qué hacer
         <input name="what" defaultValue={initial.what} placeholder="Ej. Revisa los pedidos de la tienda" required maxLength={600} />

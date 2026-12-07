@@ -19,24 +19,30 @@ test('una aprobación permanece en el hilo durante quince segundos', async ({ pa
   await expect(article.getByRole('button', { name: 'Aprobar', exact: true })).toHaveCount(0)
 })
 
-test('no inventa progreso al planificar y cuenta solo pasos terminados', async ({ page, api }) => {
+test('no inventa progreso al planificar y cuenta solo pasos terminados', async ({ page, api }, info) => {
   const initial = api.seed('Aprueba el plan de lectura', 'running')
   expect(initial.events.some(event => event.type === 'plan.updated')).toBe(false)
   const article = await openMission(page, initial)
   await expect(article).toContainText('Entendiendo lo que necesitas')
   await expect(article.getByRole('progressbar')).toHaveCount(0)
-  await expect(article.getByText('Pasos terminados:', { exact: false })).toHaveCount(0)
+  await expect(article.getByText(/de \d+ pasos/)).toHaveCount(0)
   await expect(article).not.toContainText('100%')
   await expect.poll(() => api.connected).toBe(1)
   api.ask(initial)
   await article.getByText('Ver progreso', { exact: true }).click()
-  await expect(article.getByText('Pasos terminados: 1 de 2', { exact: true })).toBeVisible()
-  expect(await article.getByRole('progressbar').evaluateAll(elements => elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(1)
+  await expect(article.getByText('En espera · 1 de 2 pasos', { exact: true })).toBeVisible()
+  const progress = article.getByRole('progressbar', { name: 'Pasos terminados' })
+  await expect(progress).toHaveAttribute('value', '1')
+  await expect(progress).toHaveAttribute('max', '2')
+  if (info.project.name === 'mobile') {
+    const card = (await article.getByRole('region', { name: 'Progreso del encargo' }).boundingBox())!
+    const title = (await article.getByText('Consultar el contexto', { exact: true }).boundingBox())!
+    expect(title.width).toBeGreaterThan(card.width * .6)
+  }
   await article.getByRole('button', { name: 'Aprobar', exact: true }).click()
-  await expect(article.getByText('Pasos terminados: 2 de 2', { exact: true })).toBeVisible()
-  await expect(article.getByRole('progressbar')).toHaveCount(2)
-  await expect.poll(() => article.getByRole('progressbar').evaluateAll(elements =>
-    elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(2)
+  await expect(article.getByText('Terminado · 2 de 2 pasos', { exact: true })).toBeVisible()
+  await expect(article.getByRole('progressbar')).toHaveCount(1)
+  await expect(progress).toHaveAttribute('value', '2')
 })
 
 test('el compositor crece sin tapar la entrega y el documento se descarga desde la hoja', async ({ page, api }) => {
@@ -56,4 +62,29 @@ test('el compositor crece sin tapar la entrega y el documento se descarga desde 
   expect(file.suggestedFilename()).toBe('nexo-' + mission.id.slice(0, 8) + '.md')
   await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
   await expect(download).toBeFocused()
+})
+
+test('solo ofrece el informe final y su tabla mantiene las celdas legibles', async ({ page, api }) => {
+  const mission = api.seed('Comparar opciones del equipo', 'running')
+  const draft = '## Borrador\n\n| Opción | Fuente | Ventaja | Límite |\n| --- | --- | --- | --- |\n| **Temporal** | A | B | C |'
+  const final = draft.replace('Borrador', 'Comparación final').replace('Temporal', 'Definitiva')
+  const article = await openMission(page, mission)
+  await expect.poll(() => api.connected).toBe(1)
+  api.emit(mission, { type: 'message.completed', messageId: 'draft', role: 'assistant', text: draft })
+  await expect(article.getByRole('button', { name: 'Abrir informe' })).toHaveCount(0)
+  await expect(article.getByRole('table')).toHaveCount(0)
+  await expect(article.getByText('Temporal')).toHaveCount(0)
+  api.emit(mission, { type: 'message.completed', messageId: 'final', role: 'assistant', text: final })
+  api.emit(mission, { type: 'mission.completed', summary: final, artifactIds: [] })
+  const open = article.getByRole('button', { name: 'Abrir informe', exact: true })
+  await expect(open).toHaveCount(1)
+  await expect(article.getByRole('table')).toHaveCount(0)
+  await open.click()
+  const cells = page.getByRole('table').getByRole('cell')
+  await expect(cells.filter({ hasText: 'Definitiva' }).locator('strong')).toBeVisible()
+  await expect(cells).toHaveCount(4)
+  for (const cell of await cells.all()) {
+    expect((await cell.boundingBox())!.width).toBeGreaterThanOrEqual(64)
+    await expect(cell).not.toContainText('**')
+  }
 })

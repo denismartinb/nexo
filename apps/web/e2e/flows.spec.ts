@@ -61,10 +61,12 @@ f1('crea desde Inicio, entrega en su propio chat y permite corregir', async ({ p
   expect(detail.events.at(-1)).toMatchObject({ type: 'message.completed', role: 'assistant' })
   await page.reload()
   await expect(article).toContainText(correction)
-  await page.getByRole('button', { name: desktop ? 'Ver todos los chats' : 'Inicio', exact: true }).click()
-  await expect(page).toHaveURL(desktop ? '/chat' : '/')
-  await page.goBack()
+  await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
+  await expect(page).toHaveURL('/')
+  await page.goForward()
   await expect(article).toContainText(correction)
+  await page.goBack()
+  await expect(page).toHaveURL('/')
 })
 
 for (const choice of ['approve', 'reject'] as const) f1(`una decisión explícita ${choice === 'approve' ? 'continúa' : 'detiene'} la acción`, async ({ page, api }) => {
@@ -131,10 +133,14 @@ test('Ajustes cambia los avisos con interruptores accesibles', async ({ page }) 
 test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page }, info) => {
   await page.goto('/')
   const settings = page.getByRole('region', { name: 'Tu equipo, en marcha' }).getByRole('button', { name: 'Ajustes', exact: true })
-  await expect(settings).toHaveText('Ajustes')
+  const avatarResponse = await page.request.get('/v1/me/avatar')
+  expect(avatarResponse.ok()).toBe(true)
+  const { initials } = await avatarResponse.json()
+  expect(initials).toMatch(/^.{1,2}$/u)
+  await expect(settings).toHaveText(initials)
   await expect(settings).toHaveAttribute('title', 'Ajustes')
   await expect(settings).toHaveCSS('cursor', 'pointer')
-  await expect(settings.locator('svg')).toBeVisible()
+  await expect(settings).toHaveCSS('border-radius', '50%')
   if (info.project.name === 'mobile') {
     const button = await settings.boundingBox()
     const greeting = await page.getByRole('heading', { level: 1 }).boundingBox()
@@ -143,6 +149,7 @@ test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page
   await settings.click()
   const heading = page.getByRole('heading', { name: 'Ajustes', exact: true })
   await expect(heading).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Avisos', exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Tus chats' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Tu día' })).toHaveCount(0)
   const theme = page.getByRole('group', { name: 'Tema' })
@@ -163,6 +170,77 @@ test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page
   await settings.focus()
   await settings.press('Enter')
   await expect(heading).toBeVisible()
+})
+
+test('los ejemplos de Inicio rotan sin cambiar la etiqueta y paran al editar o reducir movimiento', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.clock.install()
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: 'Pide lo que quieras', exact: true })
+  await page.clock.runFor(3300)
+  await expect(input).toHaveAttribute('placeholder', 'Resume las noticias de hoy')
+  await page.clock.runFor(4400)
+  await expect(input).toHaveAttribute('placeholder', 'Diseña un cartel para mi tienda')
+  await input.focus()
+  await page.clock.runFor(5000)
+  await expect(input).toHaveAttribute('placeholder', 'Pide lo que quieras…')
+  await input.fill('Mi encargo')
+  await input.blur()
+  await page.clock.runFor(5000)
+  await expect(input).toHaveValue('Mi encargo')
+  await expect(input).toHaveAttribute('placeholder', 'Pide lo que quieras…')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await input.clear()
+  await input.blur()
+  await page.clock.runFor(5000)
+  await expect(input).toHaveAttribute('placeholder', 'Pide lo que quieras…')
+})
+
+test('guarda, recarga y elimina la foto real del avatar', async ({ page }) => {
+  let photo: string | null = null
+  await page.route('**/v1/me/avatar', route => {
+    if (route.request().method() === 'PATCH') ({ photo } = route.request().postDataJSON())
+    return route.fulfill({ json: { initials: 'LP', photo } })
+  })
+  await page.goto('/')
+  const avatar = page.getByRole('button', { name: 'Ajustes', exact: true })
+  await expect(avatar).toHaveText('LP')
+  await avatar.click()
+  const input = page.getByLabel('Subir foto de perfil')
+  await input.setInputFiles({ name: 'no.txt', mimeType: 'text/plain', buffer: Buffer.from('texto') })
+  await expect(page.getByRole('alert')).toContainText('Selecciona un JPEG, PNG o WebP')
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 400
+    canvas.height = 300
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = 'red'
+    ctx.fillRect(0, 0, 400, 300)
+    ctx.fillStyle = 'blue'
+    ctx.fillRect(0, 0, 48, 300)
+    return canvas.toDataURL().split(',')[1]
+  })
+  await input.setInputFiles({ name: 'perfil.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') })
+  await expect(page.getByText('Foto guardada.')).toBeVisible()
+  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await page.reload()
+  await expect(avatar.locator('img')).toBeVisible()
+  const pixels = await avatar.locator('img').evaluate(async (img: HTMLImageElement) => {
+    await img.decode()
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    return [img.naturalWidth, img.naturalHeight, ...ctx.getImageData(0, 0, 1, 1).data]
+  })
+  expect(pixels.slice(0, 2)).toEqual([256, 256])
+  expect(pixels[2]).toBeGreaterThan(240)
+  expect(pixels[4]).toBeLessThan(15)
+  await avatar.click()
+  await page.getByRole('button', { name: 'Quitar foto' }).click()
+  await expect(page.getByText('Foto eliminada.')).toBeVisible()
+  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await page.reload()
+  await expect(avatar).toHaveText('LP')
+  await expect(avatar.locator('img')).toHaveCount(0)
 })
 
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {

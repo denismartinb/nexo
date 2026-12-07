@@ -148,9 +148,10 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
     events: [...detail.events, { id: detail.events.at(-1).id + 1 }],
   } }))
   const article = await openMission(page, mission)
-  await expect(article).toContainText('No he podido completar este encargo.')
+  await expect(article).toContainText('El encargo se ha detenido. Conservo el trabajo preparado.')
   await expect(article).not.toContainText('VERIFIER_INTERNAL_REASON')
-  await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toBeVisible()
+  await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toHaveCount(0)
+  await expect(article.getByRole('button', { name: 'Continuar encargo', exact: true })).toBeVisible()
 })
 
 test('un reintento interno muestra solo actividad pública', async ({ page, request }) => {

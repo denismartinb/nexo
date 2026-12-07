@@ -5,6 +5,7 @@ import { allowedOrigin } from '../origin.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { accountInput, onboardingInput, settingsInput } from '../user-settings.ts'
+import { photoInput } from '../profile-photo.ts'
 
 export function canEraseIapData(config: ApiContext['config']) {
   return !config.identityMode && !config.localAccess && !!config.env.NEXO_OWNER_IAP_AUDIENCE
@@ -12,6 +13,8 @@ export function canEraseIapData(config: ApiContext['config']) {
 
 export function registerSettings(app: Express, { config, settings, accounts, usage, store, automations, modelCatalog }: ApiContext) {
   app.get('/v1/me/settings', async (_req, res) => res.json(await settings.read()))
+  app.get('/v1/me/avatar', async (_req, res) => res.json(await settings.avatar()))
+  app.patch('/v1/me/avatar', async (req, res) => res.json(await settings.saveAvatar(photoInput.parse(req.body).photo)))
   app.patch('/v1/me/settings', async (req, res) => {
     const input = settingsInput.parse(req.body)
     if (input.vertexModel && (await modelCatalog.resolve(input.vertexModel)).provider !== 'vertex')

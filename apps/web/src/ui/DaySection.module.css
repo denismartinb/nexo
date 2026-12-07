@@ -13,7 +13,6 @@
 }
 @media (min-width:768px) {
   .day>header h2 { margin-right:auto; }
-  .day>header>.createRoutine { min-height:var(--br-36); font-size:var(--br-13); }
   .day .card h3 { font-size:var(--br-24); line-height:1.05; }
   .missionCard { gap:var(--br-8); }
   .missionCard > * { flex-shrink:0; }
@@ -84,8 +83,8 @@
   .mobileDay>h2 { margin-top:var(--br-6); }
   .mobileCurrent>header { display:flex; align-items:center; gap:var(--br-8); }
   .mobileCurrent>header h2 { margin-right:auto; }
-  .mobileCurrent>header>.createRoutine { min-height:var(--br-18); font-size:var(--br-12); padding:0 var(--br-8); position:relative; }
-  .mobileCurrent>header>.createRoutine::before { content:''; position:absolute; inset:calc(-1 * var(--br-13)) 0; }
+  .mobileRoutines>header { display:flex; justify-content:space-between; align-items:center; gap:var(--br-8); }
+  .mobileRoutines>p { color:var(--nx-muted); padding-block:var(--br-8); }
   .mobileCurrent { margin-top:var(--br-6); }
   .mobileCurrent>p { color:var(--nx-muted); font-size:var(--br-14); line-height:1.45; margin:var(--br-4) 0; }
   .mobileCurrent>button { display:flex; align-items:center; justify-content:space-between; gap:var(--br-12); min-height:var(--br-44); text-align:left; padding:var(--br-10) 0; background:none; border:0; border-top:var(--br-separator); }

@@ -56,6 +56,12 @@ test('la app compuesta conserva las rutas reales y sirve enlaces profundos sin i
     assert.equal((await fetch(origin + '/v1/timeline?limit=51')).status, 400)
     assert.match(await (await fetch(origin + '/mision/' + id, { headers: { Accept: 'text/html' } })).text(), /Nexo-SPA/)
     assert.equal((await fetch(origin + '/v1/nonexistent')).status, 404)
+    const missionUrl = origin + '/v1/missions/' + id
+    assert.equal((await fetch(missionUrl, { method: 'DELETE', headers: { Origin: 'https://other.example' } })).status, 403)
+    assert.deepEqual(await (await fetch(missionUrl, { method: 'DELETE' })).json(), { deleted: true })
+    assert.equal((await fetch(missionUrl)).status, 404)
+    assert.equal((await (await fetch(origin + '/v1/timeline')).json()).missions.some((mission: { id: string }) => mission.id === id), false)
+    assert.deepEqual(await (await fetch(missionUrl, { method: 'DELETE' })).json(), { deleted: true })
   } finally {
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))

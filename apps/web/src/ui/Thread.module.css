@@ -57,7 +57,6 @@
 .browserStatus span { display:none; }
 .browser button { grid-column:1/-1; justify-self:start; }
 .older { margin:0 auto; border:var(--br-line); background:var(--nx-surface); min-height:var(--br-44); border-radius:var(--nx-radius-pill); padding:var(--br-chip-pad); }
-.progressDetails>summary { cursor:pointer; min-height:var(--br-44); display:flex; align-items:center; gap:var(--br-8); color:var(--nx-muted); font-size:var(--br-12); }.progressDetails>summary::before { content:'›'; }.progressDetails[open]>summary::before { transform:rotate(90deg); }
 .empty { margin:auto; color:var(--nx-muted); text-align:center; max-width:var(--br-300); line-height:1.6; padding:var(--br-30) 0; }
 @media (min-width:768px) {
   .designMission .blocks>:global(.rich-response):first-child { margin-top:var(--br-6); font-size:var(--br-15); line-height:1.6; }

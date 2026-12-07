@@ -1,2 +1,0 @@
-.button { min-height:var(--br-44); display:inline-flex; align-items:center; justify-content:center; gap:var(--br-6); padding:var(--br-chip-pad); border:var(--br-line); border-radius:var(--nx-radius-pill); background:var(--nx-surface); color:var(--nx-ink); font-size:var(--br-13); font-weight:600; cursor:pointer; flex:none; }
-.button:hover,.button:focus-visible { background:var(--nx-subtle); border-color:currentColor; }
