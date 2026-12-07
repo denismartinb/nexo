@@ -1,0 +1,15 @@
+.deck, .stage { display: grid; gap: 1rem; min-width: 0; }
+.bar, .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.stage:fullscreen { align-content: safe center; padding: clamp(12px, 3vw, 48px); overflow: auto; background: var(--nx-ground); }
+.slide { aspect-ratio: 16 / 9; margin: 0; padding: clamp(14px, 4%, 36px); background: var(--nx-sheet); color: var(--nx-ink); border: 1px solid var(--nx-grid-dot); border-radius: 14px; overflow-wrap: anywhere; }
+.slide small { color: var(--nx-accent-ink); font-weight: 700; letter-spacing: .12em; }
+.slide h3 { font-size: clamp(1.15rem, 3vw, 2.2rem); margin: .45em 0; }
+.slide ul { padding-inline-start: 1.2em; }
+.slide li + li { margin-top: .3rem; }
+.slide table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .9em; }
+.slide th, .slide td { text-align: start; border-bottom: 1px solid var(--nx-grid-dot); padding: .4em; }
+.slide th { background: var(--nx-subtle); }
+.thumbnails { display: flex; gap: .5rem; overflow-x: auto; padding: 4px; }
+.thumbnail { width: 8rem; min-height: 4.5rem; flex: 0 0 auto; display: grid; align-content: start; justify-items: start; gap: .2em; text-align: start; border: 1px solid var(--nx-grid-dot); border-radius: 8px; background: var(--nx-sheet); color: var(--nx-ink); padding: .5rem; font-size: .8rem; cursor: pointer; }
+.thumbnail span { color: var(--nx-accent-ink); font-weight: 700; }
+.thumbnail[aria-current] { outline: 2px solid var(--nx-accent-ink); outline-offset: 1px; }

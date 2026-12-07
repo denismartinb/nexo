@@ -60,7 +60,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const selected = browserMission ?? validId(params.get('m')) ?? requestedCanvas
   const canvasId = requestedCanvas === selected ? requestedCanvas : undefined
   const selection = canvasParts?.[0]
-  const canvasKind: ResultKind = selection === 'web' || selection === 'browser' || selection === 'design' ? selection
+  const canvasKind: ResultKind = selection === 'web' || selection === 'browser' || selection === 'design' || selection === 'deck' ? selection
     : selection?.startsWith('artifact/') && validId(selection.slice(9)) ? `artifact/${selection.slice(9)}` : 'document'
   const settings = location.pathname === '/perfil' || params.has('ajustes')
   const avatar = useProfileAvatar((!chat || settings) && ownerAccess !== false && !sessionExpired)
