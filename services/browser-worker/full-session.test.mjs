@@ -251,7 +251,11 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   assert.ok(!JSON.stringify(authenticated).includes(password))
 })
 
-for (const xhr of [false, true]) test('SSO de Endesa con fixture aislado: ' + (xhr ? 'XHR autorizado' : 'navegación autorizada'), async t => {
+for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'resultado incierto']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
+  const xhr = mode === 'XHR autorizado'
+  const prepares = mode === 'preparación por JS'
+  const uncertain = mode === 'resultado incierto'
+  const info = t.mock.method(console, 'info', () => {})
   const work = await mkdtemp('/tmp/nexo-test-sso-')
   const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
   const other = 'https://other.example'
@@ -260,20 +264,37 @@ for (const xhr of [false, true]) test('SSO de Endesa con fixture aislado: ' + (x
     fetcher: async (url, options) => {
       if (options.method === 'POST') {
         posts.push([url.href, options.body.toString()])
+        if (uncertain) return { ...html('ok'), headers: { 'access-control-allow-origin': origin } }
         return xhr ? { ...html('ok'), headers: { 'access-control-allow-origin': origin } } : redirect(recipientOrigin + '/secure')
       }
       if (url.href === recipientOrigin + '/secure') return html('<title>Zona segura</title>')
       if (url.href === origin + '/redirect') return redirect(recipientOrigin + '/secure')
+      if (url.href === origin + '/ticket') return html('ticket')
       return html('<form method="post" action="' + target + '">' +
+        (prepares ? '<input name="username" autocomplete="username"><input type="hidden" name="sso" value="">' : '') +
         '<input type="password" name="password" aria-label="Contraseña"><button>Acceder</button></form>' +
-        (xhr ? `<script>
+        (prepares ? `<script>
+          const form = document.querySelector('form')
+          let ticket
+          form.username.onfocus = () => {
+            form.sso.value = 'pendiente'
+            ticket = fetch('/ticket').then(response => response.text())
+          }
+          form.addEventListener('submit', async event => {
+            event.preventDefault()
+            form.sso.value = await ticket
+            await fetch('/prepare', { method: 'POST', body: new URLSearchParams({ username: form.username.value }) }).catch(() => {})
+            document.body.hidden = true
+            HTMLFormElement.prototype.submit.call(form)
+          })
+        </script>` : xhr || uncertain ? `<script>
           const form = document.querySelector('form')
           form.addEventListener('submit', async event => {
             event.preventDefault()
             const body = new URLSearchParams(new FormData(form))
             await fetch('${other}/login', { method: 'POST', body }).catch(() => {})
             const result = await fetch(form.action, { method: 'POST', body })
-            if (result.ok) { form.remove(); document.title = 'Zona segura' }
+            if (result.ok && ${xhr}) { form.remove(); document.title = 'Zona segura' }
           })
         </script>` : ''))
     } })
@@ -290,7 +311,8 @@ for (const xhr of [false, true]) test('SSO de Endesa con fixture aislado: ' + (x
   const box = origins => {
     const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
     cipher.setAAD(Buffer.from(JSON.stringify([id, ...origins])))
-    return { ciphertext: Buffer.concat([cipher.update(JSON.stringify({ password: 'sso-ficticio' })), cipher.final()]).toString('base64'),
+    return { ciphertext: Buffer.concat([cipher.update(JSON.stringify({ password: 'sso-ficticio',
+      ...(prepares ? { username: 'usuario-ficticio' } : {}) })), cipher.final()]).toString('base64'),
       nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
       publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
   }
@@ -302,11 +324,24 @@ for (const xhr of [false, true]) test('SSO de Endesa con fixture aislado: ' + (x
     { id, origin, recipientOrigin, box: box([origin]) }), { status: 422 })
   assert.deepEqual(posts, [])
   const done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
-  assert.equal(done.url, xhr ? source : recipientOrigin + '/secure')
-  assert.equal(done.title, 'Zona segura')
+  assert.equal(done.url, xhr || uncertain ? source : recipientOrigin + '/secure')
+  if (!uncertain) assert.equal(done.title, 'Zona segura')
   assert.equal(done.credential, undefined)
-  assert.equal(done.phase, 'agent')
-  assert.deepEqual(posts, [[target, 'password=sso-ficticio']])
+  assert.equal(done.phase, uncertain ? 'manual' : 'agent')
+  if (uncertain) {
+    assert.match(done.summary, /No he podido verificar/)
+    await assert.rejects(action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') }), { status: 409 })
+  }
+  assert.deepEqual(posts, prepares
+    ? [[target, 'username=usuario-ficticio&sso=ticket&password=sso-ficticio']]
+    : [[target, 'password=sso-ficticio']])
+  if (prepares) {
+    const trace = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
+      .filter(entry => entry.event === 'browser.credential_submit')
+    assert.deepEqual(trace.map(entry => entry.stage).sort(),
+      ['click_dispatched', 'filled', 'post', 'verify'])
+    assert.ok(!JSON.stringify(trace).includes('ficticio'))
+  }
   assert.equal(await session.page.evaluate(url => fetch(url).then(() => false, () => true), origin + '/redirect'), true)
 })
 

@@ -139,6 +139,7 @@ export class FullSession {
       let method = req.method()
       if (type === 'ping' || type === 'beacon') return await abort('beacon')
       const credential = this.credentialNavigation
+      let credentialResponse = false
       if (credential) {
         if (url.origin !== credential.origin && (!credential.submitting || url.origin !== credential.recipientOrigin ||
             req.frame() !== credential.page.mainFrame())) return await abort('credential_scope')
@@ -146,7 +147,11 @@ export class FullSession {
           if (!credential.submitting || req.frame() !== credential.page.mainFrame() ||
               method !== 'POST' || url.href !== credential.target || credential.sent) return await abort('credential_scope')
           credential.sent = true
+          credentialResponse = true
+          console.info(JSON.stringify({ event: 'browser.credential_submit', stage: 'post', type }))
         }
+        if (credential.sent && req.isNavigationRequest() && req.frame() === credential.page.mainFrame())
+          credentialResponse = true
       }
       reason = 'network_error'
       const headers = await req.allHeaders()
@@ -155,9 +160,11 @@ export class FullSession {
       for (let hop = 0; hop <= 8; hop++) {
         const response = await this.fetcher(url, { method, headers, body, budget: this.budget })
         if (manual) this.logManualNavigation('response', url.href, response.status)
-        const credentialResponse = credential?.sent && (req.isNavigationRequest() || req.method() === 'POST')
         if (!redirects.has(response.status) || !response.headers.location) {
-          if (credentialResponse) credential.status = response.status
+          if (credentialResponse) {
+            credential.status = response.status
+            if (req.isNavigationRequest()) credential.resultDocument = req.url()
+          }
           if (req.isNavigationRequest() && response.status >= 400)
             reportBrowserFailure('navigate', { status: response.status })
           return await route.fulfill(response)
@@ -166,7 +173,7 @@ export class FullSession {
         const next = publicTarget(new URL(response.headers.location, url).href, this.blocked)
         if (credential && next.origin !== credential.origin &&
             (!credential.submitting || next.origin !== credential.recipientOrigin || req.frame() !== credential.page.mainFrame())) {
-          credential.blocked = true
+          if (credentialResponse) credential.blocked = true
           return await abort('credential_scope')
         }
         if (response.status === 303 || ([301, 302].includes(response.status) && method === 'POST')) {
@@ -187,7 +194,7 @@ export class FullSession {
         }
         // Do not fulfill a cross-origin response under the original URL's origin.
         if (next.origin !== url.origin || !read.has(method)) {
-          if (credential) credential.blocked = true
+          if (credentialResponse) credential.blocked = true
           return await abort('redirect_policy')
         }
         url = next
@@ -465,9 +472,9 @@ export class FullSession {
           const usernames = controls.filter(input => ['email', 'text'].includes(input.type) && !input.readOnly)
           const hints = usernames.filter(input => input.autocomplete === 'username')
           const username = (hints.length === 1 ? hints[0] : usernames.length === 1 ? usernames[0] : undefined)?.name
-          const hidden = controls.filter(input => input.type === 'hidden').map(input => [input.name, input.value])
+          const hidden = controls.filter(input => input.type === 'hidden').map(input => input.name)
           if (!this.getClientRects().length || (!username && usernames.length) || username === this.name ||
-              hidden.some(([name]) => name === this.name || name === username)) return null
+              hidden.some(name => name === this.name || name === username)) return null
           const submit = Array.from(form.elements).filter(control =>
             control.type === 'submit' && !control.matches(':disabled') && control.getClientRects().length)
           if (submit.length !== 1 || form.target && form.target !== '_self' ||
@@ -645,43 +652,67 @@ export class FullSession {
     if (typeof password !== 'string' || !password || password.length > 512 ||
         form.username && (typeof username !== 'string' || !username || username.length > 512))
       throw new Rejected(422, 'Revisa los datos de inicio de sesión.')
+    if (form.username) this.rememberCredential(username)
     this.rememberCredential(password)
     const page = this.page
     const fields = page.locator('form').nth(form.formIndex)
     const field = (name, selector) => fields.locator(selector + '[name=' + JSON.stringify(name) + ']')
     const navigation = { page, origin: source.origin, recipientOrigin: request.recipientOrigin, target: target.href, submitting: false, sent: false }
     this.credentialNavigation = navigation
+    const log = (stage, outcome) => console.info(JSON.stringify({ event: 'browser.credential_submit', stage,
+      ...(outcome ? { outcome } : {}) }))
+    let stage = 'fill', failed = false
     try {
       if (form.username) await field(form.username, 'input').fill(username)
       if (page.url() !== source.href) throw new Error()
       await field(form.password, 'input[type=password]').fill(password)
+      log('filled')
+      stage = 'form_changed'
       const current = await this.credentialForm(request.ref)
       if (current.source.href !== source.href || jpegHash(JSON.stringify(current.form)) !== request.digest) throw new Error()
       this.navigationHops = 0
       navigation.submitting = true
+      stage = 'click'
       await fields.locator(':is(button,input):is([type=submit],button:not([type]))').filter({ visible: true }).click()
+      log('click_dispatched')
       for (let wait = 0; navigation.status === undefined && !navigation.blocked && wait < 50; wait++) await delay(100)
+      stage = navigation.blocked ? 'navigation_blocked' : !navigation.sent ? 'no_post' :
+        navigation.status === undefined ? 'no_response' : 'http_error'
       if (!navigation.sent || navigation.blocked || !(navigation.status < 400)) throw new Error()
-      const result = await page.waitForFunction(address => {
-        const visible = selector => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length)
-        const form = visible('input[type=password]')
-        const error = visible('[role=alert],[aria-invalid=true]')
+      stage = 'verify'
+      const result = await page.waitForFunction(({ address, resultDocument }) => {
+        if (resultDocument && location.href.split('#')[0] !== resultDocument) return false
+        const form = !!document.querySelector('input[type=password]')
+        const error = [...document.querySelectorAll('[role=alert],[aria-invalid=true]')].some(el => el.checkVisibility())
         return document.readyState !== 'loading' && (location.href !== address || !form || error) && { form, error }
-      }, source.href, { timeout: 5000 }).then(async handle => {
+      }, { address: source.href, resultDocument: navigation.resultDocument }, { timeout: 5000 }).then(async handle => {
         try { return await handle.jsonValue() } finally { await handle.dispose() }
       })
-      if (await this.prepareOtp(safeUrl(page.url(), true) === target.origin ? target.origin : source.origin)) return
-      if (!result.form && !result.error)
+      if (await this.prepareOtp(safeUrl(page.url(), true) === target.origin ? target.origin : source.origin)) {
+        log('verify', 'otp')
+        return
+      }
+      if (!result.form && !result.error) {
         this.summary = 'El sitio respondió y ya no muestra el formulario de inicio de sesión.'
-      else this.summary = 'El sitio sigue mostrando el formulario, indicó un error o no completó la navegación.'
+        log('verify', 'form_gone')
+      } else {
+        failed = true
+        this.summary = 'El sitio sigue mostrando el formulario, indicó un error o no completó la navegación.'
+        log('verify', result.error ? 'site_error' : 'form_present')
+      }
     } catch {
+      failed = true
+      log(stage, 'unverified')
       this.summary = 'No he podido verificar el resultado del inicio de sesión.'
     } finally {
       delete this.credentialNavigation
       if (page.url() === source.href) await field(form.password, 'input[type=password]').fill('').catch(() => {})
       this.resultUrl = this.externalUrl(page.url())
       this.resultTitle = this.externalText(await page.title().catch(() => ''))
-      if (this.credentialRequest === request) this.phase = 'agent'
+      if (this.credentialRequest === request) {
+        this.phase = failed ? 'manual' : 'agent'
+        if (failed) this.reason = 'No se pudo comprobar el acceso. Revisa el resultado en el navegador.'
+      }
     }
   }
   async action(actor, action) {
