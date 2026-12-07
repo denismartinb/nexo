@@ -16,6 +16,18 @@ env:
   NODE_VERSION: '24'
 
 jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node scripts/check-rules.mjs
+      - run: node scripts/check-secrets.mjs
+      - run: npm run setup -- --skip-build
+      - run: npm run audit
+
   api-image:
     runs-on: ubuntu-24.04
     steps:

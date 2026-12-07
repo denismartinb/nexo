@@ -26,15 +26,14 @@ La versión 2.2. El plan manda sobre cualquier otra nota del repo:
 
 ## Comandos
 
-Node 24. No hay `package.json` en la raíz: cada paquete se instala por separado (P00 añade `npm run setup`).
+Node 24 (`.nvmrc`; en este contenedor está en `/opt/node24/bin`). La raíz solo orquesta: cada paquete conserva su lockfile.
 
 ```sh
-for d in packages/contracts packages/sheet packages/pdf services/projects services/runner services/api apps/web; do npm ci --prefix $d; done
-npm test --prefix packages/contracts          # compila y prueba (incluye el enrutador)
-npm run check --prefix services/api && npm test --prefix services/api
-npm run check --prefix services/runner && npm test --prefix services/runner
-npm run build --prefix apps/web && npm test --prefix apps/web
-npm run test:e2e --prefix apps/web            # Playwright; Chromium ya está instalado, no lo reinstales
+npm run setup                                 # npm ci de los 11 paquetes + compilación de contratos y web
+npm test                                      # L0 + L1: reglas propias, secretos, tipos y unitarias (--no-browser para saltar los que usan Chromium)
+npm run check:rules                           # reglas propias; la deuda vive en scripts/check-rules.mjs con su PR
+npm run audit                                 # vulnerabilidades altas de producción
+NEXO_CHROMIUM=/opt/pw-browsers/chromium npm run test:e2e   # Playwright con el Chromium preinstalado; no lo reinstales
 ```
 
 Arranque local sin credenciales: ver `README.md` (`NEXO_MODEL=scripted`).

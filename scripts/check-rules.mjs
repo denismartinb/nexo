@@ -1,0 +1,84 @@
+// Reglas propias de L0 (PLAN-DE-PRUEBAS.md §L0). Fallan el CI.
+// La deuda que ya existía al crear la regla está en DEUDA, con el PR del plan que la quita.
+// Una entrada de DEUDA que ya no hace falta también falla: así la deuda solo baja.
+import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { join, relative } from 'node:path'
+
+const root = new URL('..', import.meta.url).pathname
+const SKIP = new Set(['node_modules', 'dist', 'build', '.git', 'test-results', 'playwright-report', 'storybook-static', 'spike', 'templates'])
+function walk(dir, out = []) {
+  if (!existsSync(dir)) return out
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.has(e.name)) continue
+    const p = join(dir, e.name)
+    if (e.isDirectory()) walk(p, out)
+    else if (/\.(ts|tsx|mjs|js)$/.test(e.name) && !/\.(test|spec|stories)\.(ts|tsx|mjs|js)$/.test(e.name) && !e.name.endsWith('.d.ts')) out.push(p)
+  }
+  return out
+}
+const rel = p => relative(root, p)
+const read = p => readFileSync(p, 'utf8')
+const code = p => read(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+const DEUDA = {
+  'modelo-en-web': {
+    'apps/web/src/brisa/Settings.tsx': 'P27 (Ajustes › Calidad sustituye «Modelo y proveedor»)',
+    'apps/web/src/brisa/use-theme-settings.ts': 'P27',
+  },
+  'intencion-por-regex': {
+    'services/api/browser-intent.ts': 'P15 (el enrutador decide; la regex queda como pista)',
+    'services/api/mission-intent.ts': 'P15',
+    'services/api/connectors/mission-tools.ts': 'P05 (Legacy en solo lectura)',
+  },
+  // Puertas de llamada a modelos que existen hoy. P06 las reúne en el broker con lista permitida.
+  'llamada-a-modelo-fuera-del-broker': {
+    'services/runner/session.ts': 'P06', 'services/runner/search.ts': 'P06/P09', 'services/runner/vertex.ts': 'P06',
+    'services/runner/tools/subagent.ts': 'P06', 'services/runner/artifacts/model.ts': 'P06',
+    'services/claude-worker/server.mjs': 'P05 (se retira la suscripción personal)',
+    'services/api/image-generator.ts': 'P06', 'services/api/review.ts': 'P05', 'services/api/memory.ts': 'P13',
+    'services/api/web-search.ts': 'P05', 'services/api/model.ts': 'P05', 'services/api/services.ts': 'P06',
+    'services/api/video-generator.ts': 'P06', 'services/api/model-catalog.ts': 'P04',
+    'services/browser-worker/full-opus-smoke.mjs': 'P06', 'evals/vertex.mjs': 'P01',
+  },
+}
+
+const rules = [
+  {
+    id: 'modelo-en-web',
+    why: 'Ningún nombre de modelo en la interfaz fuera de la sección Equipo (ficha 17)',
+    files: walk(join(root, 'apps/web/src')).filter(f => !/\/(equipo|team)\//i.test(f) && !/Team\w*\.tsx$/.test(f)),
+    test: src => /\bclaude-(?:opus|sonnet|haiku|fable)\b|\b(?:opus|sonnet|haiku|fable|gemini)\b|["'>]\s*Modelo:/i.test(src),
+  },
+  {
+    id: 'intencion-por-regex',
+    why: 'Ninguna función wants*/…Intent decide el destino fuera del enrutador; las regex solo dan pistas',
+    files: ['services', 'apps/web/src', 'packages'].flatMap(d => walk(join(root, d))).filter(f => !/\/router(\/|\.ts$)/.test(f)),
+    test: src => /^(?:export\s+)?(?:async\s+)?(?:function|const|let)\s+(?:wants[A-Z]\w*|\w+Intent)\b/m.test(src) && /\/[^/\n]+\/[gimsuy]*\.(?:test|exec)\(|\.match\(\/|new RegExp/.test(src),
+  },
+  {
+    id: 'llamada-a-modelo-fuera-del-broker',
+    why: 'Cada llamada a un modelo pasa por una puerta conocida (broker) con modelo, esfuerzo y registro',
+    files: ['services', 'packages', 'apps/web/src', 'evals'].flatMap(d => walk(join(root, d))),
+    test: src => /aiplatform\.googleapis|generateContent|rawPredict|streamRawPredict|messages\.create\(|['"]@anthropic-ai\/(?:claude-agent-sdk|sdk|vertex-sdk)['"]|['"]@google\/genai['"]|AnthropicVertex/.test(src),
+  },
+]
+
+const problems = []
+for (const r of rules) {
+  const debt = DEUDA[r.id] ?? {}
+  const hits = new Set(r.files.filter(f => r.test(code(f))).map(rel))
+  for (const f of hits) if (!debt[f]) problems.push(`${r.id}: ${f}\n    ${r.why}`)
+  for (const f of Object.keys(debt)) if (!hits.has(f)) problems.push(`${r.id}: ${f} ya cumple; quítalo de DEUDA en scripts/check-rules.mjs`)
+}
+
+// Node 24 fijado en .nvmrc y en el CI.
+if (read(join(root, '.nvmrc')).trim() !== '24') problems.push('node: .nvmrc debe ser 24')
+if (!/NODE_VERSION:\s*'24'/.test(read(join(root, '.github/workflows/ci.yml')))) problems.push('node: el CI debe fijar NODE_VERSION 24')
+
+if (problems.length) {
+  console.error('Reglas propias (L0):\n' + problems.map(p => '  ✗ ' + p).join('\n'))
+  process.exitCode = 1
+} else {
+  const debt = Object.values(DEUDA).reduce((n, d) => n + Object.keys(d).length, 0)
+  console.log(`Reglas propias: ${rules.length} reglas en verde (deuda registrada: ${debt} archivos con su PR).`)
+}

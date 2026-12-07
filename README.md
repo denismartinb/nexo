@@ -7,12 +7,14 @@ Nexo recibe un encargo, sigue trabajando cuando cierras la web y pide confirmaci
 Desde la raíz, con Node 24:
 
 ```sh
-npm --prefix services/api ci
-npm --prefix apps/web ci && npm --prefix apps/web run build
+npm run setup        # instala los 11 paquetes con su lockfile y compila contratos y web
+npm test             # reglas propias, secretos, tipos y unitarias de todo (L0 + L1)
 NEXO_AUTH_MODE=local NEXO_STORE=memory NEXO_MODEL=scripted NEXO_WEB_DIR="$PWD/apps/web/dist" npm --prefix services/api start
 ```
 
 Abre [localhost:8080](http://localhost:8080). El proveedor guionizado no usa credenciales ni llama a Vertex; los datos locales se pierden al reiniciar.
+
+E2E: `npm run test:e2e`. Si el Chromium instalado no coincide con la versión de Playwright, indica el ejecutable con `NEXO_CHROMIUM=/ruta/al/chrome`. Dependencias: `npm run audit` (altas y críticas de producción).
 
 ## Arquitectura
 

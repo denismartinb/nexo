@@ -1,6 +1,7 @@
 import { test, expect } from './f1-fixture'
+import { expandSettings } from './v21-helpers'
 
-// Forma pública del catálogo real: el default global no es el del Runner.
+// Desde R4 (v21/04), Ajustes vive en Perfil con desplegables cerrados: se abren como lo haría el usuario.
 const catalog = {
   default: 'gemini-2.5-flash',
   models: [
@@ -27,6 +28,7 @@ test('Native carga el catálogo solo al abrir Ajustes y reutiliza la caché al r
   await expect(page.getByRole('region', { name: 'Tu día' })).toBeVisible()
   expect(reads).toBe(0)
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await expandSettings(page)
   const models = page.getByRole('group', { name: 'Modelo preferido', exact: true })
   await expect(models.getByRole('status')).toHaveText('Cargando los modelos disponibles…')
   await expect(models).toHaveAttribute('aria-busy', 'true')
@@ -35,8 +37,9 @@ test('Native carga el catálogo solo al abrir Ajustes y reutiliza la caché al r
   await expect(models.getByText('· Predeterminado', { exact: true })).toBeVisible()
   await expect(models.getByRole('radio')).toHaveCount(1)
   await expect(models).toHaveAttribute('aria-busy', 'false')
-  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
   await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+  await expandSettings(page)
   await expect(models.getByRole('radio', { name: /Claude Opus 5.5/ })).toBeChecked()
   expect(reads).toBe(1)
   expect(writes).toEqual([])
@@ -48,6 +51,7 @@ test('Native anuncia fallo del catálogo, permite reintentar y nunca deja el gru
     ? route.fulfill({ status: 503, json: { message: 'Catálogo temporalmente no disponible' } })
     : route.fulfill({ json: catalog }))
   await page.goto('/?ajustes')
+  await expandSettings(page)
   const models = page.getByRole('group', { name: 'Modelo preferido', exact: true })
   await expect(models.getByRole('alert')).toContainText('No he podido cargar los modelos.')
   await models.getByRole('button', { name: 'Reintentar modelos' }).click()
@@ -59,6 +63,7 @@ test('Native explica un catálogo vacío o incompatible y permite actualizarlo',
   let reads = 0
   await page.route('**/v1/models', route => route.fulfill({ json: ++reads === 1 ? { ...catalog, models: catalog.models.filter(model => model.id !== 'claude-opus-5-5') } : catalog }))
   await page.goto('/?ajustes')
+  await expandSettings(page)
   const models = page.getByRole('group', { name: 'Modelo preferido', exact: true })
   await expect(models.getByRole('status')).toHaveText(/No hay modelos Vertex compatibles disponibles/)
   await expect(models.getByRole('radio')).toHaveCount(0)
@@ -71,6 +76,7 @@ test('Native respeta un modelo guardado y no lo sustituye por el predeterminado'
   await page.route('**/v1/models', route => route.fulfill({ json: { ...catalog, models: [...catalog.models,
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · Vertex', provider: 'vertex', available: true }] } }))
   await page.goto('/?ajustes')
+  await expandSettings(page)
   const models = page.getByRole('group', { name: 'Modelo preferido', exact: true })
   await expect(models.getByRole('radio', { name: /Claude Haiku 5.5/ })).toBeChecked()
   await expect(models.getByRole('radio', { name: /Claude Opus 5.5/ })).not.toBeChecked()
@@ -90,6 +96,7 @@ for (const scenario of [
     await page.route('**/v1/me/settings', route => route.fulfill({ json: { theme: 'light', ...scenario.saved } }))
     await page.route('**/v1/models', route => route.fulfill({ json: catalog }))
     await page.goto('/?ajustes')
+    await expandSettings(page)
     const quality = page.getByRole('group', { name: 'Calidad', exact: true })
     await expect(quality.getByRole('button', { name: scenario.expected, exact: true })).toHaveAttribute('aria-pressed', 'true')
   })
@@ -98,11 +105,12 @@ for (const scenario of [
 test('elegir Equilibrada en Native envía esa calidad explícitamente, sin guardar un modelo ficticio', async ({ page, api }) => {
   await page.route('**/v1/models', route => route.fulfill({ json: catalog }))
   await page.goto('/?ajustes')
+  await expandSettings(page)
   const quality = page.getByRole('group', { name: 'Calidad', exact: true })
   await expect(quality.getByRole('button', { name: 'Máxima', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await quality.getByRole('button', { name: 'Equilibrada', exact: true }).click()
   await expect(quality.getByRole('button', { name: 'Equilibrada', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
   const composer = page.getByRole('form', { name: 'Nuevo encargo' })
   await composer.getByLabel('Pide lo que quieras', { exact: true }).fill('Comprueba la calidad elegida')
   await composer.getByRole('button', { name: 'Pedir', exact: true }).click()
@@ -114,10 +122,12 @@ for (const selected of ['rapida', 'maxima'] as const) {
   test(`Native conserva la elección local ${selected} al volver a abrir`, async ({ page }) => {
     await page.route('**/v1/models', route => route.fulfill({ json: catalog }))
     await page.goto('/?ajustes')
+    await expandSettings(page)
     const choice = page.getByRole('group', { name: 'Calidad', exact: true }).getByRole('button', { name: selected === 'rapida' ? 'Rápida' : 'Máxima', exact: true })
     await choice.click()
     await expect(choice).toHaveAttribute('aria-pressed', 'true')
     await page.reload()
+    await expandSettings(page)
     await expect(choice)
       .toHaveAttribute('aria-pressed', 'true')
   })
@@ -137,6 +147,7 @@ test('guardar otro modelo Native aplica su calidad y retira la elección local a
   await page.route('**/v1/models', route => route.fulfill({ json: { ...catalog, models: [...catalog.models,
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · Vertex', provider: 'vertex', available: true }] } }))
   await page.goto('/?ajustes')
+  await expandSettings(page)
   const quality = page.getByRole('group', { name: 'Calidad', exact: true })
   await quality.getByRole('button', { name: 'Equilibrada', exact: true }).click()
   await expect(quality.getByRole('button', { name: 'Equilibrada', exact: true })).toHaveAttribute('aria-pressed', 'true')
@@ -144,6 +155,7 @@ test('guardar otro modelo Native aplica su calidad y retira la elección local a
   await expect(quality.getByRole('button', { name: 'Rápida', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(writes).toEqual([{ vertexModel: 'claude-haiku-5-5' }])
   await page.reload()
+  await expandSettings(page)
   await expect(quality.getByRole('button', { name: 'Rápida', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('radio', { name: /Claude Haiku 5.5/ })).toBeChecked()
 })
@@ -155,6 +167,7 @@ test('un PATCH rechazado conserva el modelo y la calidad local anteriores sin fi
   await page.route('**/v1/models', route => route.fulfill({ json: { ...catalog, models: [...catalog.models,
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 · Vertex', provider: 'vertex', available: true }] } }))
   await page.goto('/?ajustes')
+  await expandSettings(page)
   const quality = page.getByRole('group', { name: 'Calidad', exact: true })
   await quality.getByRole('button', { name: 'Equilibrada', exact: true }).click()
   await page.getByRole('radio', { name: /Claude Haiku 5.5/ }).click()
@@ -163,6 +176,7 @@ test('un PATCH rechazado conserva el modelo y la calidad local anteriores sin fi
   await expect(page.getByRole('radio', { name: /Claude Haiku 5.5/ })).not.toBeChecked()
   await expect(quality.getByRole('button', { name: 'Equilibrada', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await page.reload()
+  await expandSettings(page)
   await expect(page.getByRole('radio', { name: /Claude Opus 5.5/ })).toBeChecked()
   await expect(quality.getByRole('button', { name: 'Equilibrada', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })

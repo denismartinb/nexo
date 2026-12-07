@@ -19,14 +19,14 @@ Regla que corrige el fallo del corte r2 (600 pruebas en verde y 0/3 encargos): *
 | **L8 Aceptación del dueño** | Guion manual en iPhone real | Antes de salir | Real |
 
 ### L0 · Estático
-- `tsc --strict` en todos los paquetes; lint.
+- `tsc --strict` en todos los paquetes (ya lo están). No hay ESLint: el lint son `check:structure`, `check-colors` y las reglas propias de `scripts/check-rules.mjs`.
 - Reglas propias (fallan el CI):
   - ningún nombre de modelo en `apps/web/src` fuera de la sección Equipo;
-  - ninguna llamada a un modelo sin `model` y `effort` explícitos;
+  - ninguna llamada a un modelo sin `model` y `effort` explícitos (hasta P06 se comprueba que solo las puertas conocidas llaman a modelos; desde P06 lo impone el broker en ejecución);
   - ninguna función `wants*`/`*Intent` con expresión regular fuera de `router`;
   - sin colores sueltos ni `backdrop-filter` fuera de `glass.css` (ya en v2.1).
 - `npm audit` sin vulnerabilidades altas; escáner de secretos.
-- Un solo comando de arranque (`npm run setup`) que instala y compila todo. Hoy hacen falta 9 `npm ci` y el README no lo dice.
+- Un solo comando de arranque (`npm run setup`) que instala y compila todo (11 paquetes) y `npm test` que pasa L0 y L1.
 - Node 24 fijado en CI y en `.nvmrc`.
 
 ### L1 · Unitarias (nuevas, además de las 386 actuales)

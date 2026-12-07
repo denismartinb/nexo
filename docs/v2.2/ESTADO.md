@@ -15,7 +15,7 @@ Estados: ⬜ pendiente · 🟨 en curso · ✅ hecho y probado · ⛔ bloqueado 
 
 | PR | Estado | Notas |
 |---|---|---|
-| P00 Base | 🟨 | Hecho: base R4 + 58 + 60, `router.ts` y su prueba en `packages/contracts` y en el CI (job `runner`). Falta: `npm run setup` único en la raíz, tabla del estado de cada PR v2.1 (fichas 01–16) frente a esta base, pasar el e2e |
+| P00 Base | ✅ | Base R4 + 58 + 60. `npm run setup` y `npm test` en la raíz (11 paquetes, `scripts/packages.mjs`). Node 24 en `.nvmrc`, `engines` y CI. L0: reglas propias (`scripts/check-rules.mjs`: modelo en la web, intención por regex, llamada a modelo fuera de puerta conocida; 21 archivos de deuda con su PR, la lista solo puede bajar), escáner de secretos y `npm run audit` (arreglada 1 alta: `image-size` vía `pptxgenjs`, con `overrides`), job `rules` en CI. U-R1 en CI. E2E: 272 pruebas, 264 en verde y 8 saltadas; las 32 de `native-models` (PR 58) fallaban porque R4 metió Ajustes en desplegables cerrados y se han corregido en la prueba. `npm test` de la raíz en verde salvo `browser-worker` y `pdf-renderer`, que en este contenedor no tienen el Chromium de su Playwright fijado (1.57 y 1.58; el CI sí lo instala): sin probar aquí. Estado v2.1 en `ESTADO-V21.md`: 2 fichas hechas, 14 parciales |
 | P01 Evaluación real | ⬜ | Necesita dev19 y tope de gasto acordado |
 | P02 Banderas | ⬜ | |
 | P03 Registro y precios | ⬜ | |
@@ -56,3 +56,8 @@ Las ocho de `PLAN-DE-ACCION.md` §8. Mientras no conteste se aplica el valor por
 ## Diario
 
 - 7-dic-2026 · Base creada, paquete v2.2 en `docs/v2.2`, contrato del enrutador en `@nexo/contracts`.
+- 7-dic-2026 · P00 cerrado. Notas:
+  - En este contenedor Playwright 1.65 no encuentra su Chromium; `playwright.config.ts` acepta `NEXO_CHROMIUM=/ruta/al/chrome`. Sin la variable, el comportamiento no cambia.
+  - No hay ESLint. El «lint» de L0 son `check:structure`, `check-colors` y las reglas propias; todos los `tsconfig` ya son `strict`. Corregido en `PLAN-DE-PRUEBAS.md` §L0.
+  - Ficha 15 y 16 ya tienen piezas fusionadas en el bucle del agente (puntos de control, control del navegador). Lo que les falta va después de P08 y P25 (ver `ESTADO-V21.md`).
+  - **Bloqueo para P01:** el tope de gasto en dev19 no está fijado (el mensaje de arranque dejó el marcador «[PON AQUÍ EL TOPE…]»). No se gasta nada en dev19 hasta que Denis lo fije.

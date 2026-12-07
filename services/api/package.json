@@ -50,5 +50,10 @@
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.1",
     "@hocuspocus/provider": "^3.4.4"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "$image-size"
+    }
   }
 }
