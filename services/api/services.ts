@@ -22,6 +22,7 @@ import { GcsOutputStore,MemoryOutputStore } from './outputs.ts'
 import { Owner } from './owner.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectWorkspace } from './project.ts'
+import { researchFootballPrices } from './price-research.ts'
 import { ScriptedModel } from './scripted-model.ts'
 import { GcsSiteObjects } from './site-release.ts'
 import { FirestoreStore,MemoryStore } from './store.ts'
@@ -106,7 +107,7 @@ export function createServices(config: Config) {
     }, projectWorkspace, projectDelivery, mission => mission.execution?.provider === 'claude'
       ? { model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }
       : { model: selectModel(mission), provider: 'gemini' },
-    outputs)
+    outputs, scriptedMode ? undefined : (id, signal) => researchFootballPrices(id, browser, gemini, signal))
 
   const missionTasks = new MissionTasks()
 

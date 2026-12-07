@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
-import { checkedPlan, OutputLimit, Problem } from './mission.ts'
+import { checkedPlan, finalOutput, OutputLimit, Problem } from './mission.ts'
 import type { Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, ModelFormatError, normalizeModelPlan, VertexQuotaError } from './model.ts'
@@ -46,6 +46,38 @@ test('las preguntas posteriores conservan la posición de una aprobación antigu
   assert.equal(updated.decisions[0].chatIndex, before.chat.length)
   assert.equal(updated.decisions[0].choice, undefined)
   assert.equal(updated.state, 'waiting')
+})
+
+for (const found of [true, false]) test(found ? 'una tabla sin precios se completa tras consultar la fuente oficial'
+  : 'si faltan precios tras la consulta, pide una aclaración sin bloquear en silencio', async () => {
+  const { store, model, clock } = fixture()
+  const incomplete = '| Paquete | Precio |\n| --- | --- |\n| Fútbol | Sin dato |'
+  const source = 'https://www.movistar.es/tv/futbol/'
+  let lookups = 0
+  model.plan = async () => [node('draft')]
+  model.run = async (_goal, step, inputs) => {
+    if (step.id === 'draft') return incomplete
+    assert.ok(inputs.includes(incomplete))
+    assert.ok(inputs.some(input => input.includes(found ? source : 'no encontró precios')))
+    return found ? incomplete.replace('Sin dato', '42 €/mes') + '\n\nFuentes: [Movistar](' + source + ')' : incomplete
+  }
+  model.verify = async (_goal, output) => ({ ok: output.includes('42 €/mes'), reason: 'Comprueba las cifras.' })
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, async () => {
+    lookups++
+    return found ? 'Fuente consultada: ' + source : undefined
+  })
+  const { id } = await engine.create('football-price-research', { goal: 'Comprueba los precios del fútbol de Movistar' })
+  for (let i = 0; i < 8; i++) {
+    const mission = (await store.read(id))!
+    if (mission.state === 'waiting' || mission.state === 'completed') break
+    await engine.work(id)
+  }
+  const mission = (await store.read(id))!
+  assert.equal(lookups, 1)
+  assert.equal(mission.state, found ? 'completed' : 'waiting')
+  assert.equal(mission.block, undefined)
+  if (found) assert.match(finalOutput(mission)!, /42 €.*\n\nFuentes:.*movistar\.es/)
+  else assert.match(mission.decisions[0].question!, /¿Qué paquete de fútbol quieres comparar\?/)
 })
 
 test('el chat responde una aclaración versionada y reanuda el trabajo sin aprobar acciones', async () => {
