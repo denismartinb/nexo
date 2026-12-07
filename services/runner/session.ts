@@ -68,6 +68,7 @@ export class SdkSession implements AgentSession {
       : '') : instructions
     const permissions = new Map<string, string[]>()
     const admitted = new Map<string, string>()
+    let waiting = false
     const names = (Object.keys(definitions) as ToolName[]).filter(name =>
       decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable) &&
       (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) &&
@@ -76,8 +77,9 @@ export class SdkSession implements AgentSession {
       const definition = definitions[name]
       return tool(name, definition.description, definition.shape, async input => {
         const id = permissions.get(keyFor(name, input))?.shift()
-        const result = id ? await executeTool(ctx, name, id, input, allowShell)
+        const result = id && !waiting ? await executeTool(ctx, name, id, input, allowShell)
           : { error: true, text: 'La llamada no ha sido autorizada.' }
+        if (result.waiting) waiting = true
         return { content: [{ type: 'text', text: result.text }], ...(result.error ? { isError: true } : {}) }
       })
     }) })
@@ -100,6 +102,7 @@ export class SdkSession implements AgentSession {
       hooks: { PreToolUse: [{ hooks: [async input => {
         if (input.hook_event_name !== 'PreToolUse') return {}
         const { tool_name: name, tool_use_id: id, tool_input: args, mcp_server: source } = input
+        if (waiting) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Pendiente de una respuesta del usuario.' } }
         if (name === 'Agent' && admitted.get(id) === name) return {}
         if (name.startsWith(prefix) && source?.source === 'sdk' && source.name === 'nexo' && admitted.get(id) === name) return {}
         if (name === 'Agent' || (name.startsWith(prefix) && source?.source === 'sdk' && source.name === 'nexo')) {
@@ -107,9 +110,11 @@ export class SdkSession implements AgentSession {
           if (decide(normalized, { allowShell }).decision === 'allow') return {}
         }
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Herramienta no disponible.' } }
-      }] }] },
+      }] }], PostToolUse: [{ hooks: [async () => waiting
+        ? { continue: false, stopReason: 'Pendiente de una respuesta del usuario.' } : {}] }] },
       canUseTool: async (name, input, meta) => {
         const denied = { behavior: 'deny', message: 'Herramienta no disponible.' } as const
+        if (waiting) return denied
         if (name === 'Agent') {
           if (input.subagent_type !== 'investigator' || subagents >= 4) return denied
           subagents++; admitted.set(meta.toolUseID, name)

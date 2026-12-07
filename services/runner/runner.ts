@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { AttentionItem, Usage } from '../../packages/contracts/src/events.ts'
-import { addUsage, emptyUsage } from './budget.ts'
+import { addUsage, emptyUsage, type Tokens } from './budget.ts'
 import type { AgentSession } from './session.ts'
 import type { Control, MissionMessage, MissionRecord, RunnerStore } from './store.ts'
 import type { DeliverableTool, ToolContext } from './tools/types.ts'
@@ -82,12 +82,12 @@ export async function runMission({ store, session, workspace, missionId, search,
   async function ask(id: string, details: Parameters<ToolContext['ask']>[1], budgetScope?: 'mission' | 'daily') {
     const previous = await store.attention(id)
     if (previous?.resolution && previous.state === 'resolved') return previous.resolution
-    waiting = true
     if (!previous) {
       const item: AttentionItem & { budgetScope?: 'mission' | 'daily' } =
         { ...details, missionId, id, state: 'open', createdAt: Date.now(), ...(budgetScope ? { budgetScope } : {}) }
       await store.openAttention(item)
     }
+    waiting = true
     return undefined
   }
   async function pause(reason: 'user' | 'budget') {
@@ -135,6 +135,17 @@ export async function runMission({ store, session, workspace, missionId, search,
       const periodic = setInterval(saveDuringTurn, checkpointEveryMs)
       periodic.unref()
       let canContinue = true
+      async function finishWaiting(model?: string, tokens?: Tokens) {
+        stage = 'waiting_checkpoint'
+        if (receipts?.failed) throw unconfirmed()
+        if (!receipts && model && tokens) {
+          usage = addUsage(usage, model, tokens, extraCents)
+          if (store.recordTurn) await store.recordTurn(tokens)
+          else await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
+        }
+        await save()
+        for (const message of delivered) await store.deliver(message.id)
+      }
       try {
         stage = 'model'
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
@@ -153,6 +164,7 @@ export async function runMission({ store, session, workspace, missionId, search,
               item => { extraCents += item.costCents })) },
           Math.max(1, Math.min(dailyLeft, missionLeft)), controller)
         clearInterval(periodic)
+        if (waiting) { await finishWaiting(turn.model, turn.usage); return }
         usage = addUsage(usage, turn.model, turn.usage, extraCents)
         stage = 'usage'
         if (receipts) {
@@ -192,6 +204,11 @@ export async function runMission({ store, session, workspace, missionId, search,
         }
       } catch (error) {
         clearInterval(periodic)
+        if (waiting && stage === 'model') {
+          await finishWaiting(error instanceof AgentTurnFailure ? error.model : undefined,
+            error instanceof AgentTurnFailure ? error.usage : undefined)
+          return
+        }
         if (error instanceof AgentTurnFailure) {
           usage = addUsage(usage, error.model, error.usage, extraCents)
           let allowed = true
@@ -224,7 +241,7 @@ export async function runMission({ store, session, workspace, missionId, search,
             continue
           }
         }
-        if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) throw error
+        if ((command as Control | undefined) !== 'cancel' && !terminated) throw error
       } finally {
         clearTimeout(timeout)
         clearInterval(periodic)
@@ -232,7 +249,6 @@ export async function runMission({ store, session, workspace, missionId, search,
       }
       if ((command as Control | undefined) === 'cancel') { await cancel(); return }
       if (terminated) { await save(); return }
-      if (waiting) { await save(); return }
       if (!canContinue) return
       if (command === 'pause') { await pause('user'); return }
       const currentDaily = await store.dailyUsage(Date.now())
@@ -250,6 +266,7 @@ export async function runMission({ store, session, workspace, missionId, search,
     }
   } catch (error) {
     if (terminated) return
+    if (waiting) throw error
     console.error(JSON.stringify({ event: 'runner.turn_failed', stage, code: error instanceof AgentTurnFailure ? error.code : 'RUNNER_TURN_FAILED' }))
     await store.emit({ type: 'mission.failed', message: 'No he podido terminar el objetivo. Puedes volver a intentarlo.', retryable: true }, { state: 'failed' })
   } finally {

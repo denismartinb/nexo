@@ -242,7 +242,7 @@ async function metered(t: TestContext, goal: string, sink: ConstructorParameters
   const store = new MemoryRunnerStore('m1', { goal, state: 'queued', usage: emptyUsage(500) })
   const receipts = new ModelReceipts(sink, { attempts: 1 })
   const workspace = new LocalRunnerWorkspace({ root: work, uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }) })
-  const run = (session: AgentSession, checkpointEveryMs?: number) => runMission({ store, workspace, session, missionId: 'm1', receipts, checkpointEveryMs,
+  const run = (session: AgentSession, checkpointEveryMs?: number, runnerStore = store) => runMission({ store: runnerStore, workspace, session, missionId: 'm1', receipts, checkpointEveryMs,
     signal: new AbortController().signal, search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') } })
   return { store, receipts, run }
 }
@@ -286,6 +286,43 @@ test('sin confirmación del consumo falla cerrado y no lanza otro turno', async 
   assert.equal(receipts.failed, true)
   assert.equal((await store.mission()).state, 'failed')
   assert.equal((await store.mission()).checkpoint, undefined)
+})
+
+test('al pedir una decisión, guarda el turno sin volver a consultar un lanzamiento en espera', async t => {
+  for (const interrupted of [false, true]) await t.test(interrupted ? 'SDK interrumpido' : 'SDK terminado', async t => {
+    const { store, receipts, run } = await metered(t, 'Pide una decisión', async () => true)
+    let waitingReads = 0
+    const runnerStore = new Proxy(store, {
+      get(target, key) {
+        if (key === 'mission') return async () => {
+          const mission = await target.mission()
+          if (mission.state === 'waiting_user') {
+            waitingReads++
+            throw Object.assign(new Error('Lanzamiento en espera'), { status: 409 })
+          }
+          return mission
+        }
+        const value = Reflect.get(target, key)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const errors = t.mock.method(console, 'error', () => {})
+    await store.addMessage({ id: 'last-msg', text: 'Prefiero elegir', createdAt: 1 })
+    await run({ async restore() {}, async checkpoint() { return { id: 'sdk', object: 'saved' } }, async turn(_prompt, ctx) {
+      await receipts.confirm(response('msg_question', 100))
+      const result = await executeTool(ctx, 'ask_user', 'question', { question: '¿Qué prefieres?', answers: ['A', 'B'] })
+      assert.equal(result.waiting, true)
+      if (interrupted) throw new AgentTurnFailure('SDK_ABORTED', 'claude-opus-5-5', {})
+      return { model: 'claude-opus-5-5', usage: {}, text: '' }
+    } }, undefined, runnerStore)
+    const mission = await store.mission()
+    assert.equal(mission.state, 'waiting_user')
+    assert.deepEqual(mission.checkpoint, { id: 'sdk', object: 'saved' })
+    assert.equal((await store.messages()).length, 0)
+    assert.equal(waitingReads, 0)
+    assert.equal(errors.mock.callCount(), 0)
+    assert(!store.events.some(event => event.type === 'mission.failed' || event.type === 'tool.completed'))
+  })
 })
 
 test('un recibo que agota el presupuesto detiene la misión sin dar el turno por bueno', async t => {
