@@ -7,6 +7,7 @@ import { MemoryOutputStore } from './outputs.ts'
 import { MemoryStore } from './store.ts'
 import { asUser } from './user-context.ts'
 import { VertexWebSearch, type WebSearcher } from './web-search.ts'
+import { buildInfographicSvg, renderInfographicPng } from './infographic-render.ts'
 
 const owner = { uid: 'test-owner', email: 'test@example.com' }
 const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
@@ -141,4 +142,42 @@ test('VertexWebSearch rechaza respuestas sin fuentes reales de búsqueda', async
   }
   const searcher = new VertexWebSearch({ project: 'test-project', auth: fakeAuth as never, clock: () => Date.parse('2026-12-07T10:00:00Z'), resolveRedirects: false })
   await assert.rejects(() => searcher.search('noticias IA hoy'), /fuentes verificables/)
+})
+
+test('renderInfographicPng renderiza texto exacto en español y produce un PNG válido', () => {
+  const spec = {
+    kicker: 'RESUMEN SEMANAL · IA',
+    title: 'Noticias de IA: del 30 de noviembre al 7 de diciembre de 2026',
+    subtitle: 'Principales novedades de modelos, regulación e inversión.',
+    highlights: [
+      { value: '50.000 M$', label: 'Capital riesgo global en noviembre' },
+      { value: '365 M€', label: 'Financiación de startups en España' },
+    ],
+    cards: [
+      {
+        tag: 'Regulación',
+        date: '7 dic 2026',
+        headline: 'El Reino Unido descarta pruebas obligatorias',
+        summary: 'Jonathan Reynolds se opone a exigir auditorías previas a modelos avanzados para no frenar el acceso a tecnología puntera.',
+        source: 'Investing.com',
+        accent: 'blue' as const,
+      },
+      {
+        tag: 'Modelos',
+        date: '1 dic 2026',
+        headline: 'NVIDIA lanza Nemotron 4 y Amazon presenta Ergo',
+        summary: 'Nuevos modelos de pesos abiertos enfocados en programación compleja y agentes empresariales.',
+        source: 'EFE · Be Fun',
+        accent: 'violet' as const,
+      },
+    ],
+    footer: 'Fuentes verificadas: Investing.com, EFE, Be Fun.',
+  }
+  const svg = buildInfographicSvg(spec)
+  assert.ok(svg.includes('de 2026'), 'El título completo debe aparecer sin truncarse antes de tiempo')
+  assert.ok(svg.includes('Jonathan Reynolds'))
+  assert.ok(svg.includes('50.000 M$'))
+  const png = renderInfographicPng(spec)
+  assert.deepEqual(png.subarray(0, 8), pngHeader.subarray(0, 8))
+  assert.ok(png.length > 10_000)
 })

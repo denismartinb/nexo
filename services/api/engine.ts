@@ -20,8 +20,9 @@ import { notificationApproval } from './notification-approval.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
 import { formatWebSearchContext, type WebSearcher } from './web-search.ts'
 import type { ImageGenerator } from './image-generator.ts'
+import { infographicSchema, renderInfographicPng } from './infographic-render.ts'
 import {
-  modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
+  modelResponseDiagnostic, ModelFormatError, parseModelJson, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
 } from './model.ts'
 
 const revision = z.object({
@@ -37,6 +38,7 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
 const verificationRecoveryLimit = 2
 const imageIntentPattern = /\b(imagen|infograf[ií]a|ilustraci[oó]n|cartel|foto|gr[aá]fico visual|png)\b/i
+const infographicIntentPattern = /\b(resumen|noticia|infograf[ií]a|compar|dato|cifra|tabla|esquema|mapa|cronolog|tendencia|informe|reporte|lista|gu[ií]a|actualidad|semana|hoy)\b/i
 const freshnessPattern = /\b(actual|reciente|noticia|fuente|enlace|verificad|web|hoy|202[5-9])\b/i
 const browserEvidence = (m: Mission) => m.browserUrl && latest(m)?.nodes.some(node => node.tool === 'browser')
   ? '\nEvidencia: el paso «Operar el navegador» se ejecutó en un navegador real sobre ' + m.browserUrl + ' y su salida resume lo observado en la página. No exijas código HTTP, HTML ni capturas; acepta como válidas las limitaciones explícitas cuando la página no muestra un dato.'
@@ -578,19 +580,35 @@ export class Engine {
               return node.tool === 'review' ? run() : publicDeliverable(run, () => run(true))
             }
             const runImageStep = async () => {
-              if (!this.imageGenerator || !this.outputs.putBinary) throw new Error('La generación de imágenes no está configurada.')
+              if (!this.outputs.putBinary) throw new Error('Almacenamiento binario no disponible.')
               const goal = await this.promptedGoal(m)
-              const brief = await model.run(
-                goal,
-                {
-                  ...safeNode,
-                  instruction: 'Redacta únicamente un prompt visual claro y detallado en español para generar una imagen PNG (infografía editorial limpia, tipografía grande y muy legible, alto contraste, sin marcas de agua) con los hechos y fechas reales de las entradas. Limita el texto dentro de la imagen a un titular breve, fecha y máximo 4-5 tarjetas cortas (≤ 8 palabras por tarjeta, sin párrafos densos ni pies con listas de URLs; las fuentes detalladas irán aparte). Sin código SVG ni explicaciones previas.',
-                },
-                inputs,
-                undefined,
-                { missionId: m.id, signal, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
-              )
-              const generated = await this.imageGenerator.generate(brief, safeNode.title || m.goal, signal)
+              const useInfographic = !!model.prompt && (m.webSearched || infographicIntentPattern.test(m.goal + ' ' + safeNode.title + ' ' + safeNode.instruction))
+              let generated: { data: Buffer; mimeType: string; alt: string } | undefined
+              if (useInfographic && model.prompt) {
+                const rawJson = await model.prompt(
+                  'Genera exclusivamente un objeto JSON válido para renderizar una infografía editorial PNG con texto exacto y verificado. Estructura: {kicker?, title, subtitle?, highlights?: [{value, label}] (0 a 3 métricas exactas verificadas en las entradas; omite si no hay cifras verificadas), cards: [{tag, date?, headline, summary, source, accent?: "blue"|"violet"|"emerald"|"amber"|"rose"|"slate"}] (entre 4 y 6 tarjetas), footer?}. Reglas estrictas: usa SOLO hechos, fechas, cifras y nombres de medios presentes en las entradas; verifica cada cifra y nombre propio antes de escribirlo; ortografía perfecta en castellano natural sin palabras repetidas; titulares breves y resúmenes claros de 1-2 frases.',
+                  { goal, node: safeNode, inputs },
+                  true,
+                  undefined,
+                  signal,
+                  { missionId: m.id, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
+                )
+                const spec = infographicSchema.parse(parseModelJson(rawJson))
+                generated = { data: renderInfographicPng(spec), mimeType: 'image/png', alt: spec.title }
+              } else {
+                if (!this.imageGenerator) throw new Error('La generación de imágenes no está configurada.')
+                const brief = await model.run(
+                  goal,
+                  {
+                    ...safeNode,
+                    instruction: 'Redacta únicamente un prompt visual claro y detallado para generar una imagen PNG limpia, de alto contraste y sin marcas de agua. Sin código SVG ni explicaciones previas.',
+                  },
+                  inputs,
+                  undefined,
+                  { missionId: m.id, signal, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
+                )
+                generated = await this.imageGenerator.generate(brief, safeNode.title || m.goal, signal)
+              }
               const stored = await this.outputs.putBinary(m.id, node.id, generated.data, generated.mimeType)
               m.images = [...(m.images ?? []), { ...stored, alt: generated.alt }]
               event(m, 'image.generated', stored.sha256)
@@ -601,7 +619,7 @@ export class Engine {
                 goal,
                 {
                   ...safeNode,
-                  instruction: 'Redacta un breve resumen en castellano natural (máximo 5 puntos clave) que acompañe a la imagen ya generada, usando únicamente los hechos y enlaces HTTPS reales de las entradas. No menciones el proceso de generación ni limitaciones internas.',
+                  instruction: 'Redacta un breve resumen en castellano natural (máximo 5 puntos clave) que acompañe a la imagen ya generada, usando únicamente los hechos, cifras verificadas y enlaces HTTPS reales de las entradas. No menciones el proceso de generación ni limitaciones internas.',
                 },
                 inputs,
                 progress(node.id),
