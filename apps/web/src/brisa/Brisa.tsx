@@ -200,7 +200,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>
-      <div className={s.chatBackdrop} aria-hidden="true" />
+      {(selected || routineOpen) && <div className={s.chatBackdrop} aria-hidden="true" />}
       <header className={s.chatHeader}>{!selected && !routineOpen && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
         {(selected || routineOpen) && <button className={'glass ' + s.chatsButton} aria-label="Volver a Inicio" onClick={goHome}><span aria-hidden="true">‹</span> {copy.home}</button>}
         {(selected || routine) && <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>}
