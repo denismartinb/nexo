@@ -67,6 +67,7 @@ async function main() {
     deadline.unref()
   }
   process.once('SIGTERM', onStop)
+  let stage = 'trust'
   try {
     if (proxyCA) {
       caFile = join(scratch, 'proxy-ca.pem')
@@ -79,18 +80,25 @@ async function main() {
     })
     const search = auth ? new VertexSearch(project, auth) : undefined
     const workspace = new LocalRunnerWorkspace({ root: work, caFile, uploader: objects.upload })
+    stage = 'inputs'
     if (remote) await workspace.installInputs(await remote.command('inputs'))
+    stage = 'delivery'
     const delivery: Partial<Awaited<ReturnType<typeof deliveryTools>>> = remote && objects instanceof HttpRunnerObjects && store instanceof HttpRunnerStore
       ? await deliveryTools({ root: work, caFile, objects, remote, store }) : {}
     if (remote && delivery.project) {
-      const context = await prepareProjectWorkspace(workspace, await remote.command<ProjectCheckout>('project'))
+      stage = 'project_read'
+      const checkout = await remote.command<ProjectCheckout>('project')
+      stage = checkout ? 'project_restore' : 'project_template'
+      const context = await prepareProjectWorkspace(workspace, checkout)
       delivery.project.instructions += '\n\n' + context
     }
+    stage = 'relay'
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL,
       allowShell: !!remote,
       proxy: proxy = remote ? await startModelRelay(remote) : await startVertex(auth!, project),
     })
+    stage = 'mission'
     await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, ...delivery,
       connector: remote && (payload => remote.command('connector', payload)),
       browser: remote && (payload => remote.command('browser', payload)),
@@ -108,6 +116,12 @@ async function main() {
       console.log(JSON.stringify({ state: mission.state, usage: mission.usage, artifacts: store.deliveries.size }))
       if (mission.state === 'failed') process.exitCode = 1
     }
+  } catch (error) {
+    // Operator diagnostics only: never log exception messages, paths, bodies or capabilities.
+    const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined
+    console.error(JSON.stringify({ event: 'runner.process_failed', stage,
+      ...(typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,50}$/.test(code) ? { code } : {}) }))
+    throw error
   } finally {
     proxy?.close()
     await rm(scratch, { recursive: true, force: true })

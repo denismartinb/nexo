@@ -20,4 +20,5 @@ COPY services/api/outbound-policy.ts services/api/outbound-policy.ts
 RUN mkdir -p /work && chown node:node /work
 WORKDIR /work
 USER node
+RUN node /opt/nexo/services/runner/check-project-bootstrap.ts
 ENTRYPOINT ["node", "/opt/nexo/services/runner/main.ts"]
