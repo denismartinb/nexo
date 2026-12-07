@@ -145,6 +145,24 @@ test('registra latencia y uso por paso, y limita el esfuerzo del texto a medium'
   assert.equal(log.effort, 'medium')
 })
 
+test('registra el modelo efectivo de cada respuesta de Vertex y recurre al configurado si falta', async t => {
+  const replies = ['claude-opus-5-5-vertex-revision', undefined]
+  const auth = {
+    getClient: async () => ({
+      request: async () => ({
+        data: { model: replies.shift(), content: [{ type: 'text', text: 'Resultado' }], stop_reason: 'end_turn' },
+      }),
+    }),
+  } as any
+  const model = new AnthropicVertex({ project: 'test', model: 'claude-opus-5-5', auth })
+  const log = t.mock.method(console, 'log', () => {})
+  await model.prompt('Una petición', {})
+  await model.prompt('Otra petición', {})
+  assert.deepEqual(log.mock.calls.map(call => JSON.parse(call.arguments[0]).model), [
+    'claude-opus-5-5-vertex-revision', 'claude-opus-5-5',
+  ])
+})
+
 test('amplía y configura el presupuesto de tokens para revisiones y entregables finales', async () => {
   assert.equal(vertexReviewMaxTokens({ kind: 'review' }, {}), 16_000)
   assert.equal(vertexReviewMaxTokens({ kind: 'step', final: true }, {}), 16_000)

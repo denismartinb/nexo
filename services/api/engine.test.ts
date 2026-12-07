@@ -39,6 +39,102 @@ function fixture() {
   return { store, model, clock, advance: (ms: number) => { now += ms } }
 }
 
+test('entrega un deck Legacy, reintentando un informe y un recuento incorrecto', async () => {
+  const { store, model, clock, advance } = fixture()
+  const slide = { title: 'Resultados', bullets: ['Ingresos: 36000 €'], notes: 'Destacar el total.',
+    table: { columns: ['Concepto', 'Total'], rows: [['Ingresos', '36000 €']] } }
+  const replies = ['## Diapositiva 1\nInforme', JSON.stringify({ title: 'Trimestre', slides: [slide] }),
+    JSON.stringify({ title: 'Trimestre', slides: [slide, { ...slide, title: 'Conclusiones' }] })]
+  model.run = async () => replies.shift()!
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('deck', { goal: 'Hazme dos diapositivas con los resultados' })
+  for (let i = 0; i < 5; i++) {
+    await engine.work(id)
+    if (i < 3) assert.notEqual((await store.read(id))?.state, 'completed')
+    advance(30_000)
+  }
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(saved.deck?.slides.length, 2)
+  assert.equal((await engine.readPresentation(id, 'pptx', saved.deck!.pptx.sha256)).subarray(0, 2).toString(), 'PK')
+  assert.equal((await engine.readPresentation(id, 'pdf', saved.deck!.pdf.sha256)).subarray(0, 4).toString(), '%PDF')
+})
+
+test('prepara el borrador de Hacienda sin consultar cuentas ni formar un ciclo de aprobación', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('El alcance explícito no requiere un plan abierto.')
+  model.run = async () => 'A la atención de la Agencia Tributaria: solicito que se tenga por presentado este escrito. Adjunta aquí el requerimiento para completar los documentos.'
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('hacienda', { goal: 'Contesta a Hacienda con los documentos que piden. Solo prepara un borrador y pídeme los documentos faltantes aquí; no accedas a mis cuentas ni envíes nada.' })
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.match(saved.result!, /Agencia Tributaria/)
+  assert.deepEqual(saved.plan.at(-1)?.nodes.map(node => node.tool), ['draft'])
+})
+
+test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en el mismo paso', async () => {
+  const { store, model, clock } = fixture()
+  const url = 'https://comercio.example/auriculares'
+  const queries: string[] = []
+  let drafts = 0
+  model.plan = async () => assert.fail('La comparación pública no necesita un plan abierto.')
+  model.run = async (_, step, inputs) => {
+    assert.equal(step.id, 'public-comparison')
+    assert.ok(inputs.some(input => input.includes(url)))
+    return 'Modelo A: 249 €, disponible. ' + (++drafts === 1 ? 'https://otro.example/' : url)
+  }
+  model.verify = async (goal, result) => {
+    assert.match(goal, /No exijas compra/)
+    assert.ok(result.includes(url))
+    return { ok: true, reason: 'La oferta se puede comprobar.' }
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      queries.push(query)
+      return { summary: 'Modelo A: 249 €, disponible.', sources: [{ title: 'Comercio', url }],
+        queries: [query], searchedAt: '2026-12-07' }
+    } })
+  const { id } = await engine.create('auriculares', {
+    goal: 'Busca los mejores auriculares con cancelación por menos de 350 €. Solo compara; no compres ni añadas nada a ningún carrito.',
+  })
+  for (let i = 0; i < 8; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.ok(saved.result?.includes(url))
+  assert.equal(new Set(queries).size, 2)
+  assert.equal(drafts, 2)
+  assert.deepEqual(saved.decisions, [])
+  assert.equal(saved.plan.at(-1)?.nodes.length, 3)
+})
+
+test('distingue una segunda aprobación bloqueada por trabajo activo de una versión obsoleta', async () => {
+  const { store, model, clock } = fixture()
+  const started = Promise.withResolvers<void>()
+  const unblock = Promise.withResolvers<void>()
+  model.plan = async () => ['primera', 'segunda'].map(id => ({ ...node(id), risks: ['personal_data'] }))
+  model.run = async (_, step) => {
+    if (step.id === 'primera') { started.resolve(); await unblock.promise }
+    return 'Resultado ' + step.id
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('dos-aprobaciones', { goal: 'Prepara dos borradores' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.resolve(id, 'primera', 1, 'approve')
+  const work = engine.work(id)
+  await started.promise
+  try {
+    await assert.rejects(engine.resolve(id, 'segunda', 1, 'approve'), { status: 423 })
+    await assert.rejects(engine.resolve(id, 'segunda', 2, 'approve'), { status: 409 })
+  } finally {
+    unblock.resolve()
+    await work
+  }
+  await engine.resolve(id, 'segunda', 1, 'approve')
+  assert.equal((await store.read(id))?.decisions.find(d => d.stepId === 'segunda')?.choice, 'approve')
+})
+
 test('solicita el extracto o el PDF ausentes antes de invocar el planificador', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => assert.fail('No debe planificar ni buscar el adjunto por su cuenta')
@@ -776,14 +872,14 @@ test('pide los precios privados una sola vez y reanuda el mismo encargo cuando s
 })
 
 test('un guion no completa una misión legacy que pide entregar un vídeo reproducible', async () => {
-  const { store, model, clock } = fixture()
+  const { store, model, clock, advance } = fixture()
   model.plan = async () => [node('guion')]
   model.run = async () => 'Este es el guion de un vídeo de 30 segundos.'
   model.verify = async () => ({ ok: true })
   const engine = new Engine(store, model, clock)
   const { id } = await engine.create('verify-video-delivery', { goal: 'Hazme un vídeo de 30 s con fotos del viaje',
     attachments: [{ name: 'foto.png', data: 'aW1n' }] })
-  for (let i = 0; i < 5; i++) await engine.work(id)
+  for (let i = 0; i < 5; i++) { await engine.work(id); advance(30_000) }
   const mission = (await store.read(id))!
   assert.equal(mission.block?.message, 'No pude entregar el vídeo reproducible solicitado.')
   assert(!mission.events.some(event => event.type === 'mission.completed'))

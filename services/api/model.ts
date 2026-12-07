@@ -389,6 +389,7 @@ export class AnthropicVertex extends PromptModel {
     _responseSchema?: Record<string, unknown>, context?: ModelCallContext) {
     const started = performance.now()
     let callDiagnostic: ModelResponseDiagnostic | undefined
+    let effectiveModel = this.model
     let stopReason: string | undefined
     let usage: TokenUsage | undefined
     let settle: Awaited<ReturnType<Meter>> | undefined
@@ -414,6 +415,7 @@ export class AnthropicVertex extends PromptModel {
       attempted = true
       const { data } = await client.request<{
         content?: { type?: string; text?: string }[]
+        model?: string
         stop_reason?: string
         usage?: TokenUsage
       }>({
@@ -436,6 +438,7 @@ export class AnthropicVertex extends PromptModel {
           messages: [{ role: 'user', content: userContent }],
         },
       })
+      if (typeof data.model === 'string' && data.model.trim()) effectiveModel = data.model.trim()
       stopReason = data.stop_reason
       usage = data.usage
       const response = anthropicText(data.content)
@@ -460,7 +463,7 @@ export class AnthropicVertex extends PromptModel {
         (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0), usage.output_tokens)
       const log: Record<string, unknown> = {
         event: 'anthropic_vertex.model_call',
-        model: this.model,
+        model: effectiveModel,
         kind: context?.kind ?? (json ? 'plan' : 'step'),
         mission_id: context?.missionId ?? null,
         latency_ms: Math.max(0, Math.round(performance.now() - started)),

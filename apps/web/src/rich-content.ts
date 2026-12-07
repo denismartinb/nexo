@@ -1,4 +1,4 @@
-type Block = { kind: 'heading' | 'paragraph'; text: string } | { kind: 'table'; headings: string[]; rows: string[][] }
+type Block = { kind: 'heading' | 'paragraph' | 'quote'; text: string } | { kind: 'rule' } | { kind: 'table'; headings: string[]; rows: string[][] }
   | { kind: 'list'; ordered: boolean; items: string[] } | { kind: 'code'; language: string; text: string }
   | { kind: 'image'; alt: string; url: string } | { kind: 'video'; alt: string; url: string }
 const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll('\\|', '|'))
@@ -21,6 +21,8 @@ export function richBlocks(text: string): Block[] {
     if (video) { blocks.push({ kind: 'video', alt: video[1], url: video[2] }); continue }
     const image = /^!\[([^\]]*)\]\(((?:https:\/\/[^\s)]+|\/v1\/missions\/[a-zA-Z0-9_-]{1,128}\/images\/[a-f0-9]{64}))\)\s*$/.exec(line)
     if (image) { blocks.push({ kind: 'image', alt: image[1], url: image[2] }); continue }
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) { blocks.push({ kind: 'rule' }); continue }
+    if (/^>\s?/.test(line)) { blocks.push({ kind: 'quote', text: line.replace(/^>\s?/, '') }); continue }
     const list = /^(?:([-*])|\d+[.)])\s+(.+)$/.exec(line)
     if (list) {
       const ordered = !list[1], items = [list[2]]

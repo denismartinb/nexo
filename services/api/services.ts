@@ -235,7 +235,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal, !!credentials)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
-    } : undefined, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
+    } : undefined, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix) ||
+      mission.execution?.provider === 'gemini'
       ? { model: selectModel(mission), provider: 'gemini' }
       : { model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }, {
     read: outputs.read.bind(outputs),

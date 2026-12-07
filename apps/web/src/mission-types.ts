@@ -16,6 +16,11 @@ export type Node = { id: string; title: string; instruction: string; tool?: stri
 export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   runner?: true; readOnly?: true; routineRun?: boolean; routineId?: string
   needsDocument?: true
+  video?: { sha256: string }
+  images?: { sha256: string; alt: string }[]
+  deck?: { title: string; pptx: string; pdf: string; slides: {
+    title: string; bullets: string[]; notes: string; table?: { columns: string[]; rows: string[][] }
+  }[] }
   presentation?: { display: MissionDisplay; template?: MissionTemplate; index: number;
     line?: LiveLine & { index: number; startedAt: number; updatedAt: number }; suggestions?: MissionSuggestion[] }
   outputs?: { item: OutputThreadItem; index: number }[]
