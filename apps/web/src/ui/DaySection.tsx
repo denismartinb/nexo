@@ -4,6 +4,7 @@ import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
 import type { Agenda, Reminder, Rule } from '../live-automations'
 import { isRoutineResult } from '../routine-reminders'
+import { RoutineResult } from '../routines/cards/RoutineResult'
 import { missionStatus } from '../brisa/MissionChats'
 import { NeedsYou } from './NeedsYou'
 import { HomeRoutines } from './HomeRoutines'
@@ -40,7 +41,7 @@ export function DaySection({ missions, rules, recent, reminders = [], remindersU
         return <article className={s.card} key={rule.id} data-highlighted={rule === highlighted || undefined}><button ref={rule === highlighted ? target : undefined} className={s.newsTitle} onClick={() => openHistory(rule.id)}><span className={s.meta}><span><Repeat2 size={12} />{rule.title}</span><ArrowUpRight size={13} /></span></button>
           {latest && <strong>{typeof latest.value === 'number' ? new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(latest.value) : typeof latest.value === 'boolean' ? latest.value ? 'Sí' : 'No' : latest.value}</strong>}
           {values.length > 1 && <svg viewBox="0 0 220 46" preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones"><path d={line} /></svg>}
-          {rule.lastNotice && <p>{rule.lastNotice}</p>}<small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></article>
+          <RoutineResult display={rule.display} result={rule.lastDisplay} fallback={rule.lastNotice} /><small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></article>
       })}</div>}</section>
     <HomeRoutines rules={rules.filter(rule => rule.trigger.kind !== 'monitor')} open={openRoutine} history={openHistory} edit={editRoutine ? id => { if (canEditRoutine?.(id)) editRoutine(id); else openRoutine(id) } : undefined} toggle={toggle} busy={busy} create={createRoutine} />
     <RemindersSection reminders={reminders} updating={remindersUpdating} open={id => open(id)} openRoutine={openHistory} />

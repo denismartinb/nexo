@@ -7,6 +7,8 @@ test('una rutina creada desde el hilo se puede pausar y editar sin salir', async
   const id = crypto.randomUUID()
   const instruction = 'Avísame si baja de 300 €'
   const rule = { id, title: 'Precio del robot', active: true, instruction, humanSchedule: 'Vigilar cada 1440 min',
+    display: 'threshold', lastNotice: 'Bajó de 300 €',
+    lastDisplay: { display: 'threshold', data: { value: '289 €', current: 289, threshold: 300, rule: 'Por debajo de 300 €' } },
     trigger: { kind: 'watch', url: 'https://example.com/precio', everyMinutes: 1440 },
     action: { kind: 'mission', goal: instruction } }
   let created = false
@@ -20,6 +22,7 @@ test('una rutina creada desde el hilo se puede pausar y editar sin salir', async
   created = true
   api.emit(mission, { type: 'thread.item', item: { kind: 'routine_card', id: 'watch-added', routineId: id } })
   const card = page.getByRole('article', { name: 'Precio del robot' })
+  await expect(card.getByText('289 €', { exact: true })).toBeVisible()
   const toggle = card.getByRole('switch')
   await expect(toggle).toBeChecked()
   await toggle.click()

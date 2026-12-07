@@ -167,7 +167,7 @@ export type RoutineResult = {
   seenAt?: number
 } & (
   | { shape: 'metric'; value: number; unit: string; deltaPct?: number; series: { t: number; v: number }[]; source?: { title: string; url: string } }
-  | { shape: 'summary'; headline: string; body: string }
+  | { shape: 'summary'; headline: string; body: string; data?: import('./routine-displays.js').RoutineDisplayResult }
   | { shape: 'artifact'; headline: string; body: string; artifactId: string; version: number }
   | { shape: 'error'; message: string; retryable: boolean }
 )

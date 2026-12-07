@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import type { RoutineDisplayResult } from '@nexo/contracts'
 import { cronNext, defaultTimezone, humanSchedule, type RoutineInput } from './routine-schedule.ts'
 
 export const ruleId = z.uuid()
@@ -29,6 +30,7 @@ export type Rule = (z.infer<typeof ruleInput> | (RoutineInput & { action: z.infe
   notificationEmail?: string;
   id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
   lastRunAt?: number; lastNotice?: string; snapshot?: string; running?: { id: string; until: number; missionId?: string };
+  lastDisplay?: RoutineDisplayResult;
   observations?: Observation[];
 }
 export type Occurrence = {

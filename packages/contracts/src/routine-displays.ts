@@ -24,3 +24,36 @@ export const routineDraft = z.strictObject({
   ]),
 })
 export const threadRoutineDraft = routineDraft.extend({ trigger: z.discriminatedUnion('kind', scheduledTriggers) })
+
+const label = z.string().trim().min(1).max(80)
+const detail = z.string().trim().min(1).max(240)
+const number = z.number()
+const series = z.array(number).min(2).max(30)
+const entries = z.array(detail).min(1).max(8)
+const percent = number.min(0).max(100)
+const metric = { value: label, delta: label.optional() }
+export const routineDisplaySchemas = {
+  sparkline: z.strictObject({ ...metric, series }),
+  bars: z.strictObject({ ...metric, bars: z.array(z.strictObject({ label, value: number.nonnegative() })).min(1).max(14) }),
+  threshold: z.strictObject({ ...metric, current: number, threshold: number, rule: detail }),
+  bullets: z.strictObject({ headline: label, items: entries }),
+  route: z.strictObject({ from: label, to: label, minutes: number.int().nonnegative(), detail: detail.optional() }),
+  tracking: z.strictObject({ steps: entries, current: number.int().nonnegative() }).refine(value => value.current < value.steps.length),
+  score: z.strictObject({ home: label, away: label, homeScore: number.int().nonnegative(), awayScore: number.int().nonnegative() }),
+  diff: z.strictObject({ before: detail, after: detail }),
+  mail: z.strictObject({ sender: label, subject: detail, snippet: detail.optional() }),
+  ring: z.strictObject({ label, percent, value: label }),
+  stack: z.strictObject({ value: label, segments: z.array(z.strictObject({ label, value: number.positive() })).min(1).max(8) }),
+  availability: z.strictObject({ label, available: z.boolean(), detail: detail.optional() }),
+  list: z.strictObject({ headline: label, items: entries }),
+  status: z.strictObject({ state: z.enum(['ok', 'problem', 'unknown']), label, detail: detail.optional() }),
+  progress: z.strictObject({ title: label, percent, detail: detail.optional() }),
+}
+
+export type RoutineDisplayData = { [D in RoutineDisplay]: z.infer<(typeof routineDisplaySchemas)[D]> }
+export type RoutineDisplayResult = { [D in RoutineDisplay]: { display: D; data: RoutineDisplayData[D] } }[RoutineDisplay]
+
+export function parseRoutineDisplay(display: RoutineDisplay, data: unknown): RoutineDisplayResult | undefined {
+  const result = routineDisplaySchemas[display]?.safeParse(data)
+  if (result?.success) return { display, data: result.data } as RoutineDisplayResult
+}

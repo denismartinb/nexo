@@ -1,4 +1,5 @@
 import type { Rule } from '../live-automations'
+import { RoutineResult } from './cards/RoutineResult'
 
 export function RoutineThreadCard({ rule, disabled, edit, toggle }: {
   rule?: Rule; disabled?: boolean; edit(): void; toggle(active: boolean): void
@@ -13,7 +14,7 @@ export function RoutineThreadCard({ rule, disabled, edit, toggle }: {
       </button>
     </div>
     <h3>{rule.title}</h3>
-    {rule.lastNotice && <strong>{rule.lastNotice}</strong>}
+    <RoutineResult display={rule.display} result={rule.lastDisplay} fallback={rule.lastNotice} />
     <p>{rule.action.kind === 'mission' ? rule.action.goal : rule.action.text}</p>
     {!disabled && <button className="button secondary compact" type="button" onClick={edit}>Editar rutina</button>}
     <details><summary>✓ La verás en Inicio, en Rutinas</summary><small>Puedes pausarla o editarla cuando quieras.</small></details>
