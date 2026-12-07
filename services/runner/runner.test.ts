@@ -10,6 +10,7 @@ import type { AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
+import type { ProjectTooling } from './projects.ts'
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -18,12 +19,26 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   const workspace = new LocalRunnerWorkspace({ root: work,
     uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }),
   })
-  const run = (session: AgentSession = new ScriptedAgent()) => runMission({
-    store, workspace, session, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
+  const run = (session: AgentSession = new ScriptedAgent(), project?: ProjectTooling) => runMission({
+    store, workspace, session, project, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
     search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') },
   })
   return { store, run }
 }
+
+test('no cierra como completada una web sin entrega verificada aunque el SDK termine normalmente', async t => {
+  const { store, run } = await fixture(t, 'Construye una web')
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn(_prompt, ctx) {
+    try { await ctx.project!.verify({ cwd: 'project', template: 'web', title: 'Estudio' }) } catch { /* error de herramienta recuperable */ }
+    return { model: 'claude-opus-5-5', usage: { output_tokens: 4000 }, text: 'Respuesta que no demuestra una entrega.' }
+  } }, { instructions: '', async verify() { throw new Error('Error privado del proveedor de revisión') } })
+  assert.equal((await store.mission()).state, 'failed')
+  assert.equal((await store.mission()).usage!.costCents, 10)
+  assert(!store.events.some(event => event.type === 'mission.completed'))
+  assert(!JSON.stringify(store.events).includes('Error privado'))
+  const types = store.events.map(event => event.type)
+  assert(types.indexOf('usage.updated') < types.indexOf('mission.failed'))
+})
 
 test('incorpora y confirma una corrección que llegó durante el turno', async t => {
   const { store, run } = await fixture(t, 'Compara varias opciones')

@@ -46,6 +46,17 @@ test('ejecuta todos los controles antes de subir el build y carga la guía de di
   assert.match(await designPrompt(), /1440.*390/)
 })
 
+test('no reinicia las rondas consumidas al reintentar una verificación', async () => {
+  const { runner } = workspace(cmd => cmd === 'npm run build' ? { code: 1, stderr: 'build rechazado' } : {})
+  const rounds: number[] = []
+  const result = await verifyProject(runner, {
+    cwd: 'project', template: 'web', title: 'Estudio', startRound: 3, onRound: round => { rounds.push(round) },
+    review: async () => assert.fail('Build inválido'), revise: async () => assert.fail('No quedan rondas'),
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(rounds, [3])
+})
+
 test('los fallos de build se envían al agente; no hay salida sin éxito tras tres rondas', async () => {
   const { runner, commands, uploads } = workspace(cmd => cmd === 'npm run build' ? { code: 1, stderr: 'dependencia ausente' } : {})
   const repairs: number[] = []

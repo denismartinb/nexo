@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { resolve } from 'node:path'
 import { projectBuildWorkspace } from '../projects/runner.ts'
 import type { DeliverableDraft } from '../../apps/web/src/deliverable-contract.ts'
 import { uploadDeliverable } from './artifacts/convert.ts'
@@ -10,6 +11,8 @@ import type { HttpRunnerStore, RunnerHttp } from './remote.ts'
 import type { DeliverableTool } from './tools/types.ts'
 import { designPrompt, verifyProject } from './verify-project.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
+import { visionTiles } from './vision.ts'
+import { modelRequestTimeoutMs, sdkOutputTokens } from './model-limits.ts'
 
 type Block = { type: 'text'; text: string } |
   { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }
@@ -22,9 +25,9 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
   async function ask(route: '/internal/model' | '/internal/runner/review' | '/internal/runner/revise',
     system: string, content: Block[], signal?: AbortSignal) {
     if (!await store.allowed()) throw new Error('No queda presupuesto para revisar la entrega.')
-    const timeout = AbortSignal.timeout(90_000)
+    const timeout = AbortSignal.timeout(modelRequestTimeoutMs)
     const reply = await remote.post(route, { launch: remote.launch, payload: {
-      max_tokens: 4096, system, messages: [{ role: 'user', content }],
+      max_tokens: route === '/internal/runner/revise' ? sdkOutputTokens : 4096, system, messages: [{ role: 'user', content }],
     } }, signal ? AbortSignal.any([signal, timeout]) : timeout)
     const result = await reply.json() as { usage?: Tokens; content?: Block[]; stop_reason?: string }
     if (result.usage && !await store.recordTurn(result.usage)) throw new Error('Presupuesto de entrega agotado.')
@@ -32,7 +35,18 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
     return result.content?.filter(block => block.type === 'text').map(block => block.text).join('') ?? ''
   }
   const instructions = await designPrompt()
+  const rounds = new Map<string, number>()
+  const pending = new Map<string, Promise<void>>()
   const project: ProjectTooling = { instructions, async verify(input, signal) {
+    const key = resolve(root, input.cwd)
+    const previous = pending.get(key)
+    const done = Promise.withResolvers<void>()
+    pending.set(key, done.promise)
+    await previous
+    try {
+    signal?.throwIfAborted()
+    const used = rounds.get(key) ?? 0
+    if (used >= 3) throw new Error('No quedan rondas de verificación para este proyecto.')
     let committed
     const workspace = new LocalRunnerWorkspace({ root, caFile, uploader: async (path, meta) => {
       signal?.throwIfAborted()
@@ -42,13 +56,22 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
     } })
     async function screenshots(paths?: { desktop: string; mobile: string }): Promise<Block[]> {
       if (!paths) return []
-      return Promise.all([paths.desktop, paths.mobile].map(async path => {
+      const blocks: Block[] = []
+      let encodedBytes = 0
+      for (const [label, path] of [['Escritorio', paths.desktop], ['Móvil', paths.mobile]]) {
         const bytes = await workspace.readFile(path)
-        if (bytes.length > 4 * 1024 * 1024) throw new Error('Captura demasiado grande.')
-        return { type: 'image', source: { type: 'base64', media_type: 'image/png', data: bytes.toString('base64') } } as const
-      }))
+        for (const tile of visionTiles(bytes)) {
+          encodedBytes += tile.data.length
+          if (encodedBytes > 10 * 1024 * 1024) throw new Error('Capturas demasiado grandes para revisar.')
+          blocks.push({ type: 'text', text: `${label}: fragmento en x=${tile.left}, y=${tile.top}. Los cortes entre fragmentos no son defectos de la web.` },
+            { type: 'image', source: { type: 'base64', media_type: 'image/png', data: tile.data } })
+        }
+      }
+      return blocks
     }
     const result = await verifyProject(projectBuildWorkspace(workspace, input.cwd), { ...input,
+      startRound: used + 1,
+      onRound: round => { rounds.set(key, round) },
       async review({ round, screenshots: paths, checklist }) {
         return problems.parse(JSON.parse((await ask('/internal/runner/review', 'Revisa las capturas web. Devuelve solo un array JSON de problemas accionables.',
           [{ type: 'text', text: `Ronda ${round}; comprueba ${checklist.join(', ')}. No inventes problemas.` }, ...await screenshots(paths)], signal)).trim()))
@@ -74,6 +97,10 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
       },
     })
     return result.ok ? { ...result, committed } : result
+    } finally {
+      done.resolve()
+      if (pending.get(key) === done.promise) pending.delete(key)
+    }
   } }
   const deliverable: DeliverableTool = async (input, signal) => {
     const previous = input.id ? await remote.command<{ version: number; draft: DeliverableDraft }>('delivery', input.id) : undefined

@@ -58,6 +58,8 @@ export async function verifyProject(
     title: string
     review: Review
     auditScript?: string
+    startRound?: number
+    onRound?(round: number): void
     revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void>
   },
 ) {
@@ -66,7 +68,10 @@ export async function verifyProject(
   assertCwd(cwd)
   if (!/^\/(?:[\w.-]+\/)*[\w.-]+\.mjs$/.test(auditScript)) throw new Error('Ruta del verificador no válida.')
   const reports: BrowserAudit[] = []
-  for (let round = 1; round <= 3; round++) {
+  const firstRound = options.startRound ?? 1
+  if (!Number.isSafeInteger(firstRound) || firstRound < 1 || firstRound > 3) throw new Error('No quedan rondas de verificación.')
+  for (let round = firstRound; round <= 3; round++) {
+    options.onRound?.(round)
     const deadline = Date.now() + projectSandboxLimits.buildTimeoutMs
     const problems: string[] = []
     let screenshots: Screenshots | undefined

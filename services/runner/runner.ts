@@ -27,6 +27,14 @@ export async function runMission({ store, session, workspace, missionId, search,
   let usage = initial.usage ?? emptyUsage()
   let output = ''
   let stage = 'initial'
+  let projectAttempted = false
+  let projectVerified = false
+  const checkedProject = project && { ...project, async verify(...args: Parameters<typeof project.verify>) {
+    projectAttempted = true
+    const result = await project.verify(...args)
+    if (result.ok) projectVerified = true
+    return result
+  } }
   let warned = usage.costCents >= usage.budgetCents * 0.8
   const terminate = () => { terminated = true; controller?.abort() }
   signal.addEventListener('abort', terminate, { once: true })
@@ -108,7 +116,7 @@ export async function runMission({ store, session, workspace, missionId, search,
       try {
         stage = 'model'
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store, workspace, missionId, search, fetchPage, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+          { store, workspace, missionId, search, fetchPage, project: checkedProject, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             connector: connector && (async request => {
               const result = await connector(request)
               if (result.state === 'pending') waiting = true
@@ -149,6 +157,10 @@ export async function runMission({ store, session, workspace, missionId, search,
           await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: 'Me estoy acercando al límite de presupuesto de esta misión.' })
         }
         if (turn.text && !waiting && canContinue) {
+          if (projectAttempted && !projectVerified) {
+            stage = 'delivery'
+            throw new Error('La web solicitada todavía no tiene una entrega verificada.')
+          }
           output = turn.text
           await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: output })
         }
@@ -176,6 +188,10 @@ export async function runMission({ store, session, workspace, missionId, search,
       const currentDaily = await store.dailyUsage(Date.now())
       if (!store.allowed && (usage.costCents >= usage.budgetCents || currentDaily.costCents >= dailyBudgetCents + currentDaily.extraCents)) continue
       if (!inbox.size && !(await store.messages()).length) {
+        if (projectAttempted && !projectVerified) {
+          stage = 'delivery'
+          throw new Error('La web solicitada todavía no tiene una entrega verificada.')
+        }
         await store.emit({ type: 'mission.completed', summary: output.slice(0, 700) || 'Terminé tu objetivo.', artifactIds: await store.artifacts() },
           { state: 'completed' })
         return
