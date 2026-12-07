@@ -23,7 +23,10 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
     const second = page.getByRole('article').filter({ has: page.getByRole('button', { name: 'Tu web', exact: true }) })
     await expect.poll(async () => (await second.boundingBox())?.x).toBe(240)
   } else {
-    await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toHaveCSS('height', '70px')
+    const chart = page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })
+    await expect(chart).toHaveCSS('height', '70px')
+    await expect(chart).toHaveCSS('column-gap', '4px')
+    await expect(chart.locator('span').last()).toHaveCSS('height', '70px')
   }
   const topic = page.getByRole('button', { name: 'Ventas', exact: true })
   const card = page.getByRole('article').filter({ has: topic })

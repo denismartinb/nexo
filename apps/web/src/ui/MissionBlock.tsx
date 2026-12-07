@@ -112,7 +112,7 @@ export function MissionBlock({ mission, models, last, state, actions }: { missio
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
           <small className={s.designHint}>Toca para abrir el diseño</small>
-          <small className={s.designDesktopHint}>Diseño · 5 capas · edítalo como en Figma</small></span><b>Ver diseño</b></div>
+          <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Ver diseño</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Ver diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} locked={mission.block?.kind === 'browser-login'} open={() => actions.openResult(mission, 'browser')} />}

@@ -165,6 +165,8 @@ test('geometría Brisa del héroe y compositor, con movimiento reducido', async 
   if (mobile) {
     await expect(composer.getByPlaceholder('Pide lo que quieras…', { exact: true })).toHaveValue('')
     await geometry(page.locator('[class*="_bottomNav_"]'), [79, 766, 232, 56], '999px')
+  } else {
+    await expect(composer.getByPlaceholder('Diseña un cartel para la inauguración…', { exact: true })).toHaveValue('')
   }
   await expect(page.getByRole('navigation', { name: 'Navegación principal' }).filter({ visible: true })).not.toContainText('Atención')
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
@@ -174,6 +176,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
   const mission = await createMission(request, 'Entrega corta para medir el lienzo F4')
   await waitForState(request, mission.id, 'completed')
+  await page.route('**/v1/day', route => route.fulfill({ json: { missions: [], working: 12, pending: 0 } }))
   const article = await openMission(page, mission)
   const mobile = info.project.name === 'mobile'
   if (!mobile) {
@@ -190,7 +193,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   else {
     await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
     await expect(page.getByRole('banner')).toHaveCSS('height', '68px')
-    await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Nexo')
+    await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Trabajando en 12 tareas')
     await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
     await expect(page.getByPlaceholder('Pide otra cosa…', { exact: true })).toHaveValue('')

@@ -26,7 +26,9 @@ export function TopicObservation({ observations, html, chart }: { observations?:
     : typeof latest.value === 'number' && typeof before.value === 'number' ? latest.value > before.value ? 'Sube' : 'Baja' : 'Cambio detectado')
   return <div className={s.observation}>
     {!chart && <p><strong>Último dato: {label}</strong> · <time dateTime={new Date(latest.at).toISOString()}>{date.format(latest.at)}</time></p>}
-    {series.length >= 2 && <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones">
+    {series.length >= 2 && (chart === 'desktop' && proportional ? <div className={s.topicBars} role="img" aria-label="Tendencia de las últimas observaciones">
+      {normalized.map((value, i) => <span key={i} style={{ height: Math.round(value / high * 100) + '%' }} />)}
+    </div> : <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones">
       {normalized.map((value, i) => {
         if (proportional) {
           const height = Math.round(value / high * 100) * (chartHeight / 100)
@@ -35,7 +37,7 @@ export function TopicObservation({ observations, html, chart }: { observations?:
         const height = high === low ? 20 : 8 + (value - low) * 32 / (high - low)
         return <rect key={i} x={i * barWidth} y={chartHeight - height} width={Math.max(.5, barWidth - gap)} height={height} rx={1.5} fill="currentColor" />
       })}
-    </svg>}
+    </svg>)}
     {!chart && trend && <p>{trend} respecto a la observación anterior.</p>}
   </div>
 }

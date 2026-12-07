@@ -26,7 +26,7 @@
   .featuredTopic,.darkRoutine { background:var(--nx-design-dark); color:var(--nx-design-light); }
   .darkRoutine { background:var(--nx-card-routine-dark); }
   .day .featuredTopic p,.day .darkRoutine p { color:inherit; opacity:.75; }
-  .featuredTopic .observation svg { color:var(--nx-accent); }
+  .featuredTopic .observation :is(svg,.topicBars) { color:var(--nx-accent); }
   .featuredTopic .tag,.darkRoutine .tag { background:var(--nx-tag-on-dark-14); }
   .featuredTopic .switchRow button,.darkRoutine .switchRow button { background:var(--nx-tag-on-dark-22); }
   .featuredTopic .switchRow [aria-checked=true],.darkRoutine .switchRow [aria-checked=true] { background:var(--nx-design-light); }
@@ -48,6 +48,8 @@
 :global(:root[data-theme="dark"]) .darkRoutine .switchRow [aria-checked=true]>span { background:var(--nx-surface); }
 .observation { display:grid; gap:var(--br-4); overflow-wrap:anywhere; }
 .observation svg { width:100%; max-height:var(--br-44); color:var(--nx-ink); }
+.topicBars { display:flex; align-items:flex-end; gap:var(--br-4); height:var(--br-topic-chart-height); color:var(--nx-ink); }
+.topicBars span { flex:1; min-width:0; border-radius:var(--br-3); background:currentColor; }
 .ruleLink:focus-visible { outline-offset:calc(-1 * var(--br-3)); }
 .progress { margin-top:auto; display:grid; grid-auto-rows:1lh; gap:var(--br-4); font-size:var(--br-12); min-height:calc(3lh + 2 * var(--br-4)); }
 .progress>div { display:grid; grid-template-columns:var(--br-90) minmax(0,1fr); align-items:center; gap:var(--br-8); font-size:var(--br-12); }

@@ -3,6 +3,7 @@ import { copy } from '../copy/es'
 import s from './Composer.module.css'
 
 const mobileComposer = '(max-width:767px)'
+const desktopExample = copy.presets.find(preset => preset.id === 'design')?.text ?? copy.ask
 function subscribeToMobileComposer(notify: () => void) {
   const media = matchMedia(mobileComposer)
   media.addEventListener('change', notify)
@@ -26,7 +27,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}
-      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : copy.ask + '…'}
+      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : (mobile ? copy.ask : desktopExample) + '…'}
       onChange={event => { onChange(event.target.value); typing?.() }}
       onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
