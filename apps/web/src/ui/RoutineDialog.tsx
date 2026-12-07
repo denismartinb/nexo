@@ -38,8 +38,9 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
         !field.matches('input,textarea,select,h2') || (viewport && viewport.scale !== 1)) return
       const bounds = panel.getBoundingClientRect()
       const rect = field.getBoundingClientRect()
-      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0) + 12
-      const bottom = Math.min(bounds.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight)) - 12
+      // CSS ya ancla y limita la hoja al visualViewport; ambos rects comparten coordenadas.
+      const top = bounds.top + 12
+      const bottom = bounds.bottom - 12
       if (bottom <= top) return
       if (rect.top < top) panel.scrollTop += rect.top - top
       else if (rect.bottom > bottom) panel.scrollTop += rect.bottom - bottom
