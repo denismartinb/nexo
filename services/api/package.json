@@ -16,6 +16,7 @@
   "dependencies": {
     "@google-cloud/firestore": "^7.11.0",
     "@nexo/contracts": "file:../../packages/contracts",
+    "@resvg/resvg-js": "^2.6.2",
     "cron-parser": "^5.10.7",
     "cronstrue": "^3.64.0",
     "express": "^5.1.0",
