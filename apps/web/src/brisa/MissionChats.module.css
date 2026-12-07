@@ -12,8 +12,8 @@
 .confirm::backdrop { background:var(--br-dark-glass); }
 .confirm footer { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:var(--br-8); }
 .mission>span:first-child { display:grid; gap:var(--br-6); min-width:0; }
-.mission strong { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-17); font-weight:600; line-height:1.4; overflow-wrap:anywhere; }
-.mission small { color:var(--nx-muted); font-size:var(--br-12); }
+.mission strong { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-17); font-weight:600; line-height:1.4; overflow-wrap:anywhere; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+.mission small { color:var(--nx-muted); font-size:var(--br-12); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .more { display:block; margin:var(--br-20) auto; }
 @media (max-width:767px) { .list { padding:var(--br-18) var(--br-14) calc(var(--br-110) + env(safe-area-inset-bottom,0px)); }.intro { align-items:flex-start; }.intro p { margin:0; } }
 .list { padding:32px 24px 120px; }

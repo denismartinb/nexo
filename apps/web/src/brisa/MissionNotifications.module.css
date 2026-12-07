@@ -1,0 +1,15 @@
+.prompt { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; width:min(1056px,calc(100% - 64px)); margin:16px auto 0; padding:16px 20px; border:1px solid var(--nx-line-10); border-radius:20px; background:var(--nx-surface); }
+.copy { display:flex; align-items:flex-start; gap:12px; flex:1 1 380px; min-width:0; }
+.copy>svg { flex:none; margin-top:2px; color:var(--nx-muted); }
+.copy p { display:grid; gap:4px; margin:0; }
+.copy strong { font-size:13px; font-weight:600; line-height:1.4; }
+.copy span { font-size:12px; line-height:1.5; color:var(--nx-muted); }
+.actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.actions button { width:auto; min-height:44px; padding:0 14px; font-size:12px; }
+.actions>button { background:transparent; }
+.control { display:grid; justify-items:start; gap:8px; min-width:0; max-width:100%; }
+.control p { max-width:34ch; margin:0; overflow-wrap:anywhere; font-size:12px; line-height:1.5; }
+@media (max-width:767px) {
+ .prompt { width:calc(100% - 48px); padding:14px 16px; gap:12px; }
+ .copy { flex-basis:100%; }
+}

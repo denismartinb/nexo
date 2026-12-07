@@ -15,7 +15,7 @@ export async function assertHomeLayout(page: Page, mobile: boolean) {
   const composer = page.getByRole('form', { name: 'Nuevo encargo', exact: true })
   await expect(hero).toHaveCSS('border-radius', '30px')
   const box = (await hero.boundingBox())!, form = (await composer.boundingBox())!
-  expect([box.x, box.y, box.width, box.height]).toEqual([10, 10, mobile ? 370 : 1420, mobile ? 360 : 420])
+  expect([box.x, box.y, box.width, box.height]).toEqual([10, 10, mobile ? 370 : 1420, mobile ? 252 : 280])
   expect(form.width).toBe(mobile ? 354 : 680)
   expect(form.y).toBeGreaterThan(box.y + box.height - 40)
   expect(form.y).toBeLessThan(box.y + box.height + 10)

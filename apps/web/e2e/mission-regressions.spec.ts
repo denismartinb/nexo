@@ -1,6 +1,18 @@
 import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 
+test('el extracto del informe no muestra las marcas Markdown de su descripción', async ({ page, api }) => {
+  const mission = api.seed('Sigue la final de la ACB y cuéntame el resultado', 'running')
+  const article = await openMission(page, mission)
+  await expect.poll(() => api.connected).toBe(1)
+  const final = '## Final ACB\n\nA 7 de diciembre **no se juega ninguna final**. El **Valencia Basket** ganó por **3–1**.\n\n| Equipo | Resultado |\n| --- | --- |\n| Valencia | 3 |\n| Barça | 1 |'
+  api.emit(mission, { type: 'message.completed', messageId: 'acb-final', role: 'assistant', text: final })
+  api.emit(mission, { type: 'mission.completed', summary: final, artifactIds: [] })
+  const card = article.getByRole('article').filter({ has: page.getByRole('button', { name: 'Abrir informe', exact: true }) })
+  await expect(card).toContainText('no se juega ninguna final')
+  await expect(card).not.toContainText('**')
+})
+
 test('una aprobación permanece en el hilo durante quince segundos', async ({ page, api }) => {
   const mission = api.seed('Aprueba el informe de biblioteca', 'waiting_user')
   const article = await openMission(page, mission)

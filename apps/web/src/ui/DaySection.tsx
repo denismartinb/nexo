@@ -9,6 +9,7 @@ import { missionStatus } from '../brisa/MissionChats'
 import { NeedsYou } from './NeedsYou'
 import { HomeRoutines } from './HomeRoutines'
 import { RemindersSection } from './RemindersSection'
+import { plainExcerpt } from '../rich-content'
 import type { DayActions, PendingMail } from './DayMissionActions'
 import s from './HomeDashboard.module.css'
 
@@ -53,7 +54,7 @@ export function DaySection({ missions, rules, recent, reminders = [], remindersU
           const running = ['running', 'queued'].includes(mission.state), waiting = ['waiting', 'paused'].includes(mission.state)
           const Icon = running ? CircleDot : waiting ? Clock : CircleCheck
           return <button className={s.card + ' ' + s.missionCard} key={mission.id} data-running={running} onClick={() => open(mission.id)}>
-            <div className={s.meta}><span><Icon size={13} />{missionStatus(mission)}</span><ArrowUpRight size={13} /></div><h3>{mission.goal}</h3>
+            <div className={s.meta}><span><Icon size={13} />{missionStatus(mission)}</span><ArrowUpRight size={13} /></div><h3>{plainExcerpt(mission.ficha?.title ?? mission.goal, 88)}</h3>
             <p>{mission.f1?.statusPhrase ?? (running ? 'Me ocupo de ello' : mission.state === 'completed' ? 'El resultado está en tu misión' : 'Todo queda guardado en la misión')}</p>
             {running && total > 0 && <progress max={total} value={done} aria-label={done + ' de ' + total + ' pasos'} />}
             <footer><span>{total ? done + ' de ' + total + ' pasos' : 'Tu misión'}</span><span>Ver misión ↗</span></footer>
