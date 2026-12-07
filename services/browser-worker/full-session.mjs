@@ -777,7 +777,9 @@ export class FullSession {
     } finally { this.busy = false }
   }
   async resume() {
-    await this.saveProfile()
+    await this.saveProfile().catch(error => {
+      if (error.status !== 412) throw error
+    })
     this.phase = 'agent'
     delete this.reason
   }

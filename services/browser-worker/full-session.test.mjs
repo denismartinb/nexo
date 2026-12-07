@@ -136,6 +136,31 @@ test('el plazo de aprobación no se corta por inactividad de FULL', async t => {
   assert.equal(session.view().approval, undefined)
 })
 
+test('FULL devuelve el control tras un conflicto de generación sin sobrescribir el perfil', async t => {
+  const work = await mkdtemp('/tmp/nexo-profile-conflict-')
+  let saves = 0
+  let status = 403
+  const session = new FullSession({ id: 'profile-conflict', user: 'owner', work, sandbox: false,
+    artifacts: { load: async () => undefined, save: async () => {
+      saves++
+      throw Object.assign(new Error('No se pudo guardar el perfil.'), { status })
+    } },
+    fetcher: async () => html('<h1>Inicio</h1>') })
+  t.after(async () => { await session.close({ save: false }); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  await action(session, 'user', 'take')
+  await action(session, 'user', 'navigate', { url: site + 'cuenta' })
+  await assert.rejects(action(session, 'user', 'resume'), { status: 403 })
+  assert.equal(session.view().phase, 'manual')
+  status = 412
+  const resumed = await action(session, 'user', 'resume')
+  assert.equal(resumed.phase, 'agent')
+  assert.equal(resumed.manualControl, false)
+  assert.equal(session.page.url(), site + 'cuenta')
+  assert.match((await session.observe()).tree, /Inicio/)
+  assert.equal(saves, 2)
+})
+
 test('un timeout de captura no cierra FULL ni impide observar; el visor recupera el primer fotograma', async t => {
   const work = await mkdtemp('/tmp/nexo-test-screenshot-timeout-')
   const session = new FullSession({ id: 'screenshot-timeout', user: 'owner', work, sandbox: false,

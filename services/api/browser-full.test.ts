@@ -139,6 +139,7 @@ for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'rec
   const challenge = { ...credential, id: randomUUID(), fieldRef: randomUUID(), expiresAt: Date.now() + 120_000 }
   const otp = 'test1234'
   let transmitted: string | undefined, applied = 0, requested = false, entered = mfa
+  let blankLogin = false, wentBack = false
   let expired = false, recoveryActions = 0, submissions = 0
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
@@ -154,7 +155,14 @@ for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'rec
           : { uid: 'local-owner', url: homepage })
         if (expired) { expired = false; requested = false }
       }
-      else if (!entered) {
+      else if (mode === 'discovery' && blankLogin) {
+        assert.deepEqual(JSON.parse(raw), { kind: 'navigate', url: homepage, revision: 1 })
+        blankLogin = false
+        wentBack = true
+      } else if (mode === 'discovery' && !wentBack) {
+        assert.deepEqual(JSON.parse(raw), { kind: 'click', ref: 9, revision: 1 })
+        blankLogin = true
+      } else if (!entered) {
         assert.deepEqual(JSON.parse(raw), { kind: 'click', ref: 8, revision: 1 })
         entered = true
       } else {
@@ -212,9 +220,11 @@ for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'rec
     const waitingOtp = mfa && applied === 1
     res.end(JSON.stringify({ id, revision: (requested ? 2 : 1) + applied,
       phase: waitingOtp || requested && !applied ? 'manual' : applied ? 'finished' : 'agent', frameSequence: 0,
-      width: 960, height: 600, title: '', url: entered ? origin : homepage, expiresAt: Date.now() + 60_000,
+      width: 960, height: 600, title: blankLogin ? 'SSO Login' : '',
+      url: entered ? origin : blankLogin ? homepage + 'es/login' : homepage, expiresAt: Date.now() + 60_000,
       ...(waitingOtp ? { credential: challenge } : requested && !applied ? { credential } : {
-        tree: entered ? 'textbox Contraseña [ref=7]' : 'link Área de clientes [ref=8]' }) }))
+        tree: entered ? 'textbox Contraseña [ref=7]' : blankLogin ? '' :
+          'link Área de clientes [ref=8]\nlink Iniciar sesión [ref=9]' }) }))
   })
   const full = await start(worker)
   t.after(() => { worker.closeAllConnections(); worker.close() })
@@ -246,13 +256,24 @@ for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'rec
       assert.equal('actionApplied' in denied && denied.actionApplied, false)
       assert.equal((await context.runner!.read('local-owner', id))?.browserUrl, undefined)
     }
-    const landing = await context.runnerBrowser(launch, stored.jobToken!, { action: { kind: 'navigate', url: homepage } })
+    const landing = await context.runnerBrowser(launch, stored.jobToken!,
+      { action: { kind: 'navigate', url: mode === 'discovery' ? homepage + 'es/login' : homepage } })
     assert.ok('tree' in landing)
     assert.match(landing.tree ?? '', /Área de clientes/)
     assert.equal((await context.runner!.read('local-owner', id))?.browserUrl, homepage)
     const replay = await json('missions', 'POST', { goal })
     assert.equal(replay.status, 202)
     assert.equal((await replay.json()).id, id)
+    if (mode === 'discovery') {
+      const denied = await context.runnerBrowser(launch, stored.jobToken!,
+        { revision: 1, action: { kind: 'navigate', url: homepage + 'es/login' } })
+      assert.match('guidance' in denied ? denied.guidance ?? '' : '', /no muestra formulario, vuelve con navigate/)
+      assert.equal('actionApplied' in denied && denied.actionApplied, false)
+      const blank = await context.runnerBrowser(launch, stored.jobToken!, { revision: 1, action: { kind: 'click', ref: 9 } })
+      assert.equal('title' in blank && blank.title, 'SSO Login')
+      const back = await context.runnerBrowser(launch, stored.jobToken!, { revision: 1, action: { kind: 'navigate', url: homepage } })
+      assert.match('tree' in back ? back.tree ?? '' : '', /Área de clientes/)
+    }
     await context.runnerBrowser(launch, stored.jobToken!, { revision: 1, action: { kind: 'click', ref: 8 } })
   }
   const frame = await context.runnerBrowser(launch, stored.jobToken!, {})

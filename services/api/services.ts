@@ -357,14 +357,19 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       const candidate = request.action?.kind === 'navigate' && browserUrl.safeParse(request.action.url)
       if (!candidate || !candidate.success || candidate.data.includes('#'))
         return { untrusted: true, actionApplied: false, reason: 'Indica la portada HTTPS pública del sitio oficial con navigate.' }
-      target = new URL(candidate.data).href
+      target = new URL('/', candidate.data).href
       await runner.bindBrowserTarget(launch, token, target)
     }
     try {
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: target })
       let actionApplied = !request.invalidAction
+      const homepage = mission.browserDiscovery && !mission.browserCredentialUsed ? new URL('/', target).href : undefined
+      const guidance = homepage && 'Para iniciar sesión, sigue por clic (ref) el enlace de acceso a la cuenta visible en la portada. ' +
+        'Si la página de acceso está en blanco o no muestra formulario, vuelve con navigate a ' + homepage +
+        ' y sigue otro enlace de acceso de la portada. No abras directamente URLs de login. Si no queda un enlace válido, solicita ayuda al usuario.'
       if (!opening && request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) actionApplied = false
+        else if (homepage && request.action.kind === 'navigate' && new URL(request.action.url).href !== homepage) actionApplied = false
         else if (request.action.kind === 'request_credential' && !credentials)
           return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }
         else {
@@ -386,7 +391,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         return recordBrowserApproval(launch, token, approval)
       }
       const { phase, revision, title, url, tree, tabs, summary } = frame
-      return { untrusted: true, phase, revision, title, url, tree, tabs, summary, ...(!actionApplied ? { actionApplied } : {}) }
+      return { untrusted: true, phase, revision, title, url, tree, tabs, summary,
+        ...(guidance ? { guidance } : {}), ...(!actionApplied ? { actionApplied } : {}) }
     } catch (error) {
       if (error instanceof Problem && error.status === 425) return { phase: 'preparing', untrusted: true }
       throw error
