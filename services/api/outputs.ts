@@ -17,7 +17,9 @@ type Objects = {
   readBuffer?(name: string): Promise<Buffer>
 }
 const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
-const mimeExtension = (mimeType: string) => mimeType === 'video/mp4' ? 'mp4' : mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/webp' ? 'webp' : 'png'
+const mimeExtension = (mimeType: string) => mimeType === 'application/pdf' ? 'pdf' :
+  mimeType === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' ? 'pptx' :
+    mimeType === 'video/mp4' ? 'mp4' : mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/webp' ? 'webp' : 'png'
 
 export class GcsOutputStore implements OutputStore {
   private objects: Objects

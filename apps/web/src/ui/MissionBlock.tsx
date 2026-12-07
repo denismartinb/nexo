@@ -25,7 +25,7 @@ import type { OutputAction } from '../outputs/types'
 import presentationStyle from '../mission/presentation.module.css'
 import s from './Thread.module.css'
 
-export type ResultKind = 'document' | 'web' | 'browser' | 'design' | `artifact/${string}`
+export type ResultKind = 'document' | 'web' | 'browser' | 'design' | 'deck' | `artifact/${string}`
 export type ConnectorDecision = { kind: 'legacy'; id: string; version: number } | { kind: 'runner'; id: string }
 export type MissionActions = {
   openResult: (mission: Mission, kind: ResultKind) => void;
@@ -114,6 +114,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     if (message.role === 'user') return index === 0 && message.text === mission.goal ? null
       : <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
     if (extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text))) return null
+    if (finished && index === resultTurn && mission.video) return null
     const report = readReport(message.text, mission.goal)
     if (report && (resultTurn < 0 || index < resultTurn) &&
         !mission.chat.slice(1, index).some(turn => turn.role === 'user')) return null
@@ -137,7 +138,12 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
           <small className={s.designHint}>Toca para abrir el lienzo</small>
           <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
-      </article> : finished && (finalIds.length ? <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)} finalIds={finalIds}
+      </article> : finished && (mission.video ? <RichResponse missionId={mission.id}
+        text={`![Vídeo generado](/v1/missions/${mission.id}/videos/${mission.video.sha256})`} />
+      : mission.deck ? <article className={s.result}>
+        <div className={s.resultFooter}><span><small>Presentación · {mission.deck.slides.length} diapositivas</small><strong>{mission.deck.title}</strong></span><b>Abrir presentación ↗</b></div>
+        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'deck')} aria-label="Abrir presentación" />
+      </article> : finalIds.length ? <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)} finalIds={finalIds}
         open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense> :
           (presentation?.display !== 'answer' || resultTurn < 0 || !!readReport(resultText(mission), mission.goal)) &&
             <ResultCard mission={mission} open={actions.openResult} />)}

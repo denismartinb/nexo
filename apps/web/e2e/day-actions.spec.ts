@@ -4,6 +4,7 @@ test('el acuse identifica el paso aprobado y no se muestra junto a otro OK pendi
   const id = '9'.repeat(64)
   const node = (id: string, title: string) => ({ id, title, instruction: title, tool: 'draft', risks: ['personal_data'], dependsOn: [] })
   let approved = false
+  let submits = 0
   const snapshot = () => ({
     id, goal: 'Prepara el resumen fiscal', state: approved ? 'queued' : 'waiting',
     plan: [{ version: 1, reason: 'Preparar un borrador interno', nodes: [node('context', 'Revisar el contexto'), node('draft', 'Redactar el borrador')] }],
@@ -15,6 +16,8 @@ test('el acuse identifica el paso aprobado y no se muestra junto a otro OK pendi
   })
   await page.route('**/v1/missions/' + id, route => route.fulfill({ json: snapshot() }))
   await page.route('**/v1/decisions/' + id + '.draft/resolve', route => {
+    expect(route.request().postDataJSON()).toEqual({ choice: 'approve', version: 1 })
+    if (++submits === 1) return route.fulfill({ status: 423, json: { error: 'La misión sigue actualizándose.' } })
     approved = true
     return route.fulfill({ json: snapshot() })
   })
@@ -24,6 +27,7 @@ test('el acuse identifica el paso aprobado y no se muestra junto a otro OK pendi
   await expect(page.getByText(/Aprobación registrada/)).toHaveCount(0)
   await approve.click()
   await expect(approve).toHaveCount(0)
+  expect(submits).toBe(2)
   await expect(page.getByText('✓ Aprobación registrada: Redactar el borrador.')).toBeVisible()
 })
 

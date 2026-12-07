@@ -5,6 +5,7 @@ import type { BinaryOutputReference, OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
 import { routineInput } from './routine-schedule.ts'
 import type { DesignRevision } from './design.ts'
+import type { Presentation } from './presentation.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
 export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image', 'connector'])
@@ -62,6 +63,7 @@ export type Mission = {
   designs?: DesignRevision[];
   images?: MissionImage[];
   video?: BinaryOutputReference;
+  deck?: Presentation & { pdf: BinaryOutputReference; pptx: BinaryOutputReference };
   webSearched?: boolean;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
@@ -140,12 +142,16 @@ export function needsDecision(node: Node) { return node.tool === 'routine.create
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    attachments, documentReply: _documentReply, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, video: _video, ...visible } = m
+    attachments, documentReply: _documentReply, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, video, deck, ...visible } = m
   const needsDocument = awaitingDocument(m)
   return { ...visible, ...(needsDocument ? { state: 'waiting' as const, needsDocument: true as const, result: undefined } : {}),
     plan: m.plan.map(plan => ({ ...plan, nodes: plan.nodes.filter(node => !node.id.startsWith('correction-')).map(({ connector: _connector, ...node }) => node) })),
     decisions: decisions.map(({ proof: _proof, consumedAt: _consumedAt, ...decision }) => decision),
     ...(images?.length ? { images: images.map(({ sha256, mimeType, bytes, alt }) => ({ sha256, mimeType, bytes, alt })) } : {}),
+    ...(video && m.state === 'completed' ? { video: { sha256: video.sha256 } } : {}),
+    ...(deck && m.state === 'completed' ? { deck: { title: deck.title, slides: deck.slides,
+      pdf: `/v1/missions/${m.id}/presentation/pdf/${deck.pdf.sha256}`,
+      pptx: `/v1/missions/${m.id}/presentation/pptx/${deck.pptx.sha256}` } } : {}),
     ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
 }
 
