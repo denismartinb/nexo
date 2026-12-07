@@ -7,7 +7,7 @@ import type { MissionDocument } from '../src/brisa/f1-mission'
 
 type Payload = MissionEvent extends infer Event ? Event extends MissionEvent ? Omit<Event, 'at' | 'seq' | 'missionId'> : never : never
 type Scenario = NonNullable<MissionDocument['events']>
-type Document = MissionSummary & { goal: string; events: Scenario }
+type Document = MissionSummary & { goal: string; events: Scenario; needsDocument?: true }
 type Event = MissionEvent | UserStreamEvent
 type Resolve = NonNullable<AttentionItem['resolution']>['choice']
 
@@ -83,6 +83,8 @@ async function scriptedApi(origin: string) {
     items.set(item.id, { ...item, state: 'resolved', resolution })
     mission.attentionCount = 0
     emit(mission, { type: 'attention.resolved', itemId: item.id, resolution })
+    mission.attentionCount = [...items.values()].filter(row => row.missionId === mission.id && row.state === 'open').length
+    if (mission.attentionCount) { change(mission, 'waiting_user'); return }
     if (item.kind === 'decision') { change(mission, 'running'); return }
     if (choice === 'approve') complete(mission)
     else {

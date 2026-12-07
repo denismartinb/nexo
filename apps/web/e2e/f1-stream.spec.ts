@@ -142,7 +142,7 @@ test('tres misiones activas comparten un SSE sin peticiones periódicas y recibe
     await article.getByRole('button', { name: 'Cancelar tarea', exact: true }).click()
     await expect(article.getByText('Tarea cancelada.')).toBeVisible()
     expect(api.requests.slice(requests)).toEqual([
-      { method: 'POST', path: '/v1/missions/mission-1/messages', body: { text: correction } },
+      { method: 'POST', path: '/v1/missions/mission-1/messages', body: { text: correction }, idempotency: expect.any(String) },
       ...['pause', 'resume', 'cancel'].map(action => ({ method: 'POST', path: '/v1/missions/mission-1/control', body: { action } })),
     ])
   } finally { await api.close() }

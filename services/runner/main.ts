@@ -82,7 +82,8 @@ async function main() {
     const search = auth ? new VertexSearch(project, auth) : undefined
     const workspace = new LocalRunnerWorkspace({ root: work, caFile, uploader: objects.upload })
     stage = 'inputs'
-    if (remote) await workspace.installInputs(await remote.command('inputs'))
+    const inputs = remote ? await remote.command<{ name: string; data: string }[]>('inputs') : []
+    await workspace.installInputs(inputs)
     stage = 'delivery'
     const delivery: Partial<Awaited<ReturnType<typeof deliveryTools>>> = remote && objects instanceof HttpRunnerObjects && store instanceof HttpRunnerStore
       ? await deliveryTools({ root: work, caFile, objects, remote, store }) : {}
@@ -98,7 +99,7 @@ async function main() {
       ? new ModelReceipts((turnId, usage) => store.recordTurn(usage, turnId)) : undefined
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL,
-      allowShell: !!remote,
+      allowShell: !!remote, inputs,
       proxy: proxy = remote ? await startModelRelay(remote, receipts) : await startVertex(auth!, project),
     })
     stage = 'mission'

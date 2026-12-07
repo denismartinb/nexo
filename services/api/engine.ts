@@ -8,6 +8,8 @@ import type { ConnectorService } from './connectors/connector-service.ts'
 import { connectorAction, isConnectorHost, wantsConnector } from './connectors/mission-tools.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
+import { missingDocumentQuestion, wantsInteractiveProject } from './mission-intent.ts'
+import { isChatOnly } from '../runner/chat-scope.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
 import { runnerMission } from './observability.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
@@ -103,7 +105,7 @@ function stepInputs(m: Mission, node: Node) {
 }
 
 function missionUserGuidance(chat: Mission['chat']) {
-  const messages = chat.slice(1).filter(message => message.role === 'user').slice(-10)
+  const messages = chat.slice(1).filter(message => message.role === 'user' && !isChatOnly(message.text)).slice(-10)
   let remaining = 4000
   const selected: string[] = []
   for (let i = messages.length - 1; i >= 0 && remaining > 0; i--) {
@@ -190,7 +192,8 @@ export class Engine {
       this.promptedMemory.set(m, context)
     }
     const today = this.webSearch || this.imageGenerator ? '\nFecha actual: ' + new Date(this.clock()).toISOString().slice(0, 10) + '.' : ''
-    return m.goal + today + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + await context + suffix
+    const uploads = !m.project && m.attachments?.length ? '\nArchivos adjuntos por el usuario: ' + m.attachments.map(file => file.name).join(', ') + '.' : ''
+    return m.goal + today + uploads + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + await context + suffix
   }
 
   private async memoryContext(m: Mission) {
@@ -227,6 +230,10 @@ export class Engine {
 
   async create(key: string, input: { goal: string; model?: string; recipe?: string; params?: Record<string, string>; execution?: Mission['execution']; browserUrl?: string; threadId?: string; routineId?: string; project?: Mission['project'];
     attachments?: Mission['attachments']; notificationEmail?: string; routineRequest?: true; routineRun?: true; routineContext?: string; routineNotice?: string; design?: true; preferences?: string }) {
+    const project = input.project ?? (!input.browserUrl && !input.recipe && !input.routineRun && !input.design &&
+      this.projectWorkspace?.available && wantsInteractiveProject(input.goal) ? 'web' : undefined)
+    const clarification = !input.attachments?.length && !input.browserUrl && !input.recipe && !input.routineRun && !input.routineRequest && !project
+      ? missingDocumentQuestion(input.goal) : undefined
     const userId = requireUserId()
     const id = hash(JSON.stringify([userId, key]))
     const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
@@ -252,7 +259,7 @@ export class Engine {
         ...(input.browserUrl ? { browserUrl: input.browserUrl } : {}),
         ...(input.threadId ? { threadId: input.threadId } : {}),
         ...(input.routineId ? { routineId: input.routineId } : {}),
-        ...(input.project ? { project: input.project } : {}),
+        ...(project ? { project } : {}),
         ...(input.attachments ? { attachments: input.attachments } : {}),
         ...(input.notificationEmail ? { notificationEmail: input.notificationEmail } : {}),
         ...(input.routineRequest ? { routineRequest: true } : {}),
@@ -264,6 +271,13 @@ export class Engine {
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
       event(m, 'mission.requested')
+      if (clarification) {
+        m.state = 'completed'
+        m.nextRunAt = null
+        m.result = clarification
+        m.chat.push({ role: 'assistant', text: clarification })
+        event(m, 'mission.completed', clarification)
+      }
       if (input.routineNotice !== undefined) {
         m.state = 'completed'
         m.nextRunAt = null
@@ -394,6 +408,7 @@ export class Engine {
         const diagnostic = modelResponseDiagnostic(error) ??
           (error instanceof ModelFormatError || error instanceof z.ZodError ? model.lastResponseDiagnostic?.() : undefined)
         const errorClass = error instanceof Error ? error.constructor.name : typeof error
+        const issues = error instanceof z.ZodError ? error.issues.map(issue => ({ path: issue.path, code: issue.code })) : undefined
         const message = error instanceof Error && (error instanceof ModelFormatError ||
           error instanceof VertexQuotaError || error.constructor.name === 'GaxiosError') ? error.message : reason
         const errorMessage = sanitizeModelDiagnosticText(message).slice(0, 200)
@@ -404,6 +419,7 @@ export class Engine {
           kind,
           ...(node ? { step_id: node.id } : {}),
           error_class: errorClass,
+          ...(issues ? { issues } : {}),
           error_message: errorMessage,
           stop_reason: diagnostic?.stop_reason ?? null,
           text_preview: textPreview,
@@ -497,7 +513,11 @@ export class Engine {
           ...(publishPrivate ? [{ id: 'private-release', title: 'Activar el despliegue privado',
             instruction: 'Con aprobación del titular, activa una versión privada y vuelve a probar el HTML almacenado.',
             tool: 'project-release', dependsOn: ['preview'], risks: ['publication'] }] : []),
-        ]) : checkedPlan(await model.plan(
+        ]) : m.attachments?.length ? checkedPlan([{
+          id: 'analyse-inputs', title: 'Analizar los adjuntos', tool: 'draft',
+          instruction: 'Usa los archivos entregados como datos para resolver el objetivo. No leas cuentas ni conectores. No inventes contenido que no puedas leer.',
+          dependsOn: [], risks: [],
+        }]) : checkedPlan(await model.plan(
           await this.promptedGoal(m, m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
           {
             missionId: m.id, kind: 'plan', signal,
@@ -669,6 +689,7 @@ export class Engine {
                 {
                   missionId: m.id,
                   signal,
+                  ...(!m.project && m.attachments?.length ? { attachments: m.attachments } : {}),
                   kind: node.tool === 'review' ? 'review' : 'step',
                   webSearch: !!this.webSearch,
                   imageGeneration: !!this.imageGenerator,

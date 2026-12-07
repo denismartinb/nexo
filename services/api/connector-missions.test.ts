@@ -26,7 +26,7 @@ const examples = [
   ['slack', 'Lee mis mensajes de Slack', 'slack.read_channel', { channelId: 'C01' }, 'channels:history', 'slack.com', { ok: true, messages: [] }],
 ] as const
 
-function fixture(call: ConnectorCall, response: () => Response, browserPlan = false) {
+function fixture(call: ConnectorCall, response: () => Response, browserPlan = false, separateAuthorization = false) {
   const store = new MemoryStore()
   const connections = new MemoryConnectionStore()
   const tokens = new MemoryTokenStore()
@@ -37,8 +37,10 @@ function fixture(call: ConnectorCall, response: () => Response, browserPlan = fa
       assert.match(url, /locations\/global\/publishers\/anthropic\/models\/claude-opus-5-5:rawPredict$/)
       prompts.push(data.system)
       const value = prompts.length === 1
-        ? [{ id: 'api', title: 'Consultar servicio', instruction: 'Resuelve el encargo', dependsOn: [], risks: ['personal_data'],
-          ...(browserPlan ? { tool: 'browser', url: 'https://mail.google.com' } : { tool: 'connector', connector: call }) }]
+        ? [{ id: 'api', title: 'Consultar servicio', instruction: 'Resuelve el encargo', dependsOn: [], risks: separateAuthorization ? [] : ['personal_data'],
+          ...(browserPlan ? { tool: 'browser', url: 'https://mail.google.com' } : { tool: 'connector', connector: call }) },
+          ...(separateAuthorization ? [{ id: 'personal', title: 'Localizar información personal',
+            instruction: 'Solicita autorización antes de buscar datos personales', tool: 'authorize', dependsOn: [], risks: ['personal_data'] }] : [])]
         : { ok: true }
       return { data: { content: [{ type: 'text', text: JSON.stringify(value) }], stop_reason: 'end_turn' } }
     } }
@@ -74,6 +76,26 @@ for (const [provider, goal, name, input, scope, host, response] of examples) {
     assert.equal(m.browserUrl, undefined)
   })
 }
+
+test('legacy Vertex: no ejecuta búsquedas en Drive en paralelo con una autorización de datos personales', async () => {
+  const [provider, goal, name, input, scope] = examples[2]
+  for (const choice of ['approve', 'reject'] as const) {
+    const f = fixture({ name, input }, () => Response.json({ files: [] }), false, true)
+    await f.link(provider, [scope])
+    const { id } = await f.engine.create('private-read-' + choice, { goal })
+    await f.engine.work(id)
+    await f.engine.work(id)
+    const pending = (await f.store.read(id))!
+    assert.equal(pending.state, 'waiting')
+    assert.equal(pending.steps.personal.state, 'waiting')
+    assert.equal(pending.steps.api.state, 'queued')
+    assert.deepEqual(f.requests, [])
+    await f.engine.resolve(id, 'personal', pending.decisions[0].version, choice)
+    await f.engine.work(id)
+    await f.engine.work(id)
+    assert.equal(f.requests.length, choice === 'approve' ? 1 : 0)
+  }
+})
 
 test('legacy Vertex: revocación, permiso ausente y error del proveedor no recurren al navegador', async () => {
   const [provider, goal, name, input, scope] = examples[0]

@@ -200,7 +200,7 @@ resource "google_firestore_index" "runner_heartbeat" {
 }
 
 resource "google_firestore_field" "runner_sweep" {
-  for_each   = toset(["attentionSweepAt", "deleteSeq", "waitSweepAt"])
+  for_each   = toset(["attentionSweepAt", "deleteSeq", "waitSweepAt", "retryAt"])
   project    = local.project
   database   = local.live_database
   collection = "missions"

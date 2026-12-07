@@ -20,6 +20,7 @@ import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
 import { loginBrowserTarget } from '../browser-login-intent.ts'
 import { routineInput } from '../routine-schedule.ts'
+import { wantsInteractiveProject } from '../mission-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -27,7 +28,7 @@ const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -40,6 +41,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
+    if (projectWorkspace.available && typeof body.goal === 'string' && body.goal.length <= 2000 &&
+        !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field)) &&
+        withoutAttachments && wantsInteractiveProject(body.goal)) {
+      const parsed = createInput.parse(body)
+      req.body = { goal: parsed.goal, project: 'web' }
+      return next()
+    }
     if (browser.full && withoutAttachments && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field))) {
       const target = loginBrowserTarget(body.goal) ?? browserTarget(body.goal)
@@ -133,9 +141,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post(['/v1/missions/:id/messages', '/v1/missions/:id/chat'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
     if (!await runner.read(uid, missionId)) return next()
-    const input = z.object({ text: z.string().trim().min(1).max(20_000), attachments }).strict().parse(req.body)
+    const { text, attachments: sources } = z.object({ text: z.string().trim().min(1).max(20_000),
+      attachments: z.union([attachments, missionInputs]).default([]) }).strict().parse(req.body)
+    const files = sources.length && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const messageKey = key.optional().parse(req.get('Idempotency-Key'))
-    res.status(202).json(await runner.message(uid, missionId, input, messageKey))
+    res.status(202).json(await runner.message(uid, missionId, {
+      text, attachments: files ? [] : attachments.parse(sources), ...(files ? { files } : {}),
+    }, messageKey))
   })
   app.post('/v1/missions/:id/steps/:stepId/:action', async (req, res) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id), stepId = segment.parse(req.params.stepId)
@@ -183,7 +195,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     let current: F1Mission[] = []
     const sendCounters = () => {
       const event: UserStreamEvent = { type: 'counters', routinesActive,
-        attentionOpen: current.reduce((sum, mission) => sum + mission.attentionCount, 0),
+        attentionOpen: current.reduce((sum, mission) => sum + runnerSummary(mission).attentionCount, 0),
         running: current.filter(mission => mission.state === 'running' || mission.state === 'queued').length }
       const serialized = JSON.stringify(event)
       if (serialized !== counters) { counters = serialized; send(event) }

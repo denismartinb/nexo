@@ -1,5 +1,14 @@
 import { expect, test } from './f1-fixture'
 
+test('una misión parada no sale en Necesita tu OK aunque quede una atención antigua', async ({ api, page }) => {
+  const mission = api.seed('Encargo interrumpido', 'waiting_user')
+  api.emit(mission, { type: 'mission.failed', message: 'La ejecución se interrumpió', retryable: true })
+  mission.state = 'failed'
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Encargo interrumpido' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Necesita tu OK' })).toHaveCount(0)
+})
+
 test('el borde muestra las misiones activas y se oculta al abrir una', async ({ api, page }) => {
   const mission = api.seed('Preparar el viaje', 'running')
   await page.goto('/')

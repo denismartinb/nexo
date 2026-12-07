@@ -6,6 +6,7 @@ import type { AttentionItem, MissionSummary } from '@nexo/contracts'
 import type { Item, Mission, ModelCatalog } from '../mission-types'
 import type { Rule, Agenda } from '../live-automations'
 import { missionFromEvents, type MissionDocument } from './f1-mission'
+import { attentionCount } from './mission-list'
 import { useUserStream } from './stream'
 import { brisaMission } from './runner-mission'
 
@@ -91,7 +92,7 @@ export function useBrisaData(targetId?: string) {
   }, [observedError, recovered])
   return { missions, runner, ready, models: models.data, activeMission, detailLoading: !!targetId && detail.isPending,
     working: counters?.running ?? day.data?.working ?? missions.filter(mission => mission.state === 'running' || mission.state === 'queued').length,
-    pending: counters?.attentionOpen ?? day.data?.pending ?? missions.reduce((sum, mission) => sum + (mission.f1?.attentionCount ?? Number(mission.state === 'waiting')), 0),
+    pending: counters?.attentionOpen ?? day.data?.pending ?? missions.reduce((sum, mission) => sum + attentionCount(mission), 0),
     rules: routines.data ?? [], agenda: agenda.data, flash: stream.flash, since, markSeen, loading: !ready || (!targetId && timeline.isPending) || (!runner && day.isPending),
     error,
     more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh, refetchMission, refetchRoutines, refetchAgenda }

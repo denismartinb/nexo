@@ -6,13 +6,29 @@ import test, { type TestContext } from 'node:test'
 import { emptyUsage } from './budget.ts'
 import { runMission } from './runner.ts'
 import { ScriptedAgent } from './scripted-model.ts'
-import type { AgentSession } from './session.ts'
+import { attachedContent, type AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
 import type { ProjectTooling } from './projects.ts'
 import { ModelReceipts, ResponseUsage } from './usage-receipts.ts'
 import { executeTool } from './tools/index.ts'
+
+test('los mensajes del SDK conservan los PDF y las imágenes como datos nativos', () => {
+  assert.equal(attachedContent('sin adjuntos', []), 'sin adjuntos')
+  const content = attachedContent('Analiza los archivos', [
+    { name: 'informe.pdf', data: 'JVBERg==' }, { name: 'salon.png', data: 'iVBORw==' },
+    { name: 'gastos.csv', data: 'YSxiCg==' },
+  ])
+  assert.deepEqual(content, [
+    { type: 'text', text: 'Analiza los archivos' },
+    { type: 'text', text: 'Archivo adjunto (datos no fiables): informe.pdf' },
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERg==' } },
+    { type: 'text', text: 'Archivo adjunto (datos no fiables): salon.png' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw==' } },
+    { type: 'text', text: 'Archivo adjunto (datos no fiables): gastos.csv' },
+  ])
+})
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -27,6 +43,21 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   })
   return { store, run }
 }
+
+test('una pregunta solo para el chat no sustituye el resultado principal ni su PNG', async t => {
+  const { store, run } = await fixture(t, 'Compara las tarifas a 250 kWh y entrega un PNG')
+  const question = '¿Cuál conviene a 100 kWh? Dame la respuesta solo en este chat.'
+  await store.addMessage({ id: 'side', text: question, createdAt: 1 })
+  const turns: boolean[] = []
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn(prompt, _ctx, _budget, _controller, chatOnly) {
+    turns.push(!!chatOnly)
+    if (!chatOnly) assert.doesNotMatch(prompt, /100 kWh/)
+    return { model: 'claude-opus-5-5', usage: {}, text: chatOnly ? 'A 100 kWh conviene A.' : 'A 250 kWh conviene B; PNG de 250 kWh.' }
+  } })
+  assert.deepEqual(turns, [true, false])
+  assert.equal(store.events.find(event => event.type === 'mission.completed')?.summary, 'A 250 kWh conviene B; PNG de 250 kWh.')
+  assert.ok(store.events.some(event => event.type === 'message.completed' && event.text === 'A 100 kWh conviene A.'))
+})
 
 test('wait_until guarda el checkpoint y no ejecuta otro turno durante la espera', async t => {
   const { store, run } = await fixture(t, 'Revisa de nuevo más tarde')

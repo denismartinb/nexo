@@ -10,11 +10,13 @@ export type RunnerExecution = { provider: 'gemini' | 'claude-personal' }
 export type F1Mission = RunnerMission & {
   execution?: RunnerExecution
   restartCount: number
+  retryAt?: number
   progressSeq: number
   startedSeq?: number
   deleteSeq?: number
   attentionSweepAt?: number
   waitSweepAt?: number
+  needsDocument?: true
   deferredAttention?: { id: string; until: number }
   requestedQuality?: RunnerMission['quality']
   jobToken?: string
@@ -185,6 +187,7 @@ export class RunnerStore {
       { field: 'notificationPendingSeq', op: '>=', value: 1 },
       { field: 'externalApprovalSweepAt', op: '<=', value: at },
       { field: 'waitSweepAt', op: '<=', value: at },
+      { field: 'retryAt', op: '<=', value: at },
     ]
     const ownMission = (path: string) => path.startsWith(this.users + '/') && /^[^/]+\/[^/]+\/missions\/[^/]+$/.test(path)
     if (!this.db) return [...this.documents].filter(([path, data]) => ownMission(path) && filters.some((filter, i) =>

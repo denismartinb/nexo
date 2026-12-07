@@ -22,6 +22,7 @@ import { useBrisaActions } from './use-brisa-actions'
 import { useVisualViewport } from './use-visual-viewport'
 import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
+import { needsYou } from './mission-list'
 import { useThemeSettings } from './use-theme-settings'
 import { useProfileAvatar } from './use-profile-avatar'
 import { useChatDeletion } from './use-chat-deletion'
@@ -69,8 +70,10 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const hasPanel = !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({}), [project, setProject] = useState(false)
-  const [files, setFiles] = useState<File[]>([])
+  const [attached, setAttached] = useState<Record<string, File[]>>({})
   const draftKey = chat && selected ? selected : 'new'
+  const files = attached[draftKey] ?? []
+  const setFiles = (files: File[]) => setAttached(current => ({ ...current, [draftKey]: files }))
   const draft = drafts[draftKey] ?? ''
   const [planContext, setPlanContext] = useState<{ mission: string; step?: { id: string; title: string } }>()
   const currentPlanContext = planContext?.mission === selected ? planContext : undefined
@@ -117,12 +120,12 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       void routineCapability.refetch()
     },
     refresh: data.refresh, refetchMission: data.refetchMission, refetchRoutines: data.refetchRoutines, refetchAgenda: data.refetchAgenda,
-    activeId: chat ? selected : undefined, onSent: () => { if (!selected) setFiles([]); setPlanContext(undefined); resetPreset(); setBurstSignal(value => value + 1) }, openChat })
+    activeId: chat ? selected : undefined, onSent: () => { setFiles([]); setPlanContext(undefined); resetPreset(); setBurstSignal(value => value + 1) }, openChat })
   const budgetReached = missions.some(mission => mission.block?.kind === 'quota')
   const systemNotice = !online ? copy.offline : sessionExpired ? 'Tu sesión ha caducado. Vuelve a iniciar sesión.' :
     budgetReached ? 'Se ha alcanzado un límite de uso. Puedes revisar el encargo afectado.' : ''
   const pending = data.pending + (data.agenda?.pendingEmail.length ?? 0)
-  const waitingId = missions.find(mission => mission.f1?.attentionCount || mission.decisions.some(decision => !decision.choice))?.id ?? data.agenda?.pendingEmail[0]?.missionId
+  const waitingId = missions.find(needsYou)?.id ?? data.agenda?.pendingEmail[0]?.missionId
   const state: ParticleZState = working ? 'work' : pending ? 'wait' : 'idle'
   const loading = online && (data.loading || !!data.error && !missions.length)
   const status = !online ? 'Sin conexión' : systemNotice || (loading ? 'Abriendo tu día…' : listening ? 'Te escucho…' : working
@@ -166,12 +169,13 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     navigate(location.pathname + (next.size ? '?' + next : ''), { replace: true, state: location.state })
   }
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
-  function startNew() { setDrafts(current => ({ ...current, new: '' })); setFiles([]); resetPreset(); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
+  function startNew() { setDrafts(current => ({ ...current, new: '' })); setAttached(current => ({ ...current, new: [] })); resetPreset(); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   const showChatComposer = !!selected && !activeMission?.readOnly
   const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing}
     placeholder={showFicha ? 'Pide un cambio…' : undefined}
-    {...(!chat && !browser && !design ? { files, onFiles: setFiles } : {})}
+    {...(!chat && !browser && !design || chat && activeMission?.f1 && !activeMission.browserUrl &&
+      ['completed', 'failed', 'paused'].includes(activeMission.state) ? { files, onFiles: setFiles } : {})}
     ready={!sessionExpired && (online || data.runner) && (chat ? !!activeMission && !activeMission.readOnly : data.ready && (data.runner || !!data.models?.models.some(model => model.available)))} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
@@ -265,6 +269,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
         {showChatComposer && <div className={s.chatComposer}>
+          {activeMission?.f1?.needsDocument && <button className="button secondary" disabled={actions.busy}
+            onClick={() => document.getElementById('chat-attachments')?.click()}>Adjuntar</button>}
           {currentPlanContext && <button className="button secondary" aria-label="Quitar contexto del plan"
             onClick={() => { setPlanContext(undefined); focusComposer() }}>{currentPlanContext.step ? (ficha ? '' : 'Paso: ') + currentPlanContext.step.title : ficha ? 'Ficha' : 'Plan'} ×</button>}
           {composer}</div>}

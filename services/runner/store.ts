@@ -8,6 +8,7 @@ export type MissionMessage = { id: string; text: string; createdAt: number; deli
 export type Checkpoint = { id: string; object: string }
 export type MissionRecord = {
   context?: string;
+  result?: string;
   attachments?: string[];
   browserUrl?: string;
   display?: MissionDisplay
@@ -29,6 +30,7 @@ type DailyUsage = { costCents: number; extraCents: number }
 const usageDay = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 export interface RunnerStore {
+  interrupted?(): Promise<void>
   mission(): Promise<MissionRecord>
   patch(fields: Partial<MissionRecord>): Promise<void>
   emit(payload: EventPayload, fields?: Partial<MissionRecord>): Promise<MissionEvent>

@@ -141,7 +141,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
         : <LegacyApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
-      {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
+      {!pending.length && mission.decisions.filter(decision => decision.choice).map(decision => {
+        const title = mission.plan.find(plan => plan.version === decision.version)?.nodes.find(node => node.id === decision.stepId)?.title
+        return title && <p className={s.receipt} key={decision.id}>{decision.choice === 'approve'
+          ? '✓ Aprobación registrada: ' + title + '.' : 'No se hará: ' + title + '.'}</p>
+      })}
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p>{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Continuar encargo</button>}</section>}
       {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}

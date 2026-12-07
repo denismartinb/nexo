@@ -77,6 +77,7 @@ export const checkpointInput = z.object({
   sessionRef: z.string().min(1).max(2048).optional(),
   delivered: z.array(segment).max(100).optional(),
   events: z.array(runnerEvent).max(50).optional(),
+  interrupted: z.literal(true).optional(),
 }).strict()
 
 const tokens = z.number().int().min(0).max(10_000_000)

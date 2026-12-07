@@ -100,13 +100,13 @@ export function EdgeTab({ missions, route, open, pause, reserve, busy, mode, fla
       const canPause = !!attention && pending.length === 1 && attention.kind !== 'credential' && !mission.readOnly
       const reservation = canPause ? edgeReservation(attention) : undefined
       return <div className={s.entry} key={mission.id}>
-        <button type="button" className={s.ring} aria-label={[ring.label, label, status].filter(Boolean).join(', ')}
+        <button type="button" className={s.ring} aria-label={[ring.label, total ? `${done}/${total}` : undefined, status].filter(Boolean).join(', ')}
           aria-expanded={selected === mission.id} onClick={() => setSelected(selected === mission.id ? undefined : mission.id)}>
           {ring.waiting ? <span className={s.dot} /> : <>
             <span className={s.dial} aria-hidden="true"><svg viewBox="0 0 46 46">
               <circle cx="23" cy="23" r="19" />{ring.pct > 0 && <circle cx="23" cy="23" r="19" pathLength="100" strokeDasharray={`${ring.pct} 100`} />}
             </svg><Layers2 size={17} /></span>
-            <span>{total ? `${done}/${total}` : 'En curso'}</span>
+            <span aria-hidden={total ? true : undefined}>{total ? `${done}/${total}` : 'En curso'}</span>
           </>}
         </button>
         {selected === mission.id && <div className={s.bubble} role="dialog" aria-label={ring.label}>

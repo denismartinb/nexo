@@ -5,6 +5,7 @@ import { newFicha, updateFicha, type Ficha } from '../../../../packages/contract
 
 export type MissionDocument = MissionSummary & {
   goal?: string
+  needsDocument?: true
   browserUrl?: string
   display?: MissionDisplay
   template?: MissionTemplate
@@ -126,7 +127,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         break
     }
   }
-  const items = [...attention.values()].filter(item => item.state === 'open')
+  const items = state === 'waiting' || state === 'running' ? [...attention.values()].filter(item => item.state === 'open') : []
   return {
     id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true, routineRun: base.origin === 'routine',
     browserUrl: document.browserUrl,
@@ -137,7 +138,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
     threadPlan: plan.length && (presentation?.display ?? document.display) === 'plan'
       ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,
           durationMs: planStarted !== undefined && planEnded !== undefined ? planEnded - planStarted : undefined } : undefined,
-    f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
+    f1: { attention: items, attentionAt, attentionCount: state === 'waiting' ? Math.max(base.attentionCount, items.length) : 0,
+      statusPhrase, costCents, error, retryable, needsDocument: document.needsDocument && state === 'completed' },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),
     chat: [...chat.values()], decisions: [], result, events: ordered,

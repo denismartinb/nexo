@@ -287,6 +287,30 @@ test('POST messages deduplica reenvíos concurrentes y conserva la respuesta des
   assert.equal(events.filter(event => event.type === 'message.completed' && event.messageId === first.id).length, 1)
 })
 
+test('el extracto y el PDF ausentes no llaman al runner hasta recibir el archivo en el mismo hilo', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, { enqueue: async task => { tasks.push(task) }, create: async () => {}, delete: async () => true })
+  const uid = 'synthetic'
+  for (const [goal, name] of [['Analiza este extracto y dime en qué gasto más', 'extracto.csv'], ['Resúmeme este PDF de 80 páginas', 'informe.pdf']]) {
+    const mission = await runner.create(uid, name, { ...input, goal })
+    assert.equal(mission.needsDocument, true)
+    assert.equal(mission.state, 'completed')
+    assert.deepEqual(await runner.inbox(uid), [])
+    assert.deepEqual((await runner.store.events(uid, mission.id)).map(event => event.type), ['message.completed', 'mission.completed'])
+    const before = tasks.length
+    assert.equal(tasks.some(task => task.missionId === mission.id), false)
+    const files = [{ name, data: 'YWJjCg==' }]
+    const message = { text: 'Adjunto el documento.', attachments: [], files }
+    const delivered = await runner.message(uid, mission.id, message, 'synthetic-document')
+    assert.deepEqual(await runner.message(uid, mission.id, message, 'synthetic-document'), delivered)
+    const resumed = (await runner.read(uid, mission.id))!
+    assert.equal(resumed.needsDocument, undefined)
+    assert.equal(resumed.state, 'queued')
+    assert.equal(tasks[before].missionId, mission.id)
+    assert.deepEqual(await runner.runnerInputs(tasks[before], resumed.jobToken!), files)
+  }
+})
+
 test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
   const service = 'https://tag---callbacks.example'
   const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',
@@ -681,10 +705,11 @@ test('recordar el conector vincula la regla al titular y a los argumentos, no so
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
   let now = 0
   const launched: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const scheduledAt = new Map<number, number>()
   const jobs: Parameters<RunnerJobs['create']>[0][] = []
   const deleted: number[] = []
   const runner = new RunnerService(config, {
-    enqueue: async launch => { launched.push(launch) },
+    enqueue: async (launch, at) => { launched.push(launch); if (at) scheduledAt.set(launch.seq, at) },
     create: async mission => { jobs.push(mission) },
     delete: async (_id, seq) => { deleted.push(seq); return true },
   }, () => now)
@@ -721,12 +746,17 @@ test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin p
     await runner.sweep()
     const task = launched.find(task => task.missionId === mission.id && task.seq === seq)
     assert.ok(task)
+    const due = now + 30_000 * 2 ** (seq - 2)
+    assert.equal(scheduledAt.get(seq), due)
+    await assert.rejects(runner.start(task), { status: 503 })
+    now = due
     await runner.start(task)
   }
   now += 300_000
   await runner.sweep()
-  assert.equal((await runner.read(uid, mission.id))?.state, 'waiting_user')
-  assert.deepEqual((await runner.attention(uid)).map(item => item.kind), ['blocker'])
+  assert.equal((await runner.read(uid, mission.id))?.state, 'failed')
+  assert.deepEqual(await runner.attention(uid), [])
+  assert.equal((await runner.store.events(uid, mission.id)).filter(event => event.type === 'mission.failed').length, 1)
   assert.deepEqual(deleted.filter((_, i) => i % 2 === 0), [1, 2, 3, 4])
 })
 
@@ -859,6 +889,7 @@ test('atención recuerda a las 24 h y 3 días, pausa a los 14 días y no rechaza
   }
   assert.equal((await runner.read(uid, m.id))?.state, 'paused')
   assert.equal((await runner.attention(uid))[0].state, 'open')
+  assert.deepEqual(await runner.inbox(uid), [])
   const events = await runner.store.events(uid, m.id)
   assert.deepEqual(events.flatMap(event => event.type === 'attention.reminded' ? [event.afterDays] : []), [1, 3])
   assert.ok(events.some(event => event.type === 'mission.paused' && event.reason === 'no_response'))

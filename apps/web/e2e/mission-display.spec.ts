@@ -67,7 +67,11 @@ test('Aprobar todo envía solo las decisiones de conector que estaban visibles',
     preview: { type: 'text', editable: false, content: JSON.stringify({ to: 'ana@example.org', body }) },
     options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }],
   })
-  const publish = (item: AttentionItem) => { api.items.set(item.id, item); api.emit(mission, { type: 'attention.requested', item }) }
+  const publish = (item: AttentionItem) => {
+    api.items.set(item.id, item)
+    mission.state = 'waiting_user'
+    api.emit(mission, { type: 'attention.requested', item })
+  }
   publish(makeItem('effect-uno', '<a href="https://example.org">Aviso 1</a>'))
   const article = await openMission(page, mission)
   await expect(article.getByRole('button', { name: 'Aprobar', exact: true })).toBeEnabled()
@@ -90,6 +94,18 @@ test('Aprobar todo envía solo las decisiones de conector que estaban visibles',
     { path: '/v1/attention/effect-dos/resolve', body: { choice: 'approve' } },
   ])
   await expect(article.getByText(/Aviso posterior/)).toBeVisible()
+})
+
+test('Adjuntar desde la aclaración envía el archivo en el mismo hilo', async ({ page, api }) => {
+  const mission = api.seed('Resume este PDF')
+  mission.needsDocument = true
+  await openMission(page, mission)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Adjuntar', exact: true }).click()
+  await (await chooser).setFiles({ name: 'prueba.pdf', mimeType: 'application/pdf', buffer: Buffer.from('sintético') })
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  await expect.poll(() => api.requests.find(entry => entry.method === 'POST' && entry.path === '/v1/missions/' + mission.id + '/messages')?.body)
+    .toEqual({ text: 'Adjunto el documento.', attachments: [{ name: 'prueba.pdf', data: Buffer.from('sintético').toString('base64') }] })
 })
 
 test('la propuesta abre una ficha que recibe cambios sin salir de la misión', async ({ page, api }, info) => {

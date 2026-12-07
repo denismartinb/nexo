@@ -19,6 +19,13 @@ test('los gráficos conservan unidades, negativos y separadores sin adivinar mil
   assert.deepEqual(numericColumns(['Plan', 'Precio'], [['A', '10 €'], ['B', '12 EUR']]), [{ index: 1, heading: 'Precio' }])
 })
 
+test('el informe de noticias resume el titular y las cifras, no los metadatos', () => {
+  const report = readReport('## Noticias de hoy\n\n**Periodo:** 7 de diciembre\n\n| Titular | Impacto | Fuente |\n| --- | --- | --- |\n| El ayuntamiento abre dos bibliotecas | 120 plazas nuevas | Boletín |\n\nFuentes: boletín municipal', 'Resume las noticias')
+  assert.equal(report?.description, '**El ayuntamiento abre dos bibliotecas** — 120 plazas nuevas')
+  const prose = readReport('## Noticias\n\n**Fuentes:** boletín\n\nSe habilitan 120 plazas.\n\n| Dato | Valor |\n| --- | --- |\n| Plazas | 120 |', 'Noticias')
+  assert.equal(prose?.description, 'Se habilitan 120 plazas.')
+})
+
 test('la exportación CSV no activa fórmulas ni rompe comillas y saltos de línea', () => {
   const csv = csvText(['Nombre', 'Valor'], [['=HYPERLINK("https://example.com")', '-12'], ['@SUM(A1)', 'uno\ndos']])
   assert.ok(csv.startsWith('\uFEFF'))

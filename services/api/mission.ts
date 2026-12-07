@@ -121,7 +121,17 @@ export function finalOutput(m: Mission) {
     .map(node => m.steps[node.id].output!).join('\n\n')
 }
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
-export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
+export function dependencies(m: Mission, node: Node) {
+  if (!node.dependsOn.every(dep => m.steps[dep].state === 'done')) return false
+  return !blockedPersonalRead(m, node)
+}
+function blockedPersonalRead(m: Mission, node: Node) {
+  return personalReadGates(m, node).some(gate => m.steps[gate.id].state !== 'done')
+}
+function personalReadGates(m: Mission, node: Node) {
+  if (!['connector', 'browser', 'research'].includes(node.tool) || node.risks.includes('personal_data')) return []
+  return latest(m)?.nodes.filter(gate => gate.id !== node.id && gate.risks.includes('personal_data')) ?? []
+}
 export function needsDecision(node: Node) { return node.tool === 'routine.create' || node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
@@ -140,7 +150,8 @@ export function settle(m: Mission, now: number) {
   do {
     changed = false
     for (const node of plan.nodes) {
-      if (m.steps[node.id].state === 'queued' && node.dependsOn.some(dep => ['failed', 'rejected'].includes(m.steps[dep].state))) {
+      if (m.steps[node.id].state === 'queued' && (node.dependsOn.some(dep => ['failed', 'rejected'].includes(m.steps[dep].state)) ||
+          personalReadGates(m, node).some(gate => ['failed', 'rejected'].includes(m.steps[gate.id].state)))) {
         m.steps[node.id] = { state: 'failed', output: 'Dependencia no completada.' }
         changed = true
       }

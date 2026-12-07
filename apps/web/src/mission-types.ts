@@ -21,7 +21,7 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   routineCards?: { routineId: string; index: number }[]
   threadPlan?: { steps: PlanStep[]; status: PlanStatus; index: number; durationMs?: number }
   ficha?: Ficha
-  f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean }
+  f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean; needsDocument?: boolean }
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
   design?: true; designVersion?: DesignRevision
   projectPreview?: { digest: string; sha256: string }

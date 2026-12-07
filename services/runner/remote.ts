@@ -55,9 +55,10 @@ export class HttpRunnerStore implements RunnerStore {
     const [id, object] = (mission.sessionRef ?? '').split(':')
     return { ...mission, context, ...(id && object ? { checkpoint: { id, object } } : {}) }
   }
-  private checkpoint(payload: { sessionRef?: string; delivered?: string[]; events?: EventPayload[] }) {
+  private checkpoint(payload: { sessionRef?: string; delivered?: string[]; events?: EventPayload[]; interrupted?: true }) {
     return this.http.command<{ eventSeq: number; at: number }>('checkpoint', { checkpointId: randomUUID(), ...payload })
   }
+  async interrupted() { await this.checkpoint({ interrupted: true }) }
   async patch(fields: Partial<MissionRecord>) {
     await this.checkpoint(fields.checkpoint ? { sessionRef: fields.checkpoint.id + ':' + fields.checkpoint.object } : {})
   }
