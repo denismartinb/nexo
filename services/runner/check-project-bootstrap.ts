@@ -8,6 +8,8 @@ import { LocalRunnerWorkspace } from './workspace.ts'
 
 // Run in the final image as its runtime user: host tests cannot catch excluded build-context files.
 export async function checkProjectBootstrap() {
+  // Also exercise the runtime delivery import graph, not just the template assets.
+  await import('./delivery.ts')
   const root = await mkdtemp(join(tmpdir(), 'nexo-bootstrap-check-'))
   try {
     const workspace = new LocalRunnerWorkspace({ root })

@@ -13,6 +13,7 @@ COPY --from=dependencies /opt/nexo/services/runner/node_modules services/runner/
 COPY services/runner/ services/runner/
 COPY services/claude-worker/runner-user-id.mjs services/claude-worker/runner-user-id.mjs
 COPY services/projects/runner.ts services/projects/runner.ts
+COPY services/projects/screenshot.mjs services/projects/screenshot.d.mts services/projects/
 COPY packages/contracts/src/mission-events.ts packages/contracts/src/mission-events.ts
 COPY apps/web/src/deliverable-contract.ts apps/web/src/deliverable-contract.ts
 COPY services/api/monitor.ts services/api/monitor.ts
