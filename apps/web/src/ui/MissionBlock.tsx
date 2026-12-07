@@ -37,14 +37,18 @@ export function AgentsPanel({ mission }: { mission: Mission }) {
   const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
   const percent = Math.round(done / nodes.length * 100)
   return <section className={mission.design ? `${s.agents} ${s.designAgents}` : s.agents} aria-label={copy.agents}><header><span>{mission.design ? 'Subagentes en paralelo' : copy.agents}</span><strong>{percent}%</strong></header>
-    <div>{nodes.map(node => {
+    <MissionSteps mission={mission} nodes={nodes} />
+  </section>
+}
+
+function MissionSteps({ mission, nodes }: { mission: Mission; nodes: ReturnType<typeof activeNodes> }) {
+  return <div>{nodes.map(node => {
       const state = mission.steps[node.id]?.state ?? 'queued'
       const executing = mission.activity?.stepIds.includes(node.id) && state === 'queued'
       const label = executing ? 'En curso' : ({ queued: 'En cola', running: 'En curso', done: 'Hecho', waiting: 'Necesita tu OK', rejected: 'No autorizado', failed: 'Incompleto' } as Record<string, string>)[state]
       return <div className={s.agent} key={node.id}><div><span>{node.title}</span><small>{label}</small></div>
         <progress aria-label={node.title} max={1} {...(executing ? {} : { value: state === 'done' ? 1 : 0 })} /></div>
-    })}</div>
-  </section>
+  })}</div>
 }
 
 export function ResultCard({ mission, open }: { mission: Mission; open: MissionActions['openResult'] }) {
@@ -81,6 +85,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
     : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
+  const nodes = activeNodes(mission)
+  const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
   const progress = mission.state === 'completed' ? 'He terminado de preparar el resultado.'
     : mission.state === 'failed' ? 'No he podido completar el encargo.'
@@ -99,7 +105,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
       {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary>
-        <p>{progress}</p>{mission.model && <p>Modelo: {mission.model}</p>}</details>}
+        <p>{progress}</p>{mission.model && <p>Modelo: {mission.model}</p>}
+        {!!nodes.length && <><p>Pasos terminados: {done} de {nodes.length}</p><MissionSteps mission={mission} nodes={nodes} /></>}</details>}
       {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>

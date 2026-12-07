@@ -91,11 +91,12 @@ test('el documento conserva sus colores al cambiar de tema y el lienzo oscuro pa
   const mission = await createMission(request, 'Preparar una comparación interactiva e2e del equipo')
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
-  await article.getByRole('button', { name: 'Abrir documento', exact: true }).click()
+  await article.getByRole('button', { name: 'Abrir informe', exact: true }).click()
   const content = page.locator('.nx-generated')
   await expect(content).toHaveCSS('padding', '22px')
   await expect(content).toHaveCSS('border-radius', '6px')
   await expect(content.getByRole('region', { name: 'Comparación interactiva' })).toBeVisible()
+  await expect(content.getByRole('searchbox', { name: 'Buscar en la comparación' })).toBeVisible()
   const colors = () => content.evaluate(node => {
     const css = getComputedStyle(node), table = getComputedStyle(node.querySelector('section')!)
     return [css.backgroundColor, css.color, css.colorScheme, table.color, table.borderColor]

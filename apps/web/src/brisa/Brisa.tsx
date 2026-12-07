@@ -164,9 +164,10 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       <header className={s.chatHeader}>{!selected && !routine && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
         {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}><span aria-hidden="true">‹</span> Chats</button>}
         <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
-        {selected && <button className={s.chatBrand} onClick={() => navigate('/')} aria-label={`${copy.brand}. ${copy.home}`}>
+        {selected && <button className={s.chatBrand} onClick={() => navigate('/')}>
           <ParticleOrb size={22} state={missionState} typingSignal={typingSignal} burstSignal={burstSignal} />
           <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>
+          <span className="sr-only">{copy.home}</span>
         </button>}
         <SettingsButton className={s.settings} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} />
       </header>

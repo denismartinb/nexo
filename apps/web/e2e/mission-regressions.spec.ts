@@ -25,14 +25,18 @@ test('no inventa progreso al planificar y cuenta solo pasos terminados', async (
   const article = await openMission(page, initial)
   await expect(article).toContainText('Entendiendo lo que necesitas')
   await expect(article.getByRole('progressbar')).toHaveCount(0)
+  await expect(article.getByText('Pasos terminados:', { exact: false })).toHaveCount(0)
   await expect(article).not.toContainText('100%')
   await expect.poll(() => api.connected).toBe(1)
   api.ask(initial)
   await article.getByText('Ver progreso', { exact: true }).click()
-  await expect(article).toContainText('50%')
+  await expect(article.getByText('Pasos terminados: 1 de 2', { exact: true })).toBeVisible()
   expect(await article.getByRole('progressbar').evaluateAll(elements => elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(1)
   await article.getByRole('button', { name: 'Aprobar', exact: true }).click()
-  await expect(article).toContainText('100%')
+  await expect(article.getByText('Pasos terminados: 2 de 2', { exact: true })).toBeVisible()
+  await expect(article.getByRole('progressbar')).toHaveCount(2)
+  await expect.poll(() => article.getByRole('progressbar').evaluateAll(elements =>
+    elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(2)
 })
 
 test('el compositor crece sin tapar la entrega y el documento se descarga desde la hoja', async ({ page, api }) => {
