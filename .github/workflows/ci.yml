@@ -88,9 +88,11 @@ jobs:
             apps/web/package-lock.json
             services/browser-worker/package-lock.json
             services/claude-worker/package-lock.json
+            services/projects/package-lock.json
       - run: npm ci --prefix apps/web
       - run: npm ci --prefix services/browser-worker
       - run: npm ci --prefix services/claude-worker
+      - run: npm ci --prefix services/projects
       - run: npx playwright install --with-deps chromium
         working-directory: services/browser-worker
       - run: npm test --prefix services/browser-worker
