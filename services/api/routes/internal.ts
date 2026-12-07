@@ -62,6 +62,11 @@ export function registerInternal(app: Express, context: ApiContext) {
     res.status(204).end()
   })
 
+  app.post('/internal/notifications/sweep', async (_req, res) => {
+    if (context.config.env.NEXO_NOTIFICATION_ORIGIN) await context.notifications.sweep()
+    res.status(204).end()
+  })
+
   app.post('/internal/tick', async (_req, res) => {
     await Promise.all([store.due(Date.now()).then(due => eachConcurrent(due, 4, workAndSchedule)),
       store.pendingPurges().then(ids => eachConcurrent(ids, 4, context.purgeMission)),

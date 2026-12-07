@@ -30,6 +30,33 @@ function setup(subscribed = true) {
   return { draft, notifications, sent, email, time: (at: number) => { clock = at } }
 }
 
+test('el callback de push barre avisos sin arrancar misiones ni rutinas', async () => {
+  const config = loadConfig({ NODE_ENV: 'test', NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted',
+    NEXO_ENTRYPOINT: 'callbacks', NEXO_NOTIFICATION_ORIGIN: 'https://example.org' })
+  const context = createServices(config)
+  let sweeps = 0, work = 0
+  const original = { sweep: context.notifications.sweep, due: context.store.due, automation: context.automations.sweep }
+  context.notifications.sweep = async () => { sweeps++ }
+  context.store.due = async () => { work++; return [] }
+  context.automations.sweep = async () => { work++ }
+  const server = createApp(config, undefined, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/internal/notifications/sweep'
+  try {
+    assert.equal((await fetch(url, { method: 'POST' })).status, 204)
+    assert.equal(sweeps, 1)
+    assert.equal(work, 0)
+    assert.equal((await fetch(url)).status, 404)
+    assert.equal(sweeps, 1)
+  } finally {
+    context.notifications.sweep = original.sweep
+    context.store.due = original.due
+    context.automations.sweep = original.automation
+    server.close()
+    await once(server, 'close')
+  }
+})
+
 test('agrupa por misión, no duplica el push y reserva la aprobación para la versión publicada', async () => {
   const { notifications, draft, sent, time } = setup()
   await notifications.subscribe('actor', subscription)
