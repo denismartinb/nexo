@@ -23,6 +23,7 @@ export const credentialInput = z.strictObject({ label: z.string().trim().min(1).
 export const credentialEdit = credentialInput.partial().omit({ origin: true })
 export const credentialResponse = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('skip') }),
+  z.strictObject({ kind: z.literal('otp'), otp: z.string().regex(/^[a-z0-9]{4,32}$/i) }),
   z.strictObject({ kind: z.literal('saved'), id: credentialId }),
   z.strictObject({ kind: z.literal('new'), password: credentialValue, username: credentialValue.optional(),
     label: z.string().trim().min(1).max(80).optional() }),
@@ -54,12 +55,13 @@ function open(key: Buffer, box: Box, context: Buffer) {
   return Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()])
 }
 
-export function sealBrowserCredential(secret: Secret, request: { id: string; origin: string; publicKey: string }) {
+export function sealBrowserCredential(secret: Secret | { otp: string }, request: { id: string; origin: string; publicKey: string },
+  context: (string | number)[] = [request.id, request.origin]) {
   const { publicKey, privateKey } = generateKeyPairSync('x25519')
   const peer = createPublicKey({ key: Buffer.from(request.publicKey, 'base64url'), type: 'spki', format: 'der' })
   const key = diffieHellman({ privateKey, publicKey: peer })
   const data = Buffer.from(JSON.stringify(secret))
-  try { return { ...seal(key, data, Buffer.from(JSON.stringify([request.id, request.origin]))),
+  try { return { ...seal(key, data, Buffer.from(JSON.stringify(context))),
     publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') } }
   finally { key.fill(0); data.fill(0) }
 }

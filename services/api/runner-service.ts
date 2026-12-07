@@ -349,7 +349,8 @@ export class RunnerService {
     })
   }
 
-  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }, credential = false) {
+  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }, credential = false,
+    nextCredential?: { id: string; origin: string }) {
     const link = await this.store.get<{ missionId: string }>(this.store.user(uid) + '/attention/' + id)
     const missionId = link?.missionId ?? (await this.attention(uid)).find(item => item.id === id)?.missionId
     if (!missionId) throw new Problem(404, 'Elemento inexistente.')
@@ -408,6 +409,14 @@ export class RunnerService {
       m.attentionCount = Math.max(0, m.attentionCount - 1)
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
       if (!m.attentionCount) delete m.attentionSweepAt
+      if (credential && nextCredential) {
+        this.openAttention(tx, path, m, at, {
+          id: nextCredential.id, kind: 'credential', missionId, state: 'open', createdAt: at,
+          title: 'Introduce el código de verificación', credentialOrigin: nextCredential.origin, credentialField: 'otp',
+          options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' }, { id: 'skip', label: 'Omitir', style: 'danger' }],
+        })
+        return { item: resolved, m }
+      }
       const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
         .some(other => other.id !== id && other.budgetScope)
       if (!execution && !active(m) && m.state !== 'cancelled' && !otherBudget) {
