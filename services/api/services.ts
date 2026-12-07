@@ -163,6 +163,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const outputs = memoryMode ? new MemoryOutputStore() : new GcsOutputStore(outputBucket)
   const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
   const runner: RunnerService | undefined = config.engineMode === 'runner' ? new RunnerService(config, undefined, Date.now, {
+    redactCredentialText: (id, values) => browser.redactCredentialText(id, values),
     async executeApproved(uid, missionId, id, action, choice) {
       if (action.kind === 'browser') {
         if (!(await runner?.read(uid, missionId))?.browserUrl) throw new Problem(409, 'Misión sin navegador.')

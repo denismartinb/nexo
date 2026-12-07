@@ -94,7 +94,7 @@ function ref(tree, text) {
   return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
 }
 
-test('el formulario autorizado envía la credencial solo al origen y no renderiza la respuesta ni sigue redirecciones', async t => {
+test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la sesión sin revelar la contraseña', async t => {
   const work = await mkdtemp('/tmp/nexo-test-credentials-')
   const password = 'valor-ficticio-de-prueba', inputs = '<input name="user" autocomplete="username" aria-label="Usuario">' +
     '<input name="password" type="password" aria-label="Contraseña"><input name="csrf" type="hidden" value="fixture"><button>Entrar</button>'
@@ -104,13 +104,18 @@ test('el formulario autorizado envía la credencial solo al origen y no renderiz
     artifacts: { load: async () => saved, save: async (_uid, state) => { saved = state } }, fetcher: async (url, options) => {
       requests.push([url.href, options.method, options.body?.toString()])
       if (options.method === 'POST') {
-        if (options.body.toString() !== 'csrf=fixture&user=alice&password=' + password) return { status: 403, headers: {}, body: '' }
-        return { status: 307, headers: { location: 'https://other.example/', 'set-cookie': 'session=fixture; Secure; Path=/' },
-          body: '<h1>La respuesta no se debe renderizar: ' + password + '</h1>' }
+        if (options.body.toString() !== 'user=alice&password=' + password + '&csrf=fixture&trusted=yes')
+          return { status: 403, headers: {}, body: '' }
+        return { status: 303, headers: { location: '/secure', 'set-cookie': 'session=fixture; Secure; Path=/' },
+          body: '<h1>Respuesta intermedia: ' + password + '</h1>' }
       }
-      if (options.headers.cookie === 'session=fixture') return html('<h1>Sesión iniciada</h1>')
+      if (options.headers.cookie === 'session=fixture') return html('<title>Zona segura</title><h1>Sesión iniciada</h1>' +
+        (url.pathname === '/secure' ? '<p>' + password + '</p>' : ''))
       return html('<form action="https://other.example/login" method="post">' + inputs + '</form>' +
-        '<form action="/login" method="post">' + inputs.replace('Contraseña', 'Contraseña del sitio') + '</form>')
+        '<form action="/login" method="post">' + inputs.replace('Contraseña', 'Contraseña del sitio') +
+        '<input type="hidden" name="trusted" value="no"></form><script>' +
+        'document.forms[1].querySelector("button").onclick = e => { document.forms[1].trusted.value = e.isTrusted ? "yes" : "no" };' +
+        '</script>')
     } })
   const session = loginSession('credential'), next = loginSession('credential-followup')
   t.after(async () => { await session.close(); await next.close(); await rm(work, { recursive: true, force: true }) })
@@ -133,11 +138,38 @@ test('el formulario autorizado envía la credencial solo al origen y no renderiz
     publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
   await assert.rejects(action(session, 'agent', 'submit_credential', { id, origin, box }), { status: 409 })
   await assert.rejects(action(session, 'user', 'submit_credential', { id, origin: 'https://other.example', box }), { status: 422 })
+  const page = session.page
+  const originalScreenshot = page.screenshot.bind(page)
+  let matchedSecretMask = false
+  const screenshot = t.mock.method(page, 'screenshot', async options => {
+    matchedSecretMask ||= await options.mask.at(-1).count() > 0
+    return originalScreenshot(options)
+  })
   const done = await action(session, 'user', 'submit_credential', { id, origin, box })
-  assert.equal(done.phase, 'finished')
+  assert.equal(done.phase, 'agent')
+  assert.equal(done.url, site + 'secure')
+  assert.equal(done.title, 'Zona segura')
+  assert.equal(session.page.isClosed(), false)
+  assert.ok(done.jpeg)
+  assert.equal(matchedSecretMask, true)
   assert.ok(!JSON.stringify(done).includes(password))
+  const observation = await session.observe()
+  assert.match(observation.tree, /Sesión iniciada/)
+  assert.match(observation.tree, /••••/)
+  assert.ok(!JSON.stringify(observation).includes(password))
+  assert.deepEqual(session.redactCredentialText(['Resultado: ' + password, 'Sin cambio']), ['Resultado: ••••', 'Sin cambio'])
+  await page.evaluate(secret => {
+    const host = document.body.appendChild(document.createElement('div'))
+    host.attachShadow({ mode: 'closed' }).textContent = secret
+  }, password)
+  const before = screenshot.mock.callCount()
+  await session.capture(true)
+  assert.equal(screenshot.mock.callCount(), before)
+  assert.ok(session.view().jpeg)
+  assert.notEqual(session.view().jpeg, done.jpeg)
+  await session.close()
   assert.ok(saved.cookies.some(cookie => cookie.name === 'session' && cookie.value === 'fixture'))
-  assert.deepEqual(requests.filter(([, method]) => method === 'POST'), [[site + 'login', 'POST', 'csrf=fixture&user=alice&password=' + password]])
+  assert.deepEqual(requests.filter(([, method]) => method === 'POST'), [[site + 'login', 'POST', 'user=alice&password=' + password + '&csrf=fixture&trusted=yes']])
   assert.equal(requests.some(([url]) => url.startsWith('https://other.example')), false)
   await next.open(site)
   const authenticated = await next.observe()
@@ -183,7 +215,7 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
         assert.doesNotMatch(headers.cookie, /reflected=/)
         return html('<title>Cuenta protegida</title><h1>Cuenta protegida</h1>')
       }
-      return html('<form action="/login" method="post"><input name="password" type="password" aria-label="Clave"></form>')
+      return html('<form action="/login" method="post"><input name="password" type="password" aria-label="Clave"><button>Entrar</button></form>')
     } })
   t.after(async () => { await session.close({ save: false }); await rm(work, { recursive: true, force: true }) })
   const box = (publicKey, payload, aad) => {

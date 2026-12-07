@@ -23,6 +23,38 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
+test('el Runner oculta contraseña y OTP en los eventos antes de persistirlos', async () => {
+  const password = 'secreto-ficticio-1', otp = '524823'
+  const at = 1000
+  let expired = false
+  const jobs = { enqueue: async () => {}, create: async () => {}, delete: async () => true }
+  const runner = new RunnerService(config, jobs, () => at, { async redactCredentialText(_id, values) {
+    if (expired) throw new Error('protección expirada')
+    return values.map(value => value.replaceAll(password, '••••').replaceAll(otp, '••••'))
+  } })
+  const uid = 'owner'
+  const mission = await runner.create(uid, 'credential-redaction', { ...input, browserUrl: 'https://example.com/' })
+  await runner.markBrowserCredentialUse(uid, mission.id)
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'turno-seguro', events: [
+    { type: 'message.delta', messageId: 'msg', text: password.slice(0, 6) },
+    { type: 'message.delta', messageId: 'msg', text: password.slice(6) },
+    { type: 'message.completed', messageId: 'msg', role: 'assistant', text: 'Acceso con ' + password,
+      sources: [{ title: 'Resultado ' + otp, url: 'https://example.com/' }] },
+    { type: 'tool.completed', toolUseId: 'test', tool: 'browser_step', ok: true, summary: 'Código: ' + otp },
+  ] })
+  expired = true
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'proteccion-expirada', events: [
+    { type: 'mission.completed', summary: 'Acceso con ' + password, artifactIds: [] },
+  ] })
+  const events = await runner.store.events(uid, mission.id)
+  assert.ok(!JSON.stringify(events).includes(password) && !JSON.stringify(events).includes(otp))
+  assert.ok(!events.some(event => event.type === 'message.delta'))
+  assert.equal(events.find(event => event.type === 'message.completed')?.text, 'Acceso con ••••')
+  assert.equal(events.find(event => event.type === 'tool.completed')?.summary, 'Código: ••••')
+  assert.equal(events.find(event => event.type === 'mission.completed')?.summary, '••••')
+})
+
 test('solo el perfil equilibrado de Vertex usa el modelo Runner configurado', async () => {
   const env = { ...config.env, NEXO_MODEL: undefined, NEXO_CLAUDE_OWNER_UID: 'owner' }
   assert.throws(() => loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'desconocido' }), /NEXO_RUNNER_BALANCED_MODEL/)
@@ -243,6 +275,12 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   assert.deepEqual(new Uint8Array(await (await call(object(2), undefined, resumed)).arrayBuffer()), archive)
   assert.deepEqual(await (await effect({ id: 'save' }, resumed, 2)).json(), { state: 'pending' })
   assert.deepEqual(await (await effect({ id: 'save', result: { text: 'Guardado' } }, resumed, 2)).json(), { state: 'done', result: { text: 'Guardado' } })
+  await runner.markBrowserCredentialUse(userId, mission.id)
+  assert.equal((await call(object(2), undefined, resumed)).status, 404)
+  assert.equal((await call(object(2), archive, resumed, 'application/gzip')).status, 204)
+  const checkpoint = { launch: { ...launch, seq: 2 }, payload: { checkpointId: 'sin-perfil', sessionRef: 'session:' + id } }
+  assert.equal((await call('checkpoint', JSON.stringify(checkpoint), resumed)).status, 200)
+  assert.equal((await runner.read(userId, mission.id))?.sessionRef, undefined)
 })
 
 test('adjuntos del compositor: el API solo los entrega al lanzamiento autorizado', async t => {

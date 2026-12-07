@@ -267,6 +267,11 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const mission = await runner.read(launch.userId, launch.missionId)
       const upload = Buffer.isBuffer(req.body)
       runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')), kind === 'sessions' && upload ? 'checkpoint' : 'none')
+      if (kind === 'sessions' && mission?.browserCredentialUsed) {
+        if (!upload) throw new Problem(404, 'Objeto inexistente.')
+        res.status(204).end()
+        return
+      }
       const path = `users/${launch.userId}/missions/${launch.missionId}/${kind}/${object}.tar.gz`
       if (upload) {
         if (req.body.length < 2 || req.body[0] !== 31 || req.body[1] !== 139) throw new Problem(400, 'El objeto debe estar comprimido.')

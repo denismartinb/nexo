@@ -21,6 +21,7 @@ export type F1Mission = RunnerMission & {
   routineNotice?: string
   browserUrl?: string
   browserFrameSequence?: number
+  browserCredentialUsed?: true
   externalApprovalId?: string
   externalApprovalSweepAt?: number
   notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }

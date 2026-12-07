@@ -23,12 +23,12 @@ function send(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   res.end(JSON.stringify(value))
 }
-async function readBody(req) {
+async function readBody(req, limit = 8192) {
   if (req.headers['content-type'] !== 'application/json') throw new Rejected(415, 'Se requiere JSON.')
   let value = ''
   for await (const chunk of req) {
     value += chunk
-    if (Buffer.byteLength(value) > 8192) throw new Rejected(413, 'Solicitud demasiado grande.')
+    if (Buffer.byteLength(value) > limit) throw new Rejected(413, 'Solicitud demasiado grande.')
   }
   try { return JSON.parse(value) } catch { throw new Rejected(400, 'JSON no válido.') }
 }
@@ -66,13 +66,16 @@ function checkAction(action, endpoint) {
 async function handle(req, res) {
   try {
     if (req.method === 'GET' && req.url === '/health') return send(res, 200, { ok: true })
-    const match = /^\/operations\/([a-f0-9]{64})\/(open|observe|status|approval|agent|control)$/.exec(req.url ?? '')
+    const match = /^\/operations\/([a-f0-9]{64})\/(open|observe|status|approval|agent|control|redact)$/.exec(req.url ?? '')
     if (!match || req.method !== (['observe', 'status', 'approval'].includes(match[2]) ? 'GET' : 'POST')) throw new Rejected(404, 'Ruta inexistente.')
     const [, id, endpoint] = match
     const caller = mode === 'broker'
       ? await verifiedBrowserCaller(req.headers.authorization, identities, env.NEXO_BROWSER_FULL_AUDIENCE || undefined) : undefined
     if (caller && endpoint === 'status' && caller !== identities.web) throw new Rejected(403, 'Identidad no autorizada.')
-    const data = req.method === 'POST' ? await readBody(req) : undefined
+    if (caller && endpoint === 'redact' && caller !== identities.callbacks) throw new Rejected(403, 'Identidad no autorizada.')
+    const data = req.method === 'POST' ? await readBody(req, endpoint === 'redact' ? 262_144 : undefined) : undefined
+    if (endpoint === 'redact' && (!Array.isArray(data) || data.length > 4096 || data.some(value => typeof value !== 'string')))
+      throw new Rejected(400, 'Texto no válido.')
     const action = endpoint === 'control' ? data?.action : data
     if (endpoint === 'open') {
       if (!str(data?.uid, 300) || !str(data?.url, 4096)) throw new Rejected(400, 'Misión no válida.')
@@ -116,6 +119,7 @@ async function handle(req, res) {
     if ((endpoint === 'open' && data.uid !== session.user) ||
         (mode === 'session' && endpoint === 'control' && data.user !== session.user)) throw new Rejected(404, 'Sesión inexistente.')
     await session.ready
+    if (endpoint === 'redact') return send(res, 200, session.redactCredentialText(data))
     if (endpoint === 'status') return send(res, 200, session.view())
     if (endpoint === 'approval') {
       const { revision, phase, expiresAt, approval, frameSequence } = session.view()

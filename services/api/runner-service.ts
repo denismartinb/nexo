@@ -11,6 +11,7 @@ import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
+import { credentialSafeEvents, credentialSafeText } from './runner-credential-redaction.ts'
 
 const day = 86_400_000
 const stale = 180_000
@@ -22,6 +23,7 @@ type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
   notify?: (mission: F1Mission) => Promise<void>
+  redactCredentialText?: (missionId: string, values: string[]) => Promise<string[]>
   executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: RunnerApprovalChoice) => Promise<string>
 }
 const micro = 1_000_000
@@ -34,7 +36,7 @@ export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl
 }
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, ...mission }: F1Mission) { return mission }
+  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, browserCredentialUsed, ...mission }: F1Mission) { return mission }
 
 const uncertainResult = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.'
 
@@ -67,6 +69,13 @@ export class RunnerService {
   }
 
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
+
+  async markBrowserCredentialUse(uid: string, id: string) {
+    await this.change(uid, id, async (_tx, mission) => {
+      mission.browserCredentialUsed = true
+      delete mission.sessionRef
+    })
+  }
 
   async change<T>(uid: string, id: string, update: (tx: RunnerTransaction, m: F1Mission, path: string, at: number) => Promise<T>) {
     const { result, pending } = await this.store.change(async tx => {
@@ -537,7 +546,9 @@ export class RunnerService {
       if (previous?.state === 'done') return previous
       if (result) {
         if (!previous) throw new Problem(409, 'No existe una reserva para la herramienta.')
-        const saved = { state: 'done', result } as const
+        const safe = m.browserCredentialUsed ? { ...result, text: await credentialSafeText(result.text,
+          values => this.f2.redactCredentialText?.(m.id, values)) } : result
+        const saved = { state: 'done', result: safe } as const
         tx.set(key, saved)
         return saved
       }
@@ -555,26 +566,29 @@ export class RunnerService {
       const saved = await tx.get<{ eventSeq: number; at: number }>(receipt)
       if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
       this.authorize(m, launch.seq, token, 'checkpoint')
-      const [event] = input.events ?? []
+      const events = m.browserCredentialUsed && input.events?.length
+        ? await credentialSafeEvents(input.events, values => this.f2.redactCredentialText?.(m.id, values))
+        : input.events ?? []
+      const [event] = events
       const approvalId = m.externalApprovalId ?? m.pendingAttentionId
       const approval = m.state === 'waiting_user' && m.attentionCount === 1 && approvalId &&
-        input.events?.length === 1 && event?.type === 'attention.requested' && event.item.kind === 'decision'
+        events.length === 1 && event?.type === 'attention.requested' && event.item.kind === 'decision'
         ? await tx.get<RunnerApproval>(path + '/externalApprovals/' + approvalId) : undefined
       const concurrentDecision = approval?.state === 'pending' && (JSON.parse(approval.action) as RunnerAction).kind === 'browser'
       m.heartbeatAt = at
-      if (input.sessionRef !== undefined) m.sessionRef = input.sessionRef
+      if (!m.browserCredentialUsed && input.sessionRef !== undefined) m.sessionRef = input.sessionRef
       for (const id of input.delivered ?? []) {
         const location = path + '/messages/' + id
         const message = await tx.get<MissionMessage>(location)
         if (message && message.deliveredAt === undefined) tx.set(location, { ...message, deliveredAt: at })
       }
       if (!active(m) && !concurrentDecision) {
-        if (input.events?.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
+        if (events.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         const result = { eventSeq: m.eventSeq, at }
         tx.set(receipt, result)
         return result
       }
-      for (const event of input.events ?? []) {
+      for (const event of events) {
         if (!active(m) && !concurrentDecision) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         switch (event.type) {
           case 'mission.started':

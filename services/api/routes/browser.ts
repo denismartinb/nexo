@@ -76,6 +76,7 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       if (!fieldRef || !expiresAt || expiresAt <= Date.now()) throw new Problem(409, 'El reto ya no está vigente.')
       const { revision } = frame
       const box = sealBrowserCredential({ otp: input.otp }, pending, [request, origin, uid, key, revision, fieldRef, expiresAt, 'otp'])
+      await runner?.markBrowserCredentialUse(uid, key)
       const result = await browser.operation(key, 'control', { kind: 'fillCredential', field: 'otp', id: request, origin, revision, fieldRef, box })
       await runner?.resolve(uid, request, { choice: 'submitted' }, true)
       res.json({ summary: result.summary }); return
@@ -84,6 +85,7 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
     const secret = input.kind === 'saved' ? await credentials.use(uid, input.id, origin)
       : { password: input.password, ...(input.username ? { username: input.username } : {}) }
     const box = sealBrowserCredential(secret, pending)
+    await runner?.markBrowserCredentialUse(uid, key)
     const result = await browser.operation(key, 'control', { kind: 'submit_credential', id: request, origin, revision: frame.revision, box })
     let saved = true
     if (input.kind === 'new' && input.label) {

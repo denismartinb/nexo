@@ -130,6 +130,9 @@ export class BrowserWorker {
     if (!this.delegationKey) throw new Problem(403, 'Delegación de navegador no configurada.')
     return signBrowserDelegation(this.delegationKey, id, requireUserId(), action)
   }
+  async redactCredentialText(id: string, values: string[]) {
+    return z.array(z.string()).length(values.length).parse(await this.call('/operations/' + id + '/redact', values, true))
+  }
   async operation(id: string, endpoint: 'status' | 'approval' | 'open' | 'observe' | 'agent' | 'control', data?: unknown) {
     let payload = data
     if (endpoint === 'control') {
