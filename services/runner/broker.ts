@@ -11,7 +11,7 @@ import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
-const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery'])
+const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
 class BodyTooLarge extends Error {}
@@ -59,7 +59,7 @@ export async function startBroker(options: {
         ...(authenticate ? { authorization: 'Bearer ' + await authenticate() } : {}) },
     })
     try {
-      const match = /^\/internal\/runner\/([a-z]+)$/.exec(route.pathname)
+      const match = /^\/internal\/runner\/([a-z-]+)$/.exec(route.pathname)
       if (match && endpoints.has(match[1])) {
         const data = await body(req, match[1] === 'object' ? maxRunnerObject : 256 * 1024)
         await pipe(await callback(route.pathname + route.search, data.length ? data : undefined,
@@ -118,13 +118,18 @@ export async function startBroker(options: {
   } }
 }
 
+export async function callbackAuthentication(auth: GoogleAuth, callbacks: URL, audience = callbacks.origin) {
+  const client = await auth.getIdTokenClient(audience)
+  return () => client.idTokenProvider.fetchIdToken(audience)
+}
+
 if (import.meta.main) {
   const callbacks = new URL(process.env.NEXO_CALLBACKS_URL ?? '')
   const project = z.string().regex(/^[a-z][a-z0-9-]{4,62}$/).parse(process.env.GOOGLE_CLOUD_PROJECT)
   const local = process.env.NEXO_RUNNER_PROXY_LOCAL === '1'
   if (local ? (callbacks.protocol !== 'http:' || callbacks.hostname !== '127.0.0.1') : callbacks.protocol !== 'https:') throw new Error('Callbacks no válido.')
   const auth = new GoogleAuth({ credentials: googleCredentials(process.env.GCP_DEV19_SA_KEY), scopes: ['https://www.googleapis.com/auth/cloud-platform'] })
-  const client = local ? undefined : await auth.getIdTokenClient(callbacks.origin)
+  const authenticate = local ? undefined : await callbackAuthentication(auth, callbacks, process.env.NEXO_CALLBACKS_OIDC_AUDIENCE || undefined)
   const relayConfig = process.env.NEXO_CLAUDE_RELAY_URL
   const relayUrl = relayConfig ? new URL(relayConfig) : undefined
   if (relayUrl && (relayUrl.protocol !== 'https:' || relayUrl.username || relayUrl.password ||
@@ -133,7 +138,7 @@ if (import.meta.main) {
   const audience = process.env.NEXO_CLAUDE_RELAY_AUDIENCE || relayUrl?.origin
   const relayClient = audience ? await auth.getIdTokenClient(audience) : undefined
   await startBroker({ callbacks, project, auth, host: local ? '127.0.0.1' : '0.0.0.0', port: Number(process.env.PORT ?? 8443),
-    authenticate: client ? () => client.idTokenProvider.fetchIdToken(callbacks.origin) : undefined,
+    authenticate,
     claudePersonal: ownerUid && relayUrl && relayClient && audience ? {
       ownerUid, url: relayUrl, authenticate: () => relayClient.idTokenProvider.fetchIdToken(audience),
     } : undefined,

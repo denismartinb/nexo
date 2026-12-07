@@ -13,6 +13,8 @@
 !packages/contracts/
 !packages/contracts/src/
 !packages/contracts/src/mission-events.ts
+!packages/contracts/src/mission-display.ts
+!packages/contracts/src/outputs.ts
 !apps/
 !apps/web/
 !apps/web/src/

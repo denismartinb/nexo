@@ -1,20 +1,22 @@
 import type { Express } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { event,Problem,summary } from '../mission.ts'
+import { awaitingDocument,event,Problem,summary } from '../mission.ts'
 import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 import { browserTarget } from '../browser-intent.ts'
+import { missionInputs } from '../mission-inputs.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
-    const pending = active.reduce((sum, mission) => sum + mission.decisions.filter(decision => !decision.choice).length + Number(!!mission.block), 0)
+    const pending = active.reduce((sum, mission) => sum + (mission.block || !['waiting', 'running'].includes(mission.state)
+      ? 0 : mission.decisions.filter(decision => !decision.choice).length), 0)
     const missions = active.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)).slice(0, 3)
     res.set('Cache-Control', 'private, no-store').json({ working, pending, missions: missions.map(summary) })
   })
@@ -34,7 +36,7 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.get('/v1/missions', async (_req, res) => {
     res.json((await store.list()).map(({ id, goal, state, createdAt, decisions, block }) => ({
-      id, goal, state, createdAt, pending: ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length + Number(!!block) : 0,
+      id, goal, state, createdAt, pending: !block && ['waiting', 'running'].includes(state) ? decisions.filter(d => !d.choice).length : 0,
       blocked: !!block,
     })))
   })
@@ -122,6 +124,14 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.mimeType).send(image.data)
   })
 
+  app.get('/v1/missions/:id/videos/:sha256', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    const sha256 = z.string().regex(/^[a-f0-9]{64}$/).parse(req.params.sha256)
+    const video = await engine.readVideo(missionId, sha256)
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" })
+      .type('video/mp4').send(video)
+  })
+
   app.post('/v1/missions/:id/cancel', async (req, res) => {
     const key = id.parse(req.params.id)
     const mission = await engine.cancel(key)
@@ -146,11 +156,14 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.json(summary(mission))
   })
 
-  app.post('/v1/missions/:id/chat', async (req, res) => {
+  app.post(['/v1/missions/:id/chat', '/v1/missions/:id/messages'], async (req, res) => {
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
     if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
-    const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
+    const { text, attachments } = z.object({ text: z.string().trim().max(2000), attachments: missionInputs.optional() }).strict()
+      .refine(value => value.text || value.attachments).parse(req.body)
+    const messageKey = z.string().min(16).max(120).optional().parse(req.get('Idempotency-Key'))
+    if (attachments && (mission?.browserUrl || mission?.design)) throw new Problem(409, 'Este encargo no admite adjuntos.')
     if (mission?.design && mission.state === 'completed') {
       const previous = mission.designs?.at(-1)
       const next = await composeDesign(selectModel(mission), mission, text, previous)
@@ -165,7 +178,9 @@ export function registerMissions(app: Express, context: ApiContext) {
       res.json(summary(updated))
       return
     }
-    res.json(summary(await engine.chat(key, text)))
+    const updated = await engine.chat(key, text || 'Adjunto el documento.', attachments, messageKey)
+    if (mission && awaitingDocument(mission) || updated.state === 'queued') await schedule(updated)
+    res.status(req.path.endsWith('/messages') ? 202 : 200).json(summary(updated))
   })
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {

@@ -1,3 +1,4 @@
+import { openSettings } from './v21-helpers'
 import { test, expect } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { themeProfile } from './theme-helpers'
@@ -9,7 +10,7 @@ test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la
   await page.addInitScript(() => {
     const original = CanvasRenderingContext2D.prototype.fill
     CanvasRenderingContext2D.prototype.fill = function (...args: Parameters<typeof original>) {
-      if (this.canvas.parentElement?.getAttribute('aria-label') === 'Tu equipo, en marcha') (window as any).__zColor = this.fillStyle
+      if (this.canvas.parentElement?.getAttribute('aria-label') === 'Nexo, todo en marcha') (window as any).__zColor = this.fillStyle
       return original.apply(this, args)
     }
   })
@@ -21,7 +22,7 @@ test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hola, Denis ¿Qué necesitas?')
   await page.evaluate(() => document.fonts.ready)
   await expect.poll(() => page.evaluate(() => (window as any).__zColor)).toBe('#e6eaf0')
-  const hero = page.getByRole('region', { name: 'Tu equipo, en marcha' })
+  const hero = page.getByRole('region', { name: 'Nexo, todo en marcha' })
   const snapshot = () => hero.evaluate(element => {
     const rect = (node: Element) => { const box = node.getBoundingClientRect(); return [box.x, box.y, box.width, box.height] }
     return { hero: rect(element), word: rect(element.querySelector('[aria-hidden="true"]:has(span)')!), canvas: rect(element.querySelector('canvas')!) }
@@ -34,16 +35,16 @@ test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la
       ink: root.getPropertyValue('--nx-ink').trim(), accent: root.getPropertyValue('--nx-accent').trim(), surface: root.getPropertyValue('--nx-surface').trim(), halo: root.getPropertyValue('--nx-orb-halo-default-rgb').trim() }
   })
   expect(palette).toMatchObject({ background: 'rgb(28, 33, 41)', size: '100% 100%, 7px 7px', ink: '#E6EAF0', accent: '#FF6A3D', surface: '#232934', halo: '255, 106, 61' })
-  expect(palette.texture).toContain('circle at 50% 42%')
+  expect(palette.texture).toContain('circle at 50% 40%')
   const expectedTexture = await page.evaluate(() => {
     const probe = document.createElement('div')
-    probe.style.backgroundImage = 'radial-gradient(circle at 50% 42%, rgba(255,255,255,.045) 0, rgba(0,0,0,.38) 82%), radial-gradient(rgba(230,234,240,.10) 1.3px, transparent 1.7px)'
+    probe.style.backgroundImage = 'radial-gradient(circle at 50% 40%, rgba(255,255,255,0) 0, rgba(0,0,0,.38) 78%), radial-gradient(rgba(230,234,240,.10) 1.3px, transparent 1.7px)'
     document.body.append(probe)
     const value = getComputedStyle(probe).backgroundImage; probe.remove(); return value
   })
   expect(palette.texture).toBe(expectedTexture)
-  await page.goto('/chat?ajustes=1')
-  const control = page.getByRole('group', { name: 'Tema' }).getByRole('button', { name: 'Claro', exact: true })
+  await openSettings(page)
+  const control = page.getByRole('group', { name: 'Modo de apariencia' }).getByRole('button', { name: 'Claro', exact: true })
   await expect(control).toBeEnabled()
   await control.click()
   await expect(control).toBeEnabled()
@@ -75,8 +76,8 @@ test('Sistema sigue el dispositivo en vivo y Oscuro no lo sigue; nombres largos 
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.goto('/chat?ajustes=1')
-  const control = page.getByRole('group', { name: 'Tema' }).getByRole('button', { name: 'Oscuro', exact: true })
+  await openSettings(page)
+  const control = page.getByRole('group', { name: 'Modo de apariencia' }).getByRole('button', { name: 'Oscuro', exact: true })
   await expect(control).toBeEnabled(); await control.click(); await expect(control).toBeEnabled()
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')

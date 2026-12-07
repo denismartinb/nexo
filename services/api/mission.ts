@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { missingDocumentQuestion } from './mission-intent.ts'
 import type { Canvas } from './canvas.ts'
 import type { BinaryOutputReference, OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
@@ -6,7 +7,12 @@ import { routineInput } from './routine-schedule.ts'
 import type { DesignRevision } from './design.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image', 'connector'])
+const connectorCallSchema = z.object({
+  name: z.string().min(1).max(128),
+  input: z.record(z.string(), z.unknown()),
+}).strict()
+export type ConnectorCall = z.infer<typeof connectorCallSchema>
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -18,12 +24,14 @@ export const nodeSchema = z.object({
   risks: z.array(z.enum(risks)).max(4),
   routine: routineInput.optional(),
   url: z.string().trim().url().max(800).optional(),
+  connector: connectorCallSchema.optional(),
 }).strict()
 export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; outputRef?: OutputReference; error?: string; retries?: number }
-export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number; proof?: { actor: string; mac: string } }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number; proof?: { actor: string; mac: string }; consumedAt?: number;
+  connectorApproval?: { action: { verb: string; target: string; summary: string }; preview: { type: 'text'; content: string; editable: false } } }
 export type Event = { id: number; type: string; at: number; detail?: string; approvedBy?: string; costDeltaUsd?: number }
 export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
 export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
@@ -46,11 +54,14 @@ export type Mission = {
   firstResponseRecorded?: boolean;
   project?: 'web';
   attachments?: import('./mission-inputs.ts').MissionInputs;
+  needsDocument?: true;
+  documentReply?: { key: string; input: string };
   notificationEmail?: string;
   design?: true;
   preferences?: string;
   designs?: DesignRevision[];
   images?: MissionImage[];
+  video?: BinaryOutputReference;
   webSearched?: boolean;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
@@ -114,15 +125,34 @@ export function finalOutput(m: Mission) {
     .map(node => m.steps[node.id].output!).join('\n\n')
 }
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
-export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
+export function dependencies(m: Mission, node: Node) {
+  if (!node.dependsOn.every(dep => m.steps[dep].state === 'done')) return false
+  return !blockedPersonalRead(m, node)
+}
+function blockedPersonalRead(m: Mission, node: Node) {
+  return personalReadGates(m, node).some(gate => m.steps[gate.id].state !== 'done')
+}
+function personalReadGates(m: Mission, node: Node) {
+  if (!['connector', 'browser', 'research'].includes(node.tool) || node.risks.includes('personal_data')) return []
+  return latest(m)?.nodes.filter(gate => gate.id !== node.id && gate.risks.includes('personal_data')) ?? []
+}
 export function needsDecision(node: Node) { return node.tool === 'routine.create' || node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
-  return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision),
+    attachments, documentReply: _documentReply, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, video: _video, ...visible } = m
+  const needsDocument = awaitingDocument(m)
+  return { ...visible, ...(needsDocument ? { state: 'waiting' as const, needsDocument: true as const, result: undefined } : {}),
+    plan: m.plan.map(plan => ({ ...plan, nodes: plan.nodes.filter(node => !node.id.startsWith('correction-')).map(({ connector: _connector, ...node }) => node) })),
+    decisions: decisions.map(({ proof: _proof, consumedAt: _consumedAt, ...decision }) => decision),
     ...(images?.length ? { images: images.map(({ sha256, mimeType, bytes, alt }) => ({ sha256, mimeType, bytes, alt })) } : {}),
     ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
+}
+
+export function awaitingDocument(m: Mission) {
+  return !!m.needsDocument && m.state === 'waiting' ||
+    m.state === 'completed' && !m.plan.length && !m.attachments?.length &&
+    m.result === missingDocumentQuestion(m.goal) && m.result !== undefined
 }
 
 export function settle(m: Mission, now: number) {
@@ -132,7 +162,8 @@ export function settle(m: Mission, now: number) {
   do {
     changed = false
     for (const node of plan.nodes) {
-      if (m.steps[node.id].state === 'queued' && node.dependsOn.some(dep => ['failed', 'rejected'].includes(m.steps[dep].state))) {
+      if (m.steps[node.id].state === 'queued' && (node.dependsOn.some(dep => ['failed', 'rejected'].includes(m.steps[dep].state)) ||
+          personalReadGates(m, node).some(gate => ['failed', 'rejected'].includes(m.steps[gate.id].state)))) {
         m.steps[node.id] = { state: 'failed', output: 'Dependencia no completada.' }
         changed = true
       }

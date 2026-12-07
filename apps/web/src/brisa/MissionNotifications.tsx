@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import s from './Brisa.module.css'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { NotifyMode } from '@nexo/contracts/v21'
 import { post, request, sessionUserKey } from '../client'
 
 const labels = {
@@ -10,10 +11,10 @@ const labels = {
   budget: 'Avisos al llegar al 80 % del presupuesto',
 }
 type Kind = keyof typeof labels
-type Settings = { preferences: Record<Kind, boolean>; publicKey: string | null }
+type Settings = { preferences: Record<Kind, boolean>; mode?: NotifyMode; publicKey: string | null }
 const supported = () => 'serviceWorker' in navigator && 'Notification' in window && 'PushManager' in window
-function settingsKey() { return ['brisa', sessionUserKey(), 'notifications'] }
-function useNotificationSettings(enabled: boolean) {
+export function settingsKey() { return ['brisa', sessionUserKey(), 'notifications'] }
+export function useNotificationSettings(enabled: boolean) {
   return useQuery({ queryKey: settingsKey(), queryFn: ({ signal }) => request<Settings>('notifications', { signal }), enabled })
 }
 async function subscribe(publicKey: string) {

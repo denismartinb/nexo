@@ -3,7 +3,7 @@ import { maxModelOutputTokens, modelRequestTimeoutMs } from './model-limits.ts'
 import type { HttpRunnerStore, RunnerHttp } from './remote.ts'
 
 export type Block = { type: 'text'; text: string } |
-  { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }
+  { type: 'image'; source: { type: 'base64'; media_type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string } }
 export type ModelRoute = '/internal/model' | '/internal/runner/review' | '/internal/runner/revise'
 
 const stopReasons = ['end_turn', 'max_tokens', 'stop_sequence', 'tool_use', 'pause_turn', 'refusal'] as const

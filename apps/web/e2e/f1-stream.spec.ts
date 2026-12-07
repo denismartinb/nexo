@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import type { AttentionItem, MissionEvent, MissionSummary, UserStreamEvent } from '@nexo/contracts'
 import { accessible } from './helpers'
+import { expandSettings } from './v21-helpers'
 
 const now = Date.now()
 const missions: MissionSummary[] = ['Comparar opciones', 'Preparar un correo', 'Revisar el calendario'].map((title, i) => ({
@@ -114,9 +115,10 @@ test('tres misiones activas comparten un SSE sin peticiones periódicas y recibe
   try {
     await page.goto(api.url)
     await expect(page.getByText('Trabajando en 3 tareas', { exact: true }).first()).toBeAttached()
-    await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: info.project.name === 'mobile' ? 'Chat' : 'Chats', exact: true }).click()
-    await expect(page.getByRole('region', { name: 'Chats de tus misiones' }).getByRole('button', { name: /En curso/ })).toHaveCount(3)
-    await page.getByRole('button', { name: /^Comparar opciones/ }).click()
+    await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Misiones', exact: true }).click()
+    const list = page.getByRole('region', { name: 'Misiones' })
+    await expect(list.getByRole('listitem').getByRole('button', { name: /En curso/ })).toHaveCount(3)
+    await list.getByRole('button', { name: /^Comparar opciones/ }).click()
     await expect(page.getByRole('article', { name: missions[0].title })).toBeVisible()
     await expect.poll(() => api.connected).toBe(1)
     const connections = api.connections
@@ -140,7 +142,7 @@ test('tres misiones activas comparten un SSE sin peticiones periódicas y recibe
     await article.getByRole('button', { name: 'Cancelar tarea', exact: true }).click()
     await expect(article.getByText('Tarea cancelada.')).toBeVisible()
     expect(api.requests.slice(requests)).toEqual([
-      { method: 'POST', path: '/v1/missions/mission-1/messages', body: { text: correction } },
+      { method: 'POST', path: '/v1/missions/mission-1/messages', body: { text: correction }, idempotency: expect.any(String) },
       ...['pause', 'resume', 'cancel'].map(action => ({ method: 'POST', path: '/v1/missions/mission-1/control', body: { action } })),
     ])
   } finally { await api.close() }
@@ -294,13 +296,14 @@ test('Brisa muestra la acción y el coste exactos, permite editar y recordar, y 
     expect(api.events).toContainEqual(expect.objectContaining({ type: 'tool.completed', summary: edit }))
     await page.getByRole('button', { name: /^Nexo .* Inicio$/ }).click()
     await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
+    await expandSettings(page)
     const quality = page.getByRole('group', { name: 'Calidad' })
     await expect(quality.getByRole('button')).toHaveText(['Rápida', 'Equilibrada', 'Máxima'])
     const maximum = quality.getByRole('button', { name: 'Máxima' })
     await maximum.click()
     await expect(maximum).toHaveAttribute('aria-pressed', 'true')
     if (shots) await page.screenshot({ path: join(shots, `f1-calidad__${info.project.name}__ajustes.png`), animations: 'disabled' })
-    await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+    await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
     await expect(quality).not.toBeVisible()
     const composer = page.getByRole('form', { name: 'Nuevo encargo' })
     await composer.getByLabel('Pide lo que quieras', { exact: true }).fill('Un encargo nuevo')

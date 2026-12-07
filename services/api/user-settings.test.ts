@@ -22,15 +22,15 @@ test('la preferencia pertenece a la identidad verificada y no acepta otro uid ni
   const store = new SettingsStore(loadConfig({ NEXO_STORE: 'memory', NEXO_LOCAL_OWNER: '1' }))
   await assert.rejects(store.read(), /sesión verificada/)
   await asUser({ uid: 'alice', email: 'alice@example.org', name: 'Ana María' }, async () => {
-    assert.deepEqual(await store.read(), { theme: 'system', firstName: 'Ana' })
-    assert.deepEqual(await store.save({ theme: 'dark' }), { theme: 'dark', firstName: 'Ana' })
+    assert.deepEqual(await store.read(), { theme: 'system', palette: 'brisa', displayName: 'Ana María', firstName: 'Ana' })
+    assert.deepEqual(await store.save({ theme: 'dark' }), { theme: 'dark', palette: 'brisa', displayName: 'Ana María', firstName: 'Ana' })
   })
   await asUser({ uid: 'bob', email: 'bob@example.org' }, async () => {
-    assert.deepEqual(await store.read(), { theme: 'system' })
+    assert.deepEqual(await store.read(), { theme: 'system', palette: 'brisa' })
     await store.save({ theme: 'light' })
-    assert.deepEqual(await store.save({ quality: 'maxima' }), { theme: 'light', quality: 'maxima' })
+    assert.deepEqual(await store.save({ quality: 'maxima' }), { theme: 'light', palette: 'brisa', quality: 'maxima' })
   })
-  await asUser({ uid: 'alice', email: 'alice@example.org' }, async () => assert.deepEqual(await store.read(), { theme: 'dark' }))
+  await asUser({ uid: 'alice', email: 'alice@example.org' }, async () => assert.deepEqual(await store.read(), { theme: 'dark', palette: 'brisa' }))
   for (const input of [{ theme: 'sepia' }, { theme: 'dark', userId: 'bob' }, {}]) assert.equal(settingsInput.safeParse(input).success, false)
 })
 
@@ -39,9 +39,9 @@ test('el proveedor y modelo Vertex se guardan por usuario sin perder la aparienc
   await asUser({ uid: 'alice', email: 'alice@example.org' }, async () => {
     await store.save({ theme: 'dark', provider: 'vertex', vertexModel: 'claude-opus-5-5' })
     await store.save({ provider: 'claude' })
-    assert.deepEqual(await store.read(), { theme: 'dark', provider: 'claude', vertexModel: 'claude-opus-5-5' })
+    assert.deepEqual(await store.read(), { theme: 'dark', palette: 'brisa', provider: 'claude', vertexModel: 'claude-opus-5-5' })
   })
-  await asUser({ uid: 'bob', email: 'bob@example.org' }, async () => assert.deepEqual(await store.read(), { theme: 'system' }))
+  await asUser({ uid: 'bob', email: 'bob@example.org' }, async () => assert.deepEqual(await store.read(), { theme: 'system', palette: 'brisa' }))
 })
 
 test('CSP autoriza el hash exacto del arranque y no permite inline en la app ni acceso a Nexo desde una vista generada', () => {
@@ -53,4 +53,20 @@ test('CSP autoriza el hash exacto del arranque y no permite inline en la app ni 
   assert.ok(generatedPreviewHeaders['Content-Security-Policy'].includes('sandbox allow-scripts'))
   assert.equal(generatedPreviewHeaders['Content-Security-Policy'].includes('allow-same-origin'), false)
   assert.ok(generatedPreviewHeaders['Content-Security-Policy'].includes("connect-src 'none'"))
+})
+
+test('paleta y nombre se guardan por identidad y actualizan saludo e iniciales sin borrar el resto', async () => {
+  const store = new SettingsStore(loadConfig({ NEXO_STORE: 'memory', NEXO_LOCAL_OWNER: '1' }))
+  await asUser({ uid: 'alice', email: 'alice@example.org' }, async () => {
+    await store.finishOnboarding({ name: 'Ana Mora', timezone: 'Europe/Madrid' })
+    await store.save({ theme: 'dark', provider: 'vertex' })
+    const result = await store.save({ palette: 'musgo', displayName: '  Luz García  ' })
+    assert.equal(result.palette, 'musgo'); assert.equal(result.firstName, 'Luz')
+    assert.equal(result.theme, 'dark'); assert.equal(result.provider, 'vertex')
+    assert.equal((await store.avatar()).initials, 'LG')
+    assert.equal((await store.profile()).name, 'Luz García')
+  })
+  await asUser({ uid: 'bob', email: 'bob@example.org' }, async () => assert.equal((await store.read()).palette, 'brisa'))
+  for (const input of [{ palette: 'sepia' }, { displayName: '' }, { displayName: 'a'.repeat(41) }, { palette: 'musgo', userId: 'bob' }])
+    assert.equal(settingsInput.safeParse(input).success, false)
 })

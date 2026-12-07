@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import type { RoutineDisplay, RoutineDisplayResult } from '@nexo/contracts'
 import { Glyph, IconTile } from './glyph'
 
 type LegacyTrigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } |
@@ -8,10 +9,11 @@ type Trigger = LegacyTrigger | { kind: 'cron'; expression: string } | { kind: 'i
   { kind: 'watch'; everyMinutes: number; url: string } | { kind: 'event'; source: 'gmail' | 'calendar'; filter?: string }
 type Action = { kind: 'mission'; goal: string } | { kind: 'notice'; text: string; email?: string }
 export type Observation = { at: number; value: number | string | boolean }
-export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action; observations?: Observation[] }
+export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action; observations?: Observation[];
+  display?: RoutineDisplay; lastDisplay?: RoutineDisplayResult }
 type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
-export type Reminder = Run & { preview: string }
+export type Reminder = Run & { preview: string;artifactId?:string }
 export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[]; reminders?: Reminder[]; remindersUpdating?: boolean }
 type Mutate = <T>(path: string, data: unknown) => Promise<T>
 

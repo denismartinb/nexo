@@ -1,0 +1,22 @@
+.nx-plan-glass { backdrop-filter:blur(12px); }
+.nx-canvas-tools,.nx-canvas-top select,.nx-editor-notice,.nx-canvas-properties { backdrop-filter:blur(20px); }
+:where(.glass) { position:relative; }
+.glass {
+  isolation:isolate;
+  background:color-mix(in srgb,var(--nx-surface) var(--nx-glass-bg),transparent);
+  -webkit-backdrop-filter:blur(var(--nx-glass-blur)) saturate(var(--nx-glass-sat));
+  backdrop-filter:blur(var(--nx-glass-blur)) saturate(var(--nx-glass-sat));
+  border:1px solid var(--nx-glass-border);
+  box-shadow:var(--nx-glass-shadow);
+}
+.glass::before { content:''; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:-1; background:var(--nx-glass-sheen); }
+.lens { background:color-mix(in srgb,var(--nx-ink) 9%,transparent); box-shadow:var(--nx-lens-shadow); }
+:is(button,a).glass { transition:transform 350ms cubic-bezier(.34,1.56,.64,1); }
+:is(button,a).glass:active { transform:scale(.94); }
+.edge { height:96px; pointer-events:none; mask-image:linear-gradient(to bottom,var(--nx-ink),transparent); backdrop-filter:blur(8px); }
+.sk { border-radius:16px; min-height:80px; background:linear-gradient(100deg,var(--nx-inset) 25%,var(--nx-surface) 45%,var(--nx-inset) 65%); background-size:200% 100%; animation:nx-skeleton 1.6s ease-in-out infinite; }
+@keyframes nx-skeleton { to { background-position:-200% 0; } }
+@media (prefers-reduced-transparency:reduce) { .glass { background:var(--nx-surface); backdrop-filter:none; -webkit-backdrop-filter:none; } .glass::before { display:none; } }
+:root[data-reduced-transparency] .glass { background:var(--nx-surface); backdrop-filter:none; -webkit-backdrop-filter:none; }
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .glass { background:var(--nx-surface); } }
+@media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

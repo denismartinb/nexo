@@ -14,7 +14,7 @@ export function useThemePalette(redraw: RefObject<() => void>) {
       redraw.current()
     }
     const observer = new MutationObserver(update)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] })
     update()
     return () => observer.disconnect()
   }, [redraw])

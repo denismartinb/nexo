@@ -2,7 +2,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
 import { traceHeaders } from './observability.ts'
 
-export type WebSearchSource = { title: string; url: string; domain?: string }
+export type WebSearchSource = { title: string; url: string; domain?: string; citedText?: string[] }
 export type WebSearchResult = {
   summary: string
   queries: string[]
@@ -24,6 +24,10 @@ const groundingResponse = z.object({
           title: z.string().optional(),
           domain: z.string().optional(),
         }).optional(),
+      })).optional(),
+      groundingSupports: z.array(z.object({
+        segment: z.object({ text: z.string().optional() }).optional(),
+        groundingChunkIndices: z.array(z.number().int()).optional(),
       })).optional(),
     }).optional(),
   })).optional(),
@@ -116,17 +120,24 @@ export class VertexWebSearch implements WebSearcher {
         const candidate = parsed.candidates?.[0]
         const queries = (candidate?.groundingMetadata?.webSearchQueries ?? []).map(item => item.trim()).filter(Boolean)
         const rawSources: WebSearchSource[] = []
-        const seen = new Set<string>()
-        for (const chunk of candidate?.groundingMetadata?.groundingChunks ?? []) {
+        const metadata = candidate?.groundingMetadata
+        for (const [index, chunk] of (metadata?.groundingChunks ?? []).entries()) {
           const url = safeHttpsUrl(chunk.web?.uri)
-          if (!url || seen.has(url)) continue
-          seen.add(url)
+          if (!url) continue
+          const citedText = metadata?.groundingSupports?.flatMap(support => support.groundingChunkIndices?.includes(index) && support.segment?.text
+            ? [support.segment.text] : []) ?? []
+          const existing = rawSources.find(source => source.url === url)
+          if (existing) {
+            if (citedText.length) (existing.citedText ??= []).push(...citedText)
+            continue
+          }
+          if (rawSources.length >= 8) continue
           rawSources.push({
             title: (chunk.web?.title || chunk.web?.domain || new URL(url).hostname).trim().slice(0, 160),
             url,
             ...(chunk.web?.domain ? { domain: chunk.web.domain } : {}),
+            ...(citedText.length ? { citedText } : {}),
           })
-          if (rawSources.length >= 8) break
         }
         const summary = (candidate?.content?.parts ?? []).map(part => part.text ?? '').join('').trim()
         if (!queries.length || !rawSources.length || !summary) {

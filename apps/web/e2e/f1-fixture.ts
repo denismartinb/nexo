@@ -7,7 +7,7 @@ import type { MissionDocument } from '../src/brisa/f1-mission'
 
 type Payload = MissionEvent extends infer Event ? Event extends MissionEvent ? Omit<Event, 'at' | 'seq' | 'missionId'> : never : never
 type Scenario = NonNullable<MissionDocument['events']>
-type Document = MissionSummary & { goal: string; events: Scenario }
+type Document = MissionSummary & { goal: string; events: Scenario; needsDocument?: true }
 type Event = MissionEvent | UserStreamEvent
 type Resolve = NonNullable<AttentionItem['resolution']>['choice']
 
@@ -51,13 +51,14 @@ async function scriptedApi(origin: string) {
     emit(mission, { type: 'mission.completed', summary: text, artifactIds: [] })
     change(mission, 'completed')
   }
-  function ask(mission: Document) {
+  function ask(mission: Document, details?: Partial<AttentionItem>) {
     const item: AttentionItem = {
       id: randomUUID(), missionId: mission.id, kind: 'approval', state: 'open', createdAt: Date.now(),
       title: 'Preparar la entrega',
       action: { verb: 'Preparar', target: mission.goal, summary: 'Redactar un resultado útil para el objetivo.', risks: [] },
       preview: { type: 'text', content: 'No envía ni publica nada.', editable: false },
       options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Todavía no', style: 'secondary' }],
+      ...details,
     }
     items.set(item.id, item)
     mission.attentionCount = 1
@@ -82,6 +83,9 @@ async function scriptedApi(origin: string) {
     items.set(item.id, { ...item, state: 'resolved', resolution })
     mission.attentionCount = 0
     emit(mission, { type: 'attention.resolved', itemId: item.id, resolution })
+    mission.attentionCount = [...items.values()].filter(row => row.missionId === mission.id && row.state === 'open').length
+    if (mission.attentionCount) { change(mission, 'waiting_user'); return }
+    if (item.kind === 'decision') { change(mission, 'running'); return }
     if (choice === 'approve') complete(mission)
     else {
       emit(mission, { type: 'plan.updated', steps: steps('skipped') })

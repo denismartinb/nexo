@@ -66,6 +66,12 @@ El exportador y el borrado de la beta usan las colecciones prefijadas de Nexo Ag
 
 Si se instala el navegador aislado, configura en la web el mismo `NEXO_BROWSER_BUCKET` y `NEXO_BROWSER_KMS_RING` del broker. La exportación no lee el perfil cifrado. El borrado elimina las generaciones del perfil y las capturas del UID en GCS y programa la destrucción de sus versiones KMS. La SA web necesita `storage.objects.list` y `storage.objects.delete` en el bucket dedicado, y `cloudkms.cryptoKeyVersions.list` y `cloudkms.cryptoKeyVersions.destroy` en las claves de perfil de ese llavero. No necesita descifrar ni leer los perfiles.
 
+## Llavero de credenciales (F2-09)
+
+Para habilitarlo en `nexo-agente`, configura `NEXO_CREDENTIAL_KMS_RING` en la web y en callbacks con un llavero KMS dedicado del mismo proyecto. Solo la identidad de la web necesita crear, cifrar y descifrar claves en ese llavero (`cloudkms.cryptoKeys.create`, `cloudkms.cryptoKeyVersions.useToEncrypt` y `cloudkms.cryptoKeyVersions.useToDecrypt`). No lo concedas al Runner ni al navegador. La web guarda sobres cifrados en `agente_nexo_user_credentials_v1`, en la base Firestore configurada para el agente. La exportación no entrega valores del llavero; el borrado de cuenta elimina su documento.
+
+Actualiza el broker y la imagen fijada del navegador antes de activar la variable. El formulario seguro admite un campo de contraseña en un POST HTML estándar al mismo origen HTTPS. La aprobación de la tarjeta autoriza un envío: el navegador no ejecuta JavaScript con los valores, no renderiza la respuesta ni sigue su redirección, y conserva las cookies recibidas en el perfil cifrado. Para formularios no compatibles, inicio de sesión en varios pasos, MFA o CAPTCHA, usa la toma de control privada.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).

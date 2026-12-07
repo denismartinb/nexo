@@ -3,15 +3,23 @@ import type { Rule } from '../live-automations'
 import { post } from '../client'
 import { RoutineDialog } from './RoutineDialog'
 import { RoutineNaturalEdit } from './RoutineNaturalEdit'
+import { WatchRoutineForm } from './WatchRoutineForm'
 
-export type RoutineInput = { title: string; instruction: string; timezone?: string; trigger: { kind: 'cron'; expression: string } | { kind: 'interval'; everyMinutes: number } }
+export type RoutineInput = { title: string; instruction: string; timezone?: string; trigger: { kind: 'cron'; expression: string } | { kind: 'interval'; everyMinutes: number } |
+  { kind: 'watch'; everyMinutes: number; url: string } }
 export type EditableRoutine = Rule & { instruction?: string; timezone?: string }
 export const simpleSchedule = (rule?: EditableRoutine) => rule?.trigger.kind === 'cron'
   ? /^(\d{1,2}) (\d{1,2}) \* \* ([*0-7]|1-5)$/.exec(rule.trigger.expression) : null
 
-export function RoutineForm({ rule, busy, error, save, close, history }: {
+type RoutineFormProps = {
   rule?: EditableRoutine; busy: boolean; error: string; save: (input: RoutineInput) => void; close: () => void; history?: () => void;
-}) {
+}
+export function RoutineForm(props: RoutineFormProps) {
+  const { rule } = props
+  return rule?.trigger.kind === 'watch' ? <WatchRoutineForm {...props} rule={rule} trigger={rule.trigger} /> : <ScheduleForm {...props} />
+}
+
+function ScheduleForm({ rule, busy, error, save, close, history }: RoutineFormProps) {
   const [proposal, setProposal] = useState<EditableRoutine | undefined>(rule)
   const [version, setVersion] = useState(0)
   const [interpreting, setInterpreting] = useState(false)

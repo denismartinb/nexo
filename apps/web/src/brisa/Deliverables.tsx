@@ -5,6 +5,7 @@ import { deliverablesPath, type DeliverableKind, type DeliverableRef, type Deliv
 import { DeliverableContent } from './DeliverableContent'
 import { selectedProjectVersion } from '../project-artifact'
 import s from './Deliverables.module.css'
+import { ArtifactCards } from '../artifact/ArtifactCards'
 
 const labels: Record<DeliverableKind, string> = { document: 'Documento', table: 'Tabla', chart: 'Gráfico', slides: 'Presentación' }
 
@@ -13,11 +14,11 @@ export function DeliverableCards({ missionId, revision, finalIds, open }: { miss
     queryFn: ({ signal }) => request<DeliverableRef[]>(deliverablesPath(missionId).slice(4), { signal }),
   })
   const ref = Array.isArray(artifacts.data) ? artifacts.data.slice().reverse().find(item => finalIds.includes(item.id)) : undefined
-  if (!ref) return null
+  if (!ref) return <ArtifactCards missionId={missionId} revision={revision}/>
   const action = { document: 'Abrir documento', table: 'Abrir tabla', chart: 'Ver gráfico', slides: 'Abrir presentación' }[ref.kind]
-  return <div className={s.cards}><button type="button" className={s.card} aria-label={action} onClick={() => open(ref)}>
+  return <><ArtifactCards missionId={missionId} revision={revision}/><div className={s.cards}><button type="button" className={s.card} aria-label={action} onClick={() => open(ref)}>
     <span>{labels[ref.kind]}</span><strong>{ref.title}</strong><span>{action} ↗</span>
-  </button></div>
+  </button></div></>
 }
 
 export function DeliverableCanvas({ missionId, id, revision }: { missionId: string; id: string; revision: number }) {

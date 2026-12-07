@@ -12,9 +12,9 @@ function subscribeToMobileComposer(notify: () => void) {
 }
 const isMobileComposer = () => matchMedia(mobileComposer).matches
 
-export function Composer({ value, onChange, onSubmit, busy = false, chat = false, typing, ready = true, files, onFiles }: {
+export function Composer({ value, onChange, onSubmit, busy = false, chat = false, typing, ready = true, files, onFiles, placeholder }: {
   value: string; onChange: (value: string) => void; onSubmit: () => void; busy?: boolean; chat?: boolean;
-  typing?: () => void; ready?: boolean; files?: File[]; onFiles?: (files: File[]) => void;
+  typing?: () => void; ready?: boolean; files?: File[]; onFiles?: (files: File[]) => void; placeholder?: string;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -39,11 +39,11 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     element.style.height = 'auto'
     element.style.height = value ? Math.min(element.scrollHeight, parseFloat(getComputedStyle(element).maxHeight) || element.scrollHeight) + 'px' : getComputedStyle(element).lineHeight
   }, [value])
-  return <><form className={`${s.composer} ${chat ? s.chat : s.home}`} aria-label={chat ? 'Responder a Nexo' : 'Nuevo encargo'}
-    onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
+  return <><form className={`glass ${s.composer} ${chat ? s.chat : s.home}`} aria-label={chat ? 'Responder a Nexo' : 'Nuevo encargo'}
+    onSubmit={event => { event.preventDefault(); if (!busy && ready && (value.trim() || chat && files?.length)) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}
-      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : example}
+      placeholder={placeholder ?? (chat ? mobile ? 'Pide otra cosa…' : copy.reply : example)}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={event => { onChange(event.target.value); typing?.() }}
       onKeyDown={event => {
@@ -51,7 +51,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
           event.preventDefault(); event.currentTarget.form?.requestSubmit()
         }
       }} />
-    {onFiles && <><input hidden ref={picker} type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.xlsx,.xls,.ods,.csv,.tsv,.txt,.md"
+    {onFiles && <><input hidden id={chat ? 'chat-attachments' : undefined} ref={picker} type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.xlsx,.xls,.ods,.csv,.tsv,.txt,.md"
       onChange={event => { if (event.target.files) addFiles(event.target.files); event.target.value = '' }} />
       <button className={s.tool} type="button" disabled={busy} aria-label="Adjuntar archivos" title="Adjuntar archivos al workspace" onClick={() => picker.current?.click()}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13l6-6a2 2 0 0 1 3 3l-8 8a4 4 0 0 1-6-6l9-9a6 6 0 0 1 9 8l-9 9" /></svg>
@@ -59,7 +59,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     {dictation.supported && <button className={s.tool} type="button" disabled={busy} aria-label="Dictar mensaje" title="Dictar mensaje" aria-pressed={dictation.recording} onClick={dictation.toggle}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3" /><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3" /></svg>
     </button>}
-    <button type="submit" disabled={busy || !ready || !value.trim()} aria-label={copy.send} aria-busy={busy}>
+    <button type="submit" disabled={busy || !ready || !(value.trim() || chat && files?.length)} aria-label={copy.send} aria-busy={busy}>
       <span>{busy ? 'Pidiendo…' : copy.send}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
     </button>
   </form>{(fileError || dictation.error) && <p role="alert">{fileError || dictation.error}</p>}

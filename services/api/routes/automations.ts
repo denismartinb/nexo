@@ -8,6 +8,7 @@ import { routineInput } from '../routine-schedule.ts'
 import { previewRoutineEdit } from '../routine-edit.ts'
 import type { ApiContext } from '../services.ts'
 import { currentUser,requireUserId } from '../user-context.ts'
+import { documentReminders } from '../artifacts/reminders.ts'
 
 export function registerAutomations(app: Express, context: ApiContext) {
   const { automations, audit, engine, modelCatalog, schedule } = context
@@ -16,7 +17,8 @@ export function registerAutomations(app: Express, context: ApiContext) {
   app.get('/v1/agenda', async (_req, res) => {
     const [rules, recent, pendingEmail] = await Promise.all([automations.list(), automations.history(), automations.pendingEmail()])
     const reminders = await automations.reminders(rules)
-    res.json({ next: rules.map(exposedRule).filter(r => r.nextAt !== null).sort((a, b) => a.nextAt! - b.nextAt!), recent, pendingEmail, ...reminders })
+    const tasks=await documentReminders(context.artifacts)
+    res.json({ next: rules.map(exposedRule).filter(r => r.nextAt !== null).sort((a, b) => a.nextAt! - b.nextAt!), recent, pendingEmail, ...reminders,reminders:[...reminders.reminders,...tasks].sort((a,b)=>b.at-a.at) })
   })
 
   app.post('/v1/automations', async (req, res) => {

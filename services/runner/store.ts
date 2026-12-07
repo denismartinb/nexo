@@ -1,4 +1,5 @@
-import type { Artifact, AttentionItem, MissionEvent, MissionState, Usage } from '../../packages/contracts/src/events.ts'
+import type { Artifact, AttentionItem, Ficha, MissionDisplay, MissionEvent, MissionState, MissionTemplate, PlanStatus, PlanStep, Usage } from '../../packages/contracts/src/events.ts'
+import type { MissionWait } from '../../packages/contracts/src/v21.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 import type { Tokens } from './budget.ts'
 
@@ -7,8 +8,17 @@ export type MissionMessage = { id: string; text: string; createdAt: number; deli
 export type Checkpoint = { id: string; object: string }
 export type MissionRecord = {
   context?: string;
+  result?: string;
   attachments?: string[];
+  deliveries?: Pick<Artifact, 'kind' | 'title'>[];
   browserUrl?: string;
+  display?: MissionDisplay
+  template?: MissionTemplate
+  estimatedSeconds?: number
+  plan?: PlanStep[]
+  planStatus?: PlanStatus
+  ficha?: Ficha
+  wait?: MissionWait
   goal: string; state: MissionState; eventSeq?: number; launchSeq?: number; usage?: Usage; checkpoint?: Checkpoint
   pendingAttentionId?: string | null; control?: Control | null; controlId?: string; handledControlId?: string; heartbeatAt?: number
 }
@@ -21,9 +31,11 @@ type DailyUsage = { costCents: number; extraCents: number }
 const usageDay = (at: number) => new Date(at).toISOString().slice(0, 10)
 
 export interface RunnerStore {
+  interrupted?(): Promise<void>
   mission(): Promise<MissionRecord>
   patch(fields: Partial<MissionRecord>): Promise<void>
   emit(payload: EventPayload, fields?: Partial<MissionRecord>): Promise<MissionEvent>
+  suspend(wait: Extract<EventPayload, { type: 'mission.waiting' }>['wait'], checkpoint: Checkpoint | undefined, delivered: string[]): Promise<void>
   messages(): Promise<MissionMessage[]>
   watchMessages(handle: (messages: MissionMessage[]) => void, error: (error: Error) => void): () => void
   watchMission(handle: (mission: MissionRecord) => void, error: (error: Error) => void): () => void
@@ -56,7 +68,10 @@ export class MemoryRunnerStore implements RunnerStore {
   }
   private readonly id: string
 
-  async mission() { return structuredClone(this.record) }
+  async mission() {
+    return structuredClone({ ...this.record, deliveries: this.deliveries.size
+      ? [...this.deliveries.values()].map(({ kind, title }) => ({ kind, title })) : this.record.deliveries })
+  }
   async patch(fields: Partial<MissionRecord>) {
     Object.assign(this.record, structuredClone(fields))
     const value = await this.mission()
@@ -75,6 +90,10 @@ export class MemoryRunnerStore implements RunnerStore {
   }
   async messages() {
     return [...this.inbox.values()].filter(item => !item.deliveredAt).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+  }
+  async suspend(wait: Extract<EventPayload, { type: 'mission.waiting' }>['wait'], checkpoint: Checkpoint | undefined, delivered: string[]) {
+    for (const id of delivered) await this.deliver(id)
+    await this.emit({ type: 'mission.waiting', wait }, { state: 'waiting_external', checkpoint })
   }
   async addMessage(message: MissionMessage) {
     this.inbox.set(message.id, message)

@@ -1,3 +1,4 @@
+import { openSettings } from './v21-helpers'
 import { expect, test } from '@playwright/test'
 import { createMission, openMission, waitForState } from './helpers'
 
@@ -14,7 +15,7 @@ test('recuerda una preferencia en otra misión, permite editarla y convierte una
 
   const waiting = await createMission(request, 'Necesito resolver un bloqueo en la planificación')
   await waitForState(request, waiting.id, 'waiting')
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   await page.getByRole('button', { name: 'Editar: Siempre en inglés' }).click()
   await page.getByLabel('Editar recuerdo').fill('Prefiero informes breves')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
@@ -26,7 +27,7 @@ test('recuerda una preferencia en otra misión, permite editarla y convierte una
   await page.goto('/')
   const suggestions = page.getByRole('region', { name: 'Sugerencias de tu repaso' })
   await expect(suggestions.getByText('Revisar las misiones en pausa o espera')).toBeVisible()
-  await suggestions.getByRole('button', { name: 'Hazlo' }).click()
+  await suggestions.getByRole('listitem').filter({ hasText: 'Revisar las misiones en pausa o espera' }).getByRole('button', { name: 'Hazlo' }).click()
   await expect(page).toHaveURL(/\/chat\?m=[a-f0-9]{64}$/)
   await expect(page.getByRole('heading', { name: /Revisa mis misiones en pausa o espera/ })).toBeVisible()
   await request.patch('/v1/me/review', { data: { enabled: false } })

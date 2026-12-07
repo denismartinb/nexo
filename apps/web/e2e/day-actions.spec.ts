@@ -1,5 +1,32 @@
 import { expect, test } from '@playwright/test'
 
+test('el acuse identifica el paso aprobado y no se muestra junto a otro OK pendiente', async ({ page }) => {
+  const id = '9'.repeat(64)
+  const node = (id: string, title: string) => ({ id, title, instruction: title, tool: 'draft', risks: ['personal_data'], dependsOn: [] })
+  let approved = false
+  const snapshot = () => ({
+    id, goal: 'Prepara el resumen fiscal', state: approved ? 'queued' : 'waiting',
+    plan: [{ version: 1, reason: 'Preparar un borrador interno', nodes: [node('context', 'Revisar el contexto'), node('draft', 'Redactar el borrador')] }],
+    steps: { context: { state: 'done' }, draft: { state: approved ? 'queued' : 'waiting' } },
+    chat: [], events: [], decisions: [
+      { id: id + '.context', stepId: 'context', version: 1, choice: 'approve' },
+      { id: id + '.draft', stepId: 'draft', version: 1, ...(approved ? { choice: 'approve' } : {}) },
+    ],
+  })
+  await page.route('**/v1/missions/' + id, route => route.fulfill({ json: snapshot() }))
+  await page.route('**/v1/decisions/' + id + '.draft/resolve', route => {
+    approved = true
+    return route.fulfill({ json: snapshot() })
+  })
+  await page.goto('/chat?m=' + id)
+  const approve = page.getByRole('button', { name: 'Aprobar', exact: true })
+  await expect(approve).toBeVisible()
+  await expect(page.getByText(/Aprobación registrada/)).toHaveCount(0)
+  await approve.click()
+  await expect(approve).toHaveCount(0)
+  await expect(page.getByText('✓ Aprobación registrada: Redactar el borrador.')).toBeVisible()
+})
+
 test('Tu día aprueba con la versión vigente y actualiza una decisión que cambió', async ({ page }) => {
   const id = '1'.repeat(64)
   const goal = 'Revisar el resumen del mes'
