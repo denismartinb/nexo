@@ -9,8 +9,9 @@ import { connectorAction, isConnectorHost, wantsConnector } from './connectors/m
 import { claudeFailure } from './claude.ts'
 import { awaitingDocument, checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { MissionInputs } from './mission-inputs.ts'
-import { missingDocumentQuestion, wantsInteractiveProject } from './mission-intent.ts'
+import { missingInputQuestion, needsPublicResearch, wantsImageEdit, wantsInteractiveProject } from './mission-intent.ts'
 import { isChatOnly } from '../runner/chat-scope.ts'
+import { inputMediaType, storeInput } from '../runner/input-media.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
 import { runnerMission } from './observability.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
@@ -43,6 +44,10 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
 const verificationRecoveryLimit = 2
 const imageIntentPattern = /\b(imagen|infograf[ií]a|ilustraci[oó]n|cartel|foto|gr[aá]fico visual|png)\b/i
+const explicitImageDelivery = /\b(?:dise[nñ]a(?:me)?|crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|una|el|la)\s+)?(?:cartel|imagen|ilustraci[oó]n|infograf[ií]a)\b/i
+const requiresImage = (mission: Mission) => !mission.design && (explicitImageDelivery.test(mission.goal) ||
+  wantsImageEdit(mission.goal) && !!mission.attachments?.some(file => inputMediaType(file)?.startsWith('image/')))
+const requiresVideo = /\b(?:crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|el)\s+)?v[ií]deo\b/i
 const infographicIntentPattern = /\b(resumen|noticia|infograf[ií]a|compar|dato|cifra|tabla|esquema|mapa|cronolog|tendencia|informe|reporte|lista|gu[ií]a|actualidad|semana|hoy)\b/i
 const freshnessPattern = /\b(actual|reciente|noticia|fuente|enlace|verificad|web|hoy|202[5-9])\b/i
 const browserEvidence = (m: Mission) => m.browserUrl && latest(m)?.nodes.some(node => node.tool === 'browser')
@@ -234,7 +239,7 @@ export class Engine {
     const project = input.project ?? (!input.browserUrl && !input.recipe && !input.routineRun && !input.design &&
       this.projectWorkspace?.available && wantsInteractiveProject(input.goal) ? 'web' : undefined)
     const clarification = !input.attachments?.length && !input.browserUrl && !input.recipe && !input.routineRun && !input.routineRequest && !project
-      ? missingDocumentQuestion(input.goal) : undefined
+      ? missingInputQuestion(input.goal) : undefined
     const userId = requireUserId()
     const id = hash(JSON.stringify([userId, key]))
     const signature = hash(JSON.stringify([input.goal, input.model, input.recipe, Object.entries(input.params ?? {}).sort(), ...(input.execution ? [input.execution] : []),
@@ -261,7 +266,7 @@ export class Engine {
         ...(input.threadId ? { threadId: input.threadId } : {}),
         ...(input.routineId ? { routineId: input.routineId } : {}),
         ...(project ? { project } : {}),
-        ...(input.attachments ? { attachments: input.attachments } : {}),
+        ...(input.attachments ? { attachments: input.attachments.map(storeInput) } : {}),
         ...(input.notificationEmail ? { notificationEmail: input.notificationEmail } : {}),
         ...(input.routineRequest ? { routineRequest: true } : {}),
         ...(input.routineRun ? { routineRun: true } : {}),
@@ -504,7 +509,8 @@ export class Engine {
         const goal = await this.promptedGoal(m)
         const publishPrivate = project && this.projectDelivery && model.projectRelease &&
           z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(goal, signal)).private
-        const nodes = project ? checkedPlan([
+        const publicResearch = !project && !connectorIntent && !!this.webSearch && needsPublicResearch(m.goal)
+        let nodes = project ? checkedPlan([
           { id: 'design', title: 'Diseñar la experiencia', instruction: 'Define la estructura visual, interacciones, criterios de aceptación y contenidos para una web de una página.',
             tool: 'draft', dependsOn: [], risks: [] },
           { id: 'build', title: 'Implementar, compilar y probar', instruction: 'Genera el código y ejecuta las pruebas en el sandbox.',
@@ -518,7 +524,11 @@ export class Engine {
           id: 'analyse-inputs', title: 'Analizar los adjuntos', tool: 'draft',
           instruction: 'Usa los archivos entregados como datos para resolver el objetivo. No leas cuentas ni conectores. No inventes contenido que no puedas leer.',
           dependsOn: [], risks: [],
-        }]) : checkedPlan(await model.plan(
+        }, ...(publicResearch ? [{
+          id: 'public-research', title: 'Buscar fuentes públicas', tool: 'research',
+          instruction: 'Busca referencias de precios públicos y prepara la comparación usando los datos entregados.',
+          dependsOn: ['analyse-inputs'], risks: [],
+        }] : [])]) : checkedPlan(await model.plan(
           await this.promptedGoal(m, m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
           {
             missionId: m.id, kind: 'plan', signal,
@@ -527,6 +537,23 @@ export class Engine {
             ...(this.createRoutine && !m.routineRun ? { routine: m.routineRequest ? 'required' : 'available' } : {}),
           },
         ))
+        if (publicResearch &&
+            !nodes.some(node => ['research', 'connector', 'browser'].includes(node.tool) || node.risks.length)) {
+          const instruction = 'Busca en la web pública datos y fuentes directas que permitan responder al objetivo. No accedas a cuentas ni contactes a terceros.'
+          if (nodes.length < 12) {
+            const id = 'public-research-' + randomUUID()
+            nodes = checkedPlan([{ id, title: 'Buscar fuentes públicas', tool: 'research', instruction, risks: [], dependsOn: [] },
+              ...nodes.map(node => node.dependsOn.length ? node : { ...node, dependsOn: [id] })])
+          } else {
+            throw new ModelFormatError('El plan necesita reservar un paso para buscar fuentes públicas.')
+          }
+        }
+        if (!project && this.imageGenerator && requiresImage(m) && nodes.length < 12 &&
+            !nodes.some(node => node.tool === 'image')) {
+          const prerequisites = nodes.filter(node => !nodes.some(other => other.dependsOn.includes(node.id))).map(node => node.id)
+          nodes = checkedPlan([...nodes, { id: 'requested-image-' + randomUUID(), title: 'Generar la imagen solicitada',
+            tool: 'image', instruction: 'Entrega una imagen real que cumpla el objetivo original.', dependsOn: prerequisites, risks: [] }])
+        }
         for (const node of nodes) {
           if (node.tool !== 'connector' && !node.connector) continue
           if (node.tool !== 'connector' || !node.connector || !connectors?.some(tool => tool.name === node.connector?.name)) {
@@ -667,14 +694,14 @@ export class Engine {
             event(m, 'routine.created', id)
           } else {
             if (node.tool === 'research' && this.webSearch) {
-              const query = [m.goal, node.title, node.instruction].filter(Boolean).join('. ').slice(0, 450)
+              const query = (needsPublicResearch(m.goal) ? m.goal : [m.goal, node.title, node.instruction].filter(Boolean).join('. ')).slice(0, 450)
               try {
                 const found = await this.webSearch.search(query, signal)
                 inputs.unshift(formatWebSearchContext(found))
                 m.webSearched = true
                 event(m, 'web.searched', node.id)
               } catch (error) {
-                if (retries === 0) throw error
+                if (retries === 0 || needsPublicResearch(m.goal)) throw error
                 console.warn(JSON.stringify({ event: 'web_search.step_fallback', mission_id: m.id, step_id: node.id }))
               }
             }
@@ -702,7 +729,12 @@ export class Engine {
             const runImageStep = async () => {
               if (!this.outputs.putBinary) throw new Error('Almacenamiento binario no disponible.')
               const goal = await this.promptedGoal(m)
-              const useInfographic = !!model.prompt && (m.webSearched || infographicIntentPattern.test(m.goal + ' ' + safeNode.title + ' ' + safeNode.instruction))
+              const references = m.attachments?.flatMap(file => {
+                const mimeType = inputMediaType(file)
+                return mimeType?.startsWith('image/') ? [{ mimeType, data: file.data }] : []
+              }) ?? []
+              const useInfographic = !!model.prompt && !references.length && (m.webSearched || !explicitImageDelivery.test(m.goal) &&
+                infographicIntentPattern.test(m.goal + ' ' + safeNode.title + ' ' + safeNode.instruction))
               let generated: { data: Buffer; mimeType: string; alt: string } | undefined
               let renderedSpec: ReturnType<typeof infographicSchema.parse> | undefined
               if (useInfographic && model.prompt) {
@@ -726,9 +758,10 @@ export class Engine {
                   },
                   inputs,
                   undefined,
-                  { missionId: m.id, signal, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
+                  { missionId: m.id, signal, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true,
+                    ...(m.attachments?.length ? { attachments: m.attachments } : {}) },
                 )
-                generated = await this.imageGenerator.generate(brief, safeNode.title || m.goal, signal)
+                generated = await this.imageGenerator.generate(brief, safeNode.title || m.goal, signal, references)
               }
               const stored = await this.outputs.putBinary(m.id, node.id, generated.data, generated.mimeType)
               m.images = [...(m.images ?? []), { ...stored, alt: generated.alt }]
@@ -751,7 +784,8 @@ export class Engine {
                 },
                 summaryInputs,
                 progress(node.id),
-                { missionId: m.id, signal, kind: 'step', final: true, webSearch: !!this.webSearch, imageGeneration: true },
+                { missionId: m.id, signal, kind: 'step', final: true, webSearch: !!this.webSearch, imageGeneration: true,
+                  ...(m.attachments?.length ? { attachments: m.attachments } : {}) },
               )
               const hasLinks = /https:\/\//.test(summaryText)
               return [imageMarkdown, summaryText.trim(), !hasLinks && links.length ? '### Fuentes\n' + links.join('\n') : ''].filter(Boolean).join('\n\n')
@@ -797,6 +831,11 @@ export class Engine {
       const attached = !m.project && !!m.attachments?.length
       if (!ready.length && !m.block && m.verifiedVersion !== plan.version && plan.nodes.every(node => m.steps[node.id].state === 'done')) {
         try {
+          if (requiresVideo.test(m.goal)) {
+            halt(m, { kind: 'recovery', message: 'No pude entregar el vídeo reproducible solicitado.' })
+            await this.finish(m, owner, eventCount, defer)
+            return
+          }
           const hydrated = structuredClone(m)
           for (const step of Object.values(hydrated.steps)) if (step.outputRef) step.output = await this.fullOutput(step)
           const result = finalOutput(hydrated)
@@ -805,7 +844,11 @@ export class Engine {
           const verdict = plan.nodes.some(node => node.tool === 'project-preview') && m.projectPreview?.digest === m.projectBuild?.digest &&
             !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
-            : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
+            : requiresImage(m) && !m.images?.length
+              ? { ok: false, reason: 'Falta la imagen solicitada.' }
+              : this.webSearch && needsPublicResearch(m.goal) && !m.webSearched && !wantsConnector(m.goal)
+                ? { ok: false, reason: 'Faltan fuentes públicas verificadas de la web.' }
+                : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
               await model.verify(
                 (concise ? conciseReviewPrompt(await this.promptedGoal(m, evidence)) : await this.promptedGoal(m, evidence)) +
                   (attached ? '\nComprueba que el resultado usa cada adjunto solicitado con observaciones específicas verificables en el archivo. Si lo ignora o dice que falta, marca ok=false.' : ''),
@@ -818,13 +861,8 @@ export class Engine {
             m.verifiedVersion = plan.version
             event(m, 'mission.verified')
           } else if ((m.recoveries ?? 0) >= verificationRecoveryLimit || plan.nodes.length >= 11) {
-            if (result && !attached) {
-              m.verifiedVersion = plan.version
-              event(m, 'mission.verified')
-            } else {
-              halt(m, { kind: 'recovery', message: attached ? 'No pude comprobar que la entrega usara los archivos adjuntos.' :
-                'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
-            }
+            halt(m, { kind: 'recovery', message: attached ? 'No pude comprobar que la entrega usara los archivos adjuntos.' :
+              'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
           } else {
             m.recoveries = (m.recoveries ?? 0) + 1
             if (attached && m.steps['analyse-inputs']) {
@@ -851,7 +889,7 @@ export class Engine {
                   tool: 'image', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
               } else {
                 this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-' + randomUUID(), title: 'Completar el entregable',
-                  instruction: 'Entrega un resultado completo y directo para el usuario que corrija esta carencia sin explicar errores internos: ' + verdict.reason,
+                  instruction: 'Entrega un resultado completo y directo para el usuario que corrija esta carencia sin explicar errores internos: ' + verdict.reason.slice(0, 400),
                   tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
             }
             }
@@ -1010,7 +1048,7 @@ export class Engine {
         return { value: current }
       }
       if (!awaitingDocument(current)) return { value: undefined }
-      if (attachments) current.attachments = attachments
+      if (attachments) current.attachments = attachments.map(storeInput)
       if (receipt) current.documentReply = receipt
       delete current.needsDocument
       delete current.result

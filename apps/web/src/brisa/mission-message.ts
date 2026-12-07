@@ -4,7 +4,8 @@ import type { Mission } from '../mission-types'
 export function missionBlockMessage(block: Mission['block']) {
   if (block?.kind === 'quota') return 'Has alcanzado un límite de uso. Puedes continuar cuando vuelva a estar disponible.'
   if (block?.kind === 'access') return 'No tengo el acceso necesario para continuar con este encargo.'
-  return block?.kind === 'recovery' && block.message === 'No pude comprobar que la entrega usara los archivos adjuntos.'
+  return block?.kind === 'recovery' && ['No pude comprobar que la entrega usara los archivos adjuntos.',
+    'No pude entregar el vídeo reproducible solicitado.'].includes(block.message)
     ? block.message : 'No pude validar la entrega después de varios intentos. El trabajo preparado se ha conservado.'
 }
 

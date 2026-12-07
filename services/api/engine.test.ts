@@ -747,6 +747,47 @@ test('descarta una tabla truncada y corrige el resultado si la verificación lo 
   assert.match(mission.chat.at(-1)!.text, /recomiendo/)
 })
 
+test('no completa un resultado rechazado aunque se agoten las correcciones', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('informe')]
+  model.verify = async () => ({ ok: false, reason: 'Falta el archivo solicitado.' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('reject-incomplete', { goal: 'Entrega el archivo solicitado' })
+  for (let i = 0; i < 20; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.block?.kind, 'recovery')
+  assert(!mission.events.some(event => ['mission.verified', 'mission.completed'].includes(event.type)))
+})
+
+test('pide los precios privados una sola vez y reanuda el mismo encargo cuando se aportan', async () => {
+  const { store, model, clock } = fixture()
+  let plans = 0
+  model.plan = async () => { plans++; return [node('comparar')] }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('missing-private-prices', { goal: 'Compara mis precios con los de 5 estudios de Madrid. Pídeme aquí mis precios si faltan.' })
+  await engine.work(id)
+  assert.equal(plans, 0)
+  assert.match((await store.read(id))!.chat.at(-1)!.text, /indicarme tus precios/)
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, 'Web básica: 950 €.')
+  await engine.work(id)
+  assert.equal(plans, 1)
+  assert.equal((await store.read(id))!.chat.filter(message => /indicarme tus precios/.test(message.text)).length, 1)
+})
+
+test('un guion no completa una misión legacy que pide entregar un vídeo reproducible', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('guion')]
+  model.run = async () => 'Este es el guion de un vídeo de 30 segundos.'
+  model.verify = async () => ({ ok: true })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('verify-video-delivery', { goal: 'Hazme un vídeo de 30 s con fotos del viaje' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.block?.message, 'No pude entregar el vídeo reproducible solicitado.')
+  assert(!mission.events.some(event => event.type === 'mission.completed'))
+})
+
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {
   const key = 'analizar-criterios-priorizacion'
   assert.equal(checkedPlan([node(key), node('final', [key])])[1].dependsOn[0], key)

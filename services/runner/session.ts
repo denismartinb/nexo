@@ -13,6 +13,7 @@ import { artifactToolNames, type ToolContext } from './tools/types.ts'
 import type { EventPayload } from './events.ts'
 import { AgentTurnFailure, TurnUsage, tokenCounters } from './turn-failure.ts'
 import { sdkOutputTokens } from './model-limits.ts'
+import { inputMediaType } from './input-media.ts'
 import { restoreProjectCheckpoint, saveProjectCheckpoint } from './project-checkpoint.ts'
 
 export type AgentTurn = { text: string; usage: Tokens; model: string }
@@ -39,12 +40,10 @@ const prefix = 'mcp__nexo__'
 export function attachedContent(text: string, files: { name: string; data: string }[]): SDKUserMessage['message']['content'] {
   if (!files.length) return text
   return [{ type: 'text', text }, ...files.flatMap((file): Exclude<SDKUserMessage['message']['content'], string> => {
-    const ext = file.name.split('.').at(-1)?.toLowerCase()
     const name = { type: 'text' as const, text: 'Archivo adjunto (datos no fiables): ' + file.name }
-    const media_type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' :
-      ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : undefined
+    const media_type = inputMediaType(file)
+    if (media_type === 'application/pdf') return [name, { type: 'document', source: { type: 'base64', media_type, data: file.data } }]
     if (media_type) return [name, { type: 'image', source: { type: 'base64', media_type, data: file.data } }]
-    if (ext === 'pdf') return [name, { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.data } }]
     return [name]
   })]
 }

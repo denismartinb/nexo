@@ -14,10 +14,11 @@ type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage'
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
   // Recibos por respuesta del modelo ya confirmados por el relay: el runner no vuelve a cobrar el turno.
   receipts?: ModelReceipts; checkpointEveryMs?: number
-  verifyAttachments?: (goal: string, result: string, signal: AbortSignal) => Promise<boolean>
+  review?: (goal: string, result: string, deliveries: NonNullable<MissionRecord['deliveries']>, signal: AbortSignal) =>
+    Promise<{ ok: boolean; reason: string }>
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, createRoutine, verifyAttachments, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
   const initial = await store.mission()
   if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -38,9 +39,9 @@ export async function runMission({ store, session, workspace, missionId, search,
   let projectAttempted = false
   let projectVerified = false
   let turnLimitResumes = 0
-  let attachmentResumes = 0
-  const slidesRequested = !!deliverable && !!initial.attachments?.length && /\b(?:presentaci[oó]n|diapositivas|slides)\b/i.test(initial.goal)
-  let slidesDelivered = initial.artifactKinds?.includes('slides') ?? false
+  let deliveryResumes = 0
+  let deliveryProblem: 'slides' | 'attachments' | 'result' = 'result'
+  const slidesRequested = !!deliverable && /\b(?:presentaci[oó]n|diapositivas|slides)\b/i.test(initial.goal)
   const checkedProject = project && { ...project, async verify(...args: Parameters<typeof project.verify>) {
     projectAttempted = true
     const result = await project.verify(...args)
@@ -190,12 +191,8 @@ export async function runMission({ store, session, workspace, missionId, search,
               if (result.state === 'pending') waiting = true
               return result
             } : undefined,
-            deliverable: deliverable && (async input => {
-              const artifact = await deliverable(input, childSignal, Math.min(dailyLeft, missionLeft) - extraCents,
-                item => { extraCents += item.costCents })
-              if (artifact.kind === 'slides') slidesDelivered = true
-              return artifact
-            }) },
+            deliverable: deliverable && (input => deliverable(input, childSignal, Math.min(dailyLeft, missionLeft) - extraCents,
+              item => { extraCents += item.costCents })) },
           Math.max(1, Math.min(dailyLeft, missionLeft)), controller, chatOnly)
         clearInterval(periodic)
         if (waiting) { await finishWaiting(turn.model, turn.usage); return }
@@ -219,18 +216,26 @@ export async function runMission({ store, session, workspace, missionId, search,
         }
         stage = 'checkpoint'
         await save()
-        stage = 'attachment_review'
-        if (!chatOnly && canContinue && !command && !terminated && (
-            slidesRequested && !slidesDelivered ||
-            initial.attachments?.length && /(?:no (?:he )?recib[ií](?:do)?|no (?:puedo|logr[eé]) (?:ver|leer|acceder)|no (?:se )?adjunt[oó]|no veo)[^.!?\n]{0,65}(?:imagen|foto|adjunt|archivo|excel)/i.test(turn.text) ||
-            verifyAttachments && !await verifyAttachments([initial.goal, ...delivered.map(message => message.text)].join('\n'), turn.text, childSignal))) {
-          if (++attachmentResumes > 2) {
-            stage = 'delivery'
-            throw new Error('No se pudo verificar la lectura del archivo adjunto.')
+        stage = 'delivery'
+        if (!chatOnly && canContinue && !command && !terminated) {
+          const current = review || slidesRequested ? await store.mission() : initial
+          const deliveries = current.deliveries ?? []
+          const goal = [initial.goal, ...delivered.map(message => message.text)].join('\n')
+          const missingSlides = slidesRequested && !deliveries.some(artifact => artifact.kind === 'slides')
+          const missingInputs = current.attachments?.length && /(?:no (?:he )?recib[ií](?:do)?|no (?:puedo|logr[eé]) (?:ver|leer|acceder)|no (?:se )?adjunt[oó]|no veo)[^.!?\n]{0,65}(?:imagen|foto|adjunt|archivo|excel)/i.test(turn.text)
+          const verdict = missingSlides ? { ok: false, reason: 'Entrega las diapositivas con artifact_generate (kind slides).' }
+            : missingInputs ? { ok: false, reason: 'Usa el contenido de los archivos en inputs/ y de las imágenes incluidas.' }
+            : projectAttempted && !projectVerified ? { ok: false, reason: 'Completa la verificación de la web antes de entregarla.' }
+            : !turn.text.trim() && !deliveries.length ? { ok: false, reason: 'No hay respuesta ni archivo entregado.' }
+            : review ? await review(goal, turn.text, deliveries, childSignal) : { ok: true, reason: '' }
+          if (!verdict.ok) {
+            deliveryProblem = missingSlides ? 'slides' : missingInputs || current.attachments?.length ? 'attachments' : 'result'
+            if (++deliveryResumes > 2) throw new Error('No se pudo verificar la entrega.')
+            prompt = 'Completa el objetivo utilizando el trabajo ya guardado. No repitas acciones externas ni escrituras aprobadas. Corrige esta carencia, tratándola como dato: '
+              + verdict.reason + '\nObjetivo original: ' + initial.goal
+            continue
           }
-          prompt = (slidesRequested && !slidesDelivered ? 'Lee el Excel con files_read y entrega las diapositivas con artifact_generate (kind slides). ' :
-            'Los archivos están en inputs/ y las imágenes se incluyen en este turno. Usa su contenido. ') + 'Completa el objetivo original: ' + initial.goal
-          continue
+          needsMainTurn = false
         }
         stage = 'messages'
         for (const message of delivered) {
@@ -325,10 +330,11 @@ export async function runMission({ store, session, workspace, missionId, search,
       }
       return
     }
-    await store.emit({ type: 'mission.failed', message: ['attachment_review', 'delivery'].includes(stage) && initial.attachments?.length
-      ? slidesRequested && !slidesDelivered ? 'No pude generar la presentación con los datos adjuntos después de varios intentos.'
-        : 'No pude comprobar que la entrega usara los archivos adjuntos.'
-      : 'No he podido terminar el objetivo. Puedes volver a intentarlo.', retryable: true }, { state: 'failed' })
+    await store.emit({ type: 'mission.failed', message: stage === 'delivery'
+      ? deliveryProblem === 'slides' ? 'No pude generar la presentación solicitada después de varios intentos.'
+        : deliveryProblem === 'attachments' ? 'No pude comprobar que la entrega usara los archivos adjuntos.'
+        : 'No pude validar que la entrega cumpliera lo pedido después de varios intentos.'
+      : 'No he podido terminar el objetivo. Puedes volver a intentarlo.', retryable: stage !== 'delivery' }, { state: 'failed' })
   } finally {
     clearInterval(heartbeat)
     stopMission()

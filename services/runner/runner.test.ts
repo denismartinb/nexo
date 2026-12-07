@@ -44,6 +44,8 @@ test('los mensajes del SDK conservan los PDF y las imágenes como datos nativos'
     assert.deepEqual(attachedContent('Analiza', [{ name: 'sintetico.' + ext, data: 'YWJj' }])[2],
       { type: 'image', source: { type: 'base64', media_type: 'image/' + mime, data: 'YWJj' } })
   }
+  assert.deepEqual(attachedContent('Analiza', [{ name: 'muestra.jpg', data: 'iVBORw0KGgo=' }])[2],
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } })
 })
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
@@ -54,8 +56,8 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
     uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }),
   })
   const run = (session: AgentSession = new ScriptedAgent(), project?: ProjectTooling,
-    verifyAttachments?: Parameters<typeof runMission>[0]['verifyAttachments']) => runMission({
-    store, workspace, session, project, verifyAttachments, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
+    review?: Parameters<typeof runMission>[0]['review']) => runMission({
+    store, workspace, session, project, review, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
     search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') },
   })
   return { store, run }
@@ -71,7 +73,7 @@ test('un resultado sin evidencia visual no se publica antes del reintento', asyn
   undefined, async (goal, result) => {
     assert.equal(goal, 'Describe las dos fotos')
     assert.equal(store.events.some(event => event.type === 'mission.completed'), false)
-    return result.includes('escalera azul')
+    return { ok: result.includes('escalera azul'), reason: 'Incluye los colores de las dos fotos.' }
   })
   assert.equal(turns, 2)
   assert.equal(store.events.some(event => event.type === 'message.completed' && event.text.includes('ambiente')), false)
@@ -137,16 +139,36 @@ test('un plan largo espera el inicio incluso si se solicita arrancar directament
 
 test('no cierra como completada una web sin entrega verificada aunque el SDK termine normalmente', async t => {
   const { store, run } = await fixture(t, 'Construye una web')
+  let turns = 0
   await run({ async restore() {}, async checkpoint() { return undefined }, async turn(_prompt, ctx) {
     try { await ctx.project!.verify({ cwd: 'project', template: 'web', title: 'Estudio' }) } catch { /* error de herramienta recuperable */ }
-    return { model: 'claude-opus-5-5', usage: { output_tokens: 4000 }, text: 'Respuesta que no demuestra una entrega.' }
+    return { model: 'claude-opus-5-5', usage: { output_tokens: ++turns === 1 ? 4000 : 0 }, text: 'Respuesta que no demuestra una entrega.' }
   } }, { instructions: '', async verify() { throw new Error('Error privado del proveedor de revisión') } })
   assert.equal((await store.mission()).state, 'failed')
+  assert.equal(turns, 3)
   assert.equal((await store.mission()).usage!.costCents, 10)
   assert(!store.events.some(event => event.type === 'mission.completed'))
   assert(!JSON.stringify(store.events).includes('Error privado'))
   const types = store.events.map(event => event.type)
   assert(types.indexOf('usage.updated') < types.indexOf('mission.failed'))
+})
+
+test('un turno vacío o con un informe en vez del vídeo solicitado no completa la misión', async t => {
+  const { store, run } = await fixture(t, 'Crea un vídeo reproducible')
+  let turns = 0
+  let reviews = 0
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn() {
+    return { model: 'claude-opus-5-5', usage: {}, text: ++turns === 1 ? '' : 'Aquí tienes el guion.' }
+  } }, undefined, async (_goal, _result, deliveries) => {
+    reviews++
+    assert.deepEqual(deliveries, [])
+    return { ok: false, reason: 'Falta el vídeo.' }
+  })
+  assert.equal(turns, 3)
+  assert.equal(reviews, 2)
+  assert.equal((await store.mission()).state, 'failed')
+  assert.equal(store.events.find(event => event.type === 'mission.failed')?.retryable, false)
+  assert(!store.events.some(event => event.type === 'mission.completed' || event.type === 'message.completed'))
 })
 
 test('incorpora y confirma una corrección que llegó durante el turno', async t => {

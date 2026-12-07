@@ -10,10 +10,11 @@ import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPo
 import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
-import { missingDocumentQuestion } from './mission-intent.ts'
+import { missingInputQuestion } from './mission-intent.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerPurge, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
+import { storeInput } from '../runner/input-media.ts'
 
 const day = 86_400_000
 const stale = 180_000
@@ -208,7 +209,7 @@ export class RunnerService {
     const refs = files?.map(inputRef) ?? []
     const attachments = files ? refs : request.attachments
     const clarification = origin === 'user' && !attachments.length && !input.browserUrl && !input.projectId
-      ? missingDocumentQuestion(input.goal) : undefined
+      ? missingInputQuestion(input.goal) : undefined
     const execution = input.execution ?? { provider: 'gemini' }
     if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))
       throw new Problem(403, 'Claude personal no está habilitado para este usuario.')
@@ -233,7 +234,7 @@ export class RunnerService {
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
       }
-      files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], file))
+      files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], storeInput(file)))
       const immediate = f2.routineNotice ?? clarification
       if (immediate !== undefined) {
         mission.state = clarification ? 'waiting_user' : 'completed'
@@ -372,7 +373,7 @@ export class RunnerService {
           throw new Problem(409, 'Este encargo alcanzó el límite de archivos adjuntos.')
         if (additions.length) {
           m.attachments = [...new Set([...m.attachments, ...refs])]
-          additions.forEach(file => tx.set(path + '/inputs/' + inputRef(file), file))
+          additions.forEach(file => tx.set(path + '/inputs/' + inputRef(file), storeInput(file)))
         }
       }
       delete m.needsDocument
@@ -738,7 +739,8 @@ export class RunnerService {
       this.store.policies(userId),
       this.store.list<Artifact>(path + '/artifacts'),
     ])
-    const mission = { ...runnerPublicMission(m), artifactKinds: artifacts.map(artifact => artifact.kind) }
+    const mission = { ...runnerPublicMission(m), artifactKinds: artifacts.map(artifact => artifact.kind),
+      deliveries: artifacts.map(({ kind, title }) => ({ kind, title })) }
     const context = await this.f2.context?.(m)
     const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
     return { mission, context: [context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
