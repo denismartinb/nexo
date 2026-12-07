@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, CircleCheck, CircleDot, Clock, FileText, Repeat2 } from 'lucide-react'
 import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
 import type { Agenda, Reminder, Rule } from '../live-automations'
 import { isRoutineResult } from '../routine-reminders'
+import { RoutineResult } from '../routines/cards/RoutineResult'
 import { missionStatus } from '../brisa/MissionChats'
 import { NeedsYou } from './NeedsYou'
 import { HomeRoutines } from './HomeRoutines'
@@ -11,27 +12,36 @@ import { RemindersSection } from './RemindersSection'
 import type { DayActions, PendingMail } from './DayMissionActions'
 import s from './HomeDashboard.module.css'
 
-export function DaySection({ missions, rules, recent, reminders = [], remindersUpdating, open, openRoutine, openHistory = openRoutine, createRoutine, canEditRoutine, editRoutine, toggle, busy, actions, pendingMail }: {
+export function DaySection({ missions, rules, recent, reminders = [], remindersUpdating, open, openRoutine, openHistory = openRoutine, createRoutine, canEditRoutine, editRoutine, toggle, busy, actions, pendingMail, flashRoutine }: {
   missions: Mission[]; rules: Rule[]; recent: Agenda['recent']; open: (id?: string) => void;
   openRoutine: (id: string) => void; openHistory?: (id: string) => void; createRoutine?: () => void; toggle: (id: string, active: boolean) => void; busy: boolean;
   routineSaveCount?: number; canEditRoutine?: (id: string) => boolean; editRoutine?: (id: string) => void;
   actions: DayActions; pendingMail: PendingMail[]; reminders?: Reminder[]; remindersUpdating?: boolean;
+  flashRoutine?: string;
 }) {
   const [filter, setFilter] = useState<'all' | 'running' | 'done'>('all')
   const visible = missions.filter(mission => !isRoutineResult(mission, rules, recent))
     .filter(mission => filter === 'all' || (filter === 'running' ? ['running', 'queued', 'waiting', 'paused'].includes(mission.state) : mission.state === 'completed')).slice().reverse().slice(0, 8)
-  const news = rules.filter(rule => rule.trigger.kind === 'monitor').slice(0, 8)
+  const news = rules.filter(rule => rule.trigger.kind === 'monitor' || rule.trigger.kind === 'watch' && !!rule.lastNotice)
+  const highlighted = news.find(rule => rule.id === flashRoutine)
+  const target = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!highlighted || !target.current) return
+    target.current.scrollIntoView({ block: 'center' })
+    target.current.focus({ preventScroll: true })
+  }, [highlighted?.id])
+  const newsCards = (highlighted ? [highlighted, ...news.filter(rule => rule !== highlighted)] : news).slice(0, 8)
   return <div className={s.dashboard} id="day" role="region" aria-label="Tu día">
     <NeedsYou missions={missions} actions={actions} pendingMail={pendingMail} open={id => open(id)} />
     <section className={s.section} aria-labelledby="news-title"><header><div><h2 id="news-title">{copy.v21.news}</h2><p>{copy.v21.newsNote}</p></div><span /></header>
-      {!news.length ? <p className={s.empty}>{copy.v21.upToDate}</p> : <div className={s.grid}>{news.map(rule => {
+      {!newsCards.length ? <p className={s.empty}>{copy.v21.upToDate}</p> : <div className={s.grid}>{newsCards.map(rule => {
         const latest = rule.observations?.at(-1), values = (rule.observations ?? []).map(item => item.value).filter((value): value is number => typeof value === 'number').slice(-18)
         const min = Math.min(...values), span = Math.max(...values) - min || 1
         const line = values.map((value, i) => (i ? 'L' : 'M') + (i * 220 / Math.max(1, values.length - 1)) + ' ' + (40 - (value - min) / span * 34)).join(' ')
-        return <article className={s.card} key={rule.id}><button className={s.newsTitle} onClick={() => openHistory(rule.id)}><span className={s.meta}><span><Repeat2 size={12} />{rule.title}</span><ArrowUpRight size={13} /></span></button>
+        return <article className={s.card} key={rule.id} data-highlighted={rule === highlighted || undefined}><button ref={rule === highlighted ? target : undefined} className={s.newsTitle} onClick={() => openHistory(rule.id)}><span className={s.meta}><span><Repeat2 size={12} />{rule.title}</span><ArrowUpRight size={13} /></span></button>
           {latest && <strong>{typeof latest.value === 'number' ? new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(latest.value) : typeof latest.value === 'boolean' ? latest.value ? 'Sí' : 'No' : latest.value}</strong>}
           {values.length > 1 && <svg viewBox="0 0 220 46" preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones"><path d={line} /></svg>}
-          {rule.lastNotice && <p>{rule.lastNotice}</p>}<small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></article>
+          <RoutineResult display={rule.display} result={rule.lastDisplay} fallback={rule.lastNotice} /><small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></article>
       })}</div>}</section>
     <HomeRoutines rules={rules.filter(rule => rule.trigger.kind !== 'monitor')} open={openRoutine} history={openHistory} edit={editRoutine ? id => { if (canEditRoutine?.(id)) editRoutine(id); else openRoutine(id) } : undefined} toggle={toggle} busy={busy} create={createRoutine} />
     <RemindersSection reminders={reminders} updating={remindersUpdating} open={id => open(id)} openRoutine={openHistory} />

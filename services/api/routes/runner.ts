@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import type { Artifact, UserStreamEvent } from '@nexo/contracts'
+import { buildSince } from '@nexo/contracts/v21'
 import express, { type Express } from 'express'
 import { z } from 'zod'
 import { Problem, summary } from '../mission.ts'
@@ -17,14 +19,16 @@ import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
 import { loginBrowserTarget } from '../browser-login-intent.ts'
+import { routineInput } from '../routine-schedule.ts'
+import { wantsInteractiveProject } from '../mission-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts }: ApiContext) {
+export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -37,6 +41,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
+    if (projectWorkspace.available && typeof body.goal === 'string' && body.goal.length <= 2000 &&
+        !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field)) &&
+        withoutAttachments && wantsInteractiveProject(body.goal)) {
+      const parsed = createInput.parse(body)
+      req.body = { goal: parsed.goal, project: 'web' }
+      return next()
+    }
     if (browser.full && withoutAttachments && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field))) {
       const target = loginBrowserTarget(body.goal) ?? browserTarget(body.goal)
@@ -87,9 +98,19 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.json(summary(old)); return
     }
     const path = runner.store.mission(uid, missionId)
-    const [events, artifacts] = await Promise.all([runner.store.events(uid, missionId),
-      runner.store.list<Artifact>(path + '/artifacts')])
-    res.json({ ...runnerPublicMission(mission), events, artifacts })
+    const cutoff = z.coerce.number().int().nonnegative().optional().parse(req.query.since)
+    const [events, artifacts, milestones] = await Promise.all([runner.store.events(uid, missionId),
+      runner.store.list<Artifact>(path + '/artifacts'), runner.store.milestones(uid, missionId, mission.lastSeenSeq)])
+    const since = buildSince(mission.id, milestones.map(({ seq: _seq, ...item }) => item), cutoff ?? -1)
+    if (since) {
+      since.fromAt = Math.max(mission.lastSeenAt ?? mission.createdAt, cutoff ?? 0)
+      since.throughSeq = milestones.reduce((latest, item) => Math.max(latest, item.seq), 0)
+    }
+    res.json({ ...runnerPublicMission(mission), events, artifacts, ...(since ? { since } : {}) })
+  })
+  app.post('/v1/missions/:id/seen', async (req, res) => {
+    const { throughSeq } = z.strictObject({ throughSeq: z.number().int().positive() }).parse(req.body)
+    res.json(await runner.markSeen(requireUserId(), id.parse(req.params.id), throughSeq))
   })
   app.delete('/v1/missions/:id', async (req, res, next) => {
     const missionId = id.parse(req.params.id)
@@ -120,9 +141,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post(['/v1/missions/:id/messages', '/v1/missions/:id/chat'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
     if (!await runner.read(uid, missionId)) return next()
-    const input = z.object({ text: z.string().trim().min(1).max(20_000), attachments }).strict().parse(req.body)
+    const { text, attachments: sources } = z.object({ text: z.string().trim().min(1).max(20_000),
+      attachments: z.union([attachments, missionInputs]).default([]) }).strict().parse(req.body)
+    const files = sources.length && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const messageKey = key.optional().parse(req.get('Idempotency-Key'))
-    res.status(202).json(await runner.message(uid, missionId, input, messageKey))
+    res.status(202).json(await runner.message(uid, missionId, {
+      text, attachments: files ? [] : attachments.parse(sources), ...(files ? { files } : {}),
+    }, messageKey))
   })
   app.post('/v1/missions/:id/steps/:stepId/:action', async (req, res) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id), stepId = segment.parse(req.params.stepId)
@@ -170,7 +195,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     let current: F1Mission[] = []
     const sendCounters = () => {
       const event: UserStreamEvent = { type: 'counters', routinesActive,
-        attentionOpen: current.reduce((sum, mission) => sum + mission.attentionCount, 0),
+        attentionOpen: current.reduce((sum, mission) => sum + runnerSummary(mission).attentionCount, 0),
         running: current.filter(mission => mission.state === 'running' || mission.state === 'queued').length }
       const serialized = JSON.stringify(event)
       if (serialized !== counters) { counters = serialized; send(event) }
@@ -198,6 +223,19 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const event: UserStreamEvent = { type: 'routine.fired', routineId: run.ruleId,
         state: run.state === 'failed' ? 'failed' : 'started', ...(run.missionId ? { missionId: run.missionId } : {}) }
       send(event)
+      if (run.state === 'fired' && run.newResult && run.notice && !run.delivery) {
+        const metric = run.metric
+        const change = metric?.changePercent ?? 0
+        const delta = metric && change !== 0
+          ? (change > 0 ? '↑ ' : '↓ ') + Math.abs(change).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' %'
+          : undefined
+        const item = { kind: 'flash', routineId: run.ruleId, text: metric?.value ?? run.notice, badge: metric?.badge ?? 'OK',
+          tone: change > 0 ? 'up' : change < 0 ? 'down' : 'neutral', ...(delta ? { delta } : {}) } as const
+        void notifications.allowsRoutineResult(uid).then(allowed => {
+          const flash: UserStreamEvent = { type: 'edge.flash', id: run.id, expiresAt: Date.now() + 5000, item }
+          if (!allowed) send(flash)
+        }).catch(stop)
+      }
     }, stop)
     res.on('close', () => {
       clearInterval(heartbeat)
@@ -230,8 +268,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.json(await deliveryResult(delivery.previous(launch, artifact)))
     })
     app.post('/internal/runner/start', express.json({ limit: '4kb' }), async (req, res) => {
-      const launch = launchInput.parse(req.body)
-      await runner.start(launch)
+      const { wakeAt, ...launch } = launchInput.extend({ wakeAt: z.number().int().positive().optional() }).parse(req.body)
+      if (wakeAt === undefined) await runner.start(launch)
+      else await runner.wake(launch, wakeAt)
       res.status(204).end()
     })
     app.post('/internal/runner/heartbeat-sweep', async (_req, res) => {
@@ -249,6 +288,19 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const request = z.object({ tool: z.string().min(1).max(128).optional(), input: z.record(z.string(), z.unknown()).optional() }).strict().parse(payload)
       res.json(await runnerConnector(launch, token(req.get('X-Nexo-Runner-Token')), request))
+    })
+    app.post('/internal/runner/routine', express.json({ limit: '4kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { id, input } = z.strictObject({ id: segment, input: routineInput }).parse(payload)
+      const mission = await runner.read(launch.userId, launch.missionId)
+      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      if (mission!.origin === 'routine' || !['cron', 'interval', 'watch'].includes(input.trigger.kind))
+        throw new Problem(403, 'Esta misión no puede crear esa rutina.')
+      const hash = createHash('sha256').update(JSON.stringify([launch.userId, launch.missionId, id])).digest('hex')
+      const routineId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`
+      const rule = await asUser({ uid: launch.userId, email: mission!.notificationEmail ?? '' },
+        () => automations.saveRoutine(input, routineId, 'idempotent'))
+      res.json({ routineId: rule.id, title: rule.title })
     })
     app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, CircleHelp, Mail, ShieldCheck } from 'lucide-react
 import { sortInbox, type InboxCard } from '@nexo/contracts/v21'
 import { optionalRequest, post, sessionUserKey } from '../client'
 import { isConnectorAttention } from '../brisa/approval'
+import { needsYou } from '../brisa/mission-list'
 import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
 import { DayMissionActions, type DayActions, type PendingMail } from './DayMissionActions'
@@ -15,22 +16,30 @@ export function NeedsYou({ missions, actions, pendingMail, open }: {
   const heading = useId(), uid = sessionUserKey()
   const inbox = useQuery({ queryKey: ['brisa', uid, 'inbox'], enabled: missions.some(mission => !!mission.f1),
     queryFn: ({ signal }) => optionalRequest<{ cards: InboxCard[] }>('inbox', { signal }).then(value => value ?? null) })
-  const revision = missions.map(mission => mission.f1?.attention?.map(item => item.id + ':' + item.state).join(',')).join('|')
+  const revision = missions.filter(mission => mission.f1)
+    .map(mission => [mission.id, mission.state, mission.f1?.attentionCount, mission.f1?.attention.map(item => item.id).join(',')].join(':')).join('|')
   const cache = useQueryClient()
   useEffect(() => { if (revision) void cache.invalidateQueries({ queryKey: ['brisa', uid, 'inbox'] }) }, [revision, cache, uid])
-  const fallback: InboxCard[] = missions.flatMap(mission => (mission.f1?.attention ?? []).filter(item => item.state === 'open').map(attention => ({
+  const fallback: InboxCard[] = missions.filter(needsYou).flatMap(mission => (mission.f1?.attention ?? []).filter(item => item.state === 'open').map(attention => ({
     attention, missionTitle: mission.goal, icon: 'mail' as const,
     actions: attention.options.slice(0, 2).map(option => ({ id: option.id, label: option.label, primary: option.style === 'primary', effect: 'resolve' as const })),
   })))
-  const cards = sortInbox(inbox.data?.cards ?? fallback)
-  const legacy = missions.filter(mission => !mission.f1 && (mission.state === 'waiting' || mission.decisions.some(item => !item.choice)))
-  const mails = pendingMail.filter(mail => !legacy.some(mission => mission.id === mail.missionId))
+  const cards = sortInbox((inbox.data?.cards ?? fallback).filter(card => {
+    const mission = missions.find(mission => mission.id === card.attention.missionId)
+    return (!mission || mission.state === 'waiting' && !mission.block) &&
+      (card.attention.kind !== 'decision' || card.attention.options.some(option => option.id !== 'open' && option.id !== 'pause'))
+  }))
+  const legacy = missions.filter(mission => !mission.f1 && needsYou(mission))
+  const mails = pendingMail.filter(mail => {
+    const mission = missions.find(entry => entry.id === mail.missionId)
+    return !mission || !mission.block && ['waiting', 'running'].includes(mission.state) && !legacy.includes(mission)
+  })
   const count = cards.length + legacy.length + mails.length
   if (!count) return null
   return <section className={s.section} aria-labelledby={heading}>
     <header><h2 id={heading}>{copy.v21.needsYou}</h2><span>{copy.v21.pending(count)}</span></header>
     <div className={s.cards}>{cards.map(card => <InboxItem key={card.attention.id} card={card} open={() => open(card.attention.missionId)} />)}
-      {legacy.map(mission => <article className={s.card} key={mission.id}><div className={s.label}><ShieldCheck size={15} />{mission.goal}</div><h3>{mission.decisions.find(item => !item.choice)?.question ?? 'Necesito tu decisión'}</h3>
+      {legacy.map(mission => <article className={s.card} key={mission.id}><div className={s.label}><ShieldCheck size={15} />{mission.goal}</div><h3>{mission.decisions.find(item => !item.choice)?.question ?? 'Revisar acción'}</h3>
         <DayMissionActions mission={mission} actions={actions} email={pendingMail.find(mail => mail.missionId === mission.id)} open={() => open(mission.id)} /></article>)}
       {mails.map(mail => <article className={s.card} key={mail.id}><div className={s.label}><Mail size={15} />Correo</div><h3>{mail.title}</h3><p>{mail.notice}</p>
         <button className={s.primary} onClick={() => mail.missionId && open(mail.missionId)}>Revisar correo <ArrowUpRight size={14} /></button></article>)}

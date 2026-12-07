@@ -33,6 +33,20 @@ test('corrige la presentación por complejidad y no vuelve a un nivel más simpl
   assert.deepEqual(store.events.map(event => event.type), ['mission.display', 'line.updated', 'mission.display'])
 })
 
+test('propose_routine publica la tarjeta de la rutina que confirmó el servidor', async () => {
+  const store = new MemoryRunnerStore('m', { goal: 'Vigila el precio', state: 'running' })
+  const routineId = 'a90f14c3-7601-4ad0-8f13-bd99ab18ec43'
+  const input = { title: 'Precio', instruction: 'Avísame si baja de 300 €', display: 'threshold', timezone: 'Europe/Madrid',
+    trigger: { kind: 'watch', url: 'https://example.com/precio', everyMinutes: 1440 } }
+  const ctx = { store, createRoutine: async (payload: unknown) => {
+    assert.deepEqual(payload, { id: 'watch-price', input })
+    return { routineId, title: 'Precio' }
+  } } as unknown as ToolContext
+  await definitions.propose_routine.execute(ctx, input, 'watch-price')
+  assert.deepEqual(store.events.map(event => event.type === 'thread.item' && event.item),
+    [{ kind: 'routine_card', id: 'watch-price', routineId }])
+})
+
 test('rechaza destinos no HTTPS o direcciones directas y convierte HTML sin scripts', async () => {
   for (const url of ['http://www.example.com', 'https://127.0.0.1', 'https://metadata.google.internal:443/#test']) {
     await assert.rejects(fetchPublic(url, new AbortController().signal), /URL HTTPS/)

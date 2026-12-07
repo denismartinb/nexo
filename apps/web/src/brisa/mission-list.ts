@@ -1,7 +1,12 @@
 import type { Mission } from '../mission-types'
 export type MissionFilter = 'Todas' | 'Esperan tu OK' | 'En curso' | 'Hechas'
+export function attentionCount(mission: Mission) {
+  if (mission.block) return 0
+  if (mission.f1) return mission.state === 'waiting' ? mission.f1.attentionCount : 0
+  return ['waiting', 'running'].includes(mission.state) ? mission.decisions.filter(decision => !decision.choice).length : 0
+}
 export function needsYou(mission: Mission) {
-  return !!(mission.f1?.attentionCount || mission.decisions.some(decision => !decision.choice))
+  return attentionCount(mission) > 0
 }
 export function filterMissions(missions: Mission[], filter: MissionFilter, search: string) {
   const query = search.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-ES').trim()

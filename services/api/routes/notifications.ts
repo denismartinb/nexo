@@ -12,6 +12,10 @@ export function registerNotifications(app: Express, { notifications, id }: ApiCo
     const { kind, enabled } = preferenceChange.parse(req.body)
     res.json(await notifications.preference(requireUserId(), kind, enabled))
   })
+  app.post('/v1/notifications/mode', async (req, res) => {
+    const { mode } = z.strictObject({ mode: z.enum(['all', 'important', 'none']) }).parse(req.body)
+    res.json(await notifications.mode(requireUserId(), mode))
+  })
   app.post('/v1/notifications/subscriptions', async (req, res) => {
     await notifications.subscribe(requireUserId(), pushSubscription.parse(req.body))
     res.json({ ok: true })

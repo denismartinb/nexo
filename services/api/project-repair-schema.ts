@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { workspacePath } from './workspace.ts'
 
-export const projectFileEntry = z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(300) }).strict()
+export const projectFileEntry = z.object({ path: workspacePath.max(110), purpose: z.string().trim().min(1).max(1200) }).strict()
 export const repairDiagnosis = z.object({
   cause: z.enum(['source', 'expectation', 'integration']),
   instruction: z.string().trim().min(1).max(1500),

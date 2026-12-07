@@ -10,6 +10,7 @@ import type { Mission } from './mission.ts'
 import { MemoryNotifications, Notifications } from './notifications.ts'
 import { cronNext, humanSchedule, minute, routineInput } from './routine-schedule.ts'
 import { ScriptedModel } from './scripted-model.ts'
+import { routineWatchNotice } from './services.ts'
 import { MemoryStore } from './store.ts'
 import { test } from './test-fixture.ts'
 import { asUser, requireUserId } from './user-context.ts'
@@ -45,7 +46,9 @@ function fixture() {
     readMission: async id => missions.get(id),
     fetchWatch: async () => `Precio: ${price} €`,
     async watch(rule, previous, current) {
-      return JSON.parse(await model.prompt('Decide si un cambio', { instruction: rule.instruction, previous, current }, true)).notice
+      const notice = JSON.parse(await model.prompt('Decide si un cambio', { instruction: rule.instruction, previous, current }, true)).notice
+      return notice ? { notice, metric: { value: '89 €', badge: '€', changePercent: -28.8 },
+        ...(rule.display === 'threshold' ? { display: { display: 'threshold' as const, data: thresholdData } } : {}) } : undefined
     },
   })
   return { automations, store, jobs, messages, missions, advance: (ms = minute) => { now += ms }, price: (value: number) => { price = value }, now: () => now }
@@ -77,9 +80,11 @@ test('programa nextRunAt de inmediato, evita duplicados y solapes y recupera tar
   assert.equal(f.messages.length, 2)
 })
 
+const thresholdData = { value: '89 €', current: 89, threshold: 100, rule: 'Por debajo de 100 €' }
+
 test('watch detecta el descenso con datos anterior y actual y avisa una sola vez', async () => {
   const f = fixture()
-  const { id } = await f.automations.saveRoutine(routineInput.parse({ title: 'Precio', instruction: 'Avísame si baja de 100 €.',
+  const { id } = await f.automations.saveRoutine(routineInput.parse({ title: 'Precio', instruction: 'Avísame si baja de 100 €.', display: 'threshold',
     trigger: { kind: 'watch', everyMinutes: 1, url: 'https://example.com/precio' } }))
   f.advance()
   await f.automations.process(f.jobs.at(-1)!)
@@ -88,10 +93,33 @@ test('watch detecta el descenso con datos anterior y actual y avisa una sola vez
   f.advance()
   await f.automations.process(f.jobs.at(-1)!)
   assert.equal((await f.store.history())[0].notice, 'El precio bajó a 89 €.')
+  assert.equal((await f.store.history())[0].newResult, true)
+  assert.deepEqual((await f.store.history())[0].metric, { value: '89 €', badge: '€', changePercent: -28.8 })
   assert.equal((await f.automations.read(id))?.lastNotice, 'El precio bajó a 89 €.')
+  assert.deepEqual((await f.automations.read(id))?.lastDisplay, { display: 'threshold', data: thresholdData })
   f.advance()
   await f.automations.process(f.jobs.at(-1)!)
   assert.equal((await f.store.history()).filter(run => run.ruleId === id && run.notice).length, 1)
+  f.price(90)
+  f.advance()
+  await f.automations.process(f.jobs.at(-1)!)
+  assert.equal((await f.store.history()).filter(run => run.ruleId === id && run.newResult).length, 1)
+})
+
+test('la vigilancia calcula la variación y conserva avisos sin delta', async () => {
+  const read = (metric: unknown) => routineWatchNotice({ prompt: async () => JSON.stringify({ notice: 'El precio bajó.', metric }) },
+    'Vigila el precio', '125 €', '89 €')
+  const result = await read({ before: 125, after: 89, value: '89 €', badge: '€' })
+  assert.equal(result?.metric?.badge, '€')
+  assert.ok(Math.abs((result?.metric?.changePercent ?? 0) + 28.8) < 0.00001)
+  assert.deepEqual(await read({ before: 0, after: 89, value: '89 €', badge: '€' }), { notice: 'El precio bajó.' })
+})
+
+test('la vigilancia conserva el aviso de texto cuando los datos no encajan en la variante solicitada', async () => {
+  const read = (cardData: unknown) => routineWatchNotice({ prompt: async () => JSON.stringify({ notice: 'El precio bajó.', cardData }) },
+    'Vigila el precio', '125 €', '89 €', 'threshold')
+  assert.deepEqual(await read(thresholdData), { notice: 'El precio bajó.', display: { display: 'threshold', data: thresholdData } })
+  assert.deepEqual(await read({ ...thresholdData, current: '89' }), { notice: 'El precio bajó.' })
 })
 
 test('una vigilancia notifica al titular mediante la bandeja de misiones', async () => {
@@ -107,7 +135,7 @@ test('una vigilancia notifica al titular mediante la bandeja de misiones', async
     return mission
   } }, { async enqueue(job) { if (job.manual) await automations.process(job) }, async publish() {} }, mail,
   undefined, Date.now, { readMission: id => missions.read(id), fetchWatch: async () => `Precio: ${price} €`,
-    watch: async (_rule, _previous, current) => current })
+    watch: async (_rule, _previous, current) => ({ notice: current }) })
   await asUser({ uid: 'owner', email: 'owner@example.org' }, async () => {
     const rule = await automations.saveRoutine(routineInput.parse({ title: 'Precio', instruction: 'Avisa de cambios de precio.',
       trigger: { kind: 'watch', url: 'https://example.com/precio' } }))

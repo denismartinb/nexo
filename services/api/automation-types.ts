@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import type { RoutineDisplayResult } from '@nexo/contracts'
 import { cronNext, defaultTimezone, humanSchedule, type RoutineInput } from './routine-schedule.ts'
 
 export const ruleId = z.uuid()
@@ -23,11 +24,13 @@ export const actionSchema = z.discriminatedUnion('kind', [
 ])
 export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
 export type Observation = { at: number; value: number | string | boolean }
+export type WatchMetric = { value: string; badge: string; changePercent: number }
 export type Rule = (z.infer<typeof ruleInput> | (RoutineInput & { action: z.infer<typeof actionSchema> })) & {
   userId: string;
   notificationEmail?: string;
   id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
   lastRunAt?: number; lastNotice?: string; snapshot?: string; running?: { id: string; until: number; missionId?: string };
+  lastDisplay?: RoutineDisplayResult;
   observations?: Observation[];
 }
 export type Occurrence = {
@@ -35,6 +38,8 @@ export type Occurrence = {
   id: string; ruleId: string; title: string; kind: Rule['trigger']['kind']; at: number;
   state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string; reason?: 'overlap' | 'daily-limit';
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' };
+  newResult?: true;
+  metric?: WatchMetric;
 }
 
 export function exposedRule(rule: Rule) {

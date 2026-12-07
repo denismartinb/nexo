@@ -198,5 +198,9 @@
 
 /* ── v2.1 · Borde vivo (ficha 06): igual en todos los temas ─────────────── */
 :root { --nx-edge-bg: #0B0B0C; --nx-edge-fg: #FFFFFF; --nx-edge-radius: 26px; --nx-edge-fillet: 26px; --nx-edge-ring: 3px; }
+:root { --nx-edge-track:#2A2B2E; --nx-edge-progress:#E6EAF0; --nx-edge-alert:#FF6A3D; --nx-edge-decrease:#F97066; }
+:root { --nx-edge-mode-icon:#26272A; --nx-edge-mode-silent:#A78BFA; }
+[data-palette="grafito"] { --nx-edge-alert:#9AA8C2; }
+[data-palette="musgo"] { --nx-edge-alert:#9CC45C; }
 
 :root { --nx-glass-white: 255,255,255; --nx-overlay: rgba(0,0,0,.28); --br-halftone:var(--nx-halftone-image); --br-halftone-mobile:var(--nx-halftone-image); --br-halftone-size:var(--nx-halftone-size); --nx-ink-inverse:var(--nx-surface); --nx-ink-inverse-soft:var(--nx-surface); --nx-placeholder:var(--nx-muted); --nx-ok-ink:var(--nx-ok); --nx-line-20:rgba(var(--nx-line-rgb),.2); --nx-line-08:rgba(var(--nx-line-rgb),.08); --nx-line-16:rgba(var(--nx-line-rgb),.16); --nx-subtle:var(--nx-inset); --nx-sheet:var(--nx-ground); --nx-sheet-btn:var(--nx-inset); --nx-orb-halo-default:var(--nx-accent); }

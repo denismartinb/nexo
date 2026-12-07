@@ -29,7 +29,9 @@ export type ToolContext = {
   connector?: ConnectorCall
   browser?: BrowserCall
   artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>
+  createRoutine?: (request: { id: string; input: Record<string, unknown> }) => Promise<{ routineId: string; title: string }>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
+  waitUntil?(id: string, input: { nextCheckAt: number; reason: string }): boolean
   addSearchUsage(usage: Usage): void
   signal: AbortSignal
 }

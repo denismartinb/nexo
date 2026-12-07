@@ -26,3 +26,10 @@ test('las herramientas de artefactos solo admiten POST en la entrada interna', (
   assert.equal(allowedEntrypoint('callbacks', path, 'GET'), false)
   assert.equal(allowedEntrypoint('web', path, 'POST'), false)
 })
+
+test('la creación de rutinas del agente solo admite POST en callbacks', () => {
+  const path = '/internal/runner/routine'
+  assert.equal(allowedEntrypoint('callbacks', path, 'POST'), true)
+  assert.equal(allowedEntrypoint('callbacks', path, 'GET'), false)
+  assert.equal(allowedEntrypoint('web', path, 'POST'), false)
+})

@@ -11,7 +11,7 @@ import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
-const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery'])
+const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
 class BodyTooLarge extends Error {}
@@ -59,7 +59,7 @@ export async function startBroker(options: {
         ...(authenticate ? { authorization: 'Bearer ' + await authenticate() } : {}) },
     })
     try {
-      const match = /^\/internal\/runner\/([a-z]+)$/.exec(route.pathname)
+      const match = /^\/internal\/runner\/([a-z-]+)$/.exec(route.pathname)
       if (match && endpoints.has(match[1])) {
         const data = await body(req, match[1] === 'object' ? maxRunnerObject : 256 * 1024)
         await pipe(await callback(route.pathname + route.search, data.length ? data : undefined,

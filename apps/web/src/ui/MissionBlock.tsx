@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import type { Mission } from '../mission-types'
 import { RichResponse } from '../rich-response'
 import { richBlocks } from '../rich-content'
@@ -39,6 +39,7 @@ export type MissionActions = {
   openFicha?: () => void;
   planStep?: (id: string, action: 'skip' | 'stop') => void;
   outputAction?: (missionId: string, outputId: string, action: OutputAction) => void;
+  routineCard?: (id: string) => ReactNode;
 }
 const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
 const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
@@ -140,7 +141,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
         : <LegacyApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
-      {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
+      {!pending.length && mission.decisions.filter(decision => decision.choice).map(decision => {
+        const title = mission.plan.find(plan => plan.version === decision.version)?.nodes.find(node => node.id === decision.stepId)?.title
+        return title && <p className={s.receipt} key={decision.id}>{decision.choice === 'approve'
+          ? '✓ Aprobación registrada: ' + title + '.' : 'No se hará: ' + title + '.'}</p>
+      })}
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p>{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Continuar encargo</button>}</section>}
       {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
@@ -173,6 +178,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       <OutputCard output={item} onAction={mission.readOnly || actions.busy || !actions.outputAction ? undefined
         : action => actions.outputAction?.(mission.id, item.id, action)} />
     </Suspense>,
+  })
+  for (const { routineId, index } of mission.routineCards ?? []) inserts.push({
+    index, element: <Fragment key={routineId}>{actions.routineCard?.(routineId)}</Fragment>,
   })
   for (const item of mission.f1?.attention ?? []) {
     if (ficha?.status === 'proposed' && item.id === fichaApproval?.id) continue

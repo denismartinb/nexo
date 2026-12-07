@@ -32,6 +32,8 @@ const event = <const T extends string, S extends z.ZodRawShape>(type: T, fields:
 
 const runnerEvent = z.discriminatedUnion('type', [
   event('mission.started', {}), event('mission.resumed', {}),
+  event('mission.milestone', { milestone: z.strictObject({ id: segment, text: short.trim(), tone: z.enum(['ok', 'bad', 'info']) }) }),
+  event('mission.waiting', { wait: z.strictObject({ id: segment, reason: z.string().trim().min(1).max(80), nextCheckAt: z.number().int().positive() }) }),
   event('status.changed', { phrase: z.string().min(1).max(80) }),
   event('plan.updated', { steps: z.array(planStep).max(40), status: z.enum(['proposed', 'running', 'done']).optional() }),
   event('ficha.proposed', { proposal: fichaProposal }), event('section.updated', { section: fichaSectionUpdate }),
@@ -45,9 +47,10 @@ const runnerEvent = z.discriminatedUnion('type', [
     z.strictObject({ kind: z.literal('suggestions'), id: segment, items: z.array(z.strictObject({
       label: z.string().trim().min(1).max(60), prompt: z.string().trim().min(1).max(1000),
     })).min(1).max(3) }),
+    z.strictObject({ kind: z.literal('routine_card'), id: segment, routineId: z.uuid() }),
     z.strictObject({ kind: z.literal('output'), id: segment, at: z.number().int().nonnegative(), component: short, props: z.record(z.string(), z.unknown()) }),
   ]).transform((item, ctx) => {
-    if (item.kind === 'suggestions') return item
+    if (item.kind !== 'output') return item
     const { kind, id, at, component, props } = item
     try { return { ...parseOutput({ component, props }), kind, id, at } }
     catch {
@@ -74,6 +77,7 @@ export const checkpointInput = z.object({
   sessionRef: z.string().min(1).max(2048).optional(),
   delivered: z.array(segment).max(100).optional(),
   events: z.array(runnerEvent).max(50).optional(),
+  interrupted: z.literal(true).optional(),
 }).strict()
 
 const tokens = z.number().int().min(0).max(10_000_000)

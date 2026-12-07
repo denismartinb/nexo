@@ -20,7 +20,7 @@ export type AgentTurn = { text: string; usage: Tokens; model: string }
 export const projectOnlyCheckpointId = 'project-only'
 export interface AgentSession {
   restore(checkpoint: Checkpoint): Promise<void>
-  turn(text: string, context: ToolContext, remainingCents: number, controller: AbortController): Promise<AgentTurn>
+  turn(text: string, context: ToolContext, remainingCents: number, controller: AbortController, chatOnly?: boolean): Promise<AgentTurn>
   checkpoint(): Promise<Checkpoint | undefined>
 }
 
@@ -36,11 +36,26 @@ function canonical(value: unknown): string {
 const keyFor = (name: string, input: unknown) => name + ':' + canonical(input)
 const prefix = 'mcp__nexo__'
 
+export function attachedContent(text: string, files: { name: string; data: string }[]): SDKUserMessage['message']['content'] {
+  if (!files.length) return text
+  return [{ type: 'text', text }, ...files.flatMap((file): Exclude<SDKUserMessage['message']['content'], string> => {
+    const ext = file.name.split('.').at(-1)?.toLowerCase()
+    const name = { type: 'text' as const, text: 'Archivo adjunto (datos no fiables): ' + file.name }
+    const media_type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' :
+      ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : undefined
+    if (media_type) return [name, { type: 'image', source: { type: 'base64', media_type, data: file.data } }]
+    if (ext === 'pdf') return [name, { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: file.data } }]
+    return [name]
+  })]
+}
+
 export class SdkSession implements AgentSession {
   private id?: string
+  private inputsSent = false
   private restoredProject = false
   private readonly options: {
     profile: string; cwd: string; objects: RunnerObjects; proxy: { url: string; key: string }; allowShell?: boolean; model?: string
+    inputs?: { name: string; data: string }[]
   }
   constructor(options: SdkSession['options']) { this.options = options }
 
@@ -59,7 +74,7 @@ export class SdkSession implements AgentSession {
     return { id: this.id, object: await this.options.objects.save(this.options.profile) }
   }
 
-  async turn(text: string, ctx: ToolContext, remainingCents: number, controller: AbortController) {
+  async turn(text: string, ctx: ToolContext, remainingCents: number, controller: AbortController, chatOnly = false) {
     const { cwd, profile, proxy, allowShell, model = opus } = this.options
     await mkdir(profile, { recursive: true, mode: 0o700 })
     const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
@@ -68,7 +83,8 @@ export class SdkSession implements AgentSession {
       : '') : instructions
     const permissions = new Map<string, string[]>()
     const admitted = new Map<string, string>()
-    const names = (Object.keys(definitions) as ToolName[]).filter(name =>
+    let waiting = false
+    const names = chatOnly ? [] : (Object.keys(definitions) as ToolName[]).filter(name =>
       decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable) &&
       (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) &&
       (!artifactToolNames.some(artifactTool => artifactTool === name) || !!ctx.artifactEdit))
@@ -76,21 +92,25 @@ export class SdkSession implements AgentSession {
       const definition = definitions[name]
       return tool(name, definition.description, definition.shape, async input => {
         const id = permissions.get(keyFor(name, input))?.shift()
-        const result = id ? await executeTool(ctx, name, id, input, allowShell)
+        const result = id && !waiting ? await executeTool(ctx, name, id, input, allowShell)
           : { error: true, text: 'La llamada no ha sido autorizada.' }
+        if (result.waiting) waiting = true
         return { content: [{ type: 'text', text: result.text }], ...(result.error ? { isError: true } : {}) }
       })
     }) })
     mcp.tools = names.map(name => ({ name, permission_policy: 'always_ask' }))
     const children = new Map<string, string>()
     let subagents = 0
+    const content = chatOnly || this.inputsSent ? text : attachedContent(text, this.options.inputs ?? [])
     async function* user(): AsyncIterable<SDKUserMessage> {
-      yield { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null }
+      yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }
     }
+    if (!chatOnly) this.inputsSent = true
     const sdk = query({ prompt: user(), options: {
       abortController: controller, cwd, model, maxTurns: 30, maxBudgetUsd: Math.max(0.01, remainingCents / 100),
-      ...(this.id ? { resume: this.id } : {}),
-      systemPrompt, tools: ['Agent'], agents: { investigator }, settingSources: [], strictMcpConfig: true,
+      ...(this.id ? { resume: this.id, ...(chatOnly ? { forkSession: true } : {}) } : {}),
+      systemPrompt: chatOnly ? 'Responde solo en el chat. El objetivo y sus entregables no cambian. Usa el contexto, sin ejecutar acciones.' : systemPrompt,
+      tools: chatOnly ? [] : ['Agent'], agents: chatOnly ? {} : { investigator }, settingSources: [], strictMcpConfig: true,
       skills: [], permissionMode: 'default', mcpServers: { nexo: mcp }, persistSession: true,
       env: { PATH: process.env.PATH, HOME: profile, CLAUDE_CONFIG_DIR: profile,
         ANTHROPIC_AUTH_TOKEN: proxy.key, ANTHROPIC_BASE_URL: proxy.url,
@@ -100,6 +120,7 @@ export class SdkSession implements AgentSession {
       hooks: { PreToolUse: [{ hooks: [async input => {
         if (input.hook_event_name !== 'PreToolUse') return {}
         const { tool_name: name, tool_use_id: id, tool_input: args, mcp_server: source } = input
+        if (chatOnly || waiting) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Herramienta no disponible en este turno.' } }
         if (name === 'Agent' && admitted.get(id) === name) return {}
         if (name.startsWith(prefix) && source?.source === 'sdk' && source.name === 'nexo' && admitted.get(id) === name) return {}
         if (name === 'Agent' || (name.startsWith(prefix) && source?.source === 'sdk' && source.name === 'nexo')) {
@@ -107,9 +128,11 @@ export class SdkSession implements AgentSession {
           if (decide(normalized, { allowShell }).decision === 'allow') return {}
         }
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Herramienta no disponible.' } }
-      }] }] },
+      }] }], PostToolUse: [{ hooks: [async () => waiting
+        ? { continue: false, stopReason: 'Pendiente de una respuesta del usuario.' } : {}] }] },
       canUseTool: async (name, input, meta) => {
         const denied = { behavior: 'deny', message: 'Herramienta no disponible.' } as const
+        if (chatOnly || waiting) return denied
         if (name === 'Agent') {
           if (input.subagent_type !== 'investigator' || subagents >= 4) return denied
           subagents++; admitted.set(meta.toolUseID, name)
@@ -137,7 +160,7 @@ export class SdkSession implements AgentSession {
     try {
       for await (const frame of sdk) {
         if (frame.type === 'assistant') observedUsage.observe(frame.message.id, frame.message.usage)
-        if (frame.type === 'system' && frame.subtype === 'init') this.id = frame.session_id
+        if (!chatOnly && frame.type === 'system' && frame.subtype === 'init') this.id = frame.session_id
         if (frame.type === 'system' && frame.subtype === 'task_started' && frame.subagent_type) {
           children.set(frame.task_id, frame.tool_use_id ?? frame.task_id)
           await ctx.store.emit({ type: 'subagent.started', subagentId: frame.task_id, title: 'Investigando una parte de tu objetivo' })
@@ -159,7 +182,7 @@ export class SdkSession implements AgentSession {
             const hasUsage = Object.values(known).some(value => typeof value === 'number' && value > 0)
             throw new AgentTurnFailure(code, model, hasUsage ? known : observedUsage.total())
           }
-          this.id = frame.session_id
+          if (!chatOnly) this.id = frame.session_id
           final = { text: latestText || frame.result, usage: frame.usage, model }
         }
       }

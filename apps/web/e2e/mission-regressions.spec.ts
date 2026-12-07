@@ -132,3 +132,14 @@ test('muestra las respuestas de seguimiento con tabla tras completar la misión 
   await expect(article.getByRole('cell', { name: '24,00 €' })).toBeVisible()
   await expect(article.getByText('Provisional')).toHaveCount(0)
 })
+
+test('el informe de noticias muestra el titular y el dato clave en el chat final', async ({ page, api }) => {
+  const mission = api.seed('Resume las noticias con un PNG', 'running')
+  const result = '## Noticias de hoy\n\n**Periodo:** hoy\n\n| Titular | Dato clave | Fuentes |\n| --- | --- | --- |\n| Abren dos bibliotecas | 120 plazas nuevas | Boletín |\n\n![Noticias](https://example.org/noticias.png)'
+  api.emit(mission, { type: 'message.completed', messageId: 'news', role: 'assistant', text: result })
+  api.emit(mission, { type: 'mission.completed', summary: result, artifactIds: [] })
+  const article = await openMission(page, mission)
+  await expect(article.getByText('Abren dos bibliotecas', { exact: true })).toBeVisible()
+  await expect(article.getByText(/120 plazas nuevas/).first()).toBeVisible()
+  await expect(article.getByText(/Periodo:/)).toHaveCount(0)
+})

@@ -1,0 +1,33 @@
+.body { display:grid; gap:8px; min-width:0; overflow-wrap:anywhere; }
+.body p,.body ul,.body ol { margin:0; }
+.body ul,.body ol { padding-inline-start:18px; }
+.value { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; }
+.value strong { font-size:28px; font-weight:600; letter-spacing:-.025em; }
+.value small,.legend,.body small { color:var(--nx-muted); }
+.trend { width:100%; height:38px; fill:none; stroke:var(--nx-accent); stroke-width:2; }
+.bars { display:flex; gap:6px; justify-content:space-around; }
+.bars > div { display:grid; justify-items:center; gap:3px; min-width:0; }
+.bars meter { inline-size:42px; writing-mode:vertical-lr; direction:rtl; }
+.meter { width:100%; }
+.body .track { list-style:none; padding:0; display:grid; gap:4px; }
+.track li { display:flex; align-items:center; gap:8px; }
+.track li > span { border-radius:50%; width:22px; height:22px; flex:none; display:grid; place-items:center; background:var(--nx-line-10); font-size:12px; }
+.track [aria-current] { font-weight:600; }
+.track [data-done=true] > span { color:var(--nx-ok-ink); }
+.score { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.score strong { white-space:nowrap; font-size:22px; }
+.diff { display:grid; gap:4px; }
+.diff del,.diff ins,.chip { padding:4px 8px; border-radius:8px; }
+.diff del,.chip[data-tone=problem] { background:var(--nx-accent-bg); color:var(--nx-accent-ink); }
+.diff ins,.chip[data-tone=ok] { background:var(--nx-ok-bg); color:var(--nx-ok-ink); }
+.ring { width:52px; height:52px; flex:none; fill:none; stroke-width:4; }
+.ring circle:first-child { stroke:var(--nx-line-10); }
+.ring circle:last-child { stroke:var(--nx-accent); transform:rotate(-90deg); transform-origin:center; }
+.segments { display:flex; gap:2px; height:10px; overflow:hidden; border-radius:999px; }
+.segments span { flex-basis:0; background:var(--nx-accent); }
+.segments span:nth-child(2n) { opacity:.65; }
+.segments span:nth-child(3n) { opacity:.4; }
+.body .legend { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px; }
+.chip { width:fit-content; background:var(--nx-line-10); font-size:12px; }
+.progress { display:flex; align-items:center; gap:8px; }
+.progress progress { flex:1; min-width:0; accent-color:var(--nx-accent); }

@@ -29,6 +29,22 @@ export function canApproveConnectorAttention(item: AttentionItem) {
     item.options.some(option => option.id === 'approve') && item.options.some(option => option.id === 'reject')
 }
 
+export function edgeReservation(item: AttentionItem) {
+  if (item.kind !== 'approval' || item.state !== 'open' || !/^effect-[a-f0-9]{64}$/.test(item.id) || item.action?.verb !== 'submit' ||
+    !/^(?:reservar|confirmar (?:la )?reserva|book now|confirm booking)$/i.test(item.action.summary.trim()) ||
+    item.preview?.type !== 'text' || item.preview.editable !== false ||
+    !item.options.some(option => option.id === 'approve' && option.style === 'primary')) return
+  try {
+    const preview = JSON.parse(item.preview.content)
+    const target = new URL(item.action.target)
+    if (target.protocol !== 'https:' || target.username || target.password ||
+      preview.destino !== item.action.target || preview.acción !== item.action.summary ||
+      !Array.isArray(preview.campos) || !preview.campos.every((field: { name?: unknown; value?: unknown } | null) =>
+        typeof field?.name === 'string' && typeof field.value === 'string')) return
+    return { target: item.action.target, action: item.action.summary, fields: preview.campos as { name: string; value: string }[] }
+  } catch { return undefined }
+}
+
 export function approvalDetails(mission: Mission, decision: Mission['decisions'][number]) {
   const node = mission.plan.find(plan => plan.version === decision.version)?.nodes.find(node => node.id === decision.stepId)
   const described = !!node?.title.trim() && !!node.instruction.trim()

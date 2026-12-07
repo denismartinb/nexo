@@ -140,6 +140,7 @@ export type Routine = {
   trigger: RoutineTrigger
   notify: NotifyRule
   shape: ResultShape
+  display?: import('./routine-displays.js').RoutineDisplay
   /** Solo shape='metric'. */
   metric?: { label: string; unit: string; decimals: number; deltaWindowHours: number }
   /** Solo shape='artifact': el artefacto ÚNICO al que cada ejecución añade una versión. */
@@ -166,7 +167,7 @@ export type RoutineResult = {
   seenAt?: number
 } & (
   | { shape: 'metric'; value: number; unit: string; deltaPct?: number; series: { t: number; v: number }[]; source?: { title: string; url: string } }
-  | { shape: 'summary'; headline: string; body: string }
+  | { shape: 'summary'; headline: string; body: string; data?: import('./routine-displays.js').RoutineDisplayResult }
   | { shape: 'artifact'; headline: string; body: string; artifactId: string; version: number }
   | { shape: 'error'; message: string; retryable: boolean }
 )

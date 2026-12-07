@@ -1,9 +1,11 @@
+import type { EdgeItem, Milestone, MissionWait } from './v21.js'
 import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
 import type { OutputThreadItem } from './outputs.js'
 import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
 import type { z } from 'zod'
 
 export * from './mission-display.js'
+export * from './routine-displays.js'
 export { parseOutput } from './outputs.js'
 export type { OutputThreadItem } from './outputs.js'
 export type { Ficha, FichaSection } from './ficha.js'
@@ -15,7 +17,7 @@ export type { Ficha, FichaSection } from './ficha.js'
 export const CONTRACT_VERSION = 1
 
 export type MissionState =
-  | 'queued' | 'running' | 'waiting_user' | 'paused' | 'completed' | 'failed' | 'cancelled'
+  | 'queued' | 'running' | 'waiting_user' | 'waiting_external' | 'paused' | 'completed' | 'failed' | 'cancelled'
 
 export type Risk = 'money' | 'send' | 'publish' | 'delete' | 'credentials' | 'personal_data'
 
@@ -104,6 +106,7 @@ export type RunnerMission = MissionSummary & {
   controlId?: string
   checkpoint?: { id: string; object: string }
   pendingAttentionId?: string
+  wait?: MissionWait
 }
 
 export type RunnerLaunch = { userId: string; missionId: string; seq: number }
@@ -120,6 +123,8 @@ type Base = { seq: number; at: number; missionId: string; parentId?: string }
 
 export type MissionEvent = Base & (
   | { type: 'mission.started' | 'mission.resumed' }
+  | { type: 'mission.milestone'; milestone: Omit<Milestone, 'at'> }
+  | { type: 'mission.waiting'; wait: Pick<MissionWait, 'id' | 'reason'> & { nextCheckAt: number } }
   | { type: 'status.changed'; phrase: string }
   | { type: 'plan.updated'; steps: PlanStep[]; status?: PlanStatus }
   | { type: 'ficha.proposed'; proposal: z.infer<typeof fichaProposal> }
@@ -128,6 +133,7 @@ export type MissionEvent = Base & (
   | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate; estimatedSeconds?: number }
   | { type: 'line.updated'; line: LiveLine }
   | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }
+      | { kind: 'routine_card'; id: string; routineId: string }
       | OutputThreadItem }
   | { type: 'message.delta'; messageId: string; text: string }
   | { type: 'message.completed'; messageId: string; role: 'assistant' | 'user'; text: string; sources?: { title: string; url: string }[] }
@@ -155,6 +161,7 @@ export type UserStreamEvent =
   | { type: 'counters'; attentionOpen: number; running: number; routinesActive: number }
   | { type: 'mission.summary'; mission: MissionSummary }
   | { type: 'routine.fired'; routineId: string; missionId?: string; state: 'started' | 'skipped' | 'failed' }
+  | { type: 'edge.flash'; id: string; expiresAt: number; item: Extract<EdgeItem, { kind: 'flash' }> }
   | { type: 'suggestion.created'; suggestionId: string; title: string }
 
 export type MissionSummary = {

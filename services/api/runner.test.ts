@@ -25,6 +25,88 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
+test('una revisión programada solo despierta una vez y conserva la sesión', async () => {
+  let now = 1000
+  const enqueued = new Set<number>()
+  const alarms: { seq: number; at: number }[] = []
+  const jobs: RunnerJobs = { async enqueue(launch) { enqueued.add(launch.seq) },
+    async enqueueWake(launch, at) { alarms.push({ seq: launch.seq, at }) },
+    async create() {}, async delete() { return true } }
+  const runner = new RunnerService(config, jobs, () => now)
+  const uid = 'timed-wait-pilot'
+  const mission = await runner.create(uid, 'timed-wait-mission', input)
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  await runner.start(launch)
+  await runner.checkpoint(launch, mission.jobToken!, {
+    checkpointId: 'suspend', sessionRef: 'session:checkpoint.json',
+    events: [{ type: 'mission.waiting', wait: { id: 'price', reason: 'Esperando nuevo precio', nextCheckAt: 2000 } }],
+  })
+  assert.equal((await runner.read(uid, mission.id))?.state, 'waiting_external')
+  assert.deepEqual(alarms, [{ seq: 1, at: 2000 }])
+  await assert.rejects(() => runner.runnerSnapshot(launch, mission.jobToken!), { status: 409 })
+  await runner.message(uid, mission.id, { text: 'Anota esto para luego', attachments: [] })
+  now = 1999
+  await runner.wake(launch, 2000)
+  await runner.sweep()
+  assert.deepEqual([...enqueued], [1])
+  now = 2000
+  await runner.wake(launch, 2001)
+  assert.deepEqual([...enqueued], [1])
+  await runner.wake(launch, 2000)
+  await runner.sweep()
+  await runner.sweep()
+  assert.deepEqual([...enqueued], [1, 2])
+  const queued = (await runner.read(uid, mission.id))!
+  const state = await runner.runnerSnapshot({ ...launch, seq: queued.launchSeq }, queued.jobToken!)
+  assert.equal(state.mission.sessionRef, 'session:checkpoint.json')
+  assert.equal(state.mission.wait?.resolvedAt, 2000)
+  assert.equal(state.messages[0]?.text, 'Anota esto para luego')
+  await runner.start({ ...launch, seq: queued.launchSeq })
+  await runner.checkpoint({ ...launch, seq: queued.launchSeq }, queued.jobToken!, {
+    checkpointId: 'second-suspension', sessionRef: 'session:checkpoint.json',
+    events: [{ type: 'mission.waiting', wait: { id: 'second', reason: 'Esperando segunda revisión', nextCheckAt: 3000 } }],
+  })
+  now = 3000
+  await runner.wake(launch, 2000)
+  assert.deepEqual([...enqueued], [1, 2])
+  await runner.sweep()
+  await runner.sweep()
+  assert.deepEqual([...enqueued], [1, 2, 3])
+})
+
+test('Mientras no estabas ordena los hitos, deduplica y no marca vistos cambios concurrentes', async t => {
+  const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } }, () => 125)
+  const user = { uid: 'milestone-pilot', email: '' }
+  const mission = await runner.create(user.uid, 'milestone-mission', input)
+  const launch = { userId: user.uid, missionId: mission.id, seq: mission.launchSeq }
+  const entry = { type: 'mission.milestone' as const, milestone: { id: 'one', text: 'Llegó la oferta', tone: 'ok' as const } }
+  const warning = { type: 'mission.milestone' as const, milestone: { id: 'two', text: 'Caducó la reserva', tone: 'bad' as const } }
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'changes', events: [entry, entry, warning] })
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'activity',
+    events: Array.from({ length: 201 }, () => ({ type: 'status.changed', phrase: 'Revisando' })) })
+  const app = express()
+  app.use(express.json(), (_req, _res, next) => asUser(user, next))
+  registerRunner(app, runner, createServices(config))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/missions/' + mission.id
+  const read = async (query = '') => (await fetch(url + query)).json()
+  const mark = (throughSeq: number) => fetch(url + '/seen', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ throughSeq }),
+  })
+  const snapshot = await read()
+  assert.deepEqual(snapshot.since.items.map((item: { id: string }) => item.id), ['two', 'one'])
+  assert.equal((await read('?since=125')).since, undefined)
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'later', events: [entry,
+    { ...entry, milestone: { ...entry.milestone, id: 'three' } }] })
+  assert.equal((await mark(snapshot.since.throughSeq)).status, 200)
+  const next = await read()
+  assert.deepEqual(next.since.items.map((item: { id: string }) => item.id), ['three'])
+  assert.equal((await mark(next.since.throughSeq)).status, 200)
+  assert.equal((await read()).since, undefined)
+})
+
 test('guarda el informe privado de la ficha al terminar la misión', async () => {
   const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } })
   const uid = 'ficha-pilot'
@@ -55,6 +137,21 @@ test('guarda el informe privado de la ficha al terminar la misión', async () =>
   assert.match(JSON.stringify(report.content), /Hotel en Alfama/)
   assert.equal(report.link.enabled, false)
   await assert.rejects(asUser({ uid: 'other-ficha-pilot', email: '' }, () => artifacts.readArtifact(report.id)), { status: 404 })
+})
+
+test('solo el perfil equilibrado de Vertex usa el modelo Runner configurado', async () => {
+  const env = { ...config.env, NEXO_MODEL: undefined, NEXO_CLAUDE_OWNER_UID: 'owner' }
+  assert.throws(() => loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'desconocido' }), /NEXO_RUNNER_BALANCED_MODEL/)
+  const balanced = { ...input, quality: 'equilibrada' as const }
+  const jobs = { enqueue: async () => {}, create: async () => {}, delete: async () => true }
+  const defaults = new RunnerService(loadConfig(env), jobs)
+  const isolated = new RunnerService(loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'claude-opus-5-5' }), jobs)
+  assert.equal((await defaults.create('owner', 'default-balanced', balanced)).model, 'claude-sonnet-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-balanced', balanced)).model, 'claude-opus-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-fast', input)).model, 'claude-haiku-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-personal', {
+    ...balanced, execution: { provider: 'claude-personal' },
+  })).model, 'claude-sonnet-5-5')
 })
 
 test('la papelera runner aísla por UID y solo purga después de parar el Job y cerrar las escrituras', async () => {
@@ -190,6 +287,30 @@ test('POST messages deduplica reenvíos concurrentes y conserva la respuesta des
   assert.equal(events.filter(event => event.type === 'message.completed' && event.messageId === first.id).length, 1)
 })
 
+test('el extracto y el PDF ausentes no llaman al runner hasta recibir el archivo en el mismo hilo', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, { enqueue: async task => { tasks.push(task) }, create: async () => {}, delete: async () => true })
+  const uid = 'synthetic'
+  for (const [goal, name] of [['Analiza este extracto y dime en qué gasto más', 'extracto.csv'], ['Resúmeme este PDF de 80 páginas', 'informe.pdf']]) {
+    const mission = await runner.create(uid, name, { ...input, goal })
+    assert.equal(mission.needsDocument, true)
+    assert.equal(mission.state, 'completed')
+    assert.deepEqual(await runner.inbox(uid), [])
+    assert.deepEqual((await runner.store.events(uid, mission.id)).map(event => event.type), ['message.completed', 'mission.completed'])
+    const before = tasks.length
+    assert.equal(tasks.some(task => task.missionId === mission.id), false)
+    const files = [{ name, data: 'YWJjCg==' }]
+    const message = { text: 'Adjunto el documento.', attachments: [], files }
+    const delivered = await runner.message(uid, mission.id, message, 'synthetic-document')
+    assert.deepEqual(await runner.message(uid, mission.id, message, 'synthetic-document'), delivered)
+    const resumed = (await runner.read(uid, mission.id))!
+    assert.equal(resumed.needsDocument, undefined)
+    assert.equal(resumed.state, 'queued')
+    assert.equal(tasks[before].missionId, mission.id)
+    assert.deepEqual(await runner.runnerInputs(tasks[before], resumed.jobToken!), files)
+  }
+})
+
 test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
   const service = 'https://tag---callbacks.example'
   const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',
@@ -214,6 +335,24 @@ test('las tres colas separan destino y audiencia de callbacks sin cambiar el val
   }
   assert.deepEqual(targets, [service, 'https://callbacks.example'].flatMap(audience =>
     ['/internal/runner/start', '/internal/mission', '/internal/routines/fire'].map(path => [service + path, audience])))
+})
+
+test('el despertador encola un callback con fecha y un nombre distinto del arranque', async t => {
+  const service = 'https://callbacks.example'
+  const queue = 'projects/test/locations/region/queues/runner'
+  const settings = loadConfig({ ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com', NEXO_RUNNER_QUEUE: queue })
+  const launch = { userId: 'synthetic', missionId: 'test', seq: 1 }
+  const wakeAt = Date.UTC(2026, 11, 7, 18)
+  t.mock.method(GoogleAuth.prototype, 'request', async ({ data }: { data: { task: {
+    name: string; scheduleTime: string; httpRequest: { url: string; body: string }
+  } } }) => {
+    assert.equal(data.task.name, queue + '/tasks/test-1-wake')
+    assert.equal(data.task.scheduleTime, '2026-12-07T18:00:00.000Z')
+    assert.equal(data.task.httpRequest.url, service + '/internal/runner/start')
+    assert.deepEqual(JSON.parse(Buffer.from(data.task.httpRequest.body, 'base64').toString()), { ...launch, wakeAt })
+    return {}
+  })
+  await new CloudRunnerJobs(settings).enqueueWake(launch, wakeAt)
 })
 
 test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {
@@ -357,6 +496,16 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   const effect = (payload: object, token: string, seq = 1) =>
     call('effect', JSON.stringify({ launch: { ...launch, seq }, payload }), token)
   const token = await readToken()
+  const routine = (payload: object, secret = token) => call('routine', JSON.stringify({ launch, payload }), secret)
+  const subscription = { id: 'invite', input: { title: 'Precio de prueba', instruction: 'Avísame si baja de 300 €.', display: 'threshold',
+    trigger: { kind: 'watch', url: 'https://example.com/precio', everyMinutes: 1440 } } }
+  assert.equal((await routine(subscription, '0'.repeat(64))).status, 403)
+  const first = await routine(subscription)
+  assert.equal(first.status, 200)
+  const created = await first.json()
+  assert.deepEqual(await (await routine(subscription)).json(), created)
+  const rules = await asUser({ uid: userId, email: '' }, () => context.automations.list())
+  assert.deepEqual(rules.map(rule => [rule.id, 'instruction' in rule && rule.display]), [[created.routineId, 'threshold']])
   const artifact = (payload: object, secret = token) => call('artifact-tool', JSON.stringify({ launch, payload }), secret)
   const pdf = { name: 'pdf_build', input: { spec: {}, title: 'Informe' } }
   assert.equal((await artifact(pdf, '0'.repeat(64))).status, 403)
@@ -556,10 +705,11 @@ test('recordar el conector vincula la regla al titular y a los argumentos, no so
 test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin progreso', async () => {
   let now = 0
   const launched: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const scheduledAt = new Map<number, number>()
   const jobs: Parameters<RunnerJobs['create']>[0][] = []
   const deleted: number[] = []
   const runner = new RunnerService(config, {
-    enqueue: async launch => { launched.push(launch) },
+    enqueue: async (launch, at) => { launched.push(launch); if (at) scheduledAt.set(launch.seq, at) },
     create: async mission => { jobs.push(mission) },
     delete: async (_id, seq) => { deleted.push(seq); return true },
   }, () => now)
@@ -596,12 +746,17 @@ test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin p
     await runner.sweep()
     const task = launched.find(task => task.missionId === mission.id && task.seq === seq)
     assert.ok(task)
+    const due = now + 30_000 * 2 ** (seq - 2)
+    assert.equal(scheduledAt.get(seq), due)
+    await assert.rejects(runner.start(task), { status: 503 })
+    now = due
     await runner.start(task)
   }
   now += 300_000
   await runner.sweep()
-  assert.equal((await runner.read(uid, mission.id))?.state, 'waiting_user')
-  assert.deepEqual((await runner.attention(uid)).map(item => item.kind), ['blocker'])
+  assert.equal((await runner.read(uid, mission.id))?.state, 'failed')
+  assert.deepEqual(await runner.attention(uid), [])
+  assert.equal((await runner.store.events(uid, mission.id)).filter(event => event.type === 'mission.failed').length, 1)
   assert.deepEqual(deleted.filter((_, i) => i % 2 === 0), [1, 2, 3, 4])
 })
 
@@ -734,6 +889,7 @@ test('atención recuerda a las 24 h y 3 días, pausa a los 14 días y no rechaza
   }
   assert.equal((await runner.read(uid, m.id))?.state, 'paused')
   assert.equal((await runner.attention(uid))[0].state, 'open')
+  assert.deepEqual(await runner.inbox(uid), [])
   const events = await runner.store.events(uid, m.id)
   assert.deepEqual(events.flatMap(event => event.type === 'attention.reminded' ? [event.afterDays] : []), [1, 3])
   assert.ok(events.some(event => event.type === 'mission.paused' && event.reason === 'no_response'))

@@ -53,7 +53,8 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
 }
 
 export interface RunnerJobs {
-  enqueue(launch: RunnerLaunch): Promise<void>
+  enqueue(launch: RunnerLaunch, scheduledAt?: number): Promise<void>
+  enqueueWake?(launch: RunnerLaunch, wakeAt: number): Promise<void>
   create(mission: F1Mission): Promise<void>
   delete(id: string, seq: number): Promise<boolean>
 }
@@ -63,17 +64,27 @@ export class CloudRunnerJobs implements RunnerJobs {
   private config: Config
   constructor(config: Config) { this.config = config }
 
-  async enqueue(launch: RunnerLaunch) {
+  async enqueue(launch: RunnerLaunch, scheduledAt?: number) {
+    await this.enqueueTask(launch, undefined, scheduledAt)
+  }
+
+  async enqueueWake(launch: RunnerLaunch, wakeAt: number) {
+    await this.enqueueTask(launch, wakeAt)
+  }
+
+  private async enqueueTask(launch: RunnerLaunch, wakeAt?: number, scheduledAt = wakeAt) {
     const { NEXO_RUNNER_QUEUE: queue, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: identity,
       NEXO_CALLBACKS_OIDC_AUDIENCE: audience } = this.config.env
     if (!queue || !service || !identity) throw new Problem(503, 'El arranque de misiones no está configurado.')
     try {
       await this.auth.request({ method: 'POST', url: 'https://cloudtasks.googleapis.com/v2/' + queue + '/tasks',
         retry: false, timeout: 6000, data: { task: {
-          name: queue + '/tasks/' + launch.missionId + '-' + launch.seq,
+          name: queue + '/tasks/' + launch.missionId + '-' + launch.seq + (wakeAt === undefined ? '' : '-wake'),
+          ...(scheduledAt === undefined ? {} : { scheduleTime: new Date(scheduledAt).toISOString() }),
           httpRequest: {
             url: service + '/internal/runner/start', httpMethod: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: Buffer.from(JSON.stringify(launch)).toString('base64'), oidcToken: { serviceAccountEmail: identity, audience: audience ?? service },
+            body: Buffer.from(JSON.stringify(wakeAt === undefined ? launch : { ...launch, wakeAt })).toString('base64'),
+            oidcToken: { serviceAccountEmail: identity, audience: audience ?? service },
           },
         } } })
     } catch (error) {
