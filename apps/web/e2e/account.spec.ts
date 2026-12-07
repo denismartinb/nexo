@@ -1,3 +1,4 @@
+import { openSettings } from './v21-helpers'
 import { expect, test } from '@playwright/test'
 import { createMission, openMission, waitForState } from './helpers'
 
@@ -19,7 +20,7 @@ test('Ajustes guarda y borra la memoria sin salir del lienzo', async ({ page }) 
     memories = []
     return route.fulfill({ json: { ok: true } })
   })
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   const memory = page.getByRole('textbox', { name: 'Nuevo recuerdo' })
   const remove = page.getByRole('button', { name: 'Borrar: ' + text })
   await memory.fill(text)
@@ -27,12 +28,13 @@ test('Ajustes guarda y borra la memoria sin salir del lienzo', async ({ page }) 
   await expect(remove).toBeVisible()
   await expect(memory).toHaveValue('')
   await page.reload()
+  await openSettings(page)
   await expect(remove).toBeVisible()
   await remove.click()
   await expect(page.getByText('Todavía no hay recuerdos.')).toBeVisible()
   await expect(remove).toHaveCount(0)
   await expect(page).toHaveURL('/chat?ajustes=1')
-  await expect(page.getByRole('heading', { name: 'Ajustes', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Perfil', exact: true })).toBeVisible()
 })
 
 test('el primer uso se puede descartar en Chats', async ({ page }) => {
@@ -44,7 +46,7 @@ test('el primer uso se puede descartar en Chats', async ({ page }) => {
   await expect(intro.getByRole('listitem')).toHaveCount(3)
   await intro.getByRole('button', { name: 'Omitir primeros pasos' }).click()
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Tus chats' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Misiones' })).toBeVisible()
   await expect(intro).toHaveCount(0)
 })
 
@@ -63,7 +65,7 @@ test('una sesión caducada se explica en el hilo y no abre un modal', async ({ p
 
 test('la app tiene manifiesto e instala el worker al activar avisos desde una decisión', async ({ context, page, request }) => {
   const response = await request.get('/manifest.webmanifest')
-  expect(await response.json()).toMatchObject({ display: 'standalone', icons: [{ src: '/nexo-z.svg' }] })
+  expect(await response.json()).toMatchObject({ display: 'standalone', icons: [{ src: '/nexo-192.png' }, { src: '/nexo-512.png' }, { src: '/nexo-icon.svg' }] })
   await context.grantPermissions(['notifications'], { origin: 'http://127.0.0.1:8080' })
   await page.route('**/v1/notifications', route => route.fulfill({ json: {
     preferences: { attention: true, completed: false, failed: false, budget: false }, publicKey: 'AQID',

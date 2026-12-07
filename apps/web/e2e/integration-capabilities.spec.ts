@@ -1,3 +1,4 @@
+import { expandSettings, openSettings } from './v21-helpers'
 import { expect, test } from '@playwright/test'
 import { createMission } from './helpers'
 
@@ -54,13 +55,6 @@ test('F2: crea y edita una rutina de horario desde Tu día', async ({ page }, in
   })
   await page.route('**/v1/me/settings', route => route.fulfill({ json: { theme: 'dark' } }))
   await page.goto('/')
-  if (info.project.name === 'desktop') {
-    await page.getByRole('button', { name: 'En curso', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Crear rutina' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Rutinas', exact: true }).click()
-  } else {
-    await expect(page.getByRole('region', { name: 'En curso', exact: true }).getByRole('button', { name: 'Crear rutina' })).toHaveCount(0)
-  }
   await page.getByRole('button', { name: 'Crear rutina' }).click()
   const create = page.getByRole('dialog', { name: 'Crear rutina', exact: true })
   if (info.project.name === 'mobile') {
@@ -91,18 +85,17 @@ test('F2: crea y edita una rutina de horario desde Tu día', async ({ page }, in
   const edit = card.getByRole('button', { name: 'Editar rutina: ' + instruction, exact: true })
   await expect(card).toHaveCount(1)
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  if (info.project.name === 'desktop') {
-    await expect(page.getByRole('button', { name: 'Rutinas', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(card).toHaveCSS('background-image', 'none')
-  }
+  await expect(card).toHaveCSS('background-image', 'none')
   await expect(page.getByText(/Rutina guardada:/)).toHaveCount(0)
-  await edit.click()
+  await card.getByRole('button', { name: 'Opciones de ' + instruction, exact: true }).click()
+  await page.getByRole('button', { name: 'Editar rutina', exact: true }).click()
   await expect(page.getByText('Cada lunes a las 09:00 se ejecutará esta rutina.')).toBeVisible()
   await page.getByLabel('Hora', { exact: true }).fill('10')
   await page.getByLabel('Minutos').fill('30')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
   await expect(page.getByRole('dialog', { name: 'Editar rutina' })).toHaveCount(0)
-  await edit.click()
+  await card.getByRole('button', { name: 'Opciones de ' + instruction, exact: true }).click()
+  await page.getByRole('button', { name: 'Editar rutina', exact: true }).click()
   await expect(page.getByText('Cada lunes a las 10:30 se ejecutará esta rutina.')).toBeVisible()
   await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
   await expect(page).toHaveURL('/')
@@ -119,7 +112,7 @@ test('F2: Ajustes IAP permite borrar datos de Nexo sin ofrecer exportación', as
     expect(route.request().postDataJSON()).toEqual({ confirm: 'BORRAR' })
     return route.fulfill({ json: { deleted: true } })
   })
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   await page.getByRole('button', { name: 'Borrar mis datos de Nexo' }).click()
   await expect(page.getByRole('link', { name: 'Exportar mis datos' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toHaveCount(0)
@@ -151,9 +144,11 @@ test('F2 y F5: Ajustes usa Google y pide confirmación para borrar', async ({ pa
     expect(route.request().postDataJSON()).toEqual({ confirm: 'BORRAR' })
     return route.fulfill({ json: { deleted: true } })
   })
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   const gmail = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Gmail', exact: true }) })
   await gmail.getByRole('button', { name: 'Conectar con Google', exact: true }).click()
+  await expect(page).toHaveURL(/conexion=gmail&estado=conectado/)
+  await expandSettings(page)
   await expect(page.getByText('Conexión actualizada correctamente.')).toBeVisible()
   await expect(gmail.getByRole('button', { name: 'Desconectar', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible()
@@ -169,7 +164,7 @@ test('Google sin configurar muestra disponibilidad sin ofrecer un botón', async
     { provider: 'gmail', displayName: 'Gmail', description: 'Correo de Google', configured: false, status: 'disconnected',
       grantedScopes: [], permissions: { read: [], approvalRequired: [] } },
   ] } }))
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   await expect(page.getByText('Disponible pronto', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Conectar con Google', exact: true })).toHaveCount(0)
 })

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-const worker = readFileSync(new URL('../public/nexo-sw.js', import.meta.url), 'utf8')
+const worker = readFileSync(new URL('../public/nexo-push.js', import.meta.url), 'utf8')
 const mission = 'a'.repeat(64), decision = { id: mission + '.review', version: 3, safeToApprove: true }
 function fixture(sessionValid: boolean) {
   const handlers = new Map<string, (event: object) => void>()

@@ -1,4 +1,18 @@
 export const copy = {
+  v21: {
+    heroLabel: 'Nexo, todo en marcha', hello: (name: string) => 'Hola, ' + name, helloFallback: 'Hola',
+    whatDoYouNeed: '¿Qué necesitas?', missions: 'Misiones', profile: 'Perfil',
+    needsYou: 'Necesita tu OK', allDone: 'Todo resuelto', pending: (n: number) => n + (n === 1 ? ' pendiente' : ' pendientes'),
+    news: 'Novedades', newsNote: 'Lo que traen tus rutinas', routines: 'Rutinas', routinesNote: 'Se ejecutan solas',
+    reminders: 'Recordatorios', viewAll: 'Ver todas', newRoutine: 'Nueva rutina', changePhoto: 'Cambiar foto',
+    appearance: 'Apariencia', interfaceColor: 'Color de la interfaz', mode: 'Modo', settings: 'Ajustes',
+    filters: ['Todas', 'Esperan tu OK', 'En curso', 'Hechas'], today: 'Hoy', thisWeek: 'Esta semana', earlier: 'Anteriores',
+    emptyMissions: 'Aquí verás lo que le pidas a Nexo', askSomething: 'Pedir algo', deleteQuestion: '¿Borrar esta misión?',
+    deleteRunning: 'Se parará lo que está haciendo.', deleteDone: 'Misión eliminada', undo: 'Deshacer',
+    search: 'Buscar misiones', cancel: 'Cancelar', delete: 'Borrar', nowNot: 'Ahora no', openMission: 'Ver misión',
+    nowPaused: 'Vale, lo dejo en pausa.', resolved: 'Hecho. Sigo en la misión.', failed: 'No he podido hacerlo. Vuelve a intentarlo.',
+    noMissions: 'Cuando me pidas algo, lo verás aquí.', upToDate: 'Todo al día',
+  },
   brand: 'Nexo', home: 'Inicio', chat: 'Chats', send: 'Pedir',
   ask: 'Pide lo que quieras', reply: 'Pide otra cosa o responde a Nexo…',
   emptyChat: 'Pide algo y lo resolvemos aquí, en esta conversación.',

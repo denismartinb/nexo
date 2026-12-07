@@ -9,6 +9,8 @@ import { profileInitials, validatePhoto } from './profile-photo.ts'
 
 const settings = z.object({
   theme: z.enum(['system', 'light', 'dark']).optional(),
+  palette: z.enum(['brisa', 'grafito', 'musgo']).optional(),
+  displayName: z.string().trim().min(1).max(40).optional(),
   quality: z.enum(['rapida', 'equilibrada', 'maxima']).optional(),
   provider: z.enum(['vertex', 'claude']).optional(),
   vertexModel: z.string().min(1).max(100).optional(),
@@ -34,10 +36,11 @@ export class SettingsStore {
   }
   async read() {
     const stored = await this.stored()
-    const saved = settings.safeParse(stored && { theme: stored.theme, quality: stored.quality,
+    const saved = settings.safeParse(stored && { theme: stored.theme, palette: stored.palette, displayName: stored.displayName, quality: stored.quality,
       provider: stored.provider, vertexModel: stored.vertexModel }).data
-    const firstName = (onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name)?.trim().split(/\s+/)[0]
-    return { theme: saved?.theme ?? 'system', ...(saved?.quality ? { quality: saved.quality } : {}),
+    const displayName = saved?.displayName ?? onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name
+    const firstName = displayName?.trim().split(/\s+/)[0]
+    return { theme: saved?.theme ?? 'system', palette: saved?.palette ?? 'brisa', ...(displayName ? { displayName } : {}), ...(saved?.quality ? { quality: saved.quality } : {}),
       ...(saved?.provider ? { provider: saved.provider } : {}), ...(saved?.vertexModel ? { vertexModel: saved.vertexModel } : {}),
       ...(firstName ? { firstName } : {}) }
   }
@@ -46,8 +49,9 @@ export class SettingsStore {
     return this.read()
   }
   async profile() {
-    const profile = onboardingInput.safeParse((await this.stored())?.profile).data
-    return { name: profile?.name ?? currentUser()?.name ?? '', timezone: profile?.timezone, onboarded: !!profile }
+    const stored = await this.stored()
+    const profile = onboardingInput.safeParse(stored?.profile).data
+    return { name: stored?.displayName ?? profile?.name ?? currentUser()?.name ?? '', timezone: profile?.timezone, onboarded: !!profile }
   }
   async finishOnboarding(profile: Onboarding) {
     await this.update({ profile: onboardingInput.parse(profile) })
@@ -56,7 +60,7 @@ export class SettingsStore {
   async avatar() {
     const stored = await this.stored()
     const user = currentUser()
-    const name = onboardingInput.safeParse(stored?.profile).data?.name ?? user?.name
+    const name = stored?.displayName ?? onboardingInput.safeParse(stored?.profile).data?.name ?? user?.name
     return { initials: profileInitials(name, user?.email), photo: typeof stored?.photo === 'string' ? stored.photo : null }
   }
   async saveAvatar(photo: string | null) {

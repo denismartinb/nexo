@@ -1,14 +1,14 @@
 import type { Preview } from '@storybook/react-vite'
 import { createElement, useEffect } from 'react'
-import { applyTheme, type ThemeChoice } from '../src/brisa/theme'
+import { applyPalette, applyTheme, type Palette, type ThemeChoice } from '../src/brisa/theme'
 import '../src/brisa/global.css'
 
 const preview: Preview = {
-  initialGlobals: { theme: 'system' },
+  initialGlobals: { theme: 'system', palette: 'brisa' },
   globalTypes: { theme: { description: 'Tema de Brisa', toolbar: { icon: 'circlehollow', items: [
     { value: 'system', title: 'Sistema' }, { value: 'light', title: 'Claro' }, { value: 'dark', title: 'Oscuro' },
-  ], dynamicTitle: true } } },
-  decorators: [(Story, context) => createElement(ThemeStory, { choice: context.globals.theme as ThemeChoice, children: createElement(Story) })],
+  ], dynamicTitle: true } }, palette: { description: 'Paleta', toolbar: { icon: 'paintbrush', items: ['brisa', 'grafito', 'musgo'], dynamicTitle: true } } },
+  decorators: [(Story, context) => createElement(ThemeStory, { choice: context.globals.theme as ThemeChoice, palette: context.globals.palette as Palette, children: createElement(Story) })],
   parameters: {
     layout: 'fullscreen',
     a11y: { test: 'error' },
@@ -18,14 +18,14 @@ const preview: Preview = {
     } },
   },
 }
-function ThemeStory({ choice, children }: { choice: ThemeChoice; children: React.ReactNode }) {
+function ThemeStory({ choice, palette, children }: { choice: ThemeChoice; palette: Palette; children: React.ReactNode }) {
   useEffect(() => {
-    applyTheme(choice)
+    applyPalette(palette); applyTheme(choice)
     const media = matchMedia('(prefers-color-scheme:dark)')
     const update = () => { if (choice === 'system') applyTheme(choice) }
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
-  }, [choice])
+  }, [choice, palette])
   return children
 }
 export default preview

@@ -1,0 +1,11 @@
+.nx-sheet-overlay { position:fixed; inset:0; z-index:100; background:var(--nx-overlay); }
+.nx-sheet { position:fixed; z-index:101; bottom:0; left:0; right:0; margin-inline:auto; width:min(100%,640px); height:90dvh; max-height:90dvh; border-radius:30px 30px 0 0; display:flex; flex-direction:column; padding:10px 20px calc(20px + env(safe-area-inset-bottom)); outline:none; }
+.nx-sheet-handle { width:36px; height:5px; border-radius:999px; margin:0 auto 12px; background:var(--nx-line-18); flex:none; }
+.nx-sheet header { display:flex; justify-content:space-between; align-items:center; gap:12px; }
+.nx-sheet h2 { font-size:18px; font-weight:600; margin:0; }
+.nx-sheet-body { overflow-y:auto; display:grid; gap:12px; padding:14px 0; overscroll-behavior:contain; }
+.nx-icon-button { display:grid; place-items:center; width:44px; height:44px; border:0; border-radius:50%; background:var(--nx-surface); font-size:24px; text-decoration:none; flex:none; }
+.nx-sheet-action { min-height:52px; text-align:left; padding:14px 18px; border:1px solid var(--nx-line-06); border-radius:18px; background:var(--nx-surface); font-weight:500; }
+.nx-toast { position:fixed; bottom:calc(94px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); z-index:90; padding:12px 18px; border-radius:999px; max-width:calc(100% - 28px); display:flex; align-items:center; gap:18px; background:var(--nx-ink); color:var(--nx-surface); box-shadow:var(--nx-shadow-toast); font-size:13px; }
+.nx-toast button { border:0; padding:8px 0; background:transparent; color:inherit; font-weight:600; min-height:44px; }
+@media (prefers-reduced-motion:no-preference) { ::view-transition-new(root) { animation:nx-screen-in 240ms ease-out; } @keyframes nx-screen-in { from { opacity:0; transform:translateX(24px); } } }

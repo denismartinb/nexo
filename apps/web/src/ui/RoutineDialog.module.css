@@ -1,5 +1,5 @@
 .dialog { width:min(var(--br-520), calc(100% - 2 * var(--br-16))); max-height:calc(100dvh - 2 * var(--br-16)); border:var(--br-line); padding:0; border-radius:var(--nx-radius-28); background:var(--nx-surface); color:var(--nx-ink); box-shadow:var(--nx-shadow-panel); overflow:hidden; }
-.dialog::backdrop { background:var(--br-dark-glass); backdrop-filter:var(--nx-blur-chip-dark); }
+.dialog::backdrop { background:var(--br-dark-glass); }
 .form { display:grid; grid-template-rows:auto minmax(0,1fr) auto; max-height:inherit; box-sizing:border-box; gap:var(--br-16); padding:var(--br-24); }
 .body { display:grid; gap:var(--br-16); min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:var(--br-6); margin:calc(-1 * var(--br-6)); }
 .form h2 { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--nx-text-30); line-height:1.1; margin:0; }

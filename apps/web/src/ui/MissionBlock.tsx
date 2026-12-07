@@ -99,15 +99,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
-  const messages = mission.chat.map((message, index) => {
-    if (index === 0 && message.role === 'user' && message.text === mission.goal) return null
-    if (message.role === 'user') return <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-    const isFollowUpAfterResult = finished && (resultTurn >= 0
-      ? index > resultTurn
-      : mission.chat.slice(1, index).some(item => item.role === 'user'))
-    if ((!isFollowUpAfterResult && readReport(message.text, mission.goal)) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text))) return null
-    return <RichResponse key={'chat-' + index} missionId={mission.id} text={chatProse(message.text)} />
-  })
+  const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
+    : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
+      : (readReport(message.text, mission.goal) && (index === resultTurn || ((resultTurn < 0 || index < resultTurn) &&
+          !mission.chat.slice(1, index).some(turn => turn.role === 'user')))) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
+        : <RichResponse key={'chat-' + index} missionId={mission.id} text={chatProse(message.text)} />)
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">

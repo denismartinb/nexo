@@ -20,3 +20,4 @@
 @media (max-width:767px) {
   .reminders { padding:var(--br-16); border:var(--br-frost-border); border-radius:var(--nx-radius-22); box-shadow:var(--nx-shadow-frost-mobile); }
 }
+.reminders { background:transparent; padding:0; border:0; box-shadow:none; }.reminders h2 { font:600 17px var(--nx-font-display); letter-spacing:-.02em; }.reminders header small { font-size:10px; }.reminders button { background:var(--nx-surface); border-color:var(--nx-line-06); border-radius:22px; box-shadow:var(--nx-shadow-frost); }.title { font-size:12px; }.preview { font-size:12px; }.reminders time,.action { font-size:10px; }
