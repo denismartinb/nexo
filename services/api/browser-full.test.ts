@@ -97,13 +97,29 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
   assert.ok(transmitted && !transmitted.includes(password))
   assert.ok(!JSON.stringify(await context.runner!.store.events('local-owner', id)).includes(password))
   assert.deepEqual(await context.runner!.attention('local-owner'), [])
+
+  const withAttachment = await fetch(base + '/v1/missions', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'runner-login-with-attachment',
+  }, body: JSON.stringify({ goal: 'Haz login en example.com', attachments: ['instrucciones.txt'] }) })
+  assert.equal(withAttachment.status, 202)
+  const attached = await context.runner!.read('local-owner', (await withAttachment.json()).id)
+  assert.equal(attached?.browserUrl, undefined)
+  assert.deepEqual(attached?.attachments, ['instrucciones.txt'])
 })
 
 test('solo una orden de iniciar sesión con un destino público activa el flujo de credenciales', () => {
   assert.equal(loginBrowserTarget('Por favor, identifícate en example.com'), 'https://example.com/')
+  assert.equal(loginBrowserTarget('Haz login en example.com siguiendo la guía de https://other.example.org/'), 'https://example.com/')
   assert.equal(loginBrowserTarget('¿Cómo iniciar sesión en example.com?'), undefined)
   assert.equal(loginBrowserTarget('Dime los precios en example.com'), undefined)
   for (const goal of ['Inicia sesión en el sitio', 'Haz login en http://example.com', 'Haz login en https://example.com/?token=secret']) {
+    assert.throws(() => loginBrowserTarget(goal), { status: 400 })
+  }
+  for (const goal of ['Haz login siguiendo la guía de https://other.example.org/', 'Haz login en Movistar (ayuda: https://other.example.org/)',
+    'Haz login en example.com o example.org']) {
+    assert.throws(() => loginBrowserTarget(goal), { status: 400, message: '¿En qué sitio quieres iniciar sesión? Indica su dirección HTTPS.' })
+  }
+  for (const goal of ['Haz login en https://example.com/#login', 'Haz login en example.com#login', 'Haz login en https://example.com/#']) {
     assert.throws(() => loginBrowserTarget(goal), { status: 400 })
   }
 })

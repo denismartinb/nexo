@@ -29,7 +29,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
-    if (browser.full && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
+    const canInferTarget = body.attachments === undefined || (Array.isArray(body.attachments) && body.attachments.length === 0)
+    if (browser.full && canInferTarget && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['recipe', 'design', 'project', 'projectId', 'browserUrl'].some(field => Object.hasOwn(body, field))) {
       const inferred = loginBrowserTarget(body.goal)
       if (inferred) body = { ...body, browserUrl: inferred }
