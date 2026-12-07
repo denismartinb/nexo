@@ -3,6 +3,7 @@ import test from 'node:test'
 import { decide } from './policy.ts'
 import { definitions } from './tools/index.ts'
 import { fetchPublic, markdown } from './tools/web-fetch.ts'
+import type { ToolContext } from './tools/types.ts'
 
 test('la política rechaza herramientas ajenas y permite shell solo si se habilita', () => {
   assert.equal(decide('Bash').decision, 'deny')
@@ -24,4 +25,15 @@ test('rechaza destinos no HTTPS o direcciones directas y convierte HTML sin scri
     await assert.rejects(fetchPublic(url, new AbortController().signal), /URL HTTPS/)
   }
   assert.equal(markdown('<h1>Precios</h1><script>alert(1)</script><p>A &amp; B</p>'), '# Precios\n\nA & B')
+})
+
+test('un gate fallido devuelve el diagnóstico al agente sin publicar ni invitarlo a repetir el mismo bucle', async () => {
+  const problems = ['Lighthouse rendimiento 79 < 80.', 'Texto cortado en navegación móvil']
+  const ctx = { project: { verify: async () => ({ ok: false, problems }) } } as unknown as ToolContext
+  const result = await definitions.artifact_save.execute(ctx, {
+    kind: 'web', title: 'Arquitectura', path: 'project', template: 'web',
+  }, 'failed-gate')
+  assert.equal(result.error, true)
+  assert.deepEqual(JSON.parse(result.text).problems, problems)
+  assert.match(JSON.parse(result.text).message, /no repitas artifact_save/)
 })

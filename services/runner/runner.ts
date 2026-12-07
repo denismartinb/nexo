@@ -167,10 +167,18 @@ export async function runMission({ store, session, workspace, missionId, search,
       } catch (error) {
         if (error instanceof AgentTurnFailure) {
           usage = addUsage(usage, error.model, error.usage, extraCents)
+          let allowed = true
           if (store.recordTurn) {
-            if (!await store.recordTurn(error.usage)) return
+            allowed = await store.recordTurn(error.usage)
           } else {
             await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
+          }
+          // A failed SDK turn can still have edited source. Preserve it after recording
+          // usage; checkpoint failure must never mask the original usage or error.
+          try { await save() }
+          catch { console.error(JSON.stringify({ event: 'runner.checkpoint_failed', stage: 'partial_turn' })) }
+          if (!allowed) return
+          if (!store.recordTurn) {
             const currentDaily = await store.dailyUsage(Date.now())
             if (usage.costCents >= usage.budgetCents || currentDaily.costCents >= dailyBudgetCents + currentDaily.extraCents) continue
           }

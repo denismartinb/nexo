@@ -13,6 +13,7 @@ import type { ToolContext } from './tools/types.ts'
 import type { EventPayload } from './events.ts'
 import { AgentTurnFailure, TurnUsage, tokenCounters } from './turn-failure.ts'
 import { sdkOutputTokens } from './model-limits.ts'
+import { restoreProjectCheckpoint, saveProjectCheckpoint } from './project-checkpoint.ts'
 
 export type AgentTurn = { text: string; usage: Tokens; model: string }
 export interface AgentSession {
@@ -35,6 +36,7 @@ const prefix = 'mcp__nexo__'
 
 export class SdkSession implements AgentSession {
   private id?: string
+  private restoredProject = false
   private readonly options: {
     profile: string; cwd: string; objects: RunnerObjects; proxy: { url: string; key: string }; allowShell?: boolean; model?: string
   }
@@ -43,11 +45,13 @@ export class SdkSession implements AgentSession {
   async restore(checkpoint: Checkpoint) {
     await mkdir(this.options.profile, { recursive: true, mode: 0o700 })
     await this.options.objects.load(checkpoint.object, this.options.profile)
+    this.restoredProject = await restoreProjectCheckpoint(this.options.profile, this.options.cwd) === true
     this.id = checkpoint.id
   }
 
   async checkpoint() {
     if (!this.id) return
+    await saveProjectCheckpoint(this.options.profile, this.options.cwd)
     return { id: this.id, object: await this.options.objects.save(this.options.profile) }
   }
 
@@ -55,7 +59,9 @@ export class SdkSession implements AgentSession {
     const { cwd, profile, proxy, allowShell, model = opus } = this.options
     await mkdir(profile, { recursive: true, mode: 0o700 })
     const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
-    const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions : instructions
+    const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions + (this.restoredProject
+      ? '\nIMPORTANTE: project/ contiene las fuentes recuperadas del último turno, incluidas las correcciones del revisor. Son el estado de trabajo actual, no una plantilla. Conserva ese trabajo y lee los archivos actuales antes de editar; no los sobrescribas con la plantilla ni con una versión anterior.'
+      : '') : instructions
     const permissions = new Map<string, string[]>()
     const admitted = new Map<string, string>()
     const names = (Object.keys(definitions) as ToolName[]).filter(name =>

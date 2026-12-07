@@ -134,7 +134,11 @@ export async function verifyProject(
     if (!problems.length) {
       return { ok: true as const, reports, artifact: await workspace.uploadArtifact(cwd + '/' + outputDir, { kind: 'web', title }) }
     }
-    if (round === 3) return { ok: false as const, reports, problems }
+    if (round === 3) {
+      // Private sandbox diagnostic, excluded from both publication and source checkpoints.
+      await workspace.writeFile(cwd + '/.nexo-audit/verification.json', JSON.stringify({ round, reports, problems }))
+      return { ok: false as const, reports, problems }
+    }
     await revise({ round, problems, ...(screenshots ? { screenshots } : {}) })
   }
   throw new Error('Estado de verificación no alcanzable.')

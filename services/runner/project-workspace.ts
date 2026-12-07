@@ -4,25 +4,29 @@ import type { RunnerWorkspace } from './workspace.ts'
 export type ProjectCheckout = { version: number; files: { path: string; data: string }[] } | null
 export const maxCheckoutBytes = 8_000_000
 
+export function decodeProjectCheckout(checkout: Exclude<ProjectCheckout, null>) {
+  if (!Number.isSafeInteger(checkout.version) || checkout.version < 1 || !Array.isArray(checkout.files) ||
+      !checkout.files.length || checkout.files.length > 1000) throw new Error('Fuentes de proyecto no válidas.')
+  const seen = new Set<string>()
+  let total = 0
+  return checkout.files.map(file => {
+    if (typeof file.path !== 'string' || !/^[\w@.-]+(?:\/[\w@.-]+)*$/.test(file.path) ||
+        file.path.split('/').some(part => ['.', '..', '.git', '.npmrc', 'node_modules'].includes(part) || /^\.env(?:\.|$)/.test(part)) || seen.has(file.path) ||
+        typeof file.data !== 'string' || file.data.length > Math.ceil(maxCheckoutBytes / 3) * 4)
+      throw new Error('Fuentes de proyecto no válidas.')
+    seen.add(file.path)
+    const bytes = Buffer.from(file.data, 'base64')
+    if (bytes.toString('base64') !== file.data) throw new Error('Fuentes de proyecto no válidas.')
+    total += bytes.length
+    if (total > maxCheckoutBytes) throw new Error('Las fuentes del proyecto superan el límite de edición.')
+    return { path: file.path, bytes }
+  })
+}
+
 /** Only the remote, credential-free sandbox calls this; local Vertex runs cannot execute code. */
 export async function prepareProjectWorkspace(workspace: RunnerWorkspace, checkout: ProjectCheckout) {
   if (checkout) {
-    if (!Number.isSafeInteger(checkout.version) || checkout.version < 1 || !Array.isArray(checkout.files) ||
-        !checkout.files.length || checkout.files.length > 1000) throw new Error('Fuentes de proyecto no válidas.')
-    const seen = new Set<string>()
-    let total = 0
-    const files = checkout.files.map(file => {
-      if (typeof file.path !== 'string' || !/^[\w@.-]+(?:\/[\w@.-]+)*$/.test(file.path) ||
-          file.path.split('/').some(part => ['.', '..', '.git', '.npmrc', 'node_modules'].includes(part) || /^\.env(?:\.|$)/.test(part)) || seen.has(file.path) ||
-          typeof file.data !== 'string' || file.data.length > Math.ceil(maxCheckoutBytes / 3) * 4)
-        throw new Error('Fuentes de proyecto no válidas.')
-      seen.add(file.path)
-      const bytes = Buffer.from(file.data, 'base64')
-      if (bytes.toString('base64') !== file.data) throw new Error('Fuentes de proyecto no válidas.')
-      total += bytes.length
-      if (total > maxCheckoutBytes) throw new Error('Las fuentes del proyecto superan el límite de edición.')
-      return { path: file.path, bytes }
-    })
+    const files = decodeProjectCheckout(checkout)
     for (const file of files) await workspace.writeFile('project/' + file.path, file.bytes)
     return `El proyecto existente, versión ${checkout.version}, está restaurado en project/. Edítalo conservando lo que no se haya pedido cambiar; no lo regeneres desde una plantilla.`
   }

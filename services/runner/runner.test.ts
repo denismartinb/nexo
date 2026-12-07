@@ -99,12 +99,13 @@ test('un turno fallido conserva el gasto antes de publicar el fallo y no reinici
     input_tokens: 10000, output_tokens: 4000, cache_read_input_tokens: 20000,
     message: 'Diagnóstico privado que no debe salir', token: 'no-es-un-token-real',
   })
-  await run({ async restore() {}, async checkpoint() { return undefined }, async turn() { throw failure } })
+  await run({ async restore() {}, async checkpoint() { return { id: 'partial', object: 'source-snapshot' } }, async turn() { throw failure } })
   const usage = (await store.mission()).usage!
   assert.equal(usage.costCents, 16)
   assert.equal(usage.inputTokens, 30000)
   assert.equal((await store.dailyUsage(Date.now())).costCents, 16)
   assert.equal((await store.mission()).state, 'failed')
+  assert.deepEqual((await store.mission()).checkpoint, { id: 'partial', object: 'source-snapshot' })
   const types = store.events.map(event => event.type)
   assert(types.indexOf('usage.updated') < types.indexOf('mission.failed'))
   assert(!JSON.stringify(store.events).includes('Diagnóstico privado'))

@@ -6,6 +6,7 @@ import type { RunnerWorkspace } from './workspace.ts'
 function workspace(callback?: (cmd: string) => Partial<Awaited<ReturnType<RunnerWorkspace['exec']>>>) {
   const commands: string[] = []
   const uploads: unknown[] = []
+  const writes = new Map<string, string | Buffer>()
   const runner: RunnerWorkspace = {
     async exec(cmd, options) {
       assert.equal(options?.cwd, 'project')
@@ -18,13 +19,13 @@ function workspace(callback?: (cmd: string) => Partial<Awaited<ReturnType<Runner
       return { code: 0, stdout, stderr: '', timedOut: false, ...callback?.(cmd) }
     },
     async readFile() { throw new Error('No se esperaba una lectura') },
-    async writeFile() { throw new Error('No se esperaba una escritura') },
+    async writeFile(path, data) { writes.set(path, data) },
     async uploadArtifact(dir, meta) {
       uploads.push([dir, meta])
       return { uri: 'gs://nexo-test/project/dist', artifactId: 'project-v1' }
     },
   }
-  return { runner, commands, uploads }
+  return { runner, commands, uploads, writes }
 }
 
 test('ejecuta todos los controles antes de subir el build y carga la guía de diseño', async () => {
@@ -84,7 +85,7 @@ test('los fallos de build se envían al agente; no hay salida sin éxito tras tr
 })
 
 test('no entrega si Lighthouse o la revisión visual tienen problemas', async () => {
-  const { runner, uploads } = workspace(cmd => cmd.startsWith('node /opt/nexo/') ? { stdout: JSON.stringify({
+  const { runner, uploads, writes } = workspace(cmd => cmd.startsWith('node /opt/nexo/') ? { stdout: JSON.stringify({
     screenshots: { desktop: '.nexo-audit/desktop.png', mobile: '.nexo-audit/mobile.png' },
     problems: ['HTTP 404'], performance: 79, accessibility: 89,
   }) } : {})
@@ -95,5 +96,8 @@ test('no entrega si Lighthouse o la revisión visual tienen problemas', async ()
   })
   assert.ok(!result.ok)
   assert.deepEqual(result.problems, ['HTTP 404', 'Lighthouse rendimiento 79 < 80.', 'Lighthouse accesibilidad 89 < 90.', 'Texto cortado'])
+  const diagnostic = JSON.parse(String(writes.get('project/.nexo-audit/verification.json')))
+  assert.equal(diagnostic.round, 3)
+  assert.deepEqual(diagnostic.problems, result.problems)
   assert.equal(uploads.length, 0)
 })

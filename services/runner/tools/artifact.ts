@@ -10,7 +10,10 @@ export const artifact = define({
   if (kind === 'web') {
     if (!project || !template) return { error: true, text: 'La entrega web requiere una plantilla y una verificación habilitada.' }
     const result = await project.verify({ cwd: path, title, template }, signal)
-    if (!result.ok) return { error: true, text: 'El proyecto no ha superado la verificación.' }
+    if (!result.ok) return { error: true, text: JSON.stringify({
+      message: 'El proyecto no ha superado la verificación. Se agotaron las tres rondas; no repitas artifact_save en este proceso.',
+      problems: result.problems,
+    }) }
     if (result.committed) return json({ artifact: result.committed })
     upload = result.artifact
   } else {
