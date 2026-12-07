@@ -363,6 +363,16 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     try {
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: target })
       let actionApplied = !request.invalidAction
+      const wasVerifyingLogin = frame.verifyingLogin
+      if (wasVerifyingLogin) {
+        const deadline = Date.now() + 46_000
+        do {
+          await delay(1000)
+          frame = await browser.operation(mission.id, 'observe')
+        } while (frame.verifyingLogin && Date.now() < deadline)
+        if (frame.verifyingLogin) return { phase: 'preparing', untrusted: true }
+        actionApplied &&= !request.action
+      }
       const homepage = mission.browserDiscovery && !mission.browserCredentialUsed ? new URL('/', target).href : undefined
       const guidance = homepage && 'Para iniciar sesión, sigue por clic (ref) el enlace de acceso a la cuenta visible en la portada. ' +
         'Usa accountControls, extraído del árbol completo y ordenado: prueba primero el acceso directo; si no lo hay, abre el menú y vuelve a observar. ' +
@@ -370,7 +380,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         'Si la página de acceso está en blanco o no muestra formulario, vuelve con navigate a ' + homepage +
         ' y sigue otro enlace de acceso de la portada. No abras directamente URLs de login. ' +
         'Si no ves un acceso útil, vuelve a observar sin action antes de pedir ayuda; pide ayuda solo si agotaste las alternativas.'
-      if (!opening && request.action && frame.phase === 'agent') {
+      if (!opening && !wasVerifyingLogin && request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) actionApplied = false
         else if (homepage && request.action.kind === 'navigate' && new URL(request.action.url).href !== homepage) actionApplied = false
         else if (request.action.kind === 'request_credential' && !credentials)

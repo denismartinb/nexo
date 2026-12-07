@@ -170,6 +170,42 @@ test('devolver el control solicitado por el Runner reanuda la misión en la pág
   assert.match('tree' in observed ? observed.tree ?? '' : '', /Contraseña/)
 })
 
+test('el Runner espera la verificación de login de FULL antes de recibir la observación final', async t => {
+  const calls: string[] = []
+  const worker = createServer((req, res) => {
+    const [, , id, endpoint] = req.url!.split('/')
+    calls.push(endpoint)
+    const verified = calls.length === 3
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision: verified ? 5 : 4, phase: verified ? 'agent' : 'manual',
+      frameSequence: 1, width: 960, height: 600, url: 'https://shop.example/account', title: 'Cuenta',
+      expiresAt: Date.now() + 60_000, ...(verified
+        ? { summary: 'El sitio respondió y ya no muestra el formulario de inicio de sesión.', tree: 'heading Cuenta' }
+        : { verifyingLogin: true, summary: 'El sitio recibió el envío. Sigo comprobando el acceso.' }) }))
+  })
+  const workerUrl = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = { ...loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
+    NEXO_LOCAL_OWNER: '1', NEXO_BROWSER_FULL_URL: workerUrl }), localMode: false }
+  const context = createServices(config)
+  const api = createServer(createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const response = await fetch(base + '/v1/missions', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'runner-full-verify-login' },
+    body: JSON.stringify({ goal: 'Haz login en shop.example', browserUrl: 'https://shop.example/' }) })
+  assert.equal(response.status, 202)
+  const { id } = await response.json()
+  const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  const mission = (await context.runner!.read(launch.userId, id))!
+  const frame = await context.runnerBrowser(launch, mission.jobToken!, { revision: 4, action: { kind: 'click', ref: 9 } })
+  assert.deepEqual(calls, ['open', 'observe', 'observe'])
+  assert.equal('phase' in frame && frame.phase, 'agent')
+  assert.equal('actionApplied' in frame && frame.actionApplied, false)
+  assert.equal('tree' in frame && frame.tree, 'heading Cuenta')
+  assert.equal('summary' in frame && frame.summary, 'El sitio respondió y ya no muestra el formulario de inicio de sesión.')
+})
+
 for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'recovery-denied', 'uncertain']) test(mode === 'otp' ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
   : mode === 'recovery' ? 'un envío SSO recupera FULL y cifra una sola vez para la solicitud nueva'
   : mode === 'recovery-race' ? 'un 409 antes del envío permite recuperar y reenviar una sola vez'

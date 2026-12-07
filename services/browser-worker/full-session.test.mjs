@@ -274,7 +274,8 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   await session.capture(true)
   assert.equal(screenshot.mock.callCount(), before)
   assert.ok(session.view().jpeg)
-  assert.notEqual(session.view().jpeg, done.jpeg)
+  assert.equal(session.view().jpeg, done.jpeg)
+  assert.equal(session.view().frameSequence, done.frameSequence)
   assert.equal((await action(session, 'user', 'take')).phase, 'manual')
   await action(session, 'user', 'navigate', { url: site + 'account' })
   assert.equal(page.url(), site + 'account')
@@ -396,6 +397,7 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
   let done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
   if (late) {
     assert.deepEqual(done.credentialResult, { id, summary: 'El sitio recibió el envío. Sigo comprobando el acceso.' })
+    assert.equal(done.verifyingLogin, true)
     assert.equal(done.reason, undefined)
     assert.ok(done.frameSequence > 0)
     const revision = done.revision
@@ -403,6 +405,7 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
       frame.title === 'Zona segura' && !!frame.jpeg)
     assert.ok(done.revision > revision)
     assert.equal(done.credentialResult.id, id)
+    assert.equal(done.verifyingLogin, undefined)
     assert.equal(done.reason, undefined)
   }
   assert.equal(done.url, xhr || saml ? origin + '/secure' : uncertain || loginAgain ? source : recipientOrigin + '/secure')
@@ -572,6 +575,34 @@ test('la captura protegida oculta pseudoelementos sin desplazar el enlace que pu
   const frame = await action(session, 'user', 'input', { event: 'click', x, y })
   assert.equal(frame.approval, undefined)
   await session.page.waitForURL(site + 'logout')
+})
+
+test('un fallo de captura protegida tras el logout no sustituye el último fotograma en vivo', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-logout-capture-')
+  const session = new FullSession({ id: 'logout-capture', user: 'owner', work, sandbox: false,
+    fetcher: async url => url.pathname === '/account' ? html('<a href="/home">Cerrar sesión</a>') :
+      html('<h1>Portada</h1><div id="widget"></div>') })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site + 'account')
+  session.rememberCredential('valor-ficticio')
+  await action(session, 'user', 'take')
+  const box = await session.page.getByRole('link', { name: 'Cerrar sesión' }).boundingBox()
+  await action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+  const live = await until(() => session.view(), frame => frame.url === site + 'home' && !!frame.jpeg)
+  await session.page.locator('#widget').evaluate(widget => {
+    widget.attachShadow({ mode: 'closed' }).textContent = 'Contenido que no se puede enmascarar'
+  })
+  await session.capture(true)
+  assert.equal(session.view().frameSequence, live.frameSequence)
+  assert.equal(session.view().jpeg, live.jpeg)
+  assert.equal(session.view().url, site + 'home')
+  await session.page.locator('#widget').evaluate(widget => {
+    widget.remove()
+    document.querySelector('h1').textContent = 'Portada actualizada'
+  })
+  const next = await until(() => session.view(), frame => frame.frameSequence > live.frameSequence)
+  assert.equal(next.url, site + 'home')
+  assert.notEqual(next.jpeg, live.jpeg)
 })
 
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {

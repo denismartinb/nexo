@@ -302,8 +302,9 @@ export class FullSession {
       const options = { type: 'jpeg', quality: 55, timeout: 3000, maskColor: '#e5e7eb' }
       const jpeg = secrets.length ? await this.captureProtected(page, secrets, options) :
         await page.screenshot({ ...options, mask: page.frames().map(frame => frame.locator(input)) })
-      const hash = jpegHash(jpeg)
       this.capturedAt = Date.now()
+      if (!jpeg) return
+      const hash = jpegHash(jpeg)
       const url = this.externalUrl(page.url())
       const current = () => !this.protectedPage && !this.credentialRequest && !redirecting() && secrets.length === (this.credentialValues?.size ?? 0) &&
         manual === (this.phase === 'manual') && page === this.page && revision === this.revision
@@ -335,16 +336,7 @@ export class FullSession {
         ...secrets.map(secret => page.getByText(secret.trim().replace(/\s+/g, ' ')))]
       return await page.screenshot({ ...options, mask, animations: 'disabled',
         style: '* { background-image: none !important; list-style-image: none !important } iframe,frame,object,embed { opacity: 0 !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
-    } catch {
-      const safe = await this.browser.newPage({ viewport: { width: 960, height: 600 } })
-      try {
-        await safe.setContent('<body style="font:24px system-ui;padding:48px"><h1>Resultado del navegador</h1><p></p><p></p><p></p></body>')
-        await safe.locator('p').evaluateAll((nodes, values) => {
-          nodes.forEach((node, index) => { node.textContent = values[index] })
-        }, [this.resultTitle ?? '', this.resultUrl ?? '', this.redact(this.summary ?? 'No se puede mostrar este fotograma de forma segura.')])
-        return await safe.screenshot(options)
-      } finally { await safe.close() }
-    }
+    } catch { return undefined }
   }
   rememberCredential(value) {
     this.credentialValues ??= new Set()
@@ -399,7 +391,8 @@ export class FullSession {
     const phase = this.pending ? 'approval' : this.phase
     const credential = this.credentialRequest
     return { id: this.id, revision: this.revision, frameSequence: this.frameSequence, phase, expiresAt: this.expiresAt,
-      title: this.protectedPage ? '' : title ?? this.resultTitle ?? '', url: this.protectedPage ? '' : url ?? this.resultUrl ?? '', width: 960, height: 600,
+      title: this.protectedPage ? '' : title ?? '', url: this.protectedPage ? '' : url ?? '', width: 960, height: 600,
+      ...(this.loginCheck && !this.closing ? { verifyingLogin: true } : {}),
       ...(jpeg && !credential && !this.protectedPage && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
       ...(reference && !agent && !credential && !this.protectedPage ? { reference } : {}),
       ...(credential ? { credential: { id: credential.id, origin: credential.origin, publicKey: credential.publicKey,
@@ -876,8 +869,6 @@ export class FullSession {
       if (this.credentialNavigation === navigation) delete this.credentialNavigation
       await cdp?.detach().catch(() => {})
       if (page.url() === source.href) await field(form.password, 'input[type=password]').fill('').catch(() => {})
-      this.resultUrl = this.externalUrl(page.url())
-      this.resultTitle = this.externalText(await page.title().catch(() => ''))
       if (this.credentialRequest === request) {
         this.phase = failed || deferred ? 'manual' : 'agent'
         if (failed) this.reason = 'No se pudo comprobar el acceso. Revisa el resultado en el navegador.'
