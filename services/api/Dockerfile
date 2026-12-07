@@ -4,6 +4,7 @@ COPY packages/contracts/ /app/packages/contracts/
 COPY packages/sheet/ /app/packages/sheet/
 RUN npm --prefix /app/packages/sheet ci --omit=dev
 RUN npm --prefix /app/packages/contracts ci
+RUN npm --prefix /app/packages/contracts run build
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/ ./
@@ -17,6 +18,7 @@ COPY --chown=node:node packages/contracts/ /app/packages/contracts/
 COPY --chown=node:node packages/sheet/ /app/packages/sheet/
 RUN npm --prefix /app/packages/sheet ci --omit=dev
 RUN npm --prefix /app/packages/contracts ci --omit=dev --ignore-scripts
+COPY --from=web --chown=node:node /app/packages/contracts/dist/ /app/packages/contracts/dist/
 COPY --chown=node:node packages/pdf/ /app/packages/pdf/
 RUN npm ci --omit=dev --prefix /app/packages/pdf
 COPY --chown=node:node services/api/package.json services/api/package-lock.json ./

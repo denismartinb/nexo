@@ -65,6 +65,7 @@ jobs:
       - run: npm ci --prefix ../../packages/pdf
       - run: npm ci --prefix ../projects
       - run: npm ci --prefix ../runner
+      - run: npm run build --prefix ../../packages/contracts
       - run: npm run check
       - run: npm test
 
@@ -162,6 +163,7 @@ jobs:
       - run: npm ci --prefix ../../packages/pdf
       - run: npm ci --prefix ../../services/projects
       - run: npm ci --prefix ../../services/runner
+      - run: npm run build --prefix ../../packages/contracts
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
