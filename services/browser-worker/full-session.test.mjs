@@ -768,6 +768,73 @@ test('Chromium espera el logout retenido del agente y el clic manual no crea una
   assert.equal(logouts, 2)
 })
 
+test('el clic manual inicia una cadena de logout nueva y omite los documentos de redirección vacíos', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-logout-sso-')
+  const identity = 'https://identity.example/'
+  const requests = []
+  let release
+  const finalDocument = new Promise(resolve => { release = resolve })
+  const session = new FullSession({ id: 'logout-sso', user: 'owner', work, sandbox: false,
+    fetcher: async ({ href, pathname }, { method, body }) => {
+      requests.push([href, method])
+      if (href === site) return html('<a href="/warm/0">Abrir cuenta</a>')
+      if (pathname.startsWith('/warm/')) {
+        const step = Number(pathname.split('/').at(-1))
+        return redirect(step === 7 ? site + 'secure' : site + 'warm/' + (step + 1))
+      }
+      if (href === site + 'secure') return html('<h1>Cuenta</h1><a href="/logout">Cerrar sesión</a>')
+      if (href === site + 'logout') return redirect(identity + 'slo')
+      if (href === identity + 'slo') return html(`<form method="post" action="${site}logout-callback">
+        <input type="hidden" name="SAMLResponse" value="fixture"></form><script>document.forms[0].submit()</script>`)
+      if (href === site + 'logout-callback') {
+        assert.equal(method, 'POST')
+        assert.equal(body.toString(), 'SAMLResponse=fixture')
+        return { ...redirect('/login'), status: 303 }
+      }
+      if (href === site + 'login') {
+        await finalDocument
+        return html('<title>Iniciar sesión</title><body style="background:lime"><h1>Iniciar sesión</h1></body>')
+      }
+      throw new Error('Petición inesperada.')
+    } })
+  t.after(async () => { release(); await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  await action(session, 'user', 'take')
+  const click = async name => {
+    const box = await session.page.getByRole('link', { name }).boundingBox()
+    return action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+  }
+  await click('Abrir cuenta')
+  await until(() => session.view(), view => view.url === site + 'secure')
+  const clicked = await click('Cerrar sesión')
+  assert.equal(clicked.approval, undefined)
+  await until(() => requests.at(-1)?.[0], url => url === site + 'login')
+  await session.capture(true)
+  assert.notEqual(session.view().url, site + 'logout-callback')
+  const sequence = session.view().frameSequence
+  release()
+  const frame = await until(() => session.view(), view => view.url === site + 'login' && !!view.jpeg)
+  assert.ok(frame.frameSequence > sequence)
+  assert.equal(frame.phase, 'manual')
+  assert.equal(await session.page.title(), 'Iniciar sesión')
+  const reader = await session.browser.newPage()
+  try {
+    assert.equal(await reader.evaluate(async jpeg => {
+      const image = new Image()
+      image.src = 'data:image/jpeg;base64,' + jpeg
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0)
+      const [r, g, b] = context.getImageData(200, 100, 1, 1).data
+      return r < 30 && g > 220 && b < 30
+    }, frame.jpeg), true)
+  } finally { await reader.close() }
+  assert.deepEqual(requests.slice(-4), [
+    [site + 'logout', 'GET'], [identity + 'slo', 'GET'], [site + 'logout-callback', 'POST'], [site + 'login', 'GET'],
+  ])
+})
+
 test('la autorización de sesión cubre enlaces del agente en el origen, no formularios ni otros orígenes, y se puede revocar', async () => {
   const work = await mkdtemp('/tmp/nexo-test-session-approval-')
   const calls = []

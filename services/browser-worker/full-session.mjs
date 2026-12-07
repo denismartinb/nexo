@@ -112,6 +112,8 @@ export class FullSession {
     if (this.tabs.size > 12) { void page.close().catch(() => {}); return }
     page.on('framenavigated', frame => {
       if (page === this.page && frame === page.mainFrame()) {
+        if (this.manualRedirect?.page === page && frame.url() !== this.manualRedirect.from)
+          delete this.manualRedirect
         this.refs.clear()
         this.revision++
         if (this.phase === 'manual') this.logManualNavigation('committed', frame.url())
@@ -145,7 +147,10 @@ export class FullSession {
     }
     const abort = reason => {
       const origin = this.externalText(safeUrl(address, true))
-      if (manual) this.logManualNavigation(reason, address)
+      if (manual) {
+        delete this.manualRedirect
+        this.logManualNavigation(reason, address)
+      }
       const key = JSON.stringify({ event: 'browser.request_blocked', type, origin, reason })
       if (this.blockedRequests.size < 80 && !this.blockedRequests.has(key)) {
         this.blockedRequests.add(key)
@@ -192,6 +197,8 @@ export class FullSession {
         const response = await this.fetcher(url, { method, headers, body, budget: this.budget })
         if (manual) this.logManualNavigation('response', url.href, response.status)
         if (!redirects.has(response.status) || !response.headers.location) {
+          if (manual && response.status >= 200 && response.status < 300 && !response.body?.length)
+            this.logManualNavigation('empty_document', url.href, response.status, { refresh: !!response.headers.refresh })
           if (credentialResponse) {
             credential.status = response.status
             if (req.isNavigationRequest()) {
@@ -223,6 +230,7 @@ export class FullSession {
           const hopBudget = this.navigationHops ?? 0
           if (hopBudget >= 8) return await abort('redirect_limit')
           this.navigationHops = hopBudget + 1
+          if (manual) this.manualRedirect = { page: req.frame().page(), from: req.url(), until: Date.now() + 12_000 }
           return await route.fulfill({ status: 200, body: '', headers: {
             'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'",
             ...(response.headers['set-cookie'] ? { 'set-cookie': response.headers['set-cookie'] } : {}),
@@ -273,6 +281,7 @@ export class FullSession {
   }
   async goto(address) {
     this.navigationHops = 0
+    delete this.manualRedirect
     const response = await this.page.goto(publicTarget(address, this.blocked).href, { waitUntil: 'domcontentloaded', timeout: 12_000 })
     if (response && !response.ok()) throw new Rejected(502, 'No se pudo leer la página.')
     if (response?.headers().refresh) {
@@ -280,7 +289,10 @@ export class FullSession {
     }
   }
   async capture(force = false) {
-    if (!this.page || this.credentialRequest || this.protectedPage || this.capturing || (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
+    const redirecting = () => this.phase === 'manual' && this.manualRedirect &&
+      this.manualRedirect.page === this.page && this.manualRedirect.until > Date.now()
+    if (!this.page || this.credentialRequest || this.protectedPage || redirecting() || this.capturing ||
+        (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
     this.capturing = true
     const page = this.page
     const manual = this.phase === 'manual'
@@ -293,7 +305,7 @@ export class FullSession {
       const hash = jpegHash(jpeg)
       this.capturedAt = Date.now()
       const url = this.externalUrl(page.url())
-      const current = () => !this.protectedPage && !this.credentialRequest && secrets.length === (this.credentialValues?.size ?? 0) &&
+      const current = () => !this.protectedPage && !this.credentialRequest && !redirecting() && secrets.length === (this.credentialValues?.size ?? 0) &&
         manual === (this.phase === 'manual') && page === this.page && revision === this.revision
       const title = manual ? 'Control manual' : this.externalText(await page.title())
       if (!current()) return
@@ -953,6 +965,7 @@ export class FullSession {
     })
     this.phase = 'agent'
     delete this.reason
+    delete this.manualRedirect
   }
   async execute(actor, action) {
     switch (action.kind) {
@@ -1020,12 +1033,20 @@ export class FullSession {
             if (element.matches('iframe,frame')) return 'frame'
             return 'other'
           }, { x, y }).catch(() => 'unknown'), delay(250, 'unknown', { ref: false })])
+          this.navigationHops = 0
+          delete this.manualRedirect
           this.logManualNavigation('click', address, undefined, { x, y, hit })
           await page.mouse.click(x, y)
           this.logManualNavigation('click_dispatched', address)
           return
         }
-        if (action.event === 'key') return this.press(action.key, actor)
+        if (action.event === 'key') {
+          if (['Enter', 'Space'].includes(action.key)) {
+            this.navigationHops = 0
+            delete this.manualRedirect
+          }
+          return this.press(action.key, actor)
+        }
         if (action.event === 'text') return this.page.keyboard.insertText(action.text)
         break
       case 'request_user':
