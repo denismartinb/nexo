@@ -21,6 +21,7 @@ export function EdgeTab({ missions, route, open, pause, reserve, busy, mode, fla
   const [hidden, setHidden] = useState(false)
   const [dismissed, dismiss] = useState<string>()
   const tab = useRef<HTMLElement>(null)
+  const home = route === '/' ? s.home : ''
   const gesture = useRef<{ id: number; x: number; y: number } | undefined>(undefined)
   const rings: Extract<EdgeItem, { kind: 'missions' }>['rings'] = [...missions]
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
@@ -79,16 +80,16 @@ export function EdgeTab({ missions, route, open, pause, reserve, busy, mode, fla
       setHidden(true)
     }
   }
-  if (item?.kind === 'flash') return <section className={`${s.tab} ${s.flash}`} aria-label="Actividad de Nexo">
+  if (item?.kind === 'flash') return <section className={`${s.tab} ${s.flash} ${home}`} aria-label="Actividad de Nexo">
     <div aria-live="polite"><button type="button" onClick={() => { dismiss(flashing?.id); openRoutine(item.routineId) }}>
       <span>{item.text}</span>{item.delta && <small data-tone={item.tone}>{item.delta}</small>}<b>{item.badge}</b>
     </button></div>
   </section>
   if (!visible.length) return null
-  if (hidden) return <section className={s.handle} aria-label="Actividad de Nexo">
+  if (hidden) return <section className={`${s.handle} ${home}`} aria-label="Actividad de Nexo">
     <button type="button" aria-label="Volver a mostrar la actividad de Nexo" onClick={() => setHidden(false)} />
   </section>
-  return <section className={s.tab} ref={tab} aria-label="Actividad de Nexo" data-dot={item?.kind === 'dot'}
+  return <section className={`${s.tab} ${home}`} ref={tab} aria-label="Actividad de Nexo" data-dot={item?.kind === 'dot'}
     onPointerDown={startGesture} onPointerUp={endGesture} onPointerCancel={() => { gesture.current = undefined }}>
     {(item?.kind === 'dot' ? visible.slice(0, 1) : visible).map(ring => {
       const mission = missions.find(mission => mission.id === ring.missionId)!

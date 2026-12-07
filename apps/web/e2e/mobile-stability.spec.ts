@@ -1,7 +1,7 @@
 import { base as test, test as f1, expect } from './f1-fixture'
 import { createMission, openMission, waitForState } from './helpers'
 
-test('las pills admiten gestos horizontales sin desplazar verticalmente el carrusel ni Inicio', async ({ page }, info) => {
+test('las sugerencias completas dejan desplazar Inicio sin desplazamiento lateral', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', 'Gestos táctiles móviles')
   await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
   await page.goto('/')
@@ -9,33 +9,33 @@ test('las pills admiten gestos horizontales sin desplazar verticalmente el carru
   await expect(row).toBeVisible()
   await expect(row.getByRole('button', { name: 'Tarea en una web', exact: true })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
-  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(50)
+  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
   const bounds = (await row.boundingBox())!
   expect((await row.getByRole('button', { name: 'Web', exact: true }).boundingBox())!.y).toBe(bounds.y)
   const main = page.locator('main')
   const before = await main.evaluate(element => element.scrollTop)
   const cdp = await page.context().newCDPSession(page)
   async function swipe(dx: number, dy: number) {
-    const x = bounds.x + bounds.width * .7, y = bounds.y + bounds.height / 2
+    const x = bounds.x + bounds.width * .7, y = bounds.y + bounds.height / 4
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     for (let step = 1; step <= 8; step++) await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove', touchPoints: [{ x: x + dx * step / 8, y: y + dy * step / 8 }],
     })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
-  await swipe(0, -100)
+  await swipe(-100, 0)
   expect(await main.evaluate(element => element.scrollTop)).toBe(before)
   expect((await row.boundingBox())!.y).toBe(bounds.y)
-  await expect(row).toHaveCSS('touch-action', 'pan-x')
-  expect(await row.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
-  await swipe(-200, -25)
-  await expect.poll(() => row.evaluate(element => element.scrollLeft)).toBeGreaterThan(50)
-  expect(await main.evaluate(element => element.scrollTop)).toBe(before)
-  expect((await row.boundingBox())!.y).toBe(bounds.y)
-  await row.getByRole('button').last().scrollIntoViewIfNeeded()
+  await expect(row.getByRole('button').last()).toBeInViewport()
+  expect(await row.evaluate(element => element.scrollLeft)).toBe(0)
   const last = (await row.getByRole('button').last().boundingBox())!
   expect(last.x + last.width).toBeLessThanOrEqual(bounds.x + bounds.width)
-  expect(await row.evaluate(element => element.scrollLeft <= element.scrollWidth - element.clientWidth)).toBe(true)
+  expect(last.y).toBeGreaterThan(bounds.y)
+  await swipe(0, -100)
+  await expect.poll(() => main.evaluate(element => element.scrollTop)).toBeGreaterThan(before)
+  expect(await main.evaluate(element => element.scrollLeft)).toBe(0)
+  expect(await row.evaluate(element => element.scrollLeft)).toBe(0)
+  await cdp.detach()
 })
 
 test('acompaña altura y desplazamiento del visual viewport sin reservar hueco a la navegación', async ({ page }, info) => {

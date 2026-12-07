@@ -49,8 +49,10 @@
   .app { position:fixed; left:0; right:0; top:var(--br-viewport-top,0px); min-height:0; }
   .homeComposer { width:auto; margin:var(--br-home-composer-mobile-overlap) var(--br-18) 0; }
   .home,.chatList { padding-bottom:calc(var(--br-96) + env(safe-area-inset-bottom,0px)); }
-  .presets { margin:var(--br-14) 0 0; height:calc(var(--br-40) + var(--br-6)); padding:0 var(--br-18) var(--br-6); justify-content:flex-start; flex-wrap:nowrap; align-items:flex-start; overflow-x:auto; overflow-y:hidden; overscroll-behavior:contain none; touch-action:pan-x; scrollbar-width:none; }
-  .presets button { min-height:var(--br-40); flex:none; border:var(--br-frost-border); box-shadow:var(--nx-shadow-frost-mobile); }
+  .presets { margin:var(--br-12) var(--br-18) 0; justify-content:flex-start; }
+  .presets button { min-height:var(--br-44); min-width:max-content; flex:1; justify-content:center; gap:var(--br-4); padding:var(--br-8); font-size:var(--br-12); border:var(--br-frost-border); box-shadow:var(--nx-shadow-frost-mobile); }
+  .presets:has(> button:nth-child(4)) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .presets:has(> button:nth-child(4)) button { min-width:0; }
   :global(html[data-brisa-keyboard]) .bottomNav { display:none; }
   :global(html[data-brisa-keyboard]) .homeComposer { position:absolute; left:var(--br-18); right:var(--br-18); bottom:var(--br-12); width:auto; margin:0; }
   :global(html[data-brisa-keyboard]) .chatComposer { margin-bottom:var(--br-12); }

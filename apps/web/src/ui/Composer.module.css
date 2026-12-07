@@ -22,6 +22,9 @@
   .composer { gap:var(--br-8); border:var(--br-frost-border); box-shadow:var(--nx-shadow-composer-home-mobile); padding:var(--br-composer-mobile-pad); }
   .chat { padding:var(--br-composer-chat-mobile-pad); box-shadow:var(--nx-shadow-frost-mobile); }
   .composer textarea,.chat textarea { font-size:var(--br-16); }
+  .home { display:grid; grid-template-columns:var(--br-44) var(--br-44) minmax(0,1fr) var(--br-44); padding:var(--br-14); border-radius:var(--nx-radius-24); }
+  .home textarea { grid-column:1 / -1; min-height:var(--br-24); }
+  .home button[type=submit] { grid-column:-2 / -1; }
   .composer button,.chat button { padding:0; width:var(--br-44); height:var(--br-44); min-height:var(--br-44); }
   .composer button span { display:none; }
   .composer svg { display:block; }
