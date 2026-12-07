@@ -79,6 +79,7 @@ export async function runMission({ store, session, workspace, missionId, search,
       initial.browserUrl ? 'Usa browser_step para el encargo de navegador solicitado.' : ''].filter(Boolean).join('\n\n')
     if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)
       + (attention.resolution.edit ? '\nTexto aportado por el usuario: ' + attention.resolution.edit : '')
+    let firstTurn = !initial.checkpoint
     while (!terminated) {
       if ((command as Control | undefined) === 'cancel') { await cancel(); return }
       if (command === 'pause') { await pause('user'); return }
@@ -119,6 +120,7 @@ export async function runMission({ store, session, workspace, missionId, search,
             deliverable: deliverable && (input => deliverable(input, childSignal, Math.min(dailyLeft, missionLeft) - extraCents,
               item => { extraCents += item.costCents })) },
           Math.max(1, Math.min(dailyLeft, missionLeft)), controller)
+        firstTurn = false
         usage = addUsage(usage, turn.model, turn.usage, extraCents)
         await save()
         for (const message of delivered) {
@@ -143,7 +145,11 @@ export async function runMission({ store, session, workspace, missionId, search,
           await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: output })
         }
       } catch (error) {
-        if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) throw error
+        if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) {
+          if (firstTurn && (command as Control | undefined) !== 'pause') console.warn(JSON.stringify({ event: 'runner.first_turn_failed', missionId,
+            reason: listeningFailed ? 'store_connection' : childSignal.aborted ? 'aborted' : 'turn_error' }))
+          throw error
+        }
       } finally {
         clearTimeout(timeout)
         controller = undefined

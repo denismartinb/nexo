@@ -55,6 +55,34 @@ test('el broker reenvía los puentes F2 con el token del lanzamiento y solo por 
   assert.deepEqual(seen, ['/internal/runner/inputs', '/internal/runner/connector', '/internal/runner/browser'])
 })
 
+test('registra el estado HTTP de Vertex sin incluir el error ni la carga del turno', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const auth = new GoogleAuth()
+  t.mock.method(auth, 'getClient', async () => ({ request: async () => {
+    throw Object.assign(new Error('detalle privado upstream'), { response: { status: 404 } })
+  } }))
+  const callbacks = createServer((_, res) => {
+    res.end(JSON.stringify({ mission: { model: 'claude-sonnet-5-5', execution: { provider: 'gemini' } } }))
+  }).listen(0, '127.0.0.1')
+  await once(callbacks, 'listening')
+  t.after(() => { callbacks.closeAllConnections(); callbacks.close() })
+  const broker = await startBroker({
+    callbacks: new URL('http://127.0.0.1:' + (callbacks.address() as AddressInfo).port),
+    project: 'test-project', auth, host: '127.0.0.1', port: 0,
+  })
+  t.after(broker.close)
+  const response = await fetch('http://127.0.0.1:' + broker.port + '/internal/model', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-nexo-runner-token': 'a'.repeat(64) },
+    body: JSON.stringify({ launch: { userId: 'owner', missionId: 'mission', seq: 1 },
+      payload: { max_tokens: 512, messages: [{ role: 'user', content: 'prompt privado' }] } }),
+  })
+  assert.equal(response.status, 404)
+  await response.body?.cancel()
+  assert.deepEqual(warn.mock.calls.map(call => JSON.parse(call.arguments[0])), [
+    { event: 'runner.vertex_failed', missionId: 'mission', seq: 1, model: 'claude-sonnet-5-5', status: 404 },
+  ])
+})
+
 test('Claude personal transmite SSE y herramientas al relay, solo para el UID autenticado por callbacks', async t => {
   const ownerUid = 'accounts.google.com:100000000000000000001'
   const received: unknown[] = []

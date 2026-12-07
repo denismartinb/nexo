@@ -95,9 +95,12 @@ export async function startBroker(options: {
           void pending.catch(() => vertex.delete(model))
         }
         const proxy = await pending
-        await pipe(await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: {
+        const response = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: {
           'content-type': 'application/json', 'x-api-key': proxy.key,
-        }, signal: signal.signal, body: JSON.stringify(payload), redirect: 'error' }), res)
+        }, signal: signal.signal, body: JSON.stringify(payload), redirect: 'error' })
+        if (!response.ok) console.warn(JSON.stringify({ event: 'runner.vertex_failed', missionId: launch.missionId,
+          seq: launch.seq, model, status: response.status }))
+        await pipe(response, res)
       } else {
         const result = route.pathname === '/internal/search' ? await search.search(searchInput.parse(payload), signal.signal)
           : await fetchPublic(z.object({ url: z.url().max(4096) }).strict().parse(payload).url, signal.signal)

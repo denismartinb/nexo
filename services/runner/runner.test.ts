@@ -77,6 +77,18 @@ test('los fallos internos no incluyen datos técnicos en los eventos de usuario'
   assert.ok(!JSON.stringify(store.events).includes('Diagnóstico técnico'))
 })
 
+test('registra el fallo del primer turno sin incluir el error ni los datos de la misión', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const { store, run } = await fixture(t, 'objetivo privado')
+  await run({ async restore() {}, async checkpoint() { return undefined },
+    async turn() { throw new Error('clave privada') },
+  })
+  assert.equal((await store.mission()).state, 'failed')
+  assert.deepEqual(warn.mock.calls.map(call => JSON.parse(call.arguments[0])), [
+    { event: 'runner.first_turn_failed', missionId: 'm1', reason: 'turn_error' },
+  ])
+})
+
 test('el saldo diario también detiene una misión que aún tiene presupuesto propio', async t => {
   const { store, run } = await fixture(t, 'Prueba con tope de presupuesto', 500, 20)
   await run()
