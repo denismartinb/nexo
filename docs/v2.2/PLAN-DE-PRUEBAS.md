@@ -199,7 +199,7 @@ Identificadores de PR de `PLAN-DE-ACCION.md`.
 | PR | Capas obligatorias |
 |---|---|
 | P00 Base | L0 completo; U-R1 en CI |
-| P01 Evaluación real | La batería misma: línea base de QA20 y M1–M3 en el Runner, 3 ejecuciones |
+| P01 Evaluación real | La batería misma: línea base de QA20, M1 y M3 en el Runner, 1 ejecución (tope total de dev19: 30 $; las 3 ejecuciones se reservan para los criterios de salida y P26). M2 entra en su primera medición con P21 |
 | P03 Registro y precios | U-C1, I-B1 (coste por llamada); ninguna llamada sin registro |
 | P05 Runner por defecto | U-D1, I-T4, I-K2; L4: QA20 no baja respecto a la línea base |
 | P06 Broker multimodelo | I-B1, I-B3; propiedades U-R3 |

@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "scripts": { "test": "node --test *.test.mjs" },
+  "scripts": { "test": "node --test *.test.mjs v22/*.test.mjs" },
   "dependencies": { "google-auth-library": "10.5.0" }
 }

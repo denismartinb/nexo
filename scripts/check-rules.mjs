@@ -42,6 +42,13 @@ const DEUDA = {
   },
 }
 
+// Exentos para siempre (no es deuda): herramientas fuera del producto con motivo. Modelo explícito y coste en su informe.
+const EXENTOS = {
+  'llamada-a-modelo-fuera-del-broker': {
+    'evals/v22/judge.mjs': 'juez de la batería: debe ser independiente del broker que evalúa (otra familia, coste con MODELS)',
+  },
+}
+
 const rules = [
   {
     id: 'modelo-en-web',
@@ -66,7 +73,7 @@ const rules = [
 const problems = []
 for (const r of rules) {
   const debt = DEUDA[r.id] ?? {}
-  const hits = new Set(r.files.filter(f => r.test(code(f))).map(rel))
+  const hits = new Set(r.files.filter(f => r.test(code(f))).map(rel).filter(f => !EXENTOS[r.id]?.[f]))
   for (const f of hits) if (!debt[f]) problems.push(`${r.id}: ${f}\n    ${r.why}`)
   for (const f of Object.keys(debt)) if (!hits.has(f)) problems.push(`${r.id}: ${f} ya cumple; quítalo de DEUDA en scripts/check-rules.mjs`)
 }

@@ -15,3 +15,20 @@ EVAL_GCP_PROJECT=PROYECTO node evals/vertex.mjs 4
 La última orden usa ADC o un secreto efímero provisto por el entorno, solo contra Vertex global. Prueba el modelo y la puntuación, no el orquestador/IAP/Cloud Tasks ni sirve para promover a prod.
 
 Muestra real: Opus 5.5 global devolvió **4/4**, coste estimado **USD 0.020315** y duración **8.705 s**; criterios aprobados: presupuesto, inventario, agenda y nota ponderada.
+
+## Batería v2.2 (`v22/`, P01)
+
+Sustituye a las 30 misiones sintéticas como medida del producto. Encargos reales (M1, M2, M3 literales del dueño y QA20) en
+`v22/cases.mjs`, comprobadores deterministas en `v22/checks.mjs`, juez de otra familia (Gemini 4 Carbon) en `v22/judge.mjs`
+y driver en `v22/run.mjs`. Un caso suspende si falla cualquier comprobador duro aunque el juez le dé un 5; lo que no se
+puede comprobar sin una persona o sin una pieza posterior del plan sale como «pendiente», nunca como aprobado.
+
+```sh
+npm test --prefix evals                         # pruebas locales, sin red
+PORT=8091 node evals/v22/fixtures/server.mjs    # entorno de pruebas (hoteles, web lenta, caída, acceso con contraseña)
+EVAL_API_URL=http://localhost:8787 EVAL_FIXTURES=http://localhost:8091 EVAL_BUDGET_USD=1 EVAL_JUDGE=off EVAL_REPS=1 \
+  EVAL_CASES=M3-a node evals/v22/run.mjs        # contra la API local (NEXO_ENGINE=runner NEXO_MODEL=scripted)
+```
+
+En dev19 cuesta dinero: tope total 30 $, cada tanda con su `EVAL_BUDGET_USD` y lo ya gastado en `EVAL_SPENT_USD`. Los
+informes van a `v22/out/` (ignorado) o a `EVAL_OUT`. Las tandas las ejecuta Devin con los encargos de `docs/v2.2/devin/`.
