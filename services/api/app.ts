@@ -19,6 +19,7 @@ import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
 import { registerConnections } from './routes/connections.ts'
 import { registerInternal } from './routes/internal.ts'
+import { registerGmailIndex } from './routes/gmail-index.ts'
 import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerRunner } from './routes/runner.ts'
@@ -94,6 +95,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerCanvas(app, context)
   registerBrowser(app, context)
   registerConnections(app, context)
+  registerGmailIndex(app, context.gmailIndex)
   if (!config.identityMode) registerAuth(app, context)
   registerInternal(app, context)
 
