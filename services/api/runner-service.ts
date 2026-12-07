@@ -157,11 +157,13 @@ export class RunnerService {
     tx.set(path + '/events/' + eventKey(event.seq), event)
     mission.updatedAt = at
     const kind = input.type === 'attention.requested' ? 'attention' : input.type === 'mission.completed' ? 'completed'
-      : input.type === 'mission.failed' ? 'failed' : input.type === 'usage.warning' ? 'budget' : undefined
+      : input.type === 'mission.failed' ? 'failed' : input.type === 'usage.warning' ? 'budget'
+      : input.type === 'mission.milestone' ? 'milestone' : undefined
     if (this.f2.notify && kind) {
       mission.notificationPendingSeq = event.seq
       mission.notificationPending = { seq: event.seq, kind,
-        ...(mission.routineNotice !== undefined && input.type === 'mission.completed' ? { body: input.summary.slice(0, 300) } : {}) }
+        ...(input.type === 'mission.milestone' ? { body: input.milestone.text }
+          : mission.routineNotice !== undefined && input.type === 'mission.completed' ? { body: input.summary.slice(0, 300) } : {}) }
     }
     return event
   }
@@ -761,6 +763,7 @@ export class RunnerService {
             if (m.state !== 'running' || event.wait.nextCheckAt > at + 30 * day)
               throw new Problem(409, 'La revisión no corresponde a la ejecución actual.')
             m.wait = { ...event.wait, missionId: m.id, kind: 'time', since: at, wakeOn: [] }
+            m.longMission = true
             m.waitSweepAt = event.wait.nextCheckAt
             m.statusPhrase = event.wait.reason
             m.state = 'waiting_external'

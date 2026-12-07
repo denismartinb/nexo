@@ -9,6 +9,7 @@ import type { Mission, Node } from './mission.ts'
 import { MemoryNotifications, Notifications, pushSubscription } from './notifications.ts'
 import type { ApiContext } from './services.ts'
 import { createServices } from './services.ts'
+import { RunnerService } from './runner-service.ts'
 
 const id = 'a'.repeat(64), decision = { id: id + '.review', stepId: 'review', version: 1, expiresAt: 99_999_999 }
 const preparation: Node = { id: 'review', title: 'Revisión privada', instruction: 'Revisa el borrador privado.',
@@ -91,6 +92,47 @@ test('el modo de avisos persiste y filtra las entregas sin alterar las preferenc
     assert.deepEqual(sent, mode === 'important' ? [{ mission: id, id: '1', title: 'Una misión necesita tu atención', decision: { id: decision.id, version: 1, safeToApprove: true } }] : [])
     assert.deepEqual(email, [])
   }
+})
+
+test('los hitos de Runner se agrupan hasta las 08:00 locales y respetan el modo global', async () => {
+  let now = Date.parse('2026-03-28T21:15:00Z')
+  const sent: unknown[] = []
+  const uid = 'hitos'
+  const hour = () => now
+  const data = new MemoryNotifications()
+  const notifications: Notifications = new Notifications(data, { read: async () => undefined }, { send: async () => 'sent' },
+    'https://example.org', { publicKey: 'public', async send(_sub, message) { sent.push(message) } },
+    hour, (uid, id) => runner.read(uid, id), async () => 'Europe/Madrid')
+  const runner = new RunnerService(loadConfig({ NEXO_STORE: 'memory', NEXO_AUTH_MODE: 'local', NEXO_MODEL: 'scripted' }), {
+    async enqueue() {}, async create() {}, async delete() { return true },
+  }, hour, { notify: mission => notifications.captureRunner(mission) })
+  await notifications.subscribe(uid, subscription)
+  const mission = await runner.create(uid, 'long-notification', { goal: 'Prueba de hitos', quality: 'rapida', attachments: [] })
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'long', events: [
+    { type: 'mission.display', display: 'plan', estimatedSeconds: 3600 },
+  ] })
+  const milestone = (id: string, text: string) => runner.checkpoint(launch, mission.jobToken!, { checkpointId: id, events: [
+    { type: 'mission.milestone', milestone: { id, text, tone: 'ok' } },
+  ] })
+  await milestone('one', 'Llegó la primera respuesta')
+  now += 60_000
+  await milestone('two', 'Llegó la segunda respuesta')
+  await milestone('two', 'Llegó la segunda respuesta')
+  assert.deepEqual(sent, [])
+  const wake = Date.parse('2026-03-29T06:00:00Z')
+  now = wake - 1
+  await notifications.sweep()
+  assert.deepEqual(sent, [])
+  now = wake
+  await notifications.sweep()
+  assert.equal(sent.length, 1)
+  assert.match(JSON.stringify(sent[0]), /Llegó la segunda respuesta\.?.*2 novedades/)
+  await notifications.mode(uid, 'important')
+  now += 180_000
+  await milestone('three', 'No se notifica en Solo OK')
+  await notifications.sweep()
+  assert.equal(sent.length, 1)
 })
 
 test('una publicación o un navegador no incluyen una acción de aprobación en el push', async () => {

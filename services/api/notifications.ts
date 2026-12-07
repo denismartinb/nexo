@@ -10,10 +10,11 @@ import { Problem } from './mission.ts'
 import { notificationApproval } from './notification-approval.ts'
 import type { Store } from './store.ts'
 import type { F1Mission } from './runner-store.ts'
-import type { NotifyMode } from '@nexo/contracts/v21'
+import { deliverAt, isLongMission, LONG_DEFAULTS, shouldPush, type NotifyMode } from '@nexo/contracts/v21'
 
 export const notificationKinds = ['attention', 'completed', 'failed', 'budget'] as const
 type Kind = typeof notificationKinds[number]
+type AlertKind = Kind | 'milestone'
 type Preferences = Record<Kind, boolean>
 const defaults: Preferences = { attention: true, completed: true, failed: true, budget: true }
 export const preferenceChange = z.object({ kind: z.enum(notificationKinds), enabled: z.boolean() }).strict()
@@ -32,16 +33,19 @@ export const pushSubscription = z.object({
 type Subscription = z.infer<typeof pushSubscription>
 type Profile = { preferences: Preferences; subscriptions: Record<string, Subscription>; mode?: NotifyMode }
 type Alert = {
-  id: string; kind: Kind; decision?: { id: string; version: number };
+  id: string; kind: AlertKind; decision?: { id: string; version: number };
   runner?: true;
   body?: string;
+  digestCount?: number;
   at: number; phase: 'push' | 'email'; claim?: string; opened?: boolean;
 }
 type Inbox = { uid: string; cursor: number; alerts: Alert[]; lastSent: number | null; nextAt: number | null }
-const title: Record<Kind, string> = {
+const title: Record<AlertKind, string> = {
   attention: 'Una misión necesita tu atención', completed: 'Misión completada',
   failed: 'No se pudo completar una misión', budget: 'Una misión alcanzó el 80 % de su presupuesto',
+  milestone: 'Hay un nuevo hito en tu misión',
 }
+const priority: Record<AlertKind, number> = { attention: 5, failed: 4, completed: 3, milestone: 2, budget: 1 }
 const eventKinds: Record<string, Kind> = {
   'decision.requested': 'attention', 'mission.attention': 'attention', 'attention.requested': 'attention',
   'mission.completed': 'completed', 'mission.failed': 'failed', 'budget.warning': 'budget',
@@ -49,9 +53,28 @@ const eventKinds: Record<string, Kind> = {
 const groupMs = 120_000, fallbackMs = 30 * 60_000, leaseMs = 90_000
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const emptyProfile = (): Profile => ({ preferences: { ...defaults }, subscriptions: {} })
-function allows(profile: Profile | undefined, kind: Kind) {
+function allows(profile: Profile | undefined, kind: AlertKind) {
   const mode = profile?.mode ?? 'all'
+  if (kind === 'milestone') return mode !== 'none' && shouldPush(mode === 'important' ? 'needs_me' : LONG_DEFAULTS.notify, 'milestone')
   return (mode === 'all' || mode === 'important' && kind === 'attention') && (profile?.preferences ?? defaults)[kind]
+}
+
+function quietEnd(now: number, timezone: string | undefined) {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: timezone ?? 'UTC', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+  const minute = (at: number) => {
+    const parts = clock.formatToParts(at)
+    return Number(parts.find(part => part.type === 'hour')?.value) * 60 + Number(parts.find(part => part.type === 'minute')?.value)
+  }
+  const delay = deliverAt(minute(now), LONG_DEFAULTS.quiet)
+  if (delay === 'now') return
+  const [hour, minutes] = LONG_DEFAULTS.quiet.end.split(':').map(Number)
+  const expected = hour * 60 + minutes
+  let end = Math.floor(now / 60_000) + delay.inMin
+  for (let i = 0; i < 2; i++) {
+    const actual = minute(end * 60_000)
+    end += ((expected - actual + 2160) % 1440) - 720
+  }
+  return end * 60_000
 }
 
 type Change<T> = (current: T | undefined) => T | undefined
@@ -119,8 +142,10 @@ export class Notifications {
   private push?: Push
   private now: () => number
   private readRunner?: (uid: string, id: string) => Promise<F1Mission | undefined>
+  private timezone?: (uid: string) => Promise<string | undefined>
   constructor(data: NotificationData, store: Pick<Store, 'read'>, email: EmailProvider, origin?: string, push?: Push, now = Date.now,
-    readRunner?: (uid: string, id: string) => Promise<F1Mission | undefined>) {
+    readRunner?: (uid: string, id: string) => Promise<F1Mission | undefined>,
+    timezone?: (uid: string) => Promise<string | undefined>) {
     this.data = data
     this.store = store
     this.email = email
@@ -128,6 +153,7 @@ export class Notifications {
     this.push = push
     this.now = now
     this.readRunner = readRunner
+    this.timezone = timezone
   }
   async settings(uid: string) {
     const profile = await this.data.profile(uid)
@@ -201,12 +227,24 @@ export class Notifications {
     const candidate = mission.notificationPending
     if (!this.origin || !candidate) return
     const now = this.now()
+    const long = mission.longMission || isLongMission({ estimatedSeconds: mission.estimatedSeconds, openWaits: Number(!!mission.wait) })
+    if (candidate.kind === 'milestone' && !long) return
+    if (!allows(await this.data.profile(mission.userId), candidate.kind)) return
+    const quiet = long ? quietEnd(now, await this.timezone?.(mission.userId)) : undefined
     await this.data.changeInbox(mission.id, (inbox = { uid: mission.userId, cursor: 0, alerts: [], lastSent: null, nextAt: null }) => {
       if (inbox.uid !== mission.userId || inbox.cursor >= candidate.seq) return
       inbox.cursor = candidate.seq
-      inbox.alerts = inbox.alerts.filter(alert => alert.phase !== 'push' || alert.claim)
-      inbox.alerts.push({ id: String(candidate.seq), kind: candidate.kind, runner: true, phase: 'push',
-        at: Math.max(now, (inbox.lastSent ?? -Infinity) + groupMs), ...(candidate.body ? { body: candidate.body } : {}) })
+      const digest = quiet !== undefined ? inbox.alerts.find(alert => alert.digestCount && alert.phase === 'push' && !alert.claim) : undefined
+      inbox.alerts = inbox.alerts.filter(alert => alert.phase !== 'push' || alert.claim || alert.digestCount)
+      const alert: Alert = { id: String(candidate.seq), kind: candidate.kind, runner: true, phase: 'push',
+        at: Math.max(quiet ?? now, (inbox.lastSent ?? -Infinity) + groupMs), ...(candidate.body ? { body: candidate.body } : {}) }
+      if (digest) {
+        digest.digestCount = (digest.digestCount ?? 1) + 1
+        if (priority[alert.kind] >= priority[digest.kind]) {
+          digest.kind = alert.kind
+          if (alert.body) digest.body = alert.body
+        }
+      } else inbox.alerts.push(quiet === undefined ? alert : { ...alert, digestCount: 1 })
       return save(inbox)
     })
     await this.deliver(mission.id)
@@ -243,15 +281,17 @@ export class Notifications {
         mission?.state === 'waiting' && (!alert.decision || pending))
     let fallbackAt: number | undefined
     if (eligible) {
+      const body = [alert.body, alert.digestCount && alert.digestCount > 1
+        ? `${alert.digestCount} novedades mientras no estabas.` : undefined].filter(Boolean).join(' ')
       const payload: Payload = { title: title[alert.kind], mission: id, id: alert.id,
         ...(mission && pending && notificationApproval(mission, pending, this.now())
           ? { decision: { id: pending.id, version: pending.version, safeToApprove: true } } : {}),
-        ...(alert.body ? { body: alert.body } : {}) }
+        ...(body ? { body } : {}) }
       const sent = alert.phase === 'push' && this.push ? await this.deliverPush(uid, profile, payload) : false
       if (sent && target.notificationEmail) fallbackAt = this.now() + fallbackMs
       else if (!sent && target.notificationEmail && this.origin) {
         const link = new URL('/chat?m=' + id, this.origin).href
-        try { await this.email.send({ to: target.notificationEmail, subject: payload.title, body: alert.body ? alert.body + '\n\n' + link : link }) }
+        try { await this.email.send({ to: target.notificationEmail, subject: payload.title, body: payload.body ? payload.body + '\n\n' + link : link }) }
         catch { fallbackAt = this.now() + groupMs }
       }
     }

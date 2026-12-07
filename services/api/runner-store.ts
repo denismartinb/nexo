@@ -27,8 +27,9 @@ export type F1Mission = RunnerMission & {
   browserUrl?: string
   browserFrameSequence?: number
   externalApprovalSweepAt?: number
-  notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }
+  notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget' | 'milestone'; body?: string }
   notificationPendingSeq?: number
+  longMission?: true
   lastSeenAt?: number
   lastSeenSeq?: number
 }

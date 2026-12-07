@@ -73,7 +73,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const notifications = new Notifications(memoryMode ? new MemoryNotifications() : new FirestoreNotifications(project),
     store, email, config.env.NEXO_NOTIFICATION_ORIGIN,
     vapid(config.env.NEXO_VAPID_PUBLIC_KEY, config.env.NEXO_VAPID_PRIVATE_KEY, config.env.NEXO_VAPID_SUBJECT),
-    Date.now, (uid, id): Promise<F1Mission | undefined> => runner?.read(uid, id) ?? Promise.resolve(undefined))
+    Date.now, (uid, id): Promise<F1Mission | undefined> => runner?.read(uid, id) ?? Promise.resolve(undefined),
+    uid => asUser({ uid, email: '' }, async () => (await settings.profile()).timezone))
 
   const threads = new Threads(project, memoryMode)
 
