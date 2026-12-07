@@ -16,6 +16,8 @@ import { sdkOutputTokens } from './model-limits.ts'
 import { restoreProjectCheckpoint, saveProjectCheckpoint } from './project-checkpoint.ts'
 
 export type AgentTurn = { text: string; usage: Tokens; model: string }
+// Recupera las fuentes del checkpoint sin volver a enviar el historial SDK anterior al modelo.
+export const projectOnlyCheckpointId = 'project-only'
 export interface AgentSession {
   restore(checkpoint: Checkpoint): Promise<void>
   turn(text: string, context: ToolContext, remainingCents: number, controller: AbortController): Promise<AgentTurn>
@@ -46,7 +48,9 @@ export class SdkSession implements AgentSession {
     await mkdir(this.options.profile, { recursive: true, mode: 0o700 })
     await this.options.objects.load(checkpoint.object, this.options.profile)
     this.restoredProject = await restoreProjectCheckpoint(this.options.profile, this.options.cwd) === true
-    this.id = checkpoint.id
+    if (checkpoint.id === projectOnlyCheckpointId && !this.restoredProject)
+      throw new Error('La recuperación sin historial requiere un checkpoint de fuentes válido.')
+    this.id = checkpoint.id === projectOnlyCheckpointId ? undefined : checkpoint.id
   }
 
   async checkpoint() {
