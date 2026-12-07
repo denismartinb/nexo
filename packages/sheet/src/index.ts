@@ -51,7 +51,7 @@ export class SheetEngine {
     let value: CellValue
     const read = (sheetName: string | undefined, row: number, col: number) => {
       const value = this.value(sheetName || this.stack.at(-1)!.split('!')[0], columnName(col - 1) + row)
-      if (typeof value === 'string' && /^#(?:CIRC|REF|DIV|VALUE|NUM|NAME|ERROR|LÍMITE)/.test(value)) throw new Error(value)
+      if (typeof value === 'string' && /^#(?:CIRC|REF|DIV|VALUE|NUM|NAME|ERROR|LÍMITE)/.test(value)) return new FormulaParser.FormulaError(value)
       return value
     }
     // One parser per recursion depth avoids construction on every grid cell,
@@ -109,9 +109,11 @@ export function applySheetOps(content: SheetContent, ops: SheetOp[]): SheetConte
       const shifted: Record<string, Cell> = {}
       for (const [ref, cell] of Object.entries(tab.cells)) {
         const { row, col } = parseA1(ref)
-        shifted[columnName(col >= at ? col + 1 : col) + (row + 1)] = { ...cell, ...(cell.f ? { f: shiftFormula(cell.f, at) } : {}) }
+        const destination = columnName(col >= at ? col + 1 : col) + (row + 1)
+        parseA1(destination); shifted[destination] = { ...cell }
       }
       tab.cells = shifted; tab.cells[op.at + '1'] = { v: op.header, style: { bold: true } }; tab.cols.splice(at, 0, { width: 120 })
+      for (const current of next.tabs) for (const cell of Object.values(current.cells)) if (cell.f) cell.f = shiftFormula(cell.f, at, current.name, tab.name)
     }
     if (op.op === 'sort') {
       const column = parseA1(op.column + '1').col, engine = new SheetEngine(next.tabs), frozen = tab.frozenRows
@@ -139,10 +141,14 @@ export function applySheetOps(content: SheetContent, ops: SheetOp[]): SheetConte
   if (next.tabs.length > 30 || JSON.stringify(next).length > 900000) throw new Error('La hoja ha alcanzado su tamaño máximo.')
   return next
 }
-function shiftFormula(formula: string, at: number) {
-  return formula.replace(/"(?:[^"]|"")*"|\$?[A-Z]{1,3}\$?[1-9]\d*/g, ref => {
-    if (ref.startsWith('"')) return ref
-    const pos = parseA1(ref)
-    return (ref.startsWith('$') ? '$' : '') + columnName(pos.col >= at ? pos.col + 1 : pos.col) + (ref.match(/\$?\d+$/)?.[0] ?? '')
+function shiftFormula(formula: string, at: number, current: string, target: string) {
+  const shift = (ref: string) => {
+    const pos = parseA1(ref), col = pos.col >= at ? pos.col + 1 : pos.col
+    return col > 16383 ? '#REF!' : (ref.startsWith('$') ? '$' : '') + columnName(col) + (ref.match(/\$?\d+$/)?.[0] ?? '')
+  }
+  return formula.replace(/"(?:[^"]|"")*"|(?<![\w.])(?:(?:'((?:[^']|'')+)'|([A-Z_ÁÉÍÓÚÑ][\w.ÁÉÍÓÚÑ]*))!)?(\$?[A-Z]{1,3}\$?[1-9]\d*)(?::(\$?[A-Z]{1,3}\$?[1-9]\d*))?(?![\w]|\s*\()/gi, (token, quoted: string, plain: string, first: string, last: string) => {
+    if (token.startsWith('"') || (quoted?.replace(/''/g, "'") ?? plain ?? current).toLowerCase() !== target.toLowerCase()) return token
+    const prefix = token.includes('!') ? token.slice(0, token.indexOf('!') + 1) : ''
+    return prefix + shift(first) + (last ? ':' + shift(last) : '')
   })
 }

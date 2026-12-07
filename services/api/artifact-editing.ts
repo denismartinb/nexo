@@ -11,7 +11,7 @@ export async function sheetApply(store: ArtifactStore, input: { artifactId: stri
   const change = { id: randomUUID(), summary: input.summary, ops, by, at: Date.now() }
   const artifact = await store.changeArtifact(input.artifactId, input.version, input.summary, current => {
     if (current.kind !== 'sheet') throw new Problem(409, 'Este archivo no es una hoja.')
-    return { ...current, content: { ...applySheetOps(sheetContent.parse(current.content), ops) } }
+    return { ...current, content: { ...sheetContent.parse(applySheetOps(sheetContent.parse(current.content), ops)) } }
   })
   publishEditorEvent(input.artifactId, { type: 'sheet.change', change, version: artifact.version })
   return { artifact, change }

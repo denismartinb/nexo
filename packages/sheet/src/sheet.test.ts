@@ -39,3 +39,25 @@ test('insert column shifts values and formula references including absolute ones
   const next = applySheetOps({ tabs: [sheet] }, [{ op: 'insert_col', tab: 'budget', at: 'A', header: 'IVA' }])
   assert.equal(next.tabs[0].cells.E1.f, '=SUMA($B$1:D3)'); assert.equal(next.tabs[0].cells.B1.v, 10)
 })
+test('cross-sheet references, error handling and circular references remain safe with parser reuse', () => {
+  const first = tab(), second = { ...tab(), id: 'other', name: 'Pagos' }
+  first.cells.D1 = { v: null, f: '=Pagos!A1*2' }; first.cells.E1 = { v: null, f: '=1/0' }; first.cells.F1 = { v: null, f: '=SI.ERROR(E1;42)' }; first.cells.G1 = { v: null, f: '=G1+1' }
+  const engine = new SheetEngine([first, second])
+  assert.equal(engine.value('budget', 'D1'), 20); assert.equal(engine.value('budget', 'F1'), 42)
+  assert.equal(engine.value('budget', 'G1'), '#CIRC!')
+  engine.set('other', 'A1', { v: 30 }); assert.equal(engine.value('budget', 'D1'), 60)
+})
+test('sorting keeps full rows together and the frozen header unchanged', () => {
+  const content = { tabs: [tab()] }
+  content.tabs[0].cells.B3 = { v: 'tres' }
+  const sorted = applySheetOps(content, [{ op: 'sort', tab: 'budget', column: 'A', direction: 'desc' }])
+  assert.equal(sorted.tabs[0].cells.A1.v, 10); assert.equal(sorted.tabs[0].cells.A2.v, 30); assert.equal(sorted.tabs[0].cells.B2.v, 'tres')
+})
+test('column insertion updates cross-tab references, not other-sheet ranges or function names', () => {
+  const first = tab(), second = { ...tab(), id: 'other', name: 'Pagos' }
+  first.cells.D1 = { v: null, f: '=SUMA(Pagos!A1:B3)+LOG10(100)+A1' }
+  second.cells.D1 = { v: null, f: '=Presupuesto!A1+A1' }
+  const next = applySheetOps({ tabs: [first, second] }, [{ op: 'insert_col', tab: 'budget', at: 'A', header: 'IVA' }])
+  assert.equal(next.tabs[0].cells.E1.f, '=SUMA(Pagos!A1:B3)+LOG10(100)+B1')
+  assert.equal(next.tabs[1].cells.D1.f, '=Presupuesto!B1+A1')
+})

@@ -11,7 +11,7 @@ export async function exportExcel(tabs: SheetTab[], title: string) {
   const { Workbook } = await import('exceljs'), workbook = new Workbook(), engine = new SheetEngine(tabs)
   workbook.creator = 'Nexo'
   for (const [index, tab] of tabs.entries()) {
-    const sheet = workbook.addWorksheet((tab.name.replace(/[\\/*?:\[\]]/g, '-').slice(0, 26) || 'Hoja') + '-' + (index + 1))
+    const sheet = workbook.addWorksheet(tab.name.replace(/[\\/*?:\[\]]/g, '-').slice(0, 31) || 'Hoja ' + (index + 1))
     sheet.views = [{ state: 'frozen', ySplit: tab.frozenRows }]
     sheet.columns = tab.cols.map(col => ({ width: col.width / 7 }))
     for (const [ref, data] of Object.entries(tab.cells)) {
@@ -28,6 +28,7 @@ export async function exportExcel(tabs: SheetTab[], title: string) {
 export function exportCsv(tab: SheetTab, title: string) {
   const engine = new SheetEngine([tab]), positions = Object.keys(tab.cells).map(parseA1)
   const rows = Math.max(0, ...positions.map(p => p.row)) + 1, cols = Math.max(0, ...positions.map(p => p.col)) + 1
+  if (rows * cols > 200000) throw new Error('La selección es demasiado grande para CSV.')
   const quote = (value: unknown) => '"' + String(value ?? '').replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"'
   const records = Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => {
     let name = '', value = c + 1

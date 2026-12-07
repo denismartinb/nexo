@@ -13,7 +13,7 @@ export type SheetContent = { tabs: SheetTab[]; charts?: SheetChart[] }
 export type CanvasNode = {
   id: string; type: 'frame' | 'text' | 'rect' | 'ellipse' | 'image' | 'halftone' | 'group'; name: string
   parentId?: string; x: number; y: number; w: number; h: number; rotation?: number; fill?: string
-  opacity?: number; radius?: number; locked?: boolean
+  opacity?: number; radius?: number; locked?: boolean; hidden?: boolean; zIndex?: number; variantOf?: string
   text?: { content: string; font: 'Inter' | 'Inter Tight'; size: number; weight: 400 | 500 | 600 | 700; lineHeight: number; letterSpacing: number; color: string; align: 'left' | 'center' | 'right' }
   image?: { url: string; fit: 'cover' | 'contain' }; preset?: 'a4' | 'post_1_1' | 'story_9_16' | 'slide_16_9' | 'custom'
 }
