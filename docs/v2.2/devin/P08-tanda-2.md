@@ -1,7 +1,7 @@
 # Encargo para Devin · tanda 2 · verificador (P08) y broker en dev19
 
 > Lánzala **cuando termine la tanda 1** y reutiliza su despliegue `agente_v22_`. Tope de esta tanda: **8 $**
-> (el total de 30 $ es de todas las tandas; la 1 tenía 10 $). Mismas reglas que la tanda 1
+> (el total de 80 € —contado como 80 $— es de todas las tandas; la 1 tenía 10 $). Mismas reglas que la tanda 1
 > (`docs/v2.2/devin/P01-tanda-1.md`): no tocar r2–r4 ni `claude/*` ni `main`, no abrir PR, no cambiar código del
 > producto, no reintentar casos en rojo, clave efímera borrada al final.
 

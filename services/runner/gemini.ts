@@ -26,45 +26,59 @@ export function thinkingFor(model: ModelId, effort: Effort): { thinkingConfig?: 
 }
 
 type Client = { request<T>(o: Record<string, unknown>): Promise<{ status: number; data: T }> }
+type Log = (line: Record<string, unknown>) => void
+const defaultLog: Log = l => console.log(JSON.stringify(l))
 
-export async function callGemini(auth: Pick<GoogleAuth, 'getClient'>, project: string, raw: GeminiInput, signal?: AbortSignal,
-  log: (line: Record<string, unknown>) => void = l => console.log(JSON.stringify(l))): Promise<GeminiResult> {
-  const input = geminiInput.parse(raw)
-  const effort = MODELS[input.model].efforts.includes(input.effort) ? input.effort : MODELS[input.model].defaultEffort
+/**
+ * Llamada de bajo nivel a `generateContent` en `global` con esfuerzo explícito y registro `model.call` con coste.
+ * La usan `callGemini` (texto) y la búsqueda (P09, con `tools: [{ googleSearch: {} }]` y la tarifa por búsqueda).
+ */
+export async function generate(auth: Pick<GoogleAuth, 'getClient'>, project: string, o: {
+  model: ModelId; effort: Effort; thread: string; contents: unknown[]; system?: string; maxOutputTokens: number
+  json?: boolean; temperature?: number; tools?: unknown[]; searches?: number; timeoutMs?: number
+}, signal?: AbortSignal, log: Log = defaultLog) {
+  const effort = MODELS[o.model].efforts.includes(o.effort) ? o.effort : MODELS[o.model].defaultEffort
   const client = await auth.getClient() as unknown as Client
-  const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${input.model}:generateContent`
-  const think = thinkingFor(input.model, effort)
+  const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${o.model}:generateContent`
+  const think = thinkingFor(o.model, effort)
   const body = (withThinking: boolean) => ({
-    contents: [{ role: 'user', parts: [{ text: input.prompt }] }],
-    ...(input.system ? { systemInstruction: { parts: [{ text: input.system }] } } : {}),
-    generationConfig: { maxOutputTokens: input.maxOutputTokens, ...(input.json ? { responseMimeType: 'application/json' } : {}),
-      ...(withThinking && think.thinkingConfig ? { thinkingConfig: think.thinkingConfig } : {}) },
+    contents: o.contents, ...(o.system ? { systemInstruction: { parts: [{ text: o.system }] } } : {}), ...(o.tools ? { tools: o.tools } : {}),
+    generationConfig: { maxOutputTokens: o.maxOutputTokens, ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
+      ...(o.json ? { responseMimeType: 'application/json' } : {}), ...(withThinking && think.thinkingConfig ? { thinkingConfig: think.thinkingConfig } : {}) },
   })
   const started = Date.now()
-  const send = (withThinking: boolean) => client.request<any>({ url, method: 'POST', data: body(withThinking), timeout: 300_000, retry: false, signal })
+  const send = (withThinking: boolean) => client.request<any>({ url, method: 'POST', data: body(withThinking), timeout: o.timeoutMs ?? 300_000, retry: false, signal })
   let thinking = think.kind
   let response: { status: number; data: any }
   try {
     try { response = await send(true) }
     catch (error) {
       if ((error as { response?: { status?: number } }).response?.status !== 400 || !think.thinkingConfig) throw error
-      log({ event: 'gemini.param_rejected', model: input.model, param: think.kind })
+      log({ event: 'gemini.param_rejected', model: o.model, param: think.kind })
       thinking = 'none'
       response = await send(false)
     }
   } catch (error) {
     const status = Number((error as { response?: { status?: number } }).response?.status) || 0
-    log({ event: 'model.call', thread: input.thread, model: input.model, effort, ok: false, status, latencyMs: Date.now() - started })
+    log({ event: 'model.call', thread: o.thread, model: o.model, effort, ok: false, status, latencyMs: Date.now() - started })
     throw Object.assign(new Error('Gemini no ha podido completar la llamada.'), { status })
   }
   const u = response.data?.usageMetadata ?? {}
   const usage = { input: u.promptTokenCount ?? 0, output: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) }
   const candidate = response.data?.candidates?.[0]
-  const text = (candidate?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('')
-  const costCents = costOf(input.model, usage)
-  const result: GeminiResult = { model: input.model, effort, text, usage, costCents, status: response.status, latencyMs: Date.now() - started,
-    thinking, finishReason: candidate?.finishReason }
-  log({ event: 'model.call', thread: input.thread, model: input.model, effort, ok: true, inputTokens: usage.input, outputTokens: usage.output,
-    status: response.status, latencyMs: result.latencyMs, stopReason: candidate?.finishReason, costCents })
-  return result
+  const costCents = costOf(o.model, { ...usage, ...(o.searches ? { searches: o.searches } : {}) })
+  const latencyMs = Date.now() - started
+  log({ event: 'model.call', thread: o.thread, model: o.model, effort, ok: true, inputTokens: usage.input, outputTokens: usage.output,
+    status: response.status, latencyMs, stopReason: candidate?.finishReason, ...(o.searches ? { searches: o.searches } : {}), costCents })
+  return { data: response.data, effort, usage, costCents, status: response.status, latencyMs, thinking, candidate }
+}
+
+export async function callGemini(auth: Pick<GoogleAuth, 'getClient'>, project: string, raw: GeminiInput, signal?: AbortSignal,
+  log: Log = defaultLog): Promise<GeminiResult> {
+  const input = geminiInput.parse(raw)
+  const r = await generate(auth, project, { model: input.model, effort: input.effort, thread: input.thread, system: input.system,
+    contents: [{ role: 'user', parts: [{ text: input.prompt }] }], maxOutputTokens: input.maxOutputTokens, json: input.json }, signal, log)
+  const text = (r.candidate?.content?.parts ?? []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text ?? '').join('')
+  return { model: input.model, effort: r.effort, text, usage: r.usage, costCents: r.costCents, status: r.status, latencyMs: r.latencyMs,
+    thinking: r.thinking, finishReason: r.candidate?.finishReason }
 }

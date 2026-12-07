@@ -26,14 +26,14 @@ async function download(url: URL, signal: AbortSignal): Promise<{ redirect: stri
   return new Promise((resolve, reject) => {
     const req = request(url, {
       family: 4, agent: false, signal, lookup: (_host, _options, callback) => callback(null, pinned, 4),
-      headers: { Accept: 'text/html, text/plain, text/markdown', 'User-Agent': 'Nexo/1.0' },
+      headers: { Accept: 'text/html, text/plain, text/markdown, application/json', 'User-Agent': 'Nexo/1.0' },
     }, response => {
       response.on('error', reject)
       if ([301, 302, 303, 307, 308].includes(response.statusCode ?? 0) && response.headers.location) {
         resolve({ redirect: response.headers.location }); response.destroy(); return
       }
       const type = response.headers['content-type']?.split(';')[0]?.trim() ?? ''
-      if (response.statusCode !== 200 || !['text/html', 'text/plain', 'text/markdown', 'application/xhtml+xml'].includes(type)) {
+      if (response.statusCode !== 200 || !readable(type)) {
         reject(new Error('La página no devuelve contenido legible.')); response.destroy(); return
       }
       const chunks: Buffer[] = []
@@ -48,6 +48,17 @@ async function download(url: URL, signal: AbortSignal): Promise<{ redirect: stri
     req.on('error', reject)
     req.end()
   })
+}
+
+/** P09: también JSON (`application/json` y `+json`), además de HTML y texto. */
+export function readable(type: string) {
+  return ['text/html', 'text/plain', 'text/markdown', 'application/xhtml+xml', 'application/json'].includes(type) || /^application\/[\w.-]+\+json$/.test(type)
+}
+
+/** P09: una página que casi no tiene texto pero sí scripts se construye con JavaScript; no se presenta como vacía. */
+export function needsJavaScript(html: string, text: string) {
+  const scripts = (html.match(/<script\b/gi) ?? []).length
+  return text.length < 400 && (scripts >= 3 || /<div[^>]+id=["'](?:root|app|__next|__nuxt)["'][^>]*>\s*<\/div>/i.test(html))
 }
 
 export function markdown(html: string) {
@@ -71,12 +82,18 @@ export async function fetchPublic(raw: string, signal: AbortSignal) {
   for (let i = 0; i <= 3; i++) {
     const result = await download(url, combined)
     if ('redirect' in result) { url = checkedUrl(new URL(result.redirect, url).href); continue }
-    const text = result.type.includes('html') ? markdown(result.body) : result.body
-    return { trust: 'untrusted', url: url.href, markdown: Buffer.from(text).subarray(0, maxBytes).toString('utf8') }
+    const html = result.type.includes('html')
+    const json = result.type.includes('json')
+    let text = html ? markdown(result.body) : result.body
+    if (json) { try { text = JSON.stringify(JSON.parse(result.body), null, 1) } catch { /* JSON cortado o no válido: se devuelve tal cual */ } }
+    const js = html && needsJavaScript(result.body, text)
+    return { trust: 'untrusted', url: url.href, ...(json ? { format: 'json' } : {}),
+      ...(js ? { aviso: 'La página se construye con JavaScript y aquí se ve casi vacía. No deduzcas que no tiene datos: busca su API o una fuente alternativa, o dilo.' } : {}),
+      markdown: Buffer.from(text).subarray(0, maxBytes).toString('utf8') }
   }
   throw new Error('Demasiadas redirecciones.')
 }
 
-export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS pública y devuelve el texto de la página como Markdown.',
+export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS pública y devuelve el texto de la página como Markdown, o el JSON si la URL es una API. Avisa si la página necesita JavaScript.',
   ({ url }) => 'Consultando: ' + new URL(url).hostname,
   async ({ signal, fetchPage = fetchPublic }, { url }) => json(await fetchPage(url, signal)))

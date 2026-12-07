@@ -32,7 +32,6 @@ const DEUDA = {
   },
   // Puertas de llamada a modelos que existen hoy. P06 las reúne en el broker con lista permitida.
   'llamada-a-modelo-fuera-del-broker': {
-    'services/runner/search.ts': 'P09 (la búsqueda pasa al adaptador Gemini del broker)',
     'services/runner/artifacts/model.ts': 'P07 (el limitador por modelo exige que todas las llamadas pasen por el broker)',
     'services/claude-worker/server.mjs': 'P05 (se retira la suscripción personal)',
     'services/api/image-generator.ts': 'P07', 'services/api/review.ts': 'P05', 'services/api/memory.ts': 'P13',

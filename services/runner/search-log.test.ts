@@ -11,8 +11,8 @@ const grounded = { candidates: [{ content: { parts: [{ text: 'Oviedo centro' }] 
 test('P03 · la búsqueda deja su model.call con tokens, latencia y la tarifa de búsqueda; y también si falla', async t => {
   const lines: Record<string, unknown>[] = []
   t.mock.method(console, 'log', (line: unknown) => { try { lines.push(JSON.parse(String(line))) } catch { /* otra traza */ } })
-  await new VertexSearch('mov-dev19', fakeAuth(async () => ({ data: grounded }))).search({ query: 'hoteles oviedo' }).catch(() => {})
-  await assert.rejects(new VertexSearch('mov-dev19', fakeAuth(async () => { throw Object.assign(new Error('x'), { response: { status: 429 } }) }))
+  await new VertexSearch('mov-dev19', fakeAuth(async () => ({ status: 200, data: grounded })), { models: ['gemini-2.5-flash'] }).search({ query: 'hoteles oviedo' }).catch(() => {})
+  await assert.rejects(new VertexSearch('mov-dev19', fakeAuth(async () => { throw Object.assign(new Error('x'), { response: { status: 429 } }) }), { models: ['gemini-2.5-flash'] })
     .search({ query: 'hoteles oviedo' }))
   const calls = lines.filter(l => l.event === 'model.call')
   assert.equal(calls.length, 2)

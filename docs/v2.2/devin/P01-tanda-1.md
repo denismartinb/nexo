@@ -1,7 +1,7 @@
 # Encargo para Devin · P01 tanda 1 · línea base del Runner en dev19
 
 > Lo redacta la sesión de Claude que implementa v2.2 (rama `claude/zealous-mayer-ptvxdx`). Denis lo pasa a Devin.
-> Gasto: el tope de **30 $ es para todas las tandas del plan**. Esta tanda: **10 $ como máximo** (8 $ parte A + 2 $ parte B).
+> Gasto: el tope de **80 € (contado como 80 $) es para todas las tandas del plan**. Esta tanda: **10 $ como máximo** (8 $ parte A + 2 $ parte B).
 
 ## Qué quiero recibir
 
