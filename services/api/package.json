@@ -23,6 +23,8 @@
     "express": "^5.1.0",
     "google-auth-library": "^10.0.0",
     "image-size": "^2.0.4",
+    "pdfkit": "^0.21.0",
+    "pptxgenjs": "^4.0.1",
     "tldts": "^7.6.6",
     "typescript": "^5.8.3",
     "web-push": "^4.0.0",
@@ -44,6 +46,7 @@
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "@types/pdfkit": "^0.17.7",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.1",
     "@hocuspocus/provider": "^3.4.4"

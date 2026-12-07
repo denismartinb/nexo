@@ -8,13 +8,20 @@ export function wantsEventPoster(goal: string) {
   return /\b(?:disena(?:me)?|crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|el)\s+)?cartel\b/.test(normalize(goal))
 }
 
+function publicShoppingComparison(text: string) {
+  return /\b(?:compara|comparame|comparativa)\b/.test(text) &&
+    /\b(?:no compres|sin comprar|no realices (?:ninguna )?compra)\b/.test(text) &&
+    /\b(?:precio[s]?|presupuesto|disponibilidad|\d+[,.]?\d*\s*(?:€|eur|euros?\b))/.test(text)
+}
+
 export function needsPublicResearch(goal: string) {
   const text = normalize(goal)
   return !/\b(?:sin (?:consultar|usar) fuentes externas|no (?:busques|consultes|uses) (?:en )?(?:internet|la web|fuentes externas))\b/.test(text) &&
     (/\b(?:resultado|marcador)\b/.test(text) && /\b(?:final|partido|liga|torneo|campeonato)\b/.test(text) ||
       /\b(?:compara|comparame|comparativa)\b/.test(text) && /\b(?:precios?|tarifas?)\b/.test(text) &&
         /\b(?:estudios?|comercios?|tiendas?|empresas?|proveedores?)\b/.test(text) ||
-      /\b(?:correos?|emails?)\b/.test(text) && /\b(?:publicad[oa]s?|public[oa]s?|empresariales)\b/.test(text))
+      /\b(?:correos?|emails?)\b/.test(text) && /\b(?:publicad[oa]s?|public[oa]s?|empresariales)\b/.test(text) ||
+      publicShoppingComparison(text))
 }
 
 export function wantsInteractiveProject(goal: string) {
@@ -42,6 +49,12 @@ export function wantsImageEdit(goal: string) {
   return /^(?:ensename|muestrame|visualiza) como (?:quedaria|se veria)\b/.test(normalize(goal))
 }
 
+export function wantsLocalDraft(goal: string) {
+  const text = normalize(goal)
+  return /\bsolo (?:prepara|redacta|haz) un borrador\b/.test(text) &&
+    /\bno (?:accedas a mis cuentas ni |accedas a mis cuentas y no )?envies nada\b/.test(text)
+}
+
 export function publicComparison(goal: string) {
   if (!needsPublicResearch(goal)) return
   const text = normalize(goal)
@@ -50,4 +63,5 @@ export function publicComparison(goal: string) {
       /\b(?:no contactes|sin contactar)\b/.test(text)) return 'businesses'
   if (/\bmis (?:precios|tarifas)\b/.test(text) && /\b(?:compara|comparame|comparativa)\b/.test(text) &&
       /\b(?:no accedas a|sin acceder a)\b[^.!?]{0,60}\b(?:cuentas|personales)\b/.test(text)) return 'rates'
+  if (publicShoppingComparison(text)) return 'products'
 }

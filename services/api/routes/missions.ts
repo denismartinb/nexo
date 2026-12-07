@@ -9,6 +9,7 @@ import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 import { browserTarget } from '../browser-intent.ts'
 import { missionInputs } from '../mission-inputs.ts'
+import { presentationMime } from '../presentation.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
@@ -141,6 +142,14 @@ export function registerMissions(app: Express, context: ApiContext) {
         .catch(() => {})
     }
     res.json(summary(mission))
+  })
+
+  app.get('/v1/missions/:id/presentation/:format/:sha256', async (req, res) => {
+    const format = z.enum(['pdf', 'pptx']).parse(req.params.format)
+    const sha256 = z.string().regex(/^[a-f0-9]{64}$/).parse(req.params.sha256)
+    const file = await engine.readPresentation(id.parse(req.params.id), format, sha256)
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' })
+      .attachment('presentacion-nexo.' + format).type(presentationMime[format]).send(file)
   })
 
   app.get('/v1/missions/:id/outputs/:sha256', async (req, res) => {

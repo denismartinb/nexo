@@ -7,6 +7,10 @@ test('reconoce el vídeo servido por una misión', () => {
   assert.deepEqual(richBlocks(`![Vídeo](${url})`), [{ kind: 'video', alt: 'Vídeo', url }])
 })
 
+test('reconoce separadores y citas en el contenido de un entregable', () => {
+  assert.deepEqual(richBlocks('---\n> Saldo a cierre'), [{ kind: 'rule' }, { kind: 'quote', text: 'Saldo a cierre' }])
+})
+
 test('distingue cabeceras y tablas de texto ordinario con barras', () => {
   assert.deepEqual(richBlocks('## Resumen\n| Uno | Dos |\n| --- | :---: |\n| A | B |\nA | B | C'), [
     { kind: 'heading', text: 'Resumen' },

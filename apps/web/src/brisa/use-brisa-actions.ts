@@ -134,8 +134,19 @@ export function useBrisaActions(options: Options) {
       throw new Error('La solicitud ha cambiado. Revisa lo que queda pendiente antes de intentarlo de nuevo.')
     }
   }
+  async function resolveLegacy(id: string, version: number, choice: 'approve' | 'reject') {
+    const until = Date.now() + 90_000
+    for (;;) {
+      try {
+        return await post('decisions/' + encodeURIComponent(id) + '/resolve', { choice, version })
+      } catch (reason) {
+        if (!(reason instanceof RequestError) || reason.status !== 423 || Date.now() >= until) throw reason
+        await new Promise(resolve => setTimeout(resolve, 1500))
+      }
+    }
+  }
   const resolve = (decision: Mission['decisions'][number], choice: 'approve' | 'reject') => void perform(() => resolvePending(async () => {
-    await post('decisions/' + decision.id + '/resolve', { choice, version: decision.version })
+    await resolveLegacy(decision.id, decision.version, choice)
     if (options.runner) await options.refresh()
   }))
   const resolveAttention = (id: string, choice: string, edit?: string, remember?: boolean) =>
@@ -144,7 +155,7 @@ export function useBrisaActions(options: Options) {
     try {
       for (const decision of decisions) {
         const id = encodeURIComponent(decision.id)
-        if (decision.kind === 'legacy') await post('decisions/' + id + '/resolve', { choice: 'approve', version: decision.version })
+        if (decision.kind === 'legacy') await resolveLegacy(decision.id, decision.version, 'approve')
         else await post('attention/' + id + '/resolve', { choice: 'approve' })
       }
     } finally { await options.refresh() }

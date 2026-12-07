@@ -4,6 +4,7 @@ import type { Mission } from '../mission-types'
 import { artifactRevision, latestWebArtifact } from '../project-artifact'
 import { RichResponse } from '../rich-response'
 import { resultHtml, resultText, type ResultKind } from '../ui/MissionBlock'
+import { Deck } from './Deck'
 import { DeliverableCanvas } from './Deliverables'
 import { chatProse, readReport } from './report'
 
@@ -15,6 +16,7 @@ const Versions = lazy(() => import('../live-canvas').then(module => ({ default: 
 const Design = lazy(() => import('../ui/DesignEditor').then(module => ({ default: module.DesignEditor })))
 
 export function ResultCanvas({ mission, kind }: { mission: Mission; kind: ResultKind }) {
+  if (kind === 'deck' && mission.deck) return <Deck key={mission.id} value={mission.deck} />
   if (kind.startsWith('artifact/')) {
     const id = kind.slice(9)
     return <DeliverableCanvas key={mission.id + '/' + id} missionId={mission.id} id={id} revision={artifactRevision(mission.events, id)} />

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Artifact, UserStreamEvent } from '@nexo/contracts'
 import { buildSince } from '@nexo/contracts/v21'
+import { slideRequest } from '../../../packages/contracts/src/slide-request.ts'
 import express, { type Express } from 'express'
 import { z } from 'zod'
 import { Problem, summary } from '../mission.ts'
@@ -43,7 +44,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
     if (!config.scriptedMode && config.project && typeof body.goal === 'string' && body.goal.length <= 2000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design', 'execution', 'model'].some(field => Object.hasOwn(body, field)) &&
-        (wantsVideo(body.goal) || wantsEventPoster(body.goal) || publicComparison(body.goal))) {
+        (slideRequest(body.goal) || wantsVideo(body.goal) || wantsEventPoster(body.goal) || publicComparison(body.goal))) {
       const { goal, attachments } = createInput.parse(body)
       if (!attachments.length || typeof attachments[0] !== 'string') {
         req.body = { goal, ...(attachments.length ? { attachments } : {}) }
