@@ -27,7 +27,7 @@ test('recuerda una preferencia en otra misión, permite editarla y convierte una
   await page.goto('/')
   const suggestions = page.getByRole('region', { name: 'Sugerencias de tu repaso' })
   await expect(suggestions.getByText('Revisar las misiones en pausa o espera')).toBeVisible()
-  await suggestions.getByRole('button', { name: 'Hazlo' }).click()
+  await suggestions.getByRole('listitem').filter({ hasText: 'Revisar las misiones en pausa o espera' }).getByRole('button', { name: 'Hazlo' }).click()
   await expect(page).toHaveURL(/\/chat\?m=[a-f0-9]{64}$/)
   await expect(page.getByRole('heading', { name: /Revisa mis misiones en pausa o espera/ })).toBeVisible()
   await request.patch('/v1/me/review', { data: { enabled: false } })
