@@ -76,7 +76,7 @@ function planTools(context?: ModelCallContext) {
     ? ', browser (navegador real Chromium con relevo al usuario para credenciales/2FA/captcha: abre un sitio HTTPS público, inicia sesión, navega, consulta cuentas/facturas/pedidos, rellena formularios o ejecuta acciones reales; incluye siempre el campo url con la dirección HTTPS pública del sitio, p. ej. "https://www.movistar.es")'
     : ''
   const image = context?.imageGeneration
-    ? ', image (genera una imagen real PNG —infografía, resumen visual o ilustración— usando los datos de pasos previos y la adjunta directamente al resultado; úsalo siempre que el usuario pida una imagen, infografía o resumen visual)'
+    ? ', image (genera una imagen real PNG —infografía, resumen visual o ilustración— usando los datos ya filtrados y verificados de pasos previos y la adjunta directamente al resultado; colócalo SIEMPRE como último paso tras research/review para que imagen y texto final coincidan exactamente)'
     : ''
   return `Herramientas: ${research}${browser}, draft (redacción y síntesis), review (validación), expand (descubrir y añadir un paso, máximo uno), authorize (pedir permiso; no ejecuta la acción externa)${image}. Riesgos: cost, publication, personal_data, irreversible. Los pasos sensibles deben declararlos.`
 }
@@ -168,8 +168,11 @@ export abstract class PromptModel implements Model {
     })
   }
   reply(goal: string, question: string, context: string[], callContextValue?: ModelCallContext) {
-    return this.ask('Responde sobre esta misión. No cambies el plan ni afirmes haber usado herramientas externas.', { goal, question, context },
-      false, undefined, callContextValue?.signal, undefined, callContext(callContextValue, 'step'))
+    return this.ask(
+      'Responde sobre esta misión en castellano natural y breve. Si el contexto indica que la misión sigue en curso con pasos activos o pendientes (por ejemplo búsqueda web, generación de imagen o navegador), confirma con claridad que el motor los está ejecutando y entregará el resultado en cuanto termine; nunca digas que no puedes generar ni adjuntar imágenes o archivos ni buscar en la web cuando la misión tiene esos pasos activos o ya los produjo. No cambies el plan ni afirmes haber ejecutado herramientas externas que no figuren en el contexto.',
+      { goal, question, context },
+      false, undefined, callContextValue?.signal, undefined, callContext(callContextValue, 'step'),
+    )
   }
   async verify(goal: string, result: string, context?: ModelCallContext) {
     return this.responseDiagnostics.run({}, async () => {
