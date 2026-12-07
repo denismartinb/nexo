@@ -329,7 +329,8 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
       if (saml && url.href === origin + '/secure') return html(`<title>Zona segura</title>
         <script src="${other}/account.js"></script><h1 style="background:lime;width:100px">Cuenta</h1>
         <p role="alert">Aviso de la cuenta</p><input type="password" style="display:none"><input type="password" style="opacity:0">
-        ${late ? '<iframe hidden srcdoc="<input type=password>"></iframe>' : ''}
+        ${late ? `<iframe hidden srcdoc="<input type=password>"></iframe>
+          <script>setInterval(() => document.body.append(document.createElement('span')), 40)</script>` : ''}
         <iframe src="${other}/widget"></iframe>`)
       if (saml && url.origin === other) {
         resources.push(url.pathname)
@@ -581,6 +582,7 @@ test('la captura protegida oculta pseudoelementos sin desplazar el enlace que pu
 })
 
 test('un fallo de captura protegida tras el logout no sustituye el último fotograma en vivo', async t => {
+  const info = t.mock.method(console, 'info', () => {})
   const work = await mkdtemp('/tmp/nexo-test-logout-capture-')
   const session = new FullSession({ id: 'logout-capture', user: 'owner', work, sandbox: false,
     fetcher: async url => url.pathname === '/account' ? html('<a href="/home">Cerrar sesión</a>') :
@@ -599,6 +601,8 @@ test('un fallo de captura protegida tras el logout no sustituye el último fotog
   assert.equal(session.view().frameSequence, live.frameSequence)
   assert.equal(session.view().jpeg, live.jpeg)
   assert.equal(session.view().url, site + 'home')
+  assert.ok(info.mock.calls.some(({ arguments: [message] }) => message ===
+    JSON.stringify({ event: 'browser.capture', outcome: 'closed_shadow' })))
   await session.page.locator('#widget').evaluate(widget => {
     widget.remove()
     document.querySelector('h1').textContent = 'Portada actualizada'
@@ -703,6 +707,7 @@ test('Abrir dirección no espera la respuesta y el visor actualiza el esqueleto 
   t.mock.method(session.page, 'screenshot', async options => {
     timeouts.push(options.timeout)
     if (options.timeout < 6000) throw new errors.TimeoutError('Render tardío de prueba')
+    if (timeouts.length === 2) return Buffer.from(early.jpeg, 'base64')
     return screenshot(options)
   })
   renderReady.resolve()
@@ -712,7 +717,7 @@ test('Abrir dirección no espera la respuesta y el visor actualiza el esqueleto 
   assert.equal(final.revision, early.revision)
   assert.notEqual(final.jpeg, early.jpeg)
   assert.equal(final.approval, undefined)
-  assert.deepEqual(timeouts.slice(0, 2), [3000, 6000])
+  assert.deepEqual(timeouts.slice(0, 3), [3000, 6000, 6000])
 })
 
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {

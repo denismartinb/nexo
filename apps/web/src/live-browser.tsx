@@ -51,7 +51,6 @@ function FullControls({ id, frame, active, post, update }: {
         inFlight.current = false
         queue.current = []
         setConnected(false)
-        setError('La conexión de entrada se cerró.')
         reconnect = setTimeout(connect, 1000)
       }
     }

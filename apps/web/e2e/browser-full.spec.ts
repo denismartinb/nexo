@@ -13,7 +13,11 @@ f1('una misión terminada conserva el control de FULL hasta que el usuario lo ci
     contentType: 'text/event-stream', body: 'event: frame\ndata: ' + JSON.stringify(frame) + '\n\n',
   }))
   await page.route('**' + path + 'takeover', route => route.fulfill({ json: manual }))
-  await page.routeWebSocket('**' + path + 'socket', socket => socket.onMessage(() => socket.send(JSON.stringify({ frame: manual }))))
+  let disconnect!: () => Promise<void>
+  await page.routeWebSocket('**' + path + 'socket', socket => {
+    disconnect = () => socket.close()
+    socket.onMessage(() => socket.send(JSON.stringify({ frame: manual })))
+  })
   const controls: object[] = []
   await page.route('**' + path + 'control', route => {
     const data = route.request().postDataJSON()
@@ -24,6 +28,10 @@ f1('una misión terminada conserva el control de FULL hasta que el usuario lo ci
   await page.goto('/chat?m=' + mission.id)
   await page.getByRole('button', { name: 'Abrir captura y tomar el control' }).click()
   const canvas = page.getByRole('region', { name: 'Navegador de la misión' })
+  await expect(canvas.getByLabel('Escribir en el navegador')).toBeEnabled()
+  await disconnect()
+  await expect(canvas.getByLabel('Escribir en el navegador')).toBeDisabled()
+  await expect(canvas.getByRole('alert')).toHaveCount(0)
   await expect(canvas.getByLabel('Escribir en el navegador')).toBeEnabled()
   const next = 'https://example.com/otra'
   await canvas.getByLabel('Dirección HTTPS').fill(next)

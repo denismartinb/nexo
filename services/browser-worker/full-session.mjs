@@ -2,7 +2,7 @@ import { createDecipheriv, createHash, createHmac, createPublicKey, diffieHellma
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { chromium } from 'playwright'
+import { chromium, errors } from 'playwright'
 import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, reportBrowserFailure } from './network.mjs'
 
 process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = '1'
@@ -51,6 +51,7 @@ export class FullSession {
   downloads = new Map()
   refs = new Set()
   blockedRequests = new Set()
+  captureOutcomes = new Set()
   manualNavigationLogs = 0
   constructor({ id, user, work = '/work', blocked, artifacts, sandbox = true, fetcher = fetchPinned,
     idle = 900_000, onClose = () => {} }) {
@@ -115,6 +116,7 @@ export class FullSession {
     page.on('framenavigated', frame => {
       if (page === this.page && frame === page.mainFrame()) {
         this.captureTimeouts = 0
+        this.captureOutcomes.clear()
         if (this.manualRedirect?.page === page && frame.url() !== this.manualRedirect.from)
           delete this.manualRedirect
         this.refs.clear()
@@ -320,19 +322,27 @@ export class FullSession {
         manual === (this.phase === 'manual') && page === this.page && revision === this.revision
       const title = manual ? 'Control manual' : this.externalText(await page.title())
       if (!current()) return
-      this.captureTimeouts = 0
       if (this.frame?.hash === hash && this.frame.url === url && this.frame.title === title &&
-          this.frame.manual === manual) return
+          this.frame.manual === manual) {
+        if (manual) this.logCaptureOutcome('unchanged')
+        return
+      }
+      this.captureTimeouts = 0
       this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64') }
       this.frameSequence++
       if (manual) this.logManualNavigation('captured', url)
       void this.archiveFrame()
     } catch (error) {
-      if (error?.name !== 'TimeoutError') throw error
+      if (error?.name !== 'TimeoutError' && !(error instanceof BrowserStageError && error.category === 'timeout')) throw error
       if (manual && page === this.page && revision === this.revision)
         this.captureTimeouts = (this.captureTimeouts ?? 0) + 1
       reportBrowserFailure('screenshot', error)
     } finally { this.capturing = false }
+  }
+  logCaptureOutcome(outcome) {
+    if (this.captureOutcomes.has(outcome)) return
+    this.captureOutcomes.add(outcome)
+    console.info(JSON.stringify({ event: 'browser.capture', outcome }))
   }
   async archiveFrame() {
     if (!this.artifacts?.frame || this.archiving || this.closing || !this.frame) return
@@ -346,21 +356,27 @@ export class FullSession {
     }
   }
   async captureProtected(page, secrets, options) {
-    const opaque = 'iframe,frame,object,embed,canvas,video,img,svg,[contenteditable],input[autocomplete=one-time-code]'
+    const opaque = 'iframe,frame,object,embed,canvas,video,img,svg'
     try {
       if (secrets.some(secret => !secret.trim())) throw new Error()
       const inspection = new AbortController()
       const canMask = await Promise.race([
         this.canMaskProtectedPage(page, inspection.signal),
-        delay(3000, false, { signal: inspection.signal, ref: false }),
+        delay(options.timeout, undefined, { signal: inspection.signal, ref: false }).then(() => {
+          throw new BrowserStageError('screenshot_inspection', new errors.TimeoutError('Inspección de captura agotada.'), 'timeout')
+        }),
       ]).finally(() => inspection.abort())
-      if (!canMask) return undefined
-      const mask = [page.locator(input), page.locator(opaque),
+      if (!canMask) {
+        this.logCaptureOutcome('closed_shadow')
+        return undefined
+      }
+      const mask = [page.locator(input + ',' + opaque),
         ...secrets.map(secret => page.getByText(secret.trim().replace(/\s+/g, ' ')))]
       return await page.screenshot({ ...options, mask, animations: 'disabled',
         style: '* { background-image: none !important; list-style-image: none !important } iframe,frame,object,embed { opacity: 0 !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
     } catch (error) {
-      if (error?.name === 'TimeoutError') throw error
+      if (error?.name === 'TimeoutError' || error instanceof BrowserStageError) throw error
+      this.logCaptureOutcome('protected_capture_unavailable')
       return undefined
     }
   }
@@ -772,7 +788,7 @@ export class FullSession {
           if (document.readyState !== 'complete') return { waiting: 'document_loading' }
           if (document.querySelector('form input[name="SAMLResponse"]')) return { waiting: 'saml_pending' }
           const loginPage = [source, target].some(address => url.origin === address.origin && url.pathname === address.pathname)
-          return { url: url.href, document: performance.timeOrigin, elements: document.getElementsByTagName('*').length, loginPage }
+          return { url: url.href, document: performance.timeOrigin, loginPage }
         }, { address: request.source, destination: navigation.target,
           resultDocument: navigation.released ? undefined : navigation.resultDocument }).catch(() => undefined)
         if (candidate?.url) {
@@ -790,7 +806,7 @@ export class FullSession {
           if (fields && page.url() === candidate.url && page === this.page) {
             const form = fields.some(Boolean)
             navigation.evidence = { passwordField: form, loginPage: candidate.loginPage }
-            const key = JSON.stringify([candidate.url, candidate.document, candidate.elements, form])
+            const key = JSON.stringify([candidate.url, candidate.document, candidate.loginPage, form])
             const conclusive = check ? !form && !candidate.loginPage : !candidate.loginPage || !form
             if (conclusive &&
                 key === previous && Date.now() - since >= 600)
