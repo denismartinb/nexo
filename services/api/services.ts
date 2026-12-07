@@ -20,7 +20,7 @@ import { missionInputs } from './mission-inputs.ts'
 import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
 import { ConnectorService } from './connectors/connector-service.ts'
 import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
-import { connectorProviders, evaluateConnectorPolicy } from './connectors/manifest.ts'
+import { evaluateConnectorPolicy } from './connectors/manifest.ts'
 import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
 import { VertexImageGenerator } from './image-generator.ts'
@@ -181,10 +181,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         return choice === 'approve' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
       }
       if (choice !== 'approve') throw new Problem(403, 'La acción no fue aprobada.')
-      await connectors.invokeTool(uid, action.tool, action.input, {
-        approval: { id, userId: uid, tool: action.tool, approved: true },
-        policyContext: { untrustedContent: true },
-      })
+      await connectors.invokeMissionTool(uid, action.tool, action.input, { id, userId: uid, tool: action.tool, approved: true })
       return 'Acción confirmada por el conector: ' + action.tool
     },
     async remember(uid, text) {
@@ -239,7 +236,12 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       return outputs.putBinary(id, name, data, mimeType)
     },
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
-    (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator)
+    (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator, {
+      connectedProviders: uid => connectors.connectedProviders(uid),
+      get mcp() { return connectors.mcp },
+      authorizeMissionTool: (uid, tool) => connectors.authorizeMissionTool(uid, tool),
+      invokeMissionTool: (uid, tool, args, approval) => connectors.invokeMissionTool(uid, tool, args, approval),
+    })
 
   const missionTasks = new MissionTasks()
 
@@ -320,17 +322,16 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (!runner) throw new Problem(404, 'Runner no configurado.')
     runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token, 'checkpoint')
     if (!request.tool) {
-      const connected = await Promise.all(connectorProviders.map(async provider => (await connectors.isConnected(launch.userId, provider)) ? provider : undefined))
-      return { tools: connectors.mcp.listTools(new Set(connected.filter(provider => provider !== undefined))) }
+      return { tools: connectors.mcp.listTools(await connectors.connectedProviders(launch.userId)) }
     }
     const input = request.input ?? {}
     const evaluation = evaluateConnectorPolicy(request.tool, input, { untrustedContent: true })
     if (evaluation.decision === 'deny') throw new Problem(403, 'Herramienta de conector no disponible.')
-    if (!await connectors.isConnected(launch.userId, evaluation.provider)) throw new Problem(409, 'El conector no está conectado.')
     if (evaluation.decision === 'allow' && evaluation.risk === 'read') {
       runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token)
-      return connectors.invokeTool(launch.userId, request.tool, input, { policyContext: { untrustedContent: true } })
+      return connectors.invokeMissionTool(launch.userId, request.tool, input)
     }
+    await connectors.authorizeMissionTool(launch.userId, request.tool)
     const { args } = bindConnectorApproval(request.tool, input)
     return runner.requestApproval(launch, token, { kind: 'connector', tool: request.tool, input: args }, {
       title: evaluation.summary.slice(0, 240),
