@@ -10,11 +10,67 @@ const clipWords = (value: string, max: number) => {
   const space = cut.lastIndexOf(' ')
   return (space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()
 }
+export function formatInfographicSource(value: string) {
+  return value.replace(/https?:\/\/[^\s)]+/gi, raw => {
+    try {
+      const host = new URL(raw.replace(/[.,;:]+$/, '')).hostname.replace(/^www\./i, '')
+      return host || raw
+    } catch {
+      return raw
+    }
+  }).replace(/\s{2,}/g, ' ').trim()
+}
 const clipped = (max: number) => z.string().trim().min(1).transform(value => clipWords(value, max))
+const sourceClipped = (max: number) => z.string().trim().min(1).transform(value => clipWords(formatInfographicSource(value), max))
 const optionalClipped = (max: number) => z.string().nullish().transform(value => {
   const clean = value?.trim()
   return clean ? clipWords(clean, max) : undefined
 })
+const optionalSourceClipped = (max: number) => z.string().nullish().transform(value => {
+  const clean = value?.trim()
+  return clean ? clipWords(formatInfographicSource(clean), max) : undefined
+})
+
+const monthPattern = '(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)'
+const spanishDateRegex = new RegExp(`\\b(\\d{1,2})\\s*(?:de\\s+)?(${monthPattern})\\b`, 'gi')
+const monthCanonical: Record<string, string> = {
+  enero: 'ene', ene: 'ene', febrero: 'feb', feb: 'feb', marzo: 'mar', mar: 'mar',
+  abril: 'abr', abr: 'abr', mayo: 'may', may: 'may', junio: 'jun', jun: 'jun',
+  julio: 'jul', jul: 'jul', agosto: 'ago', ago: 'ago', septiembre: 'sep', setiembre: 'sep', sep: 'sep',
+  octubre: 'oct', oct: 'oct', noviembre: 'nov', nov: 'nov', diciembre: 'dic', dic: 'dic',
+}
+function extractDayMonthKeys(text: string) {
+  const found = new Map<string, string>()
+  for (const match of text.matchAll(spanishDateRegex)) {
+    const day = String(Number(match[1]))
+    const mon = monthCanonical[match[2].toLowerCase()]
+    if (!mon) continue
+    const key = `${day}-${mon}`
+    if (!found.has(key)) found.set(key, `${day} ${mon}`)
+  }
+  return found
+}
+
+export function checkInfographicFidelity(spec: InfographicSpec, inputs: string[]): string[] {
+  const sourceText = inputs.join('\n')
+  const sourceDates = extractDayMonthKeys(sourceText)
+  if (sourceDates.size < 2) return []
+  const hasMultipleDeadlines = /\b(compromisos?|plazos?|fechas?|hitos?|calendario)\b/i.test(sourceText)
+  if (!hasMultipleDeadlines) return []
+  const renderedText = [
+    spec.title,
+    spec.subtitle ?? '',
+    ...(spec.highlights ?? []).map(h => `${h.value} ${h.label}`),
+    ...spec.cards.map(c => `${c.headline} ${c.summary}`),
+  ].join('\n')
+  const renderedDates = extractDayMonthKeys(renderedText)
+  const collapsesToSingleDeadline = /\b(antes\s+del|para\s+el|hasta\s+el)\s+\d{1,2}\s*(?:de\s+)?[a-záéíóú]+/i.test(renderedText)
+  if (collapsesToSingleDeadline && renderedDates.size === 1) {
+    const allDates = [...sourceDates.values()].join(', ')
+    return [`La fuente recoge varios plazos distintos (${allDates}); no los simplifiques a una única fecha cerrada ni afirmes que todos vencen en una sola fecha.`]
+  }
+  return []
+}
 
 export const infographicSchema = z.object({
   kicker: optionalClipped(64),
@@ -29,11 +85,11 @@ export const infographicSchema = z.object({
     date: optionalClipped(32),
     headline: clipped(140),
     summary: clipped(360),
-    source: clipped(96),
+    source: sourceClipped(96),
     accent: z.string().nullish().transform(value =>
       value && accentSet.has(value.toLowerCase()) ? value.toLowerCase() as z.infer<typeof infographicAccent> : undefined),
   })).min(1).transform(items => items.slice(0, 6)),
-  footer: optionalClipped(420),
+  footer: optionalSourceClipped(420),
 })
 
 export type InfographicSpec = z.infer<typeof infographicSchema>

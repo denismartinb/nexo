@@ -20,7 +20,7 @@ import { notificationApproval } from './notification-approval.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
 import { formatWebSearchContext, type WebSearcher } from './web-search.ts'
 import type { ImageGenerator } from './image-generator.ts'
-import { infographicSchema, renderInfographicPng } from './infographic-render.ts'
+import { checkInfographicFidelity, infographicSchema, renderInfographicPng } from './infographic-render.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, parseModelJson, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
 } from './model.ts'
@@ -593,8 +593,10 @@ export class Engine {
               let generated: { data: Buffer; mimeType: string; alt: string } | undefined
               let renderedSpec: ReturnType<typeof infographicSchema.parse> | undefined
               if (useInfographic && model.prompt) {
+                const infographicPrompt =
+                  'Genera exclusivamente un objeto JSON válido para renderizar una infografía editorial PNG con texto exacto y verificado. Estructura: {kicker?, title, subtitle?, highlights?: [{value, label}] (0 a 3 métricas exactas con cifra literal verificada en las entradas; omite si no hay cifras con fuente directa), cards: [{tag, date?, headline, summary, source, accent?: "blue"|"violet"|"emerald"|"amber"|"rose"|"slate"}] (entre 1 y 6 tarjetas), footer?}. Reglas estrictas de integridad: incluye ÚNICAMENTE hechos, noticias, fechas, cifras y medios presentes literalmente en las entradas con fuente directa y dentro de la ventana temporal solicitada; NUNCA rellenes tarjetas para llegar a un mínimo ni incluyas elementos fuera de fecha, descartados o sin fuente verificada; si solo hay 2 noticias verificadas en fecha, devuelve exactamente 2 tarjetas; en card.source indica solo el nombre del medio y/o dominio (p. ej. "DiarioBitcoin · diariobitcoin.com"), nunca una URL larga de artículo; NUNCA fusiones ni simplifiques varios compromisos, plazos o rangos de fechas distintos en una única fecha cerrada ni afirmes obligaciones no dichas literalmente en la fuente; ortografía perfecta en castellano natural sin palabras repetidas; titulares breves y resúmenes claros de 1-2 frases.'
                 const rawJson = await model.prompt(
-                  'Genera exclusivamente un objeto JSON válido para renderizar una infografía editorial PNG con texto exacto y verificado. Estructura: {kicker?, title, subtitle?, highlights?: [{value, label}] (0 a 3 métricas exactas con cifra literal verificada en las entradas; omite si no hay cifras con fuente directa), cards: [{tag, date?, headline, summary, source, accent?: "blue"|"violet"|"emerald"|"amber"|"rose"|"slate"}] (entre 1 y 6 tarjetas), footer?}. Reglas estrictas de integridad: incluye ÚNICAMENTE hechos, noticias, fechas, cifras y medios presentes literalmente en las entradas con fuente directa y dentro de la ventana temporal solicitada; NUNCA rellenes tarjetas para llegar a un mínimo ni incluyas elementos fuera de fecha, descartados o sin fuente verificada; si solo hay 2 noticias verificadas en fecha, devuelve exactamente 2 tarjetas; ortografía perfecta en castellano natural sin palabras repetidas; titulares breves y resúmenes claros de 1-2 frases.',
+                  infographicPrompt,
                   { goal, node: safeNode, inputs },
                   true,
                   undefined,
@@ -602,6 +604,18 @@ export class Engine {
                   { missionId: m.id, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
                 )
                 renderedSpec = infographicSchema.parse(parseModelJson(rawJson))
+                const fidelityIssues = checkInfographicFidelity(renderedSpec, inputs)
+                if (fidelityIssues.length) {
+                  const correctedJson = await model.prompt(
+                    `${infographicPrompt} Corrige estrictamente estos problemas de fidelidad factual detectados en tu borrador anterior: ${fidelityIssues.join(' ')}`,
+                    { goal, node: safeNode, inputs, previous: renderedSpec },
+                    true,
+                    undefined,
+                    signal,
+                    { missionId: m.id, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
+                  )
+                  renderedSpec = infographicSchema.parse(parseModelJson(correctedJson))
+                }
                 generated = { data: renderInfographicPng(renderedSpec), mimeType: 'image/png', alt: renderedSpec.title }
               } else {
                 if (!this.imageGenerator) throw new Error('La generación de imágenes no está configurada.')

@@ -8,7 +8,7 @@ import { MemoryOutputStore } from './outputs.ts'
 import { MemoryStore } from './store.ts'
 import { asUser } from './user-context.ts'
 import { VertexWebSearch, type WebSearcher } from './web-search.ts'
-import { buildInfographicSvg, infographicSchema, renderInfographicPng } from './infographic-render.ts'
+import { buildInfographicSvg, checkInfographicFidelity, formatInfographicSource, infographicSchema, renderInfographicPng } from './infographic-render.ts'
 import { browserTarget } from './browser-intent.ts'
 
 const owner = { uid: 'test-owner', email: 'test@example.com' }
@@ -316,4 +316,112 @@ test('renderInfographicPng no corta fuentes largas en mitad de palabra ni parte 
   }))
   assert.ok(svg.includes('IA Cluster España.'), 'El pie de fuentes debe renderizarse íntegro sin truncar palabras')
   assert.ok(svg.includes('43\u00A0%'), 'El número y el símbolo % deben mantenerse unidos en la misma línea')
+})
+
+test('formatInfographicSource normaliza URLs largas a dominio sin cortar slugs en tarjetas PNG', () => {
+  const longSource = 'DiarioBitcoin · https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/'
+  assert.equal(formatInfographicSource(longSource), 'DiarioBitcoin · diariobitcoin.com')
+  const parsed = infographicSchema.parse({
+    title: 'Resumen semanal de IA',
+    cards: [{
+      tag: 'Regulación',
+      date: '7 dic 2026',
+      headline: 'Seis empresas anuncian 5 compromisos con plazos entre el 31 dic y el 31 ene',
+      summary: 'Los cinco compromisos fijan hitos escalonados desde el 31 de diciembre hasta el 31 de enero.',
+      source: longSource,
+      accent: 'blue',
+    }],
+  })
+  assert.equal(parsed.cards[0].source, 'DiarioBitcoin · diariobitcoin.com')
+  assert.ok(!parsed.cards[0].source.includes('/regulacion/'))
+})
+
+test('checkInfographicFidelity y Engine corrigen cuando 5 compromisos con plazos 31 dic–31 ene se simplifican a una sola fecha cerrada', async () => {
+  const sourceInput = [
+    'Fuente: [DiarioBitcoin](https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/)',
+    'Seis empresas anunciaron 5 compromisos con plazos escalonados:',
+    '1) Publicar protocolo de seguridad: 31 de diciembre.',
+    '2) Designar auditores externos: 10 de enero.',
+    '3) Publicar metodología de pruebas: 15 de enero.',
+    '4) Entregar informe preliminar: 22 de enero.',
+    '5) Completar registro público de transparencia: 31 de enero.',
+  ].join('\n')
+
+  const oversimplified = infographicSchema.parse({
+    title: 'Seis empresas de IA acuerdan auditorías',
+    highlights: [{ value: '31 de diciembre', label: 'Plazo único anunciado' }],
+    cards: [{
+      tag: 'Regulación',
+      date: '7 dic 2026',
+      headline: 'Seis gigantes de IA prometen auditores externos antes del 31 de diciembre',
+      summary: 'Seis grandes empresas se comprometen a someterse a auditores externos antes del 31 de diciembre.',
+      source: 'DiarioBitcoin · https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/',
+      accent: 'blue',
+    }],
+  })
+  const issues = checkInfographicFidelity(oversimplified, [sourceInput])
+  assert.equal(issues.length, 1)
+  assert.match(issues[0], /31 dic/)
+  assert.match(issues[0], /31 ene/)
+
+  const store = new MemoryStore()
+  const outputs = new MemoryOutputStore()
+  const { clock } = makeClock()
+  let promptCalls = 0
+  const model: Model = {
+    async plan() {
+      return [
+        { id: 'buscar', title: 'Buscar noticias', tool: 'research', instruction: 'Busca actualidad de IA.', dependsOn: [], risks: [] },
+        { id: 'infografia', title: 'Generar infografía PNG', tool: 'image', instruction: 'Crea infografía PNG.', dependsOn: ['buscar'], risks: [] },
+      ]
+    },
+    async run(_goal, node, inputs) {
+      if (node.tool === 'research') return sourceInput
+      return `Resumen verificado:\n${inputs[0]}\n\nFuente completa: https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/`
+    },
+    async prompt(instruction) {
+      promptCalls++
+      if (promptCalls === 1) return JSON.stringify(oversimplified)
+      assert.match(instruction, /Corrige estrictamente estos problemas de fidelidad factual/)
+      return JSON.stringify({
+        title: 'Seis empresas de IA fijan 5 compromisos',
+        highlights: [{ value: '5 compromisos', label: 'Plazos del 31 dic al 31 ene' }],
+        cards: [{
+          tag: 'Regulación',
+          date: '7 dic 2026',
+          headline: 'Seis empresas acuerdan 5 compromisos entre el 31 dic y el 31 ene',
+          summary: 'Los hitos escalonados van del 31 de diciembre al 31 de enero sin una fecha única de auditoría.',
+          source: 'DiarioBitcoin · https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/',
+          accent: 'blue',
+        }],
+      })
+    },
+    async expand() { throw new Error('unexpected') },
+    async reply() { return 'ok' },
+    async verify() { return { ok: true, reason: 'ok' } },
+  }
+  const webSearch: WebSearcher = {
+    async search() {
+      return {
+        summary: sourceInput,
+        sources: [{ title: 'DiarioBitcoin', url: 'https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/' }],
+        queries: ['noticias IA'],
+        searchedAt: '2026-12-07T16:00:00.000Z',
+      }
+    },
+  }
+  const imageGenerator: ImageGenerator = {
+    async generate(_prompt, alt) {
+      return { data: pngHeader, mimeType: 'image/png', alt }
+    },
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, outputs, undefined, undefined, undefined, undefined, webSearch, imageGenerator)
+  const created = await asUser(owner, () => engine.create('fidelity-deadlines-01', { goal: 'Resumen de noticias de IA en una imagen' }))
+  for (let i = 0; i < 6; i++) await engine.tick()
+  const state = await asUser(owner, () => store.read(created.id))
+  assert.equal(state?.state, 'completed')
+  assert.equal(promptCalls, 2)
+  assert.ok(state?.result?.includes('31 dic y el 31 ene'))
+  assert.ok(state?.result?.includes('https://www.diariobitcoin.com/regulacion/seis-gigantes-de-ia-prometen-auditores-externos-antes-del-31-de-diciembre/'))
+  assert.ok(state?.result?.includes('DiarioBitcoin · diariobitcoin.com'))
 })
