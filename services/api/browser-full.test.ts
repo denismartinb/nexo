@@ -110,6 +110,14 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
   const frame = await context.runnerBrowser(launch, stored.jobToken!, {})
   assert.ok('tree' in frame)
   assert.match(frame.tree ?? '', /Contraseña \[ref=7\]/)
+  const op = await fetch(base + '/internal/runner/browser', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'X-Nexo-Runner-Token': stored.jobToken!,
+  }, body: JSON.stringify({ launch, payload: { revision: 1, action: { kind: 'click' } } }) })
+  assert.equal(op.status, 200)
+  assert.deepEqual(await op.json(), JSON.parse(JSON.stringify({ ...frame, actionApplied: false })))
+  assert.deepEqual(await context.runnerBrowser(launch, stored.jobToken!,
+    { revision: 2, action: { kind: 'request_credential', ref: 7 } }), { ...frame, actionApplied: false })
+  assert.equal(requested, false)
   assert.deepEqual(await context.runnerBrowser(launch, stored.jobToken!,
     { revision: 1, action: { kind: 'request_credential', ref: 7 } }), { state: 'pending' })
   const [item] = await context.runner!.attention('local-owner')

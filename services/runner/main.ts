@@ -87,7 +87,7 @@ async function main() {
     })
     await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, ...delivery,
       connector: remote && (payload => remote.command('connector', payload)),
-      browser: remote && (payload => remote.command('browser', payload)),
+      browser: remote && ((payload, signal) => remote.browser(payload, signal)),
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)

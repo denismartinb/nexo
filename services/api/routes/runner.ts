@@ -212,7 +212,10 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
-      const request = z.object({ revision: z.number().int().positive().optional(), action: fullAgentAction.optional() }).strict().parse(payload)
+      const input = z.object({ revision: z.number().int().positive().optional(), action: z.unknown().optional() }).strict().parse(payload)
+      const action = fullAgentAction.safeParse(input.action)
+      const request = { revision: input.revision, action: action.success ? action.data : undefined,
+        invalidAction: input.action !== undefined && !action.success }
       res.json(await runnerBrowser(launch, token(req.get('X-Nexo-Runner-Token')), request))
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {

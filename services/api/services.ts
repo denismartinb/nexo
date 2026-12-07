@@ -337,7 +337,9 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, Math.min(frame.expiresAt, frame.approval?.expiresAt ?? Date.now() + 180_000))
   }
 
-  async function runnerBrowser(launch: RunnerLaunch, token: string, request: { revision?: number; action?: z.infer<typeof fullAgentAction> }) {
+  async function runnerBrowser(launch: RunnerLaunch, token: string, request: {
+    revision?: number; action?: z.infer<typeof fullAgentAction>; invalidAction?: boolean
+  }) {
     if (!runner || !browser.full) throw new Problem(404, 'Navegador aislado no disponible.')
     const mission = await runner.read(launch.userId, launch.missionId)
     runner.authorize(mission, launch.seq, token, 'checkpoint')
@@ -346,15 +348,20 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     runner.authorize(mission, launch.seq, token)
     try {
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
+      let actionApplied = !request.invalidAction
       if (request.action && frame.phase === 'agent') {
-        if (request.revision !== frame.revision) throw new Problem(409, 'La vista del navegador cambió.')
-        if (request.action.kind === 'request_credential' && !credentials)
+        if (request.revision !== frame.revision) actionApplied = false
+        else if (request.action.kind === 'request_credential' && !credentials)
           return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }
-        try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
-        catch (error) {
-          if (request.action.kind === 'request_credential' && error instanceof Problem && error.status === 422)
-            return { unavailable: true, reason: 'Este formulario necesita que uses request_user.' }
-          throw error
+        else {
+          try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
+          catch (error) {
+            if (request.action.kind === 'request_credential' && error instanceof Problem && error.status === 422)
+              return { unavailable: true, reason: 'Este formulario necesita que uses request_user.' }
+            if (!(error instanceof Problem) || error.status !== 409) throw error
+            actionApplied = false
+          }
+          if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
         }
       }
       if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id, credentialOrigin.parse(frame.credential.origin))
@@ -362,10 +369,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)
       }
-      if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
-      if (frame.phase === 'approval') return recordBrowserApproval(launch, token, await browser.operation(mission.id, 'approval'))
       const { phase, revision, title, url, tree, tabs, summary } = frame
-      return { untrusted: true, phase, revision, title, url, tree, tabs, summary }
+      return { untrusted: true, phase, revision, title, url, tree, tabs, summary, ...(!actionApplied ? { actionApplied } : {}) }
     } catch (error) {
       if (error instanceof Problem && error.status === 425) return { phase: 'preparing', untrusted: true }
       throw error

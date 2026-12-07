@@ -245,7 +245,7 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
   assert.ok(!JSON.stringify(profile).includes(otp))
 })
 
-test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
+test('Chromium ejecuta JS y autoriza el envío del formulario una sola vez', async () => {
   const work = await mkdtemp('/tmp/nexo-test-work-')
   const requests = []
   const session = new FullSession({ id: 'shop', user: 'a', work, sandbox: false,
@@ -268,11 +268,7 @@ test('Chromium ejecuta JS y exige autorización por interacción y por solicitud
     await assert.rejects(action(session, 'agent', 'decision', { id: click.id, choice: 'approve' }), { status: 409 })
     assert.equal(requests.filter(item => item[1] === 'POST').length, 0)
     current = await action(session, 'user', 'decision', { id: click.id, choice: 'approve' })
-    if (current.phase !== 'approval') current = await until(() => session.view(), view => view.phase === 'approval')
-    assert.equal(current.phase, 'approval')
-    assert.equal(current.approval.label, 'POST')
-    assert.equal(requests.filter(item => item[1] === 'POST').length, 0)
-    await action(session, 'user', 'decision', { id: current.approval.id, choice: 'approve' })
+    assert.equal(current.approval, undefined)
     const cart = await until(() => session.observe(), view => /Añadido al carrito/.test(view.tree ?? ''))
     assert.deepEqual(requests.filter(item => item[1] === 'POST'), [['/cart', 'POST', 'product=Libro']])
     await action(session, 'agent', 'click', { ref: ref(cart.tree, 'Pagar 20 EUR') })
@@ -284,7 +280,7 @@ test('Chromium ejecuta JS y exige autorización por interacción y por solicitud
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
-test('la autorización de sesión cubre enlaces del origen, no los POST ni otros orígenes, y se puede revocar', async () => {
+test('la autorización de sesión cubre enlaces del origen, no formularios ni otros orígenes, y se puede revocar', async () => {
   const work = await mkdtemp('/tmp/nexo-test-session-approval-')
   const calls = []
   const session = new FullSession({ id: 'session-policy', user: 'owner', work, sandbox: false,
@@ -328,10 +324,10 @@ test('la autorización de sesión cubre enlaces del origen, no los POST ni otros
     await assert.rejects(action(session, 'user', 'decision', { id: foreign.id, choice: 'approve_all' }), { status: 409 })
     await action(session, 'user', 'decision', { id: foreign.id, choice: 'reject' })
     await click(session.page.getByText('Acceder'))
+    assert.equal(session.view().approval.label, 'Acceder')
     await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve' })
-    const post = await until(() => session.view().approval, item => item?.label === 'POST')
-    assert.equal(calls.some(([, method]) => method === 'POST'), false)
-    await action(session, 'user', 'decision', { id: post.id, choice: 'reject' })
+    await until(() => calls, requests => requests.some(([url, method]) => url === site + 'login' && method === 'POST'))
+    assert.equal(session.view().approval, undefined)
     await action(session, 'user', 'revoke_approval')
     assert.equal(session.view().sessionApproval, undefined)
     await click(session.page.getByText('Siguiente'))
@@ -342,7 +338,7 @@ test('la autorización de sesión cubre enlaces del origen, no los POST ni otros
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
-test('las peticiones de fondo se abortan sin aprobación y el XHR del botón Acceder requiere confirmación', async () => {
+test('el clic aprobado permite el XHR de login y la telemetría; el beacon de fondo se bloquea sin tarjeta', async () => {
   const work = await mkdtemp('/tmp/nexo-test-telemetry-')
   const calls = []
   const session = new FullSession({ id: 'telemetry', user: 'owner', work, sandbox: false,
@@ -350,11 +346,13 @@ test('las peticiones de fondo se abortan sin aprobación y el XHR del botón Acc
       calls.push([url.href, options.method])
       return html('<title>Inicio</title><img src="/banner.png">' +
         '<form action="/normal" onsubmit="event.preventDefault(); const xhr = new XMLHttpRequest(); ' +
-        'xhr.open(\'POST\', this.action); xhr.send(\'normal\');"><button>Acceder</button></form>')
+        'xhr.open(\'POST\', this.action); xhr.send(\'normal\'); ' +
+        'fetch(\'/telemetria-del-click\', { method: \'POST\', body: \'evento\' }).catch(() => {});"><button>Acceder</button></form>')
     } })
   try {
     await session.open(site)
-    await action(session, 'user', 'take')
+    const observation = await session.observe()
+    const background = session.page.waitForEvent('requestfailed', { predicate: request => request.url() === 'https://other.example/bf' })
     await session.page.evaluate(async () => {
       await Promise.all([
         fetch('https://a.live.dynatrace.com/bf', { method: 'POST', mode: 'no-cors', body: 'evento' }),
@@ -364,18 +362,16 @@ test('las peticiones de fondo se abortan sin aprobación y el XHR del botón Acc
       ].map(request => request.catch(() => {})))
     })
     await session.page.evaluate(() => { navigator.sendBeacon('https://other.example/bf', 'evento') })
+    await background
     assert.equal(session.view().approval, undefined)
     assert.deepEqual(calls, [[site, 'GET'], [site + 'banner.png', 'GET']])
-    const box = await session.page.getByText('Acceder').boundingBox()
-    await action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+    await action(session, 'agent', 'click', { ref: ref(observation.tree, 'Acceder') })
     const click = await until(() => session.view().approval, item => !!item)
-    await action(session, 'user', 'decision', { id: click.id, choice: 'approve' })
-    const approval = await until(() => session.view().approval, item => item?.label === 'POST')
-    assert.equal(approval.target, site + 'normal')
     assert.equal(calls.length, 2)
-    await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
-    await until(() => calls, requests => requests.length === 3)
-    assert.deepEqual(calls, [[site, 'GET'], [site + 'banner.png', 'GET'], [site + 'normal', 'POST']])
+    await action(session, 'user', 'decision', { id: click.id, choice: 'approve' })
+    await until(() => calls, requests => requests.length === 4)
+    assert.deepEqual(calls.slice(2).sort(), [[site + 'normal', 'POST'], [site + 'telemetria-del-click', 'POST']])
+    assert.equal(session.view().approval, undefined)
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
@@ -420,13 +416,13 @@ test('el perfil conserva el login entre misiones y el agente no observa el contr
     await action(first, 'user', 'input', { event: 'click', x: 90, y: 16 })
     await action(first, 'user', 'input', { event: 'text', text: 'ficticia' })
     let frame = await action(first, 'user', 'input', { event: 'key', key: 'Enter' })
-    for (let i = 0; i < 2; i++) {
-      if (frame.phase !== 'approval') frame = await until(() => first.view(), next => next.phase === 'approval')
-      assert.equal(frame.phase, 'approval')
-      assert.deepEqual(frame.approval.fields, [])
-      assert.equal(JSON.stringify(frame).includes('ficticia'), false)
-      frame = await action(first, 'user', 'decision', { id: frame.approval.id, choice: 'approve' })
-    }
+    if (frame.phase !== 'approval') frame = await until(() => first.view(), next => next.phase === 'approval')
+    assert.equal(frame.phase, 'approval')
+    assert.deepEqual(frame.approval.fields, [])
+    assert.equal(JSON.stringify(frame).includes('ficticia'), false)
+    await action(first, 'user', 'decision', { id: frame.approval.id, choice: 'approve' })
+    await until(() => first.page.url(), url => url === site + 'login')
+    assert.equal(first.view().approval, undefined)
     await action(first, 'user', 'resume')
     await first.close()
     assert.equal((await second.open(site)).title, 'Cuenta privada')

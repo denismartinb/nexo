@@ -5,6 +5,29 @@ import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { GoogleAuth } from 'google-auth-library'
 import { body, callbackAuthentication, startBroker } from './broker.ts'
+import { RunnerHttp } from './remote.ts'
+
+test('el Runner recupera la vista del navegador sin repetir una acción de resultado incierto', async t => {
+  const launch = { userId: 'owner', missionId: 'mission', seq: 1 }
+  const payloads: unknown[] = []
+  const warn = t.mock.method(console, 'warn', () => {})
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(typeof init?.body, 'string')
+    const envelope = JSON.parse(init!.body as string)
+    assert.deepEqual(envelope.launch, launch)
+    payloads.push(envelope.payload)
+    if (payloads.length === 1) return new Response('detalle interno privado', { status: 503 })
+    return Response.json({ phase: 'agent', revision: 8, tree: 'Vista recuperada' })
+  })
+  const http = new RunnerHttp(new URL('https://runner.example'), launch, 'a'.repeat(64))
+  const action = { revision: 7, action: { kind: 'click', ref: 42 } }
+  const frame = await http.browser(action, new AbortController().signal)
+  assert.deepEqual(frame, { phase: 'agent', revision: 8, tree: 'Vista recuperada', actionConfirmation: 'unknown' })
+  assert.deepEqual(payloads, [action, {}])
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ event: 'runner.browser_retry', status: 503 })],
+  ])
+})
 
 test('el broker obtiene el ID token para una audiencia distinta del destino, o usa el origen por defecto', async t => {
   const auth = new GoogleAuth()

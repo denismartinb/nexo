@@ -112,8 +112,8 @@ export async function runMission({ store, session, workspace, missionId, search,
               if (result.state === 'pending') waiting = true
               return result
             }),
-            browser: browser && initial.browserUrl ? async request => {
-              const result = await browser(request)
+            browser: browser && initial.browserUrl ? async (request, signal) => {
+              const result = await browser(request, signal)
               if (result.state === 'pending') waiting = true
               return result
             } : undefined,

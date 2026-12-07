@@ -102,22 +102,18 @@ export class FullSession {
       let url = publicTarget(req.url(), this.blocked)
       let method = req.method()
       const type = req.resourceType()
-      if (['ping', 'beacon'].includes(type) ||
-          (['fetch', 'xhr'].includes(type) || !read.has(method)) && !this.isInteractionRequest(req))
+      if ((!read.has(method) || ['fetch', 'xhr', 'ping', 'beacon'].includes(type)) && !this.isInteractionRequest(req))
         return await route.abort()
       const headers = await req.allHeaders()
       let body = req.postDataBuffer()
       if (body && body.length > 24 * 1024 * 1024) return await route.abort()
       for (let hop = 0; hop <= 8; hop++) {
-        if (!read.has(method)) {
-          const approved = await this.ask({
-            target: safeUrl(url.href), label: method,
-            fields: this.phase === 'manual' ? [] : this.formFields(body, headers['content-type']),
-          })
-          if (!approved) return await route.abort()
-        }
         const response = await this.fetcher(url, { method, headers, body, budget: this.budget })
-        if (!redirects.has(response.status) || !response.headers.location) return await route.fulfill(response)
+        if (!redirects.has(response.status) || !response.headers.location) {
+          if (req.isNavigationRequest() && response.status >= 400)
+            reportBrowserFailure('navigate', { status: response.status })
+          return await route.fulfill(response)
+        }
         const next = publicTarget(new URL(response.headers.location, url).href, this.blocked)
         if (response.status === 303 || ([301, 302].includes(response.status) && method === 'POST')) {
           method = 'GET'; body = null; delete headers['content-type']
@@ -144,16 +140,10 @@ export class FullSession {
   }
   isInteractionRequest(request) {
     if (!this.interaction || performance.now() > this.interaction.until) return false
-    try { return request.frame().page() === this.interaction.page } catch { return false }
+    try { return request.frame() === this.interaction.frame } catch { return false }
   }
   beginInteraction() {
-    this.interaction = { page: this.page, until: performance.now() + interactionWindowMs }
-  }
-  formFields(body, contentType) {
-    if (!body || !/^application\/x-www-form-urlencoded\b/i.test(contentType ?? '')) return []
-    return [...new URLSearchParams(body.toString('utf8').slice(0, 5000))]
-      .slice(0, 20).map(([name, value]) => ({ name: text(name, 80), value: /pass|pwd|secret|token|auth|csrf|otp|card|cvc|cvv|iban/i.test(name)
-        ? '••••' : text(value, 160) }))
+    this.interaction = { frame: this.page.mainFrame(), until: performance.now() + interactionWindowMs }
   }
   ask(details, sessionEligible = false) {
     if (this.pending || this.closing || !['agent', 'manual'].includes(this.phase)) return Promise.resolve(false)
@@ -295,17 +285,20 @@ export class FullSession {
     }, { x, y })
   }
   async click(x, y) {
+    delete this.interaction
     const details = await this.describeAt(x, y)
-    if (!details.editable && !await this.ask({ label: text(details.label), target: safeUrl(details.target),
+    const approval = details.editable ? undefined : await this.ask({ label: text(details.label), target: safeUrl(details.target),
       fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) },
-    details.navigation)) return
+    details.navigation)
+    if (!details.editable && !approval) return
     // A pending page can change while the user is deciding; don't click a different target.
     if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) {
-      if (!details.editable) this.beginInteraction()
+      if (approval) this.beginInteraction()
       await this.page.mouse.click(x, y)
     }
   }
   async press(key) {
+    delete this.interaction
     if (!/^(?:[A-Za-z0-9]|Enter|Tab|Escape|Backspace|Delete|Arrow(Up|Down|Left|Right)|Space|Home|End|PageUp|PageDown|Shift\+Tab)$/.test(key)) {
       throw new Rejected(400, 'Tecla no admitida.')
     }
@@ -573,6 +566,7 @@ export class FullSession {
     delete this.reason
   }
   async execute(actor, action) {
+    delete this.interaction
     switch (action.kind) {
       case 'navigate': return this.goto(action.url)
       case 'snapshot': case 'download': return
@@ -623,6 +617,7 @@ export class FullSession {
           throw new Rejected(400, 'Archivo de trabajo no disponible.')
         }
         if (await this.ask({ label: 'Adjuntar ' + basename(file), target: safeUrl(this.page.url()), fields: [] })) {
+          this.beginInteraction()
           await cdp.send('DOM.setFileInputFiles', { ...node, files: [file] })
         }
       })
