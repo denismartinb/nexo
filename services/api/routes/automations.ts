@@ -15,7 +15,7 @@ export function registerAutomations(app: Express, context: ApiContext) {
   app.get('/v1/agenda', async (_req, res) => {
     const [rules, recent, pendingEmail] = await Promise.all([automations.list(), automations.history(), automations.pendingEmail()])
     const reminders = await automations.reminders(rules)
-    res.json({ next: rules.map(exposedRule).filter(r => r.nextAt !== null).sort((a, b) => a.nextAt! - b.nextAt!), recent, pendingEmail, reminders })
+    res.json({ next: rules.map(exposedRule).filter(r => r.nextAt !== null).sort((a, b) => a.nextAt! - b.nextAt!), recent, pendingEmail, ...reminders })
   })
 
   app.post('/v1/automations', async (req, res) => {

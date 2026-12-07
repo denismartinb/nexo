@@ -37,7 +37,8 @@ test('último resultado por rutina, sin límite global, sin solapes ni errores y
     await seed(makeRule('aviso'), [{ notice: 'Llama al taller', delivery: { to: 'owner@example.org', state: 'rejected' } }])
     await seed(makeRule('tema', 'owner', 'watch'), [{ notice: 'Cambio en la página' }])
     assert.equal((await store.history()).some(run => run.missionId === 'daily'), false)
-    const reminders = await automations.reminders(await automations.list())
+    const { reminders, remindersUpdating } = await automations.reminders(await automations.list())
+    assert.equal(remindersUpdating, false)
     assert.deepEqual(reminders.map(run => [run.ruleId, run.preview]), [
       ['bitcoin', 'Bitcoin: 90.000 €'], ['aviso', 'Llama al taller'], ['diario', 'Resumen diario'],
     ])
@@ -45,9 +46,30 @@ test('último resultado por rutina, sin límite global, sin solapes ni errores y
     assert.equal(store.exportUser('owner').occurrences.length, 52)
   })
   await asUser({ uid: 'someone-else', email: '' }, async () => {
-    assert.deepEqual(await automations.reminders(await automations.list()), [])
+    assert.deepEqual((await automations.reminders(await automations.list())).reminders, [])
     const runs = []
     for await (const run of store.reminderCandidates('bitcoin')) runs.push(run)
     assert.deepEqual(runs, [])
+  })
+})
+
+test('la construcción del índice conserva avisos recientes y no expone el fallo interno', async () => {
+  class PendingIndex extends MemoryAutomations {
+    async *reminderCandidates(_ruleId: string): AsyncIterable<Occurrence> {
+      throw Object.assign(new Error('The query requires an index'), { code: 9 })
+    }
+  }
+  const store = new PendingIndex()
+  const automations = new Automations(store, { async create() { throw new Error('No debe crear misiones') } },
+    { async enqueue() {}, async publish() {} }, { async send() { return 'dry-run' } })
+  const rule = { id: 'aviso', userId: 'owner', title: 'Aviso', revision: 1, createdAt: 1, active: true, nextAt: 100,
+    trigger: { kind: 'schedule', everyMinutes: 5 }, action: { kind: 'notice', text: 'Llama al taller' } } as Rule
+  const run: Occurrence = { id: 'run', userId: 'owner', ruleId: rule.id, title: rule.title, kind: 'schedule', at: 1, state: 'fired', notice: 'Llama al taller' }
+  await asUser({ uid: 'owner', email: '' }, async () => {
+    await store.change(rule.id, run.id, () => ({ value: undefined, rule, run }))
+    const feed = await automations.reminders([rule])
+    assert.equal(feed.remindersUpdating, true)
+    assert.equal(feed.reminders[0].preview, 'Llama al taller')
+    assert.equal(JSON.stringify(feed).includes('index'), false)
   })
 })

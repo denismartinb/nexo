@@ -120,6 +120,7 @@ test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se com
   assert.equal('notificationEmail' in snapshot.mission, false)
   const notice = await runner.create(uid, 'watch-notice', input, 'routine', { routineNotice: 'Precio: 89 €' })
   assert.equal(notice.state, 'completed')
+  assert.equal((await runner.read(uid, notice.id))?.result, 'Precio: 89 €')
   assert.equal(notice.jobToken, undefined)
   assert.deepEqual((await runner.store.events(uid, notice.id)).map(event => event.type), ['message.completed', 'mission.completed'])
 })

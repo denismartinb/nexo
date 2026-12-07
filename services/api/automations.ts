@@ -242,16 +242,29 @@ export class Automations {
   }
   history() { return this.store.history() }
   async reminders(rules: Rule[]) {
+    let remindersUpdating = false
+    let fallback: Promise<Occurrence[]> | undefined
+    const store = this.store
+    async function *candidates(ruleId: string) {
+      try { yield* store.reminderCandidates(ruleId) }
+      catch (error) {
+        const failure = error as { code?: number | string; message?: string }
+        if (![9, 'failed-precondition'].includes(failure.code ?? '') || !/index/i.test(failure.message ?? '')) throw error
+        remindersUpdating = true
+        fallback ??= store.history()
+        yield* (await fallback).filter(run => run.ruleId === ruleId && run.state === 'fired').sort((a, b) => b.at - a.at)
+      }
+    }
     const periodic = rules.filter(rule => ['schedule', 'interval', 'cron'].includes(rule.trigger.kind))
     const reminders = await Promise.all(periodic.map(async rule => {
-      for await (const run of this.store.reminderCandidates(rule.id)) {
+      for await (const run of candidates(rule.id)) {
         if (run.notice) return { ...run, preview: run.notice }
         if (!run.missionId) continue
         const mission = await this.routines?.readMission(run.missionId)
         if (mission?.state === 'completed') return { ...run, preview: (mission.result ?? 'Tu recordatorio está listo.').slice(0, 600) }
       }
     }))
-    return reminders.filter(item => item !== undefined).sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
+    return { reminders: reminders.filter(item => item !== undefined).sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)), remindersUpdating }
   }
   pendingEmail() { return this.store.pendingEmail() }
   read(id: string) { return this.store.read(id) }
