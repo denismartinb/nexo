@@ -23,6 +23,8 @@ import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
 import { connectorProviders, evaluateConnectorPolicy } from './connectors/manifest.ts'
 import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
+import { VertexImageGenerator } from './image-generator.ts'
+import { VertexWebSearch } from './web-search.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { explicitPreference,LocalEmbeddings,Memories,safeMemoryText,VertexEmbeddings } from './memory.ts'
 import { MissionTasks } from './mission-tasks.ts'
@@ -204,6 +206,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     },
     ...(config.env.NEXO_NOTIFICATION_ORIGIN ? { notify: (m: F1Mission) => notifications.captureRunner(m) } : {}),
   }) : undefined
+  const webSearch = !scriptedMode && project ? new VertexWebSearch({ project }) : undefined
+  const imageGenerator = !scriptedMode && project ? new VertexImageGenerator({ project }) : undefined
   const engine: Engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
       if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
@@ -220,8 +224,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await storageQuota.reserve(mission.userId, outputBucket + '/outputs/' + id + '/' + step + '/' + digest, Buffer.byteLength(text))
       return outputs.put(id, step, text)
     },
+    readBinary: outputs.readBinary?.bind(outputs),
+    async putBinary(id, name, data, mimeType) {
+      if (!outputs.putBinary) throw new Problem(502, 'Almacenamiento binario no disponible.')
+      const mission = await store.read(id)
+      if (!mission) throw new Problem(404, 'Misión inexistente.')
+      const digest = createHash('sha256').update(data).digest('hex')
+      await storageQuota.reserve(mission.userId, outputBucket + '/outputs/' + id + '/' + name + '/' + digest, data.length)
+      return outputs.putBinary(id, name, data, mimeType)
+    },
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
-    (input, id) => automations.saveRoutine(input, id, 'idempotent'))
+    (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator)
 
   const missionTasks = new MissionTasks()
 

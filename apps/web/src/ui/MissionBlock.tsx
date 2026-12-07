@@ -27,7 +27,7 @@ export type MissionActions = {
 }
 const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
 const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
-export const resultText = (mission: Mission) => mission.result ?? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) ?? ''
+export const resultText = (mission: Mission) => mission.result ?? (mission.state === 'completed' ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
   message.role === 'assistant' ? [extractHtmlDocument(message.text)] : []).find((html): html is string => !!html)
 
@@ -95,7 +95,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
           : mission.state === 'waiting' ? 'Necesito tu respuesta antes de continuar.' : activity
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
     : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-      : <RichResponse key={'chat-' + index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla desde aquí.'
+      : <RichResponse key={'chat-' + index} missionId={mission.id} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla desde aquí.'
         : readReport(message.text, mission.goal)?.summary ?? chatProse(message.text)} />)
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.

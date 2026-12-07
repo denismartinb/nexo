@@ -27,10 +27,11 @@ svg { flex:none; }
 .rich-image { display:grid; gap:10px; padding:12px; border:var(--br-line); border-radius:18px; background:var(--nx-surface); min-width:0; }
 .rich-image img { display:block; width:100%; max-height:520px; object-fit:contain; border-radius:10px; }
 .rich-image figcaption { font-size:11px; color:var(--nx-muted); }
-.rich-table { overflow-x:auto; max-width:100%; }
+.rich-table { overflow-x:auto; max-width:100%; -webkit-overflow-scrolling:touch; }
 .rich-table table { border-collapse:collapse; min-width:100%; font-size:var(--br-13); }
-.rich-table th,.rich-table td { padding:var(--br-10); text-align:left; border-bottom:var(--br-line); vertical-align:top; }
-.rich-table th { background:var(--nx-inset); font-weight:600; }
+.rich-table th,.rich-table td { padding:var(--br-10); text-align:left; border-bottom:var(--br-line); vertical-align:top; overflow-wrap:normal; word-break:normal; }
+.rich-table th { background:var(--nx-inset); font-weight:600; white-space:nowrap; }
+.rich-table td { min-width:96px; }
 .rich-chart ul { list-style:none; padding:0; display:grid; gap:var(--br-12); }
 .rich-chart li { display:grid; grid-template-columns:1fr 2fr auto; gap:var(--br-12); align-items:center; }
 .content { max-width:var(--br-720); margin:auto; padding:var(--br-24); }

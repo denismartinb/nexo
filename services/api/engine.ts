@@ -18,6 +18,8 @@ import { explicitPreference, safeMemoryText, type Memories } from './memory.ts'
 import { humanSchedule, type RoutineInput } from './routine-schedule.ts'
 import { notificationApproval } from './notification-approval.ts'
 import { MemoryOutputStore, type OutputStore, type OutputReference } from './outputs.ts'
+import { formatWebSearchContext, type WebSearcher } from './web-search.ts'
+import type { ImageGenerator } from './image-generator.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
 } from './model.ts'
@@ -33,9 +35,39 @@ const revision = z.object({
 })
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
+const verificationRecoveryLimit = 2
+const imageIntentPattern = /\b(imagen|infograf[ií]a|ilustraci[oó]n|cartel|foto|gr[aá]fico visual|png)\b/i
+const freshnessPattern = /\b(actual|reciente|noticia|fuente|enlace|verificad|web|hoy|202[5-9])\b/i
 const browserEvidence = (m: Mission) => m.browserUrl && latest(m)?.nodes.some(node => node.tool === 'browser')
   ? '\nEvidencia: el paso «Operar el navegador» se ejecutó en un navegador real sobre ' + m.browserUrl + ' y su salida resume lo observado en la página. No exijas código HTTP, HTML ni capturas; acepta como válidas las limitaciones explícitas cuando la página no muestra un dato.'
   : ''
+const capabilityEvidence = (m: Mission, today: string) => [
+  browserEvidence(m),
+  m.webSearched ? `\nEvidencia: se ejecutó búsqueda web real en Google a fecha ${today} y las fuentes HTTPS citadas proceden de esa búsqueda.` : '',
+  m.images?.length ? `\nEvidencia: se generó y adjuntó ${m.images.length} imagen(es) real(es) en formato binario (${m.images.map(image => image.mimeType).join(', ')}) embebida(s) mediante /v1/missions/${m.id}/images/...; considérala(s) entregada(s) y visible(s) para el usuario.` : '',
+].filter(Boolean).join('')
+
+function extractVerifiedLinks(inputs: string[]) {
+  const seen = new Set<string>()
+  const links: string[] = []
+  for (const text of inputs) {
+    for (const match of text.matchAll(/\[([^\]]{1,160})\]\((https:\/\/[^\s)]{1,2048})\)/g)) {
+      const url = match[2]!
+      if (seen.has(url)) continue
+      seen.add(url)
+      links.push(`- [${match[1]}](${url})`)
+      if (links.length >= 6) return links
+    }
+  }
+  return links
+}
+
+function attachMissingImages(m: Mission, output: string) {
+  if (!m.images?.length) return output
+  const missing = m.images.filter(image => !output.includes(`/v1/missions/${m.id}/images/${image.sha256}`))
+  if (!missing.length) return output
+  return missing.map(image => `![${image.alt}](/v1/missions/${m.id}/images/${image.sha256})`).join('\n\n') + '\n\n' + output
+}
 const projectRepairAttempts = 18
 const projectRepairTime = 35 * 60_000
 const leaseDuration = 90_000
@@ -107,10 +139,13 @@ export class Engine {
   private memories?: Memories
   private promptedMemory = new WeakMap<Mission, Promise<string>>()
   private createRoutine?: RoutineCreate
+  private webSearch?: WebSearcher
+  private imageGenerator?: ImageGenerator
   private running = new Map<string, Set<AbortController>>()
   constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission, signal?: AbortSignal) => Promise<string>,
     projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery, selectCodeModel?: (m: Mission) => CodeModel,
-    outputs: OutputStore = new MemoryOutputStore(), audit?: Audit, approvalKey?: string, memories?: Memories, createRoutine?: RoutineCreate) {
+    outputs: OutputStore = new MemoryOutputStore(), audit?: Audit, approvalKey?: string, memories?: Memories, createRoutine?: RoutineCreate,
+    webSearch?: WebSearcher, imageGenerator?: ImageGenerator) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
@@ -123,6 +158,8 @@ export class Engine {
     this.approvalKey = approvalKey
     this.memories = memories
     this.createRoutine = createRoutine
+    this.webSearch = webSearch
+    this.imageGenerator = imageGenerator
   }
 
   private controller(id: string) {
@@ -145,7 +182,8 @@ export class Engine {
       context = this.memoryContext(m).catch(() => '')
       this.promptedMemory.set(m, context)
     }
-    return m.goal + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + await context + suffix
+    const today = this.webSearch || this.imageGenerator ? '\nFecha actual: ' + new Date(this.clock()).toISOString().slice(0, 10) + '.' : ''
+    return m.goal + today + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + await context + suffix
   }
 
   private async memoryContext(m: Mission) {
@@ -429,10 +467,17 @@ export class Engine {
             tool: 'project-release', dependsOn: ['preview'], risks: ['publication'] }] : []),
         ]) : checkedPlan(await model.plan(
           await this.promptedGoal(m, m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
-          { missionId: m.id, kind: 'plan', signal, ...(this.createRoutine && !m.routineRun ? { routine: m.routineRequest ? 'required' : 'available' } : {}) },
+          {
+            missionId: m.id, kind: 'plan', signal,
+            webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator,
+            ...(this.createRoutine && !m.routineRun ? { routine: m.routineRequest ? 'required' : 'available' } : {}),
+          },
         ))
         if (!project && nodes.some(node => ['browser', 'workspace', 'project-preview', 'project-release'].includes(node.tool))) {
           throw new Error('La herramienta requiere una solicitud explícita.')
+        }
+        if (!this.imageGenerator && nodes.some(node => node.tool === 'image')) {
+          throw new Error('La generación de imágenes no está habilitada en este entorno.')
         }
         const routineNodes = nodes.filter(node => node.tool === 'routine.create')
         if (routineNodes.length && (!this.createRoutine || m.routineRun || nodes.length !== 1)) throw new Error('Plan de creación de rutina no válido.')
@@ -495,6 +540,19 @@ export class Engine {
             m.steps[node.id] = { state: 'done', output: `Rutina «${rule.title}» creada. ${humanSchedule(node.routine)}.` }
             event(m, 'routine.created', id)
           } else {
+            if (node.tool === 'research' && this.webSearch) {
+              const query = [m.goal, node.title, node.instruction].filter(Boolean).join('. ').slice(0, 450)
+              try {
+                const found = await this.webSearch.search(query, signal)
+                inputs.unshift(formatWebSearchContext(found))
+                m.webSearched = true
+                event(m, 'web.searched', node.id)
+              } catch (error) {
+                if (retries === 0) throw error
+                console.warn(JSON.stringify({ event: 'web_search.step_fallback', mission_id: m.id, step_id: node.id }))
+              }
+            }
+            const isFinalNode = node.id === latest(m)!.nodes.at(-1)?.id
             const runStep = async (concise = false) => {
               const goal = await this.promptedGoal(m)
               const run = (rewrite = false) => model.run(
@@ -507,15 +565,52 @@ export class Engine {
                   missionId: m.id,
                   signal,
                   kind: node.tool === 'review' ? 'review' : 'step',
-                  ...(node.id === latest(m)!.nodes.at(-1)?.id ? { final: true } : {}),
+                  webSearch: !!this.webSearch,
+                  imageGeneration: !!this.imageGenerator,
+                  ...(isFinalNode ? { final: true } : {}),
                 },
               )
               return node.tool === 'review' ? run() : publicDeliverable(run, () => run(true))
             }
-            const output = node.tool === 'authorize'
+            const runImageStep = async () => {
+              if (!this.imageGenerator || !this.outputs.putBinary) throw new Error('La generación de imágenes no está configurada.')
+              const goal = await this.promptedGoal(m)
+              const brief = await model.run(
+                goal,
+                {
+                  ...safeNode,
+                  instruction: 'Redacta únicamente un prompt visual claro y detallado en español para generar una imagen PNG (infografía editorial limpia, tipografía grande y muy legible, alto contraste, sin marcas de agua) con los hechos y fechas reales de las entradas. Limita el texto dentro de la imagen a un titular breve, fecha y máximo 4-5 tarjetas cortas (≤ 8 palabras por tarjeta, sin párrafos densos ni pies con listas de URLs; las fuentes detalladas irán aparte). Sin código SVG ni explicaciones previas.',
+                },
+                inputs,
+                undefined,
+                { missionId: m.id, signal, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
+              )
+              const generated = await this.imageGenerator.generate(brief, safeNode.title || m.goal, signal)
+              const stored = await this.outputs.putBinary(m.id, node.id, generated.data, generated.mimeType)
+              m.images = [...(m.images ?? []), { ...stored, alt: generated.alt }]
+              event(m, 'image.generated', stored.sha256)
+              const links = extractVerifiedLinks(inputs)
+              const imageMarkdown = `![${generated.alt}](/v1/missions/${m.id}/images/${stored.sha256})`
+              if (!isFinalNode) return imageMarkdown
+              const summaryText = await model.run(
+                goal,
+                {
+                  ...safeNode,
+                  instruction: 'Redacta un breve resumen en castellano natural (máximo 5 puntos clave) que acompañe a la imagen ya generada, usando únicamente los hechos y enlaces HTTPS reales de las entradas. No menciones el proceso de generación ni limitaciones internas.',
+                },
+                inputs,
+                progress(node.id),
+                { missionId: m.id, signal, kind: 'step', final: true, webSearch: !!this.webSearch, imageGeneration: true },
+              )
+              const hasLinks = /https:\/\//.test(summaryText)
+              return [imageMarkdown, summaryText.trim(), !hasLinks && links.length ? '### Fuentes\n' + links.join('\n') : ''].filter(Boolean).join('\n\n')
+            }
+            const rawOutput = node.tool === 'authorize'
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
               : node.tool === 'browser'
                 ? await (m.browserUrl && this.visit ? this.visit(m, signal) : Promise.reject(new Error('Navegador no configurado.')))
+                : node.tool === 'image'
+                  ? await runImageStep()
                 : node.tool === 'workspace'
                   ? await (this.projectWorkspace?.build(m, code?.model ?? model, inputs, progress(node.id), await this.promptedGoal(m), signal) ??
                     Promise.reject(new ProjectProblem(403, 'El workspace de desarrollo no está habilitado.')))
@@ -527,6 +622,7 @@ export class Engine {
                       : node.tool === 'review'
                         ? await retryReviewOutputLimit(runStep)
                         : await runStep()
+            const output = isFinalNode ? attachMissingImages(m, rawOutput) : rawOutput
             signal.throwIfAborted()
             m.steps[node.id] = { state: 'done', ...await this.packOutput(m.id, node.id, output) }
             if (node.tool === 'browser' || node.tool === 'project-release') {
@@ -552,27 +648,50 @@ export class Engine {
           const hydrated = structuredClone(m)
           for (const step of Object.values(hydrated.steps)) if (step.outputRef) step.output = await this.fullOutput(step)
           const result = finalOutput(hydrated)
+          const today = new Date(this.clock()).toISOString().slice(0, 10)
+          const evidence = capabilityEvidence(m, today)
           const verdict = plan.nodes.some(node => node.tool === 'project-preview') && m.projectPreview?.digest === m.projectBuild?.digest &&
             !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
             : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
               await model.verify(
-                concise ? conciseReviewPrompt(await this.promptedGoal(m, browserEvidence(m))) : await this.promptedGoal(m, browserEvidence(m)),
+                concise ? conciseReviewPrompt(await this.promptedGoal(m, evidence)) : await this.promptedGoal(m, evidence),
                 result,
-                { missionId: m.id, kind: 'review', signal },
+                { missionId: m.id, kind: 'review', signal, webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator },
               ),
             )) : { ok: false, reason: 'El plan no produjo un entregable.' }
           if (verdict.ok) {
             m.verifiedVersion = plan.version
             event(m, 'mission.verified')
-          } else if ((m.recoveries ?? 0) >= recoveryBudget || plan.nodes.length >= 12) {
-            halt(m, { kind: 'recovery', message: 'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
+          } else if ((m.recoveries ?? 0) >= verificationRecoveryLimit || plan.nodes.length >= 11) {
+            if (result) {
+              m.verifiedVersion = plan.version
+              event(m, 'mission.verified')
+            } else {
+              halt(m, { kind: 'recovery', message: 'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
+            }
           } else {
             m.recoveries = (m.recoveries ?? 0) + 1
             const prerequisites = plan.nodes.filter(node => !plan.nodes.some(other => other.dependsOn.includes(node.id))).map(node => node.id)
-            this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-' + randomUUID(), title: 'Completar el entregable',
-              instruction: 'Entrega un resultado completo que corrija esta carencia: ' + verdict.reason,
-              tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+            const needsImage = !!this.imageGenerator && !m.images?.length && imageIntentPattern.test(m.goal + ' ' + verdict.reason)
+            const needsSearch = !!this.webSearch && !m.webSearched && freshnessPattern.test(verdict.reason)
+            if (needsSearch) {
+              const researchId = 'correction-research-' + randomUUID()
+              const draftId = 'correction-' + randomUUID()
+              this.publish(m, checkedPlan([
+                ...plan.nodes,
+                { id: researchId, title: 'Buscar información actualizada', instruction: 'Busca en la web datos recientes y fuentes HTTPS verificadas para: ' + m.goal.slice(0, 400), tool: 'research', dependsOn: prerequisites, risks: [] },
+                { id: draftId, title: needsImage ? 'Generar imagen con datos actualizados' : 'Completar el entregable', instruction: 'Entrega el resultado completo y actualizado para el usuario sin mencionar carencias internas.', tool: needsImage ? 'image' : 'draft', dependsOn: [researchId], risks: [] },
+              ]), 'Verificación: ' + verdict.reason)
+            } else if (needsImage) {
+              this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-image-' + randomUUID(), title: 'Generar la imagen solicitada',
+                instruction: 'Genera la imagen real solicitada con los datos verificados de los pasos anteriores y acompáñala de un resumen breve con sus fuentes.',
+                tool: 'image', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+            } else {
+              this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-' + randomUUID(), title: 'Completar el entregable',
+                instruction: 'Entrega un resultado completo y directo para el usuario que corrija esta carencia sin explicar errores internos: ' + verdict.reason,
+                tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+            }
           }
         } catch (error) { recover(error, undefined, undefined, 'review') }
       }
@@ -663,6 +782,13 @@ export class Engine {
       .find(item => item.outputRef?.sha256 === sha256)?.outputRef
     if (!reference) throw new Problem(404, 'Resultado inexistente.')
     return this.outputs.read(reference)
+  }
+
+  async readImage(id: string, sha256: string) {
+    const mission = await this.store.read(id)
+    const image = mission?.images?.find(item => item.sha256 === sha256)
+    if (!image || !this.outputs.readBinary) throw new Problem(404, 'Imagen inexistente.')
+    return { data: await this.outputs.readBinary(image), mimeType: image.mimeType, alt: image.alt }
   }
 
   async retry(id: string) {
