@@ -25,8 +25,42 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
   const when = frequency === 'weekly' ? 'Cada ' + days[day] : frequency === 'weekdays' ? 'De lunes a viernes' : 'Todos los días'
   useLayoutEffect(() => {
     const panel = dialog.current
-    panel?.showModal()
-    return () => panel?.close()
+    if (!panel) return
+    panel.showModal()
+    panel.scrollTop = 0
+    const viewport = window.visualViewport
+    let frame = 0
+    // El teclado puede mover la hoja después del scroll de foco de Safari.
+    // Corregimos sólo el scroll del diálogo, sin mover la página ni cambiar el foco/zoom.
+    const revealFocus = () => {
+      const field = document.activeElement
+      if (!(field instanceof HTMLElement) || !panel.contains(field) ||
+        !field.matches('input,textarea,select,h2') || (viewport && viewport.scale !== 1)) return
+      const bounds = panel.getBoundingClientRect()
+      const rect = field.getBoundingClientRect()
+      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0) + 12
+      const bottom = Math.min(bounds.bottom, (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight)) - 12
+      if (bottom <= top) return
+      if (rect.top < top) panel.scrollTop += rect.top - top
+      else if (rect.bottom > bottom) panel.scrollTop += rect.bottom - bottom
+    }
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(revealFocus) }
+    const resize = new ResizeObserver(schedule)
+    resize.observe(panel)
+    panel.addEventListener('focusin', schedule)
+    viewport?.addEventListener('resize', schedule)
+    viewport?.addEventListener('scroll', schedule)
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      panel.removeEventListener('focusin', schedule)
+      viewport?.removeEventListener('resize', schedule)
+      viewport?.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      panel.close()
+    }
   }, [])
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

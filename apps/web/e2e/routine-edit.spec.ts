@@ -1,5 +1,43 @@
 import { expect, test } from '@playwright/test'
 
+// Contrato de layout y foco; no sustituye la prueba con teclado software de Safari iOS.
+test('conserva Minutos visible al reducir y restaurar el espacio del editor', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const rule = { id: 'daily', title: 'Novedades del equipo', instruction: 'Resume las novedades del equipo.',
+    active: true, nextAt: null, timezone: 'Europe/Madrid', trigger: { kind: 'cron', expression: '35 14 * * *' },
+    action: { kind: 'mission', goal: 'Resume las novedades del equipo.' } }
+  await page.route('**/v1/automations', route => route.fulfill({ json: [rule] }))
+  await page.route('**/v1/routines', route => route.fulfill({ json: [rule] }))
+  await page.goto('/')
+  const editor = page.getByRole('dialog', { name: 'Editar rutina' })
+  const open = () => page.getByRole('button', { name: rule.title, exact: true }).click()
+  const minute = editor.getByRole('textbox', { name: 'Minutos', exact: true })
+  const visibleInside = async (selector: 'h2' | 'input[aria-label="Minutos"]') => editor.evaluate((panel, selector) => {
+    const rect = panel.querySelector(selector)!.getBoundingClientRect()
+    const bounds = panel.getBoundingClientRect()
+    const viewport = window.visualViewport!
+    return rect.top >= Math.max(bounds.top, viewport.offsetTop) &&
+      rect.bottom <= Math.min(bounds.bottom, viewport.offsetTop + viewport.height)
+  }, selector)
+  await open()
+  await expect.poll(() => visibleInside('h2')).toBe(true)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await minute.focus()
+    const pageScroll = await page.evaluate(() => window.scrollY)
+    await page.setViewportSize({ width: 390, height: 400 })
+    await expect(minute).toBeFocused()
+    await expect.poll(() => visibleInside('input[aria-label="Minutos"]')).toBe(true)
+    await expect(minute).toHaveValue('35')
+    expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll)
+    await minute.evaluate(input => input.blur())
+    await page.setViewportSize({ width: 390, height: 844 })
+  }
+  await editor.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  await open()
+  await expect.poll(() => visibleInside('h2')).toBe(true)
+  await expect(minute).toHaveValue('35')
+})
+
 test('edita intervalos a mano o con lenguaje natural sin crear otra rutina', async ({ page }) => {
   let rule = { id: 'btc', title: 'Precio del Bitcoin', instruction: 'Consulta Bitcoin en USD y EUR',
     active: false, nextAt: null, timezone: 'Europe/Madrid', trigger: { kind: 'interval', everyMinutes: 5 },
