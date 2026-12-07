@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { BrowserArtifacts } from './full-artifacts.mjs'
 import { FullSession } from './full-session.mjs'
 import { job, proxyJob } from './full-jobs.mjs'
+import { errors } from 'playwright'
 import { BrowserBudget, publicTarget } from './network.mjs'
 
 const site = 'https://shop.example/'
@@ -93,6 +94,31 @@ function action(session, actor, kind, args = {}) {
 function ref(tree, text) {
   return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
 }
+
+test('un timeout de captura no cierra FULL ni impide observar; el visor recupera el primer fotograma', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-screenshot-timeout-')
+  const session = new FullSession({ id: 'screenshot-timeout', user: 'owner', work, sandbox: false,
+    fetcher: async () => html('<title>Inicio</title><h1>Área de clientes</h1>') })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  let attempts = 0
+  const addTab = session.addTab.bind(session)
+  t.mock.method(session, 'addTab', page => {
+    addTab(page)
+    const screenshot = page.screenshot.bind(page)
+    t.mock.method(page, 'screenshot', async options => {
+      if (++attempts <= 2) throw new errors.TimeoutError('Tiempo agotado en la captura')
+      return screenshot(options)
+    })
+  })
+  const opened = await session.open(site)
+  assert.equal(opened.phase, 'agent')
+  assert.equal(opened.jpeg, undefined)
+  assert.match((await session.observe()).tree, /Área de clientes/)
+  assert.equal(session.page.isClosed(), false)
+  assert.equal(session.view().jpeg, undefined)
+  const recovered = await until(() => session.view(), frame => !!frame.jpeg)
+  assert.equal(recovered.url, site)
+})
 
 test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la sesión sin revelar la contraseña', async t => {
   const work = await mkdtemp('/tmp/nexo-test-credentials-')

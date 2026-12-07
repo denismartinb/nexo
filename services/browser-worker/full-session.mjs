@@ -226,6 +226,9 @@ export class FullSession {
       if (!current()) return
       this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64'), reference }
       this.frameSequence++
+    } catch (error) {
+      if (error?.name !== 'TimeoutError') throw error
+      reportBrowserFailure('screenshot', error)
     } finally { this.capturing = false }
   }
   async captureProtected(page, secrets, options) {
