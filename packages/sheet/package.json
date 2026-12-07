@@ -1,0 +1,5 @@
+{
+  "name": "@nexo/sheet", "private": true, "version": "1.0.0", "type": "module",
+  "scripts": { "test": "node --test src/*.test.ts" },
+  "dependencies": { "fast-formula-parser": "1.0.19" }
+}
