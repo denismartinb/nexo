@@ -8,6 +8,7 @@ import { MemoryStore } from './store.ts'
 import { asUser } from './user-context.ts'
 import { VertexWebSearch, type WebSearcher } from './web-search.ts'
 import { buildInfographicSvg, renderInfographicPng } from './infographic-render.ts'
+import { browserTarget } from './browser-intent.ts'
 
 const owner = { uid: 'test-owner', email: 'test@example.com' }
 const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
@@ -180,4 +181,46 @@ test('renderInfographicPng renderiza texto exacto en español y produce un PNG v
   const png = renderInfographicPng(spec)
   assert.deepEqual(png.subarray(0, 8), pngHeader.subarray(0, 8))
   assert.ok(png.length > 10_000)
+})
+
+test('browserTarget detecta «Login en movistar.es» y delega al planificador cuando no hay dominio explícito', () => {
+  assert.equal(browserTarget('Login en movistar.es'), 'https://movistar.es/')
+  assert.equal(browserTarget('Logueate en https://www.movistar.es'), 'https://www.movistar.es/')
+  assert.equal(browserTarget('Mira mi factura en movistar.es'), 'https://movistar.es/')
+  assert.equal(browserTarget('Inicia sesión en Movistar'), undefined)
+})
+
+test('el planificador autónomo puede elegir browser con URL HTTPS y ejecutar el navegador real', async () => {
+  const store = new MemoryStore()
+  const { clock } = makeClock()
+  const visitedUrls: string[] = []
+  const model: Model = {
+    async plan(_goal, context) {
+      assert.equal(context?.browser, true)
+      return [{
+        id: 'login-movistar',
+        title: 'Iniciar sesión en Movistar',
+        instruction: 'Abre movistar.es, ve al acceso de clientes y pide el relevo al usuario para introducir credenciales.',
+        tool: 'browser',
+        url: 'https://www.movistar.es',
+        dependsOn: [],
+        risks: [],
+      }]
+    },
+    async run() { throw new Error('no debe redactar una guía manual') },
+    async expand() { throw new Error('unexpected') },
+    async reply() { return 'ok' },
+    async verify() { return { ok: true, reason: 'Navegador ejecutado.' } },
+  }
+  const engine = new Engine(store, model, clock, async mission => {
+    visitedUrls.push(mission.browserUrl ?? '')
+    return 'Página de acceso de Movistar abierta y sesión iniciada.'
+  })
+  const created = await asUser(owner, () => engine.create('autonomous-browser-plan-01', { goal: 'Inicia sesión en Movistar' }))
+  for (let i = 0; i < 6; i++) await engine.tick()
+
+  const done = await asUser(owner, () => store.read(created.id))
+  assert.equal(done?.state, 'completed')
+  assert.equal(done?.browserUrl, 'https://www.movistar.es')
+  assert.deepEqual(visitedUrls, ['https://www.movistar.es'])
 })
