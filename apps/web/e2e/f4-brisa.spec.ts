@@ -10,6 +10,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   const mission = await started.json()
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
+  await expect(article.getByText('Lo que está haciendo tu equipo', { exact: true })).toBeVisible()
   if (test.info().project.name === 'desktop') {
     const agent = article.getByRole('progressbar').first().locator('..').locator('div')
     await expect(agent).toHaveCSS('flex-direction', 'row')
@@ -185,6 +186,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   }
   else {
     await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
+    await expect(page.getByRole('banner')).toHaveCSS('height', '68px')
     await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Nexo')
     await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()

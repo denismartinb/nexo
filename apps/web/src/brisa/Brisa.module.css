@@ -59,6 +59,7 @@
   .chatBackdrop { display:block; position:absolute; left:var(--br-10); right:var(--br-10); top:calc(var(--br-10) + env(safe-area-inset-top,0px)); height:var(--br-chat-backdrop-height); border-radius:var(--nx-radius-30); background-color:var(--nx-halftone-base); background-image:var(--br-halftone-mobile); background-size:var(--br-halftone-size); opacity:.95; pointer-events:none; }
   .chatHeader { margin:0; border-radius:0; padding:calc(var(--br-24) + env(safe-area-inset-top,0px)) var(--br-16) var(--br-10); min-height:0; background:none; }
   .homeButton { display:none; }.chatHeader .chatBrand { order:-1; min-height:var(--br-34); gap:var(--br-10); }.chatBrand>.brandText { flex-direction:column; align-items:flex-start; gap:0; }.chatBrand::before { content:''; position:absolute; inset:calc(-1 * var(--br-6)) 0; }.headerStatus { font-size:var(--br-11); font-weight:600; }.headerStatus::before { content:none; }
+  .chatHeader:has(.selectedHeading) { padding-block:calc(var(--br-18) + env(safe-area-inset-top,0px)) var(--br-6); }
   .chatHeader:has(.selectedHeading) .chatsButton { margin-left:auto; background:transparent; min-height:var(--br-34); font-size:var(--br-12); }
   .chatHeader:has(.selectedHeading) .settings { margin-left:0; }
   .chatMain { padding:0; gap:0; }.chatComposer { margin:0 var(--br-12) calc(var(--br-96) + env(safe-area-inset-bottom,0px)); width:auto; }
