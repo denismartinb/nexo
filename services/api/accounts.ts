@@ -37,11 +37,13 @@ export class Accounts {
   private audit: Audit
   private f2?: F2AccountData
   private readonly disconnectClaude?: () => Promise<void>
+  private readonly eraseCredentials?: (uid: string) => Promise<void>
   constructor(config: Config, settings: SettingsStore, usage: UsageStore, storage: StorageQuota, audit: Audit, memory?: Memory,
-    disconnectClaude?: () => Promise<void>) {
+    disconnectClaude?: () => Promise<void>, eraseCredentials?: (uid: string) => Promise<void>) {
     this.config = config; this.settings = settings; this.usage = usage; this.storage = storage; this.memory = memory
     this.audit = audit
     this.disconnectClaude = disconnectClaude
+    this.eraseCredentials = eraseCredentials
     if (!config.memoryMode) {
       this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
       this.f2 = new F2AccountData(this.db, config.env.NEXO_COLLECTION_PREFIX, config.project)
@@ -99,6 +101,7 @@ export class Accounts {
       const { NEXO_BROWSER_BUCKET: browserBucket, NEXO_BROWSER_KMS_RING: browserRing } = this.config.env
       if (browserBucket && browserRing) await eraseBrowserProfile(uid, browserBucket, browserRing)
       await this.f2!.erase(uid)
+      await this.eraseCredentials?.(uid)
       for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
       await this.audit.eraseUser(uid)
       for (const name of collections) {
@@ -114,6 +117,7 @@ export class Accounts {
       return
     }
     await this.eraseClaude(uid)
+    await this.eraseCredentials?.(uid)
     if (this.config.identityMode) this.deleted.add(uid)
     await this.audit.eraseUser(uid, this.config.identityMode)
     if (this.memory) {

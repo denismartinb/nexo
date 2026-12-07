@@ -9,6 +9,7 @@ import { AccountData } from './AccountData'
 import { Usage } from './Usage'
 import { NotificationSettings } from './MissionNotifications'
 import { MemoryReviewSettings } from './MemoryReview'
+import { CredentialSettings } from './CredentialSettings'
 
 export function Settings({ ownerAccess, signOut, canEraseIapData, quality, onQuality, provider, onProvider, hasPersonal, theme, runner }: {
   ownerAccess?: boolean; quality: string; onQuality: (value: string) => void;
@@ -45,6 +46,7 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, quality, onQua
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section></>}
     <NotificationSettings />
     {ownerAccess !== false && <MemoryReviewSettings />}
+    {runner && <CredentialSettings />}
     <section className="stack"><h3>Conexiones</h3><ConnectionsPanel ownerAccess={ownerAccess} />{showClaude && (
       claude.data ? <LiveClaude status={claude.data} setStatus={status => { cache.setQueryData(key, status); void cache.invalidateQueries({ queryKey: ['brisa', sessionUserKey(), 'models'] }) }} post={post} />
         : claude.error ? <div role="alert"><p>No he podido leer la conexión.</p><button className="button" onClick={() => void claude.refetch()}>Reintentar</button></div> : claude.isPending ? <p role="status">Leyendo tu conexión…</p> : null)}</section>

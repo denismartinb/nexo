@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { browserAction,browserInput,fullBrowserControl } from '../browser.ts'
+import { credentialId, credentialOrigin, credentialResponse, sealBrowserCredential } from '../credential-vault.ts'
 import { event,Problem,terminal } from '../mission.ts'
 import { allowedOrigin } from '../origin.ts'
 import type { ApiContext } from '../services.ts'
@@ -24,6 +25,55 @@ async function browserMission(context: ApiContext, key: string, active = false) 
 }
 
 const input = z.object({ revision: z.number().int().positive(), input: browserInput }).strict()
+async function pendingCredential(context: ApiContext, key: string, request: string) {
+  const mission = await browserMission(context, key, true)
+  if (!mission || mission.state !== 'waiting_user' || mission.pendingAttentionId !== request || !context.runner)
+    throw new Problem(409, 'La solicitud ya no está pendiente.')
+  const item = await context.runner.store.get<{ kind: string; state: string; credentialOrigin?: string }>(
+    context.runner.store.mission(mission.userId, key) + '/attention/' + request)
+  if (item?.kind !== 'credential' || item.state !== 'open') throw new Problem(409, 'La solicitud ya no está pendiente.')
+  return credentialOrigin.parse(item.credentialOrigin)
+}
+
+function registerBrowserCredentials(app: Express, context: ApiContext) {
+  const { browser, credentials, id, runner } = context
+  if (!credentials || !runner) return
+  const path = '/v1/missions/:id/browser/credentials/:request'
+  app.get(path, async (req, res) => {
+    const key = id.parse(req.params.id), request = credentialId.parse(req.params.request)
+    const origin = await pendingCredential(context, key, request)
+    res.json({ entries: await credentials.list(requireUserId(), origin) })
+  })
+  app.post(path, async (req, res) => {
+    const key = id.parse(req.params.id), request = credentialId.parse(req.params.request), uid = requireUserId()
+    const input = credentialResponse.parse(req.body)
+    const origin = await pendingCredential(context, key, request)
+    const frame = await browser.operation(key, 'status').catch(error => {
+      if (input.kind === 'skip' && error instanceof Problem && error.status === 404) return undefined
+      throw error
+    })
+    const pending = frame?.credential
+    if (input.kind === 'skip') {
+      if (frame && pending?.id === request) await browser.operation(key, 'control', { kind: 'skip_credential', id: request, revision: frame.revision })
+      await runner.resolve(uid, request, { choice: 'skip' }, true)
+      res.status(204).end(); return
+    }
+    if (!frame || !pending || pending.id !== request || pending.origin !== origin)
+      throw new Problem(409, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
+    const secret = input.kind === 'saved' ? await credentials.use(uid, input.id, origin)
+      : { password: input.password, ...(input.username ? { username: input.username } : {}) }
+    const box = sealBrowserCredential(secret, pending)
+    const result = await browser.operation(key, 'control', { kind: 'submit_credential', id: request, origin, revision: frame.revision, box })
+    let saved = true
+    if (input.kind === 'new' && input.label) {
+      try { await credentials.add(uid, { ...secret, origin, label: input.label }) }
+      catch { saved = false }
+    }
+    await runner.resolve(uid, request, { choice: saved ? 'submitted' : 'submitted-unsaved' }, true)
+    res.json({ summary: result.summary })
+  })
+}
+
 async function manualInput(context: ApiContext, key: string, data: unknown) {
   const runner = await browserMission(context, key, true)
   const action = input.parse(data)
@@ -105,6 +155,7 @@ export function registerBrowser(app: Express, context: ApiContext) {
   })
 
   if (browser.full) {
+    registerBrowserCredentials(app, context)
     app.get('/v1/missions/:id/browser', async (req, res) => {
       const key = id.parse(req.params.id)
       const mission = await browserMission(context, key)

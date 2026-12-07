@@ -278,6 +278,18 @@ export class RunnerService {
     return items.flat().sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string) {
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      this.authorize(m, launch.seq, token, 'checkpoint')
+      if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede pedir una credencial ahora.')
+      this.openAttention(tx, path, m, at, { kind: 'credential', id, missionId: m.id, state: 'open', createdAt: at,
+        title: 'Necesito que autorices el inicio de sesión', credentialOrigin: origin,
+        options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' },
+          { id: 'submitted-unsaved', label: 'Enviado sin guardar', style: 'secondary' }, { id: 'skip', label: 'Omitir', style: 'secondary' }] })
+      return { state: 'pending' as const }
+    })
+  }
+
   async requestApproval(launch: RunnerLaunch, token: string, action: RunnerAction, preview: RunnerApprovalPreview, expiresAt?: number) {
     if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
     const { binding } = bindExternalApproval(action)
@@ -337,7 +349,7 @@ export class RunnerService {
     })
   }
 
-  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }) {
+  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }, credential = false) {
     const link = await this.store.get<{ missionId: string }>(this.store.user(uid) + '/attention/' + id)
     const missionId = link?.missionId ?? (await this.attention(uid)).find(item => item.id === id)?.missionId
     if (!missionId) throw new Problem(404, 'Elemento inexistente.')
@@ -345,6 +357,8 @@ export class RunnerService {
       const location = path + '/attention/' + id
       const item = await tx.get<StoredAttention>(location)
       if (!item) throw new Problem(404, 'Elemento inexistente.')
+      if ((item.kind === 'credential') !== credential || credential && (input.edit !== undefined || input.remember))
+        throw new Problem(403, 'La solicitud debe resolverse en su formulario seguro.')
       if (item.state === 'resolved' && item.resolution?.choice === input.choice && item.resolution.edit === input.edit) return { item, m }
       if (item.state !== 'open' || !item.options.some(option => option.id === input.choice))
         throw new Problem(409, 'La opción no está disponible.')

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
@@ -92,6 +93,57 @@ function action(session, actor, kind, args = {}) {
 function ref(tree, text) {
   return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
 }
+
+test('el formulario autorizado envía la credencial solo al origen y no renderiza la respuesta ni sigue redirecciones', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-credentials-')
+  const password = 'valor-ficticio-de-prueba', inputs = '<input name="user" autocomplete="username" aria-label="Usuario">' +
+    '<input name="password" type="password" aria-label="Contraseña"><input name="csrf" type="hidden" value="fixture"><button>Entrar</button>'
+  let saved
+  const requests = []
+  const loginSession = id => new FullSession({ id, user: 'a', work, sandbox: false,
+    artifacts: { load: async () => saved, save: async (_uid, state) => { saved = state } }, fetcher: async (url, options) => {
+      requests.push([url.href, options.method, options.body?.toString()])
+      if (options.method === 'POST') {
+        if (options.body.toString() !== 'csrf=fixture&user=alice&password=' + password) return { status: 403, headers: {}, body: '' }
+        return { status: 307, headers: { location: 'https://other.example/', 'set-cookie': 'session=fixture; Secure; Path=/' },
+          body: '<h1>La respuesta no se debe renderizar: ' + password + '</h1>' }
+      }
+      if (options.headers.cookie === 'session=fixture') return html('<h1>Sesión iniciada</h1>')
+      return html('<form action="https://other.example/login" method="post">' + inputs + '</form>' +
+        '<form action="/login" method="post">' + inputs.replace('Contraseña', 'Contraseña del sitio') + '</form>')
+    } })
+  const session = loginSession('credential'), next = loginSession('credential-followup')
+  t.after(async () => { await session.close(); await next.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  const { tree } = await session.observe()
+  await assert.rejects(action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') }), { status: 422 })
+  const pending = await action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña del sitio') })
+  const { id, origin, publicKey: encoded } = pending.credential
+  assert.equal(origin, new URL(site).origin)
+  assert.equal(pending.phase, 'manual')
+  assert.equal(pending.jpeg, undefined)
+  assert.equal((await session.observe()).tree, undefined)
+  assert.equal(requests.filter(([, method]) => method === 'POST').length, 0)
+  const { privateKey, publicKey } = generateKeyPairSync('x25519')
+  const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(encoded, 'base64url'), type: 'spki', format: 'der' }) })
+  const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from(JSON.stringify([id, origin])))
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ username: 'alice', password })), cipher.final()]).toString('base64')
+  const box = { ciphertext, nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
+    publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  await assert.rejects(action(session, 'agent', 'submit_credential', { id, origin, box }), { status: 409 })
+  await assert.rejects(action(session, 'user', 'submit_credential', { id, origin: 'https://other.example', box }), { status: 422 })
+  const done = await action(session, 'user', 'submit_credential', { id, origin, box })
+  assert.equal(done.phase, 'finished')
+  assert.ok(!JSON.stringify(done).includes(password))
+  assert.ok(saved.cookies.some(cookie => cookie.name === 'session' && cookie.value === 'fixture'))
+  assert.deepEqual(requests.filter(([, method]) => method === 'POST'), [[site + 'login', 'POST', 'csrf=fixture&user=alice&password=' + password]])
+  assert.equal(requests.some(([url]) => url.startsWith('https://other.example')), false)
+  await next.open(site)
+  const authenticated = await next.observe()
+  assert.match(authenticated.tree, /Sesión iniciada/)
+  assert.ok(!JSON.stringify(authenticated).includes(password))
+})
 
 test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
   const work = await mkdtemp('/tmp/nexo-test-work-')

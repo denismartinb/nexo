@@ -10,6 +10,7 @@ import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
 import { LegacyApprovalCard } from './LegacyApprovalCard'
 import { BrowserCard } from './BrowserCard'
+import { CredentialCard } from './CredentialCard'
 import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
 import { Poster } from './Poster'
@@ -107,7 +108,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   </Fragment> }]
   for (const item of mission.f1?.attention ?? []) inserts.push({
     index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
-    element: <ApprovalCard key={item.id} item={item} actions={actions} />,
+    element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item} />
+      : <ApprovalCard key={item.id} item={item} actions={actions} />,
   })
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>

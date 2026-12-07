@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createDecipheriv, createHash, createPublicKey, diffieHellman, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -174,7 +174,7 @@ export class FullSession {
     }
   }
   async capture(force = false) {
-    if (!this.page || this.capturing || (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
+    if (!this.page || this.credentialRequest || this.capturing || (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
     this.capturing = true
     const page = this.page
     const manual = this.phase === 'manual'
@@ -199,10 +199,12 @@ export class FullSession {
     const { jpeg, reference, title, url, manual } = this.frame ?? {}
     const { resolve: _resolve, ...approval } = this.pending ?? {}
     const phase = this.pending ? 'approval' : this.phase
+    const credential = this.credentialRequest
     return { id: this.id, revision: this.revision, frameSequence: this.frameSequence, phase, expiresAt: this.expiresAt,
       title: title ?? '', url: url ?? '', width: 960, height: 600,
-      ...(jpeg && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
-      ...(reference && !agent ? { reference } : {}),
+      ...(jpeg && !credential && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
+      ...(reference && !agent && !credential ? { reference } : {}),
+      ...(credential ? { credential: { id: credential.id, origin: credential.origin, publicKey: credential.publicKey } } : {}),
       ...(approval.id && !agent ? { approval } : {}),
       ...(this.reason && !agent ? { reason: this.reason } : {}),
       ...(this.summary ? { summary: this.summary } : {}),
@@ -284,6 +286,95 @@ export class FullSession {
     if (['Enter', 'Space'].includes(key) && !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
     await this.page.keyboard.press(key)
   }
+  async credentialForm(ref) {
+    const page = this.page
+    const source = publicTarget(page.url(), this.blocked)
+    if (source.hostname.endsWith('.') || source.origin.length > 300 || source.hostname.endsWith('.home.arpa'))
+      throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    const form = await this.element(ref, async (cdp, node) => {
+      const { object } = await cdp.send('DOM.resolveNode', node)
+      const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true,
+        functionDeclaration: `function () {
+          const form = this.form
+          if (!(this instanceof HTMLInputElement) || this.type !== 'password' || !this.name || this.disabled || this.readOnly ||
+              !form || form.method !== 'post' || form.enctype !== 'application/x-www-form-urlencoded' ||
+              this.ownerDocument !== document || window !== window.top) return null
+          const controls = Array.from(form.elements).filter(input => input.name && !input.matches(':disabled'))
+          if (controls.length > 24 || controls.filter(input => input.type === 'password').length !== 1) return null
+          const usernames = controls.filter(input => ['email', 'text'].includes(input.type) && !input.readOnly)
+          const hints = usernames.filter(input => input.autocomplete === 'username')
+          const username = (hints.length === 1 ? hints[0] : usernames.length === 1 ? usernames[0] : undefined)?.name
+          const hidden = controls.filter(input => input.type === 'hidden').map(input => [input.name, input.value])
+          if (!this.getClientRects().length || (!username && usernames.length) || username === this.name ||
+              hidden.some(([name]) => name === this.name || name === username)) return null
+          return { target: form.action, password: this.name, username, hidden }
+        }`,
+      })
+      return result.value
+    }).catch(() => undefined)
+    if (!form) throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    let target
+    try { target = publicTarget(form.target, this.blocked) }
+    catch { throw new Rejected(422, 'Este sitio necesita que tomes el control.') }
+    if (target.origin !== source.origin || target.hash || page !== this.page || page.url() !== source.href ||
+        Buffer.byteLength(JSON.stringify(form)) > 16_384) throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    return { form, target, source }
+  }
+  async requestCredential(ref) {
+    const { form, source } = await this.credentialForm(ref)
+    const { privateKey, publicKey } = generateKeyPairSync('x25519')
+    this.credentialRequest = { id: randomUUID(), origin: source.origin, source: source.href, ref,
+      digest: jpegHash(JSON.stringify(form)), privateKey, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+    this.phase = 'manual'
+  }
+  decryptCredential(box, { privateKey, id, origin }) {
+    try {
+      const publicKey = createPublicKey({ key: Buffer.from(box.publicKey, 'base64url'), type: 'spki', format: 'der' })
+      const key = diffieHellman({ privateKey, publicKey })
+      try {
+        const cipher = createDecipheriv('aes-256-gcm', key, Buffer.from(box.nonce, 'base64'))
+        cipher.setAAD(Buffer.from(JSON.stringify([id, origin])))
+        cipher.setAuthTag(Buffer.from(box.tag, 'base64'))
+        const payload = Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()])
+        try { return JSON.parse(payload.toString('utf8')) }
+        finally { payload.fill(0) }
+      } finally { key.fill(0) }
+    } catch { throw new Rejected(422, 'No se pudo abrir la credencial.') }
+  }
+  async submitCredential(action, request) {
+    const { form, target, source } = await this.credentialForm(request.ref)
+    if (source.href !== request.source || request.origin !== action.origin || jpegHash(JSON.stringify(form)) !== request.digest)
+      throw new Rejected(422, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
+    const { username, password } = this.decryptCredential(action.box, request)
+    if (typeof password !== 'string' || !password || password.length > 512 ||
+        form.username && (typeof username !== 'string' || !username || username.length > 512))
+      throw new Rejected(422, 'Revisa los datos de inicio de sesión.')
+    const fields = new URLSearchParams(form.hidden)
+    if (form.username) fields.append(form.username, username)
+    fields.append(form.password, password)
+    const body = Buffer.from(fields.toString())
+    try {
+      const cookies = await this.context.cookies(target.href)
+      const response = await this.fetcher(target, { method: 'POST', headers: {
+        'content-type': 'application/x-www-form-urlencoded', origin: source.origin, referer: source.origin + source.pathname,
+        cookie: cookies.map(cookie => cookie.name + '=' + cookie.value).join('; '),
+      }, body, budget: this.budget })
+      if (response.status < 200 || response.status >= 400) throw new Error('El sitio no aceptó el envío.')
+      if (response.headers['set-cookie']) {
+        const page = await this.context.newPage()
+        try {
+          await page.route('**/*', route => route.request().url() !== target.href ? route.abort() : route.fulfill({ status: 200, body: '', headers: {
+            'set-cookie': response.headers['set-cookie'], 'content-security-policy': "default-src 'none'",
+          } }))
+          await page.goto(target.href, { waitUntil: 'domcontentloaded' })
+        } finally { await page.close() }
+      }
+      this.summary = 'He enviado la credencial al sitio autorizado. No he comprobado que el inicio de sesión se completara.'
+    } catch {
+      this.summary = 'No he podido confirmar el envío de la credencial. Comprueba el sitio antes de volver a intentarlo.'
+    } finally { body.fill(0) }
+    try { await this.close() } catch { this.summary = 'No he podido conservar la sesión del sitio.' }
+  }
   async action(actor, action) {
     if (this.closing || this.busy || action.revision !== this.revision) {
       throw new Rejected(409, 'La sesión de navegador cambió.')
@@ -291,7 +382,15 @@ export class FullSession {
     this.touch()
     this.busy = true
     try {
-      if (action.kind === 'close' && actor === 'user') await this.close()
+      if (this.credentialRequest) {
+        const request = this.credentialRequest
+        if (actor !== 'user' || action.id !== request.id || !['submit_credential', 'skip_credential'].includes(action.kind))
+          throw new Rejected(409, 'El navegador está esperando una credencial.')
+        if (action.kind === 'submit_credential') await this.submitCredential(action, request)
+        else this.phase = 'agent'
+        delete this.credentialRequest
+      }
+      else if (action.kind === 'close' && actor === 'user') await this.close()
       else if (action.kind === 'decision' && actor === 'user') {
         const pending = this.pending
         if (pending?.id !== action.id) throw new Rejected(409, 'La aprobación ya no está pendiente.')
@@ -379,6 +478,9 @@ export class FullSession {
         this.reason = text(action.reason, 250)
         this.phase = 'manual'
         return
+      case 'request_credential':
+        if (actor !== 'agent') break
+        return this.requestCredential(action.ref)
       case 'close':
         this.summary = text(action.summary, 1200)
         return this.close()
@@ -400,6 +502,7 @@ export class FullSession {
     clearTimeout(this.expiry)
     this.pending?.resolve(false)
     delete this.pending
+    delete this.credentialRequest
     try { if (save) await this.saveProfile() }
     finally {
       this.phase = 'finished'
