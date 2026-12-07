@@ -204,14 +204,19 @@ Bucket privado `gs://nexo-agente-browser-mov-dev19`
 (`europe-west1`, acceso uniforme, prevención pública, solo `.jpg` expira
 tras un día). Llavero
 `projects/mov-dev19/locations/europe-west1/keyRings/nexo-agente-browser`.
-No crear una CryptoKey común: el Job crea cada
-`cryptoKeys/browser-<sha256(uid)>`, propósito `ENCRYPT_DECRYPT`, al primer
-perfil y guarda `users/<sha256(uid)>/browser/profile-v1.enc` en el bucket.
+No crear una CryptoKey común: al guardar el primer perfil, el Job crea
+`cryptoKeys/browser-<base64url(sha256(uid))>`, propósito `ENCRYPT_DECRYPT`.
+El SHA-256 completo en base64url sin relleno deja el ID KMS en 51 caracteres.
+No hay claves antiguas que migrar: KMS rechaza el formato hexadecimal de
+72 caracteres.
+En GCS se conserva el SHA-256 hexadecimal:
+`users/<sha256(uid)>/browser/profile-v1.enc`.
 
 El borrado IAP conserva el UID, programa la destrucción de las versiones
 existentes y elimina el objeto. Cloud KMS [requiere una primaria habilitada
 para cifrar](https://docs.cloud.google.com/kms/docs/key-states#primary_key_version).
-Si un Job nuevo no encuentra el perfil y `encrypt` devuelve HTTP 400, el
+Solo HTTP 404 significa que el recurso no existe. Si un Job nuevo no
+encuentra el perfil y `encrypt` devuelve HTTP 400, el
 Job comprueba el estado de la primaria. Solo si es `DESTROY_SCHEDULED` o
 `DESTROYED` crea una versión nueva, la promueve a primaria y reintenta.
 No restaura ni habilita versiones viejas: los sobres antiguos siguen sin

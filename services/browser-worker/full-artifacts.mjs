@@ -1,20 +1,28 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { GoogleAuth } from 'google-auth-library'
+import { BrowserStageError } from './network.mjs'
 
 const storage = 'https://storage.googleapis.com'
 const kms = 'https://cloudkms.googleapis.com/v1/'
 const encode = encodeURIComponent
 const digest = data => createHash('sha256').update(data).digest('hex')
+const browserKeyId = digest => 'browser-' + Buffer.from(digest, 'hex').toString('base64url')
 
 export class BrowserArtifacts {
   constructor({ bucket, ring, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }) {
     Object.assign(this, { bucket, ring, auth })
   }
   async request(url, options = {}) {
-    const client = await this.auth.getClient()
+    let client
+    try {
+      client = await this.auth.getClient()
+      await client.getAccessToken()
+    } catch (error) {
+      throw new BrowserStageError('preflight', error, 'sts')
+    }
     return client.request({ url, timeout: 6500, retry: false, ...options }).catch(error => {
       const status = error.response?.status
-      throw Object.assign(new Error('No se pudo acceder al almacenamiento del navegador.'), { status })
+      throw Object.assign(new Error('No se pudo acceder al almacenamiento del navegador.', { cause: error }), { status })
     })
   }
   objectKey(user) { return 'users/' + digest(user) + '/browser/profile-v1.enc' }
@@ -26,7 +34,7 @@ export class BrowserArtifacts {
       { method: 'POST', data, headers: { 'Content-Type': contentType } })
   }
   async wrap(user, data) {
-    const id = 'browser-' + digest(user)
+    const id = browserKeyId(digest(user))
     const key = this.ring + '/cryptoKeys/' + id
     const encrypt = () => this.request(kms + key + ':encrypt', { method: 'POST', data: { plaintext: data.toString('base64') } })
     try { return (await encrypt()).data.ciphertext }
@@ -54,8 +62,8 @@ export class BrowserArtifacts {
     this.generation = object.headers.get('x-goog-generation')
     if (!this.generation) throw Error('Versión de perfil no disponible.')
     const { key, nonce, tag, ciphertext } = object.data
-    const { data } = await this.request(kms + this.ring + '/cryptoKeys/browser-' + digest(user) + ':decrypt',
-      { method: 'POST', data: { ciphertext: key } })
+    const { data } = await this.request(kms + this.ring + '/cryptoKeys/' + browserKeyId(digest(user)) + ':decrypt',
+      { method: 'POST', data: { ciphertext: key } }).catch(error => { throw new BrowserStageError('read_profile', error, 'kms') })
     const decipher = createDecipheriv('aes-256-gcm', Buffer.from(data.plaintext, 'base64'), Buffer.from(nonce, 'base64'))
     decipher.setAAD(Buffer.from(name))
     decipher.setAuthTag(Buffer.from(tag, 'base64'))

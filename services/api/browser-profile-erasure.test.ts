@@ -13,11 +13,12 @@ import { UsageStore } from './usage.ts'
 import { asUser } from './user-context.ts'
 import { SettingsStore } from './user-settings.ts'
 
-const uid = 'identity:ana'
+const uid = 'iap:synthetic.user'
 const digest = createHash('sha256').update(uid).digest('hex')
 const bucket = 'nexo-agente-browser-test'
 const ring = 'projects/test/locations/europe-west1/keyRings/nexo-agente-browser'
-const versions = 'https://cloudkms.googleapis.com/v1/' + ring + '/cryptoKeys/browser-' + digest + '/cryptoKeyVersions'
+const keyId = 'browser-0OzRAptHE9S3K9POkaBzruC24hBeRdExYHbBzCC47UA'
+const versions = 'https://cloudkms.googleapis.com/v1/' + ring + '/cryptoKeys/' + keyId + '/cryptoKeyVersions'
 const object = 'users/' + digest + '/browser/profile-v1.enc'
 const frames = 'users/' + digest + '/browser/frames/'
 const requester = (request: (opts: { url: string; method?: string }) => Promise<unknown>) =>
@@ -25,6 +26,8 @@ const requester = (request: (opts: { url: string; method?: string }) => Promise<
 const missing = { response: { status: 404 } }
 
 test('el borrado destruye las versiones KMS y elimina solo el perfil exacto y las capturas del UID', async () => {
+  assert.equal(keyId.length, 51)
+  assert.match(keyId, /^[a-zA-Z0-9_-]{1,63}$/)
   const kmsCalls: string[] = []
   const kms = requester(async ({ url, method }) => {
     kmsCalls.push(url)
@@ -70,11 +73,15 @@ test('el borrado del perfil es idempotente si no hay recursos y reintentable si 
   await assert.rejects(eraseBrowserProfile(uid, bucket, ring, requester(async () => { throw { response: { status: 403 } } }),
     { eraseObject: async () => assert.fail('No debe proseguir con un fallo KMS'),
       erasePrefix: async () => assert.fail('No debe proseguir con un fallo KMS') }), { status: 503 })
+  await assert.rejects(eraseBrowserProfile(uid, bucket, ring, requester(async () => { throw { response: { status: 400 } } }),
+    { eraseObject: async () => assert.fail('Un 400 no equivale a ausencia'),
+      erasePrefix: async () => assert.fail('Un 400 no equivale a ausencia') }), { status: 503 })
   await assert.rejects(eraseBrowserProfile(uid, bucket, ring, notFound,
     { eraseObject: async () => {}, erasePrefix: async () => { throw { response: { status: 403 } } } }), { status: 503 })
 })
 
 test('el export de cuentas no consulta el perfil privado aunque esté configurado', async t => {
+  const uid = 'identity:ana'
   const params = {
     NEXO_ENTRYPOINT: 'web', NEXO_AUTH_MODE: 'identity', NEXO_IDENTITY_API_KEY: 'test',
     NEXO_GOOGLE_CLIENT_ID: 'test', NEXO_PUBLIC_ORIGIN: 'https://test.example',

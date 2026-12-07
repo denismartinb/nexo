@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
-import { BrowserBudget, fetchPinned, publicTarget, Rejected } from './network.mjs'
+import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, reportBrowserFailure } from './network.mjs'
 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
@@ -33,13 +33,18 @@ export class FullSession {
     this.expiry = setTimeout(() => void this.close().catch(() => {}), this.idle).unref()
   }
   async open(target) {
-    const url = publicTarget(target, this.blocked)
+    let url
+    try { url = publicTarget(target, this.blocked) }
+    catch (error) { reportBrowserFailure('preflight', error); throw error }
     this.touch()
+    let stage = 'preflight'
     try {
       this.home = await mkdtemp('/tmp/nexo-full-browser-')
       const downloadsPath = join(this.work, 'downloads')
       await mkdir(downloadsPath, { recursive: true, mode: 0o700 })
+      stage = 'read_profile'
       const storageState = await this.artifacts?.load(this.user)
+      stage = 'browser_launch'
       this.browser = await chromium.launch({
         chromiumSandbox: this.sandbox, timeout: 12_000, downloadsPath,
         proxy: { server: 'http://127.0.0.1:1', bypass: '<-loopback>' },
@@ -53,13 +58,16 @@ export class FullSession {
       await this.context.route('**/*', route => this.route(route))
       this.context.on('page', page => this.addTab(page))
       this.page = await this.context.newPage()
+      stage = 'navigate'
       await this.run(() => this.goto(url.href))
+      stage = 'screenshot'
       await this.capture(true)
       this.timer = setInterval(() => {
         if (!this.busy && this.phase !== 'finished') void this.capture().catch(() => {})
       }, 500).unref()
       return this.view()
     } catch (error) {
+      reportBrowserFailure(stage, error)
       await this.close({ save: false }).catch(() => {})
       throw error
     }
@@ -180,7 +188,9 @@ export class FullSession {
       const title = manual ? 'Control manual' : text(await page.title())
       if (this.frame?.hash === hash && this.frame.url === url && this.frame.title === title &&
           this.frame.manual === manual) return
-      const reference = await this.artifacts?.frame?.(this.id, this.user, jpeg)
+      let reference
+      try { reference = await this.artifacts?.frame?.(this.id, this.user, jpeg) }
+      catch (error) { throw new BrowserStageError('upload', error) }
       this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64'), reference }
       this.frameSequence++
     } finally { this.capturing = false }
@@ -376,7 +386,12 @@ export class FullSession {
     throw new Rejected(400, 'Acción no disponible.')
   }
   async saveProfile() {
-    if (this.context && this.artifacts) await this.artifacts.save(this.user, await this.context.storageState({ indexedDB: true }))
+    try {
+      if (this.context && this.artifacts) await this.artifacts.save(this.user, await this.context.storageState({ indexedDB: true }))
+    } catch (error) {
+      reportBrowserFailure('persist_profile', error)
+      throw error
+    }
   }
   async close({ save = true } = {}) {
     if (this.closing) return
@@ -389,8 +404,13 @@ export class FullSession {
     finally {
       this.phase = 'finished'
       this.revision++
-      try { await this.browser?.close(); if (this.home) await rm(this.home, { recursive: true, force: true }) }
-      finally { this.onClose() }
+      try {
+        try { await this.browser?.close(); if (this.home) await rm(this.home, { recursive: true, force: true }) }
+        finally { this.onClose() }
+      } catch (error) {
+        reportBrowserFailure('close', error)
+        throw error
+      }
     }
   }
 }

@@ -5,6 +5,7 @@ import { quotaKey } from './plans.ts'
 import { GcsSiteObjects } from './site-release.ts'
 
 const kms = 'https://cloudkms.googleapis.com/v1/'
+const browserKeyId = (digest: string) => 'browser-' + Buffer.from(digest, 'hex').toString('base64url')
 const auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
 const pageSchema = z.object({
   cryptoKeyVersions: z.array(z.object({ name: z.string(), state: z.string() })).default([]),
@@ -20,7 +21,7 @@ async function tolerateMissing<T>(operation: Promise<T>) {
 export async function eraseBrowserProfile(uid: string, bucket: string, ring: string,
   kmsAuth: Pick<GoogleAuth, 'request'> = auth, objects: Pick<GcsSiteObjects, 'eraseObject' | 'erasePrefix'> = new GcsSiteObjects(bucket)) {
   const digest = quotaKey(uid)
-  const versions = ring + '/cryptoKeys/browser-' + digest + '/cryptoKeyVersions'
+  const versions = ring + '/cryptoKeys/' + browserKeyId(digest) + '/cryptoKeyVersions'
   try {
     let token: string | undefined
     do {
