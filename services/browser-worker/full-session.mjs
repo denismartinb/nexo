@@ -438,8 +438,9 @@ export class FullSession {
       }, body, budget: this.budget })
       if (result.status < 200 || result.status >= 400) throw new Error('El sitio no aceptó el envío.')
       const setCookie = result.headers['set-cookie']?.split('\n').filter(header => {
-        try { return !header.includes(otp) && !decodeURIComponent(header).includes(otp) }
-        catch { return false }
+        if (header.includes(otp)) return false
+        try { return !decodeURIComponent(header).includes(otp) }
+        catch { return true }
       }).join('\n')
       if (setCookie) await this.showCredentialPage(target, { body: '', headers: { 'set-cookie': setCookie } })
       const challenge = this.page
