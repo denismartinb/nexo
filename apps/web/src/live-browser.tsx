@@ -7,12 +7,15 @@ const domain = (address: string) => { try { return new URL(address).hostname } c
 
 function StepStrip({ frame }: { frame: FullFrame }) {
   const [steps, setSteps] = useState<string[]>([])
-  const description = frame.phase === 'manual' || frame.manualControl ? '' : frame.effect
+  const description = frame.phase === 'finished' ? frame.summary ?? 'Navegación terminada'
+    : frame.phase === 'approval' ? 'Esperando tu confirmación'
+      : frame.phase === 'manual' || frame.manualControl ? 'Tienes el control'
+        : frame.title ? 'Visitando ' + frame.title : 'Navegando'
   useEffect(() => {
     if (description) setSteps(steps => steps.at(-1) === description ? steps : [...steps.slice(-4), description])
   }, [description])
   return steps.length > 0 && <section aria-label="Actividad del navegador">
-    {description && <p role="status">{description}</p>}
+    <p role="status">{description}</p>
     {steps.length > 1 && <details><summary>Pasos recientes</summary>
       <ol>{steps.map((step, index) => <li key={index}>{step}</li>)}</ol></details>}
   </section>
