@@ -225,16 +225,35 @@ export function verifyCaptcha(secret, fetcher = fetch) {
   }
 }
 
-export function verifyEnterpriseCaptcha({ project, siteKey, apiKey }, fetcher = fetch) {
+const captchaApiReasons = new Set(['API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED', 'API_KEY_HTTP_REFERRER_BLOCKED',
+  'API_KEY_IP_ADDRESS_BLOCKED', 'API_KEY_EXPIRED', 'SERVICE_DISABLED', 'BILLING_DISABLED', 'RATE_LIMIT_EXCEEDED',
+  'CONSUMER_INVALID', 'PERMISSION_DENIED', 'UNAUTHENTICATED'])
+const captchaInvalidReasons = new Set(['UNKNOWN_INVALID_REASON', 'MALFORMED', 'EXPIRED', 'DUPE', 'MISSING', 'BROWSER_ERROR'])
+
+export function verifyEnterpriseCaptcha({ project, siteKey, apiKey, onFailure }, fetcher = fetch) {
+  const reject = details => {
+    // La telemetría nunca modifica el resultado de la verificación ni recibe el token.
+    try { onFailure?.(details) } catch { /* Mantener el rechazo aunque falle el logger. */ }
+    return false
+  }
   return async ({ token, hostname, action }) => {
-    if (!project || !siteKey || !apiKey) return false
+    if (!project || !siteKey || !apiKey) return reject({ stage: 'configuration' })
     const result = await fetcher('https://recaptchaenterprise.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/assessments', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey },
       body: JSON.stringify({ event: { token, siteKey, expectedAction: action } }), signal: AbortSignal.timeout(5000),
     })
-    if (!result.ok) return false
+    if (!result.ok) {
+      const error = await result.json().catch(() => ({}))
+      const details = error?.error?.details
+      const reason = Array.isArray(details) ? details.find(item => captchaApiReasons.has(item?.reason))?.reason : undefined
+      return reject({ stage: 'upstream', status: result.status, reason: reason ?? 'UNKNOWN' })
+    }
     const data = await result.json()
-    return data.tokenProperties?.valid === true && data.tokenProperties.hostname === hostname &&
-      data.tokenProperties.action === action && data.riskAnalysis?.score >= 0.5
+    const checks = { valid: data.tokenProperties?.valid === true, hostname: data.tokenProperties?.hostname === hostname,
+      action: data.tokenProperties?.action === action, score: data.riskAnalysis?.score >= 0.5 }
+    if (Object.values(checks).every(Boolean)) return true
+    const invalidReason = data.tokenProperties?.invalidReason
+    return reject({ stage: 'assessment', checks,
+      invalidReason: captchaInvalidReasons.has(invalidReason) ? invalidReason : 'UNKNOWN' })
   }
 }

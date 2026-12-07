@@ -75,6 +75,26 @@ test('reCAPTCHA Enterprise exige token válido, acción, host y puntuación; la 
   assert.equal(await verifyEnterpriseCaptcha({ project: 'dev19-test', siteKey: 'public-key' })(input), false)
 })
 
+test('el diagnóstico de captcha distingue el upstream sin revelar credenciales, cuerpos ni campos ajenos', async () => {
+  const events = []
+  const input = { token: 'token-private-sentinel', hostname: 'hostname-private-sentinel', action: 'contact' }
+  const config = { project: 'project-private-sentinel', siteKey: 'sitekey-private-sentinel', apiKey: 'apikey-private-sentinel',
+    onFailure: event => events.push(event) }
+  const error = { error: { message: input.token, details: [{ reason: 'API_KEY_SERVICE_BLOCKED', metadata: config }] } }
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(error, { status: 403 }))(input), false)
+  assert.deepEqual(events, [{ stage: 'upstream', status: 403, reason: 'API_KEY_SERVICE_BLOCKED' }])
+  const assessment = { tokenProperties: { valid: true, hostname: input.hostname, action: input.action,
+    invalidReason: input.token }, riskAnalysis: { score: 0.1 }, event: { token: input.token } }
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(assessment))(input), false)
+  assert.deepEqual(events[1], { stage: 'assessment', checks: { valid: true, hostname: true, action: true, score: false }, invalidReason: 'UNKNOWN' })
+  assert.doesNotMatch(JSON.stringify(events), /private-sentinel/)
+  assert.equal(await verifyEnterpriseCaptcha({ ...config, onFailure: () => { throw Error('logger') } },
+    async () => Response.json(error, { status: 403 }))(input), false)
+  error.error.details[0].reason = input.token
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(error, { status: 403 }))(input), false)
+  assert.deepEqual(events[2], { stage: 'upstream', status: 403, reason: 'UNKNOWN' })
+})
+
 test('un contacto se entrega una sola vez al chat de su dueño, sin arrancar un agente ni aceptar otro UID', async () => {
   const records = new Map([['users/ana/missions/estudio', { userId: 'ana', state: 'completed', eventSeq: 0 }]])
   const db = { transaction: async work => work({ get: async key => records.get(key), set: (key, value) => records.set(key, value) }) }

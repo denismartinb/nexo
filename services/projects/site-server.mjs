@@ -17,7 +17,9 @@ export function siteServer(env, options = {}) {
     publicObjects: new GcsObjects(env.NEXO_SITES_BUCKET), sitesDomain: env.NEXO_SITES_DOMAIN, sitesOrigin: env.NEXO_SITES_ORIGIN })
   const forms = new SiteForms({ db, publications,
     captcha: options.captcha ?? (env.NEXO_SITES_CAPTCHA_SITE_KEY
-      ? verifyEnterpriseCaptcha({ project: env.GOOGLE_CLOUD_PROJECT, siteKey: env.NEXO_SITES_CAPTCHA_SITE_KEY, apiKey: env.NEXO_SITES_CAPTCHA_API_KEY })
+      ? verifyEnterpriseCaptcha({ project: env.GOOGLE_CLOUD_PROJECT, siteKey: env.NEXO_SITES_CAPTCHA_SITE_KEY,
+        apiKey: env.NEXO_SITES_CAPTCHA_API_KEY,
+        onFailure: details => console.warn(JSON.stringify({ event: 'sites.captcha_rejected', ...details })) })
       : verifyCaptcha(env.NEXO_SITES_CAPTCHA_SECRET)),
     clientKey: request => { const ip = request.headers.get('X-Nexo-Edge-Client-IP'); return isIP(ip ?? '') ? ip : undefined },
     notify: formNotification({ db, publications }),
