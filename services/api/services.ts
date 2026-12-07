@@ -214,11 +214,11 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const webSearch = !scriptedMode && project ? new VertexWebSearch({ project }) : undefined
   const imageGenerator = !scriptedMode && project ? new VertexImageGenerator({ project }) : undefined
   const engine: Engine = new Engine(store, selectModel,
-    Date.now, (mission, signal) => {
+    Date.now, browser.available ? (mission, signal) => {
       if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
-    }, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
+    } : undefined, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
       ? { model: selectModel(mission), provider: 'gemini' }
       : { model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }, {
     read: outputs.read.bind(outputs),

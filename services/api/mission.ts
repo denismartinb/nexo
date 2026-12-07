@@ -17,6 +17,7 @@ export const nodeSchema = z.object({
   dependsOn: z.array(id).max(12),
   risks: z.array(z.enum(risks)).max(4),
   routine: routineInput.optional(),
+  url: z.string().trim().url().max(800).optional(),
 }).strict()
 export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
