@@ -9,13 +9,20 @@ const digest = data => createHash('sha256').update(data).digest('hex')
 const browserKeyId = digest => 'browser-' + Buffer.from(digest, 'hex').toString('base64url')
 
 export class BrowserArtifacts {
-  constructor({ bucket, ring, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }) {
+  constructor({ bucket, ring, auth }) {
+    const projectId = typeof ring === 'string' && /^projects\/([a-z0-9-]+)\//.exec(ring)?.[1]
+    if (!projectId) throw new Error('Llavero KMS sin proyecto válido.')
+    auth ??= new GoogleAuth({ projectId, scopes: 'https://www.googleapis.com/auth/cloud-platform' })
     Object.assign(this, { bucket, ring, auth })
   }
   async request(url, options = {}) {
     let client
     try {
       client = await this.auth.getClient()
+    } catch (error) {
+      throw new BrowserStageError('preflight', error, 'auth_init')
+    }
+    try {
       await client.getAccessToken()
     } catch (error) {
       throw new BrowserStageError('preflight', error, 'sts')

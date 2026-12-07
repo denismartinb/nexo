@@ -11,7 +11,7 @@ export class BrowserStageError extends Error {
     super('Falló una etapa del navegador.', { cause })
     this.stage = stage
     this.category = category
-    if (category !== 'sts') this.status = cause?.status
+    if (stage !== 'preflight') this.status = cause?.status
   }
 }
 

@@ -16,24 +16,28 @@ test('la apertura registra solo etapa y categoría de fallos de identidad y arte
   const failure = status => Object.assign(new Error('https://private.example?token=secret'), {
     response: { status, data: 'private body' }, code: 'private token',
   })
-  for (const [stage, status] of [['sts', 404], ['gcs-read', 400], ['kms', 403]]) {
+  for (const [stage, status] of [['auth_init', 404], ['sts', 404], ['gcs-read', 400], ['kms', 403]]) {
     const work = await mkdtemp('/tmp/nexo-diagnostics-')
     try {
-      const auth = { getClient: async () => ({
-        getAccessToken: async () => { if (stage === 'sts') throw failure(status) },
-        request: async ({ url }) => {
-          if (stage === 'sts') assert.fail('Un 404 de identidad no indica ausencia del perfil.')
-          if (stage === 'gcs-read' || new URL(url).hostname === 'cloudkms.googleapis.com') throw failure(status)
-          return { headers: new Headers({ 'x-goog-generation': '1' }), data: { key: 'private key' } }
-        },
-      }) }
-      const artifacts = new BrowserArtifacts({ bucket: 'test', ring: 'test', auth })
+      const auth = { getClient: async () => {
+        if (stage === 'auth_init') throw failure(status)
+        return {
+          getAccessToken: async () => { if (stage === 'sts') throw failure(status) },
+          request: async ({ url }) => {
+            if (stage === 'sts') assert.fail('Un 404 de identidad no indica ausencia del perfil.')
+            if (stage === 'gcs-read' || new URL(url).hostname === 'cloudkms.googleapis.com') throw failure(status)
+            return { headers: new Headers({ 'x-goog-generation': '1' }), data: { key: 'private key' } }
+          },
+        }
+      } }
+      const artifacts = new BrowserArtifacts({ bucket: 'test', ring: 'projects/test/locations/global/keyRings/test', auth })
       const session = new FullSession({ id: 'test', user: 'test', work, artifacts })
       await assert.rejects(session.open(site))
       assert.equal(session.view().phase, 'finished')
     } finally { await rm(work, { recursive: true, force: true }) }
   }
   assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'preflight', status: 404, category: 'auth_init' })],
     [JSON.stringify({ stage: 'preflight', status: 404, category: 'sts' })],
     [JSON.stringify({ stage: 'read_profile', status: 400, category: 'http' })],
     [JSON.stringify({ stage: 'read_profile', status: 403, category: 'kms' })],
