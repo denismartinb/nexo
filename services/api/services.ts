@@ -378,7 +378,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
           if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
         }
       }
-      if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id, credentialOrigin.parse(frame.credential.origin))
+      if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id,
+        credentialOrigin.parse(frame.credential.origin), credentialOrigin.optional().parse(frame.credential.recipientOrigin))
       if (frame.phase === 'approval') {
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)

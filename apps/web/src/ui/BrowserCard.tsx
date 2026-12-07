@@ -64,7 +64,8 @@ export function BrowserCard({ id, url, open, active, legacy }: { id: string; url
     {active && full && <BrowserApproval id={id} frame={full} />}
     {active && legacy && full?.credential && <CredentialCard key={full.credential.id}
       item={{ id: full.credential.id, missionId: id, title: 'Necesito que autorices el inicio de sesión',
-        credentialOrigin: full.credential.origin, credentialField: full.credential.fieldRef ? 'otp' : undefined }} />}
+        credentialOrigin: full.credential.origin, credentialRecipientOrigin: full.credential.recipientOrigin,
+        credentialField: full.credential.fieldRef ? 'otp' : undefined }} />}
     {error && <p role="alert">{error}</p>}
   </section>
 }

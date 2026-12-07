@@ -147,7 +147,6 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   t.after(async () => { await session.close(); await next.close(); await rm(work, { recursive: true, force: true }) })
   await session.open(site)
   const { tree } = await session.observe()
-  await assert.rejects(action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') }), { status: 422 })
   const pending = await action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña del sitio') })
   const { id, origin, publicKey: encoded } = pending.credential
   assert.equal(origin, new URL(site).origin)
@@ -209,6 +208,65 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   const authenticated = await next.observe()
   assert.match(authenticated.tree, /Sesión iniciada/)
   assert.ok(!JSON.stringify(authenticated).includes(password))
+})
+
+for (const xhr of [false, true]) test('SSO de Endesa con fixture aislado: ' + (xhr ? 'XHR autorizado' : 'navegación autorizada'), async t => {
+  const work = await mkdtemp('/tmp/nexo-test-sso-')
+  const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
+  const other = 'https://other.example'
+  const source = origin + '/login.html', target = recipientOrigin + '/login', posts = []
+  const session = new FullSession({ id: 'sso', user: 'test', work, sandbox: false,
+    fetcher: async (url, options) => {
+      if (options.method === 'POST') {
+        posts.push([url.href, options.body.toString()])
+        return xhr ? { ...html('ok'), headers: { 'access-control-allow-origin': origin } } : redirect(recipientOrigin + '/secure')
+      }
+      if (url.href === recipientOrigin + '/secure') return html('<title>Zona segura</title>')
+      if (url.href === origin + '/redirect') return redirect(recipientOrigin + '/secure')
+      return html('<form method="post" action="' + target + '">' +
+        '<input type="password" name="password" aria-label="Contraseña"><button>Acceder</button></form>' +
+        (xhr ? `<script>
+          const form = document.querySelector('form')
+          form.addEventListener('submit', async event => {
+            event.preventDefault()
+            const body = new URLSearchParams(new FormData(form))
+            await fetch('${other}/login', { method: 'POST', body }).catch(() => {})
+            const result = await fetch(form.action, { method: 'POST', body })
+            if (result.ok) { form.remove(); document.title = 'Zona segura' }
+          })
+        </script>` : ''))
+    } })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(source)
+  assert.equal(await session.page.evaluate(() => fetch('/redirect').then(() => false, () => true)), true)
+  const { tree } = await session.observe()
+  const { credential } = await action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') })
+  assert.equal(credential.origin, origin)
+  assert.equal(credential.recipientOrigin, recipientOrigin)
+  const { id, publicKey: encoded } = credential
+  const { privateKey, publicKey } = generateKeyPairSync('x25519')
+  const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(encoded, 'base64url'), type: 'spki', format: 'der' }) })
+  const box = origins => {
+    const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+    cipher.setAAD(Buffer.from(JSON.stringify([id, ...origins])))
+    return { ciphertext: Buffer.concat([cipher.update(JSON.stringify({ password: 'sso-ficticio' })), cipher.final()]).toString('base64'),
+      nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
+      publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  }
+  await assert.rejects(action(session, 'agent', 'submit_credential',
+    { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) }), { status: 409 })
+  await assert.rejects(action(session, 'user', 'submit_credential',
+    { id, origin, recipientOrigin: other, box: box([origin, other]) }), { status: 422 })
+  await assert.rejects(action(session, 'user', 'submit_credential',
+    { id, origin, recipientOrigin, box: box([origin]) }), { status: 422 })
+  assert.deepEqual(posts, [])
+  const done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
+  assert.equal(done.url, xhr ? source : recipientOrigin + '/secure')
+  assert.equal(done.title, 'Zona segura')
+  assert.equal(done.credential, undefined)
+  assert.equal(done.phase, 'agent')
+  assert.deepEqual(posts, [[target, 'password=sso-ficticio']])
+  assert.equal(await session.page.evaluate(url => fetch(url).then(() => false, () => true), origin + '/redirect'), true)
 })
 
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
@@ -390,7 +448,8 @@ test('Chromium espera el logout retenido del agente y el clic manual no crea una
   const traces = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
   const origin = new URL(site).origin
   for (const trace of [
-    { outcome: 'click' }, { outcome: 'response', status: 302 },
+    { outcome: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3), hit: 'link' },
+    { outcome: 'click_dispatched' }, { outcome: 'response', status: 302 },
     { outcome: 'response', status: 200 }, { outcome: 'committed' },
   ]) assert.deepEqual(traces.find(entry => Object.entries(trace).every(([key, value]) => entry[key] === value)),
     { event: 'browser.manual_navigation', ...trace, origin })

@@ -304,12 +304,13 @@ export class RunnerService {
     })
   }
 
-  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string) {
+  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string, recipientOrigin?: string) {
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       this.authorize(m, launch.seq, token, 'checkpoint')
       if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede pedir una credencial ahora.')
       this.openAttention(tx, path, m, at, { kind: 'credential', id, missionId: m.id, state: 'open', createdAt: at,
         title: 'Necesito que autorices el inicio de sesión', credentialOrigin: origin,
+        ...(recipientOrigin ? { credentialRecipientOrigin: recipientOrigin } : {}),
         options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' },
           { id: 'submitted-unsaved', label: 'Enviado sin guardar', style: 'secondary' }, { id: 'skip', label: 'Omitir', style: 'secondary' }] })
       return { state: 'pending' as const }

@@ -33,6 +33,7 @@ export type AttentionItem = {
   /** Una frase, en segunda persona, que se entiende sin contexto. «¿Envío este correo a Ana?» */
   title: string
   credentialOrigin?: string
+  credentialRecipientOrigin?: string
   credentialField?: 'otp'
   /** Solo en approval: la acción exacta que se ejecutará. */
   action?: { verb: string; target: string; summary: string; risks: Risk[] }

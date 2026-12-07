@@ -46,6 +46,7 @@ function checkAction(action, endpoint) {
       if (action.field !== 'otp' || !str(action.fieldRef, 36)) return false
       // fall through
     case 'submit_credential': return str(action.id, 36) && str(action.origin, 300) && str(action.box?.ciphertext, 6400) &&
+      (action.recipientOrigin === undefined || str(action.recipientOrigin, 300)) &&
       str(action.box?.publicKey, 100) && str(action.box?.nonce, 16) && str(action.box?.tag, 24)
     case 'type': return num(action.ref, 1, Number.MAX_SAFE_INTEGER) && str(action.text, 1000)
     case 'select': return num(action.ref, 1, Number.MAX_SAFE_INTEGER) && str(action.value, 250)

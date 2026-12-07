@@ -139,21 +139,35 @@ test('el chat recibe la aprobación por el feed y la captura abre la hoja en con
   expect(decisions).toEqual([{ kind: 'decision', id, choice: 'approve_all', revision: 2 }])
 })
 
-test('una solicitud FULL legacy muestra la tarjeta segura en el chat', async ({ page, request }) => {
+for (const sso of [false, true]) test('una solicitud FULL legacy muestra la tarjeta segura en el chat' +
+  (sso ? ' con el destinatario SSO' : ''), async ({ page, request }) => {
   const mission = await createMission(request, 'Tarjeta de llavero legacy con bloqueo ' + crypto.randomUUID())
   await waitForState(request, mission.id, 'waiting')
   const detail = await (await request.get('/v1/missions/' + mission.id)).json()
-  const id = crypto.randomUUID(), origin = 'https://example.com'
+  const id = crypto.randomUUID(), origin = sso ? 'https://www.endesaclientes.com' : 'https://example.com'
+  const recipientOrigin = sso ? 'https://accounts.enel.com' : undefined
   await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...detail, browserUrl: origin } }))
   await page.route('**/v1/browser/' + mission.id + '/frames', route => route.fulfill({
     contentType: 'text/event-stream',
     body: 'event: frame\ndata: ' + JSON.stringify({ revision: 2, frameSequence: 1, phase: 'manual',
-      title: 'Login', url: origin, credential: { id, origin } }) + '\n\n',
+      title: 'Login', url: origin, credential: { id, origin, recipientOrigin } }) + '\n\n',
   }))
-  await page.route('**/v1/missions/' + mission.id + '/browser/credentials/' + id, route => route.fulfill({ json: { entries: [] } }))
+  await page.route('**/v1/missions/' + mission.id + '/browser/credentials/' + id, async route => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toEqual({ kind: 'new', password: 'sso-ficticio',
+        destination: { origin, recipientOrigin } })
+      await route.fulfill({ json: {} })
+    } else await route.fulfill({ json: { entries: [] } })
+  })
   await page.goto('/chat?m=' + mission.id)
   const card = page.getByRole('region', { name: 'Solicitud segura de credencial' })
   await expect(card.getByText(origin, { exact: true })).toBeVisible()
+  if (recipientOrigin) await expect(card.getByText('Se enviarán a ' + recipientOrigin)).toBeVisible()
   await expect(card.getByLabel('Contraseña')).toHaveAttribute('type', 'password')
   await expect(card.getByRole('button', { name: 'Autorizar y enviar' })).toBeVisible()
+  if (recipientOrigin) {
+    await card.getByLabel('Contraseña').fill('sso-ficticio')
+    await card.getByRole('button', { name: 'Autorizar y enviar' }).click()
+    await expect(card.getByRole('status')).toHaveText('Respuesta recibida.')
+  }
 })

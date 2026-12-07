@@ -36,6 +36,9 @@ test('habilita browser_step para descubrir el sitio del login aunque la misión 
     async turn(prompt, ctx) {
       assert.match(prompt, /sitio oficial/)
       assert.match(prompt, /sigue su enlace de acceso/)
+      assert.match(prompt, /prioriza el acceso a la cuenta/)
+      assert.match(prompt, /la referencia pertenece a ese enlace en la última observación/)
+      assert.match(prompt, /no pruebes enlaces de productos/)
       assert.match(prompt, /Verifica el origen del formulario/)
       const step = await executeTool(ctx, 'browser_step', 'open-homepage', { action })
       assert.equal(step.error, undefined)

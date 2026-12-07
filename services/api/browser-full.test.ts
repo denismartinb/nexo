@@ -118,12 +118,15 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
   assert.equal((await runner.read(launch.userId, id))?.state, 'completed')
 })
 
-for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
+for (const mode of ['discovery', 'otp', 'sso']) test(mode === 'otp' ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
+  : mode === 'sso' ? 'la tarjeta SSO vincula el sobre y el llavero al destinatario del formulario'
   : 'un login por nombre descubre la portada y vincula la tarjeta al origen del formulario y del titular', async t => {
-  const requestId = randomUUID(), origin = 'https://example.com', password = 'valor-ficticio-de-prueba'
+  const mfa = mode === 'otp', recipientOrigin = mode === 'sso' ? 'https://accounts.enel.com' : undefined
+  const requestId = randomUUID(), origin = recipientOrigin ? 'https://www.endesaclientes.com' : 'https://example.com'
+  const password = 'valor-ficticio-de-prueba', vaultOrigin = recipientOrigin ?? origin
   const homepage = mfa ? origin + '/' : 'https://www.example.com/'
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
-  const credential = { id: requestId, origin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  const credential = { id: requestId, origin, recipientOrigin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
   const challenge = { ...credential, id: randomUUID(), fieldRef: randomUUID(), expiresAt: Date.now() + 120_000 }
   const otp = 'test1234'
   let transmitted: string | undefined, applied = 0, requested = false, entered = mfa
@@ -156,11 +159,13 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
         assert.equal(action.fieldRef, challenge.fieldRef)
       }
       cipher.setAAD(Buffer.from(JSON.stringify(second
-        ? [challenge.id, origin, 'local-owner', id, 3, challenge.fieldRef, challenge.expiresAt, 'otp'] : [requestId, origin])))
+        ? [challenge.id, origin, 'local-owner', id, 3, challenge.fieldRef, challenge.expiresAt, 'otp']
+        : recipientOrigin ? [requestId, origin, recipientOrigin] : [requestId, origin])))
       cipher.setAuthTag(Buffer.from(box.tag, 'base64'))
       assert.deepEqual(JSON.parse(Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()]).toString()),
         second ? { otp } : { password })
       assert.equal(action.origin, origin)
+      assert.equal(action.recipientOrigin, recipientOrigin)
       applied++
     }
     res.setHeader('Content-Type', 'application/json')
@@ -182,12 +187,12 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
   const json = (path: string, method: string, body?: object) => fetch(base + '/v1/' + path, { method, headers: {
     'Content-Type': 'application/json', 'Idempotency-Key': 'runner-credential-integration',
   }, ...(body ? { body: JSON.stringify(body) } : {}) })
-  const entryResponse = await json('me/credentials', 'POST', { label: 'Prueba', origin, password })
+  const entryResponse = await json('me/credentials', 'POST', { label: 'Prueba', origin: vaultOrigin, password })
   assert.equal(entryResponse.status, 201)
   const entry = await entryResponse.json()
   assert.deepEqual(Object.keys(entry).sort(), ['id', 'label', 'origin'])
   const other = await context.credentials!.add('local-owner', { label: 'Otro sitio', origin: 'https://other.example.com', password })
-  const otherUser = await context.credentials!.add('other-user', { label: 'Otra cuenta', origin, password })
+  const otherUser = await context.credentials!.add('other-user', { label: 'Otra cuenta', origin: vaultOrigin, password })
   const goal = mfa ? 'Haz login en example.com' : 'Haz login en Marca Aurora'
   const mission = await json('missions', 'POST', { goal })
   assert.equal(mission.status, 202)
@@ -226,13 +231,22 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
   const [item] = await context.runner!.attention('local-owner')
   assert.equal(item.kind, 'credential')
   assert.equal(item.credentialOrigin, origin)
+  assert.equal(item.credentialRecipientOrigin, recipientOrigin)
   assert.equal((await json('attention/' + requestId + '/resolve', 'POST', { choice: 'submitted' })).status, 403)
   const path = 'missions/' + id + '/browser/credentials/' + requestId
   assert.deepEqual(await (await json(path, 'GET')).json(), { entries: [entry] })
-  for (const denied of [other, otherUser]) assert.equal((await json(path, 'POST', { kind: 'saved', id: denied.id })).status, 404)
+  const select = (id: string) => ({ kind: 'saved', id, ...(recipientOrigin ? { destination: { origin, recipientOrigin } } : {}) })
+  for (const denied of [other, otherUser]) assert.equal((await json(path, 'POST', select(denied.id))).status, 404)
+  if (recipientOrigin) {
+    assert.equal((await json(path, 'POST', { kind: 'saved', id: entry.id })).status, 409)
+    assert.equal((await json(path, 'POST', { ...select(entry.id),
+      destination: { origin, recipientOrigin: 'https://other.example.com' } })).status, 409)
+    const pageEntry = await context.credentials!.add('local-owner', { label: 'Página del formulario', origin, password })
+    assert.equal((await json(path, 'POST', select(pageEntry.id))).status, 404)
+  }
   assert.equal(applied, 0)
-  assert.equal((await json(path, 'POST', { kind: 'saved', id: entry.id })).status, 200)
-  assert.equal((await json(path, 'POST', { kind: 'saved', id: entry.id })).status, 409)
+  assert.equal((await json(path, 'POST', select(entry.id))).status, 200)
+  assert.equal((await json(path, 'POST', select(entry.id))).status, 409)
   assert.equal(applied, 1)
   assert.ok(transmitted && !transmitted.includes(password))
   assert.ok(!JSON.stringify(await context.runner!.store.events('local-owner', id)).includes(password))

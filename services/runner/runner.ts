@@ -80,7 +80,12 @@ export async function runMission({ store, session, workspace, missionId, search,
       browserEnabled ? 'Usa browser_step para el encargo de navegador solicitado.' : '',
       initial.browserDiscovery && !initial.browserUrl
         ? 'Identifica el sitio oficial de la entidad que pidió el usuario. Usa web_search si hace falta; evita anuncios o sitios no verificados. ' +
-          'Abre su portada HTTPS con browser_step y action navigate, sin revisión inicial. Confirma que es el sitio oficial y sigue su enlace de acceso. ' +
+          'Abre su portada HTTPS con browser_step y action navigate, sin revisión inicial. Confirma que es el sitio oficial y sigue su enlace de acceso.'
+        : '',
+      initial.browserDiscovery
+        ? 'Elige el enlace por su nombre accesible y su referencia: prioriza el acceso a la cuenta (Área cliente, Mi cuenta, Iniciar sesión o equivalentes) ' +
+          'sobre cualquier enlace de producto o servicio. Antes del clic comprueba que la referencia pertenece a ese enlace en la última observación. ' +
+          'Si no hay un acceso inequívoco, revisa la cabecera o el menú de cuenta; no pruebes enlaces de productos. ' +
           'Verifica el origen del formulario antes de pedir una credencial. Si no puedes verificarlo, pregunta al usuario.'
         : ''].filter(Boolean).join('\n\n')
     if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)

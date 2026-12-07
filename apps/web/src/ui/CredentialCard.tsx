@@ -5,13 +5,16 @@ import { post, request, sessionUserKey } from '../client'
 import type { CredentialEntry } from '../brisa/CredentialSettings'
 import s from './Thread.module.css'
 
-export function CredentialCard({ item }: { item: Pick<AttentionItem, 'id' | 'missionId' | 'title' | 'credentialOrigin' | 'credentialField'> }) {
+export function CredentialCard({ item }: { item: Pick<AttentionItem,
+  'id' | 'missionId' | 'title' | 'credentialOrigin' | 'credentialRecipientOrigin' | 'credentialField'> }) {
   const [selection, setSelection] = useState('new')
   const [save, setSave] = useState(false)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState('')
   const otp = item.credentialField === 'otp'
+  const destination = item.credentialOrigin && item.credentialRecipientOrigin
+    ? { destination: { origin: item.credentialOrigin, recipientOrigin: item.credentialRecipientOrigin } } : {}
   const path = 'missions/' + item.missionId + '/browser/credentials/' + item.id
   const entries = useQuery({ queryKey: ['brisa', sessionUserKey(), path], gcTime: 0, enabled: !otp,
     queryFn: ({ signal }) => request<{ entries: CredentialEntry[] }>(path, { signal }) })
@@ -32,16 +35,18 @@ export function CredentialCard({ item }: { item: Pick<AttentionItem, 'id' | 'mis
       void respond({ kind: 'otp', otp: value })
       return
     }
-    if (selection !== 'new') { void respond({ kind: 'saved', id: selection }); return }
+    if (selection !== 'new') { void respond({ kind: 'saved', id: selection, ...destination }); return }
     const form = event.currentTarget, data = new FormData(form), username = String(data.get('username') ?? '')
     form.reset()
-    void respond({ kind: 'new', password: String(data.get('password') ?? ''), ...(username ? { username } : {}),
+    void respond({ kind: 'new', password: String(data.get('password') ?? ''), ...destination, ...(username ? { username } : {}),
       ...(save ? { label: String(data.get('label') ?? '').trim() } : {}) })
   }
 
   return <section className={s.approval} aria-label="Solicitud segura de credencial">
     <strong>{item.title}</strong>
-    <p>Destino: <b>{item.credentialOrigin}</b></p>
+    {item.credentialRecipientOrigin
+      ? <><p>Página: <b>{item.credentialOrigin}</b></p><p>Se enviarán a <b>{item.credentialRecipientOrigin}</b></p></>
+      : <p>Destino: <b>{item.credentialOrigin}</b></p>}
     <p>{otp ? 'Nexo enviará este código una sola vez al sitio. No aparecerá en el chat ni se guardará.'
       : 'Al autorizar, Nexo enviará la credencial solo a ese sitio. No aparecerá en el chat.'}</p>
     {error && <p role="alert">{error}</p>}

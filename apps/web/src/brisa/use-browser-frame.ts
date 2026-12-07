@@ -8,7 +8,7 @@ export type LegacyFrame = {
 export type FullFrame = Omit<LegacyFrame, 'fields' | 'forms' | 'approval'> & {
   frameSequence: number; width: number; height: number; reason?: string; manualControl?: boolean; sessionApproval?: string
   approval?: { id: string; target: string; label: string; fields: { name: string; value: string }[]; canApproveAll?: boolean }
-  credential?: { id: string; origin: string; fieldRef?: string }
+  credential?: { id: string; origin: string; recipientOrigin?: string; fieldRef?: string }
 }
 export type BrowserFrame = LegacyFrame | FullFrame
 export const isFullFrame = (frame: BrowserFrame): frame is FullFrame => 'frameSequence' in frame

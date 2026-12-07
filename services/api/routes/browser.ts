@@ -26,20 +26,25 @@ async function browserMission(context: ApiContext, key: string, access: 'view' |
 }
 
 const input = z.object({ revision: z.number().int().positive(), input: browserInput }).strict()
+const optionalCredentialOrigin = credentialOrigin.optional()
 async function pendingCredential(context: ApiContext, key: string, request: string) {
   const mission = await browserMission(context, key, 'active')
   if (!mission) {
     const frame = await context.browser.operation(key, 'status')
     if (frame.id !== key || frame.credential?.id !== request)
       throw new Problem(409, 'La solicitud ya no está pendiente.')
-    return { origin: credentialOrigin.parse(frame.credential.origin), field: frame.credential.fieldRef ? 'otp' as const : undefined, frame }
+    return { origin: credentialOrigin.parse(frame.credential.origin),
+      recipientOrigin: optionalCredentialOrigin.parse(frame.credential.recipientOrigin),
+      field: frame.credential.fieldRef ? 'otp' as const : undefined, frame }
   }
   if (mission.state !== 'waiting_user' || mission.pendingAttentionId !== request || !context.runner)
     throw new Problem(409, 'La solicitud ya no está pendiente.')
-  const item = await context.runner.store.get<{ kind: string; state: string; credentialOrigin?: string; credentialField?: 'otp' }>(
+  const item = await context.runner.store.get<{ kind: string; state: string; credentialOrigin?: string;
+    credentialRecipientOrigin?: string; credentialField?: 'otp' }>(
     context.runner.store.mission(mission.userId, key) + '/attention/' + request)
   if (item?.kind !== 'credential' || item.state !== 'open') throw new Problem(409, 'La solicitud ya no está pendiente.')
-  return { origin: credentialOrigin.parse(item.credentialOrigin), field: item.credentialField, runner: context.runner }
+  return { origin: credentialOrigin.parse(item.credentialOrigin),
+    recipientOrigin: optionalCredentialOrigin.parse(item.credentialRecipientOrigin), field: item.credentialField, runner: context.runner }
 }
 
 function registerBrowserCredentials(app: Express, context: ApiContext) {
@@ -49,13 +54,13 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
   app.use(path, (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() })
   app.get(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request)
-    const { origin, field } = await pendingCredential(context, key, request)
-    res.json({ entries: field === 'otp' ? [] : await credentials.list(requireUserId(), origin) })
+    const { origin, recipientOrigin, field } = await pendingCredential(context, key, request)
+    res.json({ entries: field === 'otp' ? [] : await credentials.list(requireUserId(), recipientOrigin ?? origin) })
   })
   app.post(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request), uid = requireUserId()
     const input = credentialResponse.parse(req.body)
-    const { origin, field, runner, frame: legacyFrame } = await pendingCredential(context, key, request)
+    const { origin, recipientOrigin, field, runner, frame: legacyFrame } = await pendingCredential(context, key, request)
     if (input.kind !== 'skip' && (input.kind === 'otp') !== (field === 'otp'))
       throw new Problem(400, 'Usa el formulario de esta solicitud.')
     const frame = legacyFrame ?? await browser.operation(key, 'status').catch(error => {
@@ -70,7 +75,8 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       await runner?.resolve(uid, request, { choice: 'skip' }, true)
       res.status(204).end(); return
     }
-    if (!frame || frame.id !== key || !pending || pending.id !== request || pending.origin !== origin)
+    if (!frame || frame.id !== key || !pending || pending.id !== request || pending.origin !== origin ||
+        pending.recipientOrigin !== recipientOrigin)
       throw new Problem(409, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
     if (input.kind === 'otp') {
       const { fieldRef, expiresAt } = pending
@@ -83,20 +89,26 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       res.json({ summary: result.summary }); return
     }
     if (pending.fieldRef) throw new Problem(409, 'El formulario cambió.')
-    const secret = input.kind === 'saved' ? await credentials.use(uid, input.id, origin)
+    const destination = input.destination
+    if (destination?.recipientOrigin !== recipientOrigin || destination && destination.origin !== origin)
+      throw new Problem(409, 'Confirma el destino indicado en la tarjeta de credenciales.')
+    const vaultOrigin = recipientOrigin ?? origin
+    const secret = input.kind === 'saved' ? await credentials.use(uid, input.id, vaultOrigin)
       : { password: input.password, ...(input.username ? { username: input.username } : {}) }
     const box = sealBrowserCredential(secret, pending)
     await runner?.markBrowserCredentialUse(uid, key)
-    const result = await browser.operation(key, 'control', { kind: 'submit_credential', id: request, origin, revision: frame.revision, box })
+    const result = await browser.operation(key, 'control', { kind: 'submit_credential', id: request, origin, revision: frame.revision, box,
+      ...(recipientOrigin ? { recipientOrigin } : {}) })
     let saved = true
     if (input.kind === 'new' && input.label) {
-      try { await credentials.add(uid, { ...secret, origin, label: input.label }) }
+      try { await credentials.add(uid, { ...secret, origin: vaultOrigin, label: input.label }) }
       catch { saved = false }
     }
     const next = result.credential
     await runner?.resolve(uid, request, { choice: saved ? 'submitted' : 'submitted-unsaved' }, true,
-      next?.fieldRef && next.expiresAt && next.origin === origin && next.id !== request && result.id === key
-        ? { id: next.id, origin } : undefined)
+      next?.fieldRef && next.expiresAt && (next.origin === origin || next.origin === recipientOrigin) &&
+        next.id !== request && result.id === key
+        ? { id: next.id, origin: next.origin } : undefined)
     res.json({ summary: result.summary })
   })
 }

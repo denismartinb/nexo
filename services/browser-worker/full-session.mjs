@@ -101,11 +101,11 @@ export class FullSession {
       void download.saveAs(path).then(() => this.downloads.set(id, { id, name, path })).catch(() => {})
     })
   }
-  logManualNavigation(outcome, url, status) {
+  logManualNavigation(outcome, url, status, click) {
     if (this.manualNavigationLogs >= 80) return
     this.manualNavigationLogs++
     console.info(JSON.stringify({ event: 'browser.manual_navigation', outcome,
-      origin: this.externalText(safeUrl(url, true)), ...(status === undefined ? {} : { status }) }))
+      origin: this.externalText(safeUrl(url, true)), ...(status === undefined ? {} : { status }), ...click }))
   }
   async route(route) {
     const req = route.request()
@@ -133,7 +133,8 @@ export class FullSession {
       if (type === 'ping' || type === 'beacon') return await abort('beacon')
       const credential = this.credentialNavigation
       if (credential) {
-        if (url.origin !== credential.origin) return await abort('credential_scope')
+        if (url.origin !== credential.origin && (!credential.submitting || url.origin !== credential.recipientOrigin ||
+            req.frame() !== credential.page.mainFrame())) return await abort('credential_scope')
         if (!read.has(method)) {
           if (!credential.submitting || req.frame() !== credential.page.mainFrame() ||
               method !== 'POST' || url.href !== credential.target || credential.sent) return await abort('credential_scope')
@@ -156,7 +157,8 @@ export class FullSession {
         }
         reason = 'redirect_policy'
         const next = publicTarget(new URL(response.headers.location, url).href, this.blocked)
-        if (credential && next.origin !== credential.origin) {
+        if (credential && next.origin !== credential.origin &&
+            (!credential.submitting || next.origin !== credential.recipientOrigin || req.frame() !== credential.page.mainFrame())) {
           credential.blocked = true
           return await abort('credential_scope')
         }
@@ -337,6 +339,7 @@ export class FullSession {
       ...(jpeg && !credential && !this.protectedPage && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
       ...(reference && !agent && !credential && !this.protectedPage ? { reference } : {}),
       ...(credential ? { credential: { id: credential.id, origin: credential.origin, publicKey: credential.publicKey,
+        ...(credential.recipientOrigin ? { recipientOrigin: credential.recipientOrigin } : {}),
         ...(credential.fieldRef ? { fieldRef: credential.fieldRef, expiresAt: credential.expiresAt } : {}) } } : {}),
       ...(!agent ? { manualControl: this.phase === 'manual', sessionApproval: this.approvedOrigin,
         ...(approval.id ? { approval: { ...approval, canApproveAll: !!scope && scope !== this.approvedOrigin } } : {}) } : {}),
@@ -432,8 +435,13 @@ export class FullSession {
   async credentialForm(ref) {
     const page = this.page
     const source = publicTarget(page.url(), this.blocked)
+    const unsupported = (reason, target) => {
+      console.info(JSON.stringify({ event: 'browser.credential_form_unsupported', reason,
+        origin: this.externalText(source.origin), ...(target ? { targetOrigin: this.externalText(target.origin) } : {}) }))
+      return new Rejected(422, 'Este sitio necesita que tomes el control.')
+    }
     if (source.hostname.endsWith('.') || source.origin.length > 300 || source.hostname.endsWith('.home.arpa'))
-      throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+      throw unsupported('source_policy')
     const form = await this.element(ref, async (cdp, node) => {
       const { object } = await cdp.send('DOM.resolveNode', node)
       const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true,
@@ -460,18 +468,21 @@ export class FullSession {
       })
       return result.value
     }).catch(() => undefined)
-    if (!form) throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    if (!form) throw unsupported('form_structure')
     let target
     try { target = publicTarget(form.target, this.blocked) }
-    catch { throw new Rejected(422, 'Este sitio necesita que tomes el control.') }
-    if (target.origin !== source.origin || target.hash || page !== this.page || page.url() !== source.href ||
-        Buffer.byteLength(JSON.stringify(form)) > 16_384) throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    catch { throw unsupported('target_policy') }
+    if (target.hostname.endsWith('.') || target.origin.length > 300 || target.hostname.endsWith('.home.arpa'))
+      throw unsupported('target_policy', target)
+    if (target.hash || page !== this.page || page.url() !== source.href ||
+        Buffer.byteLength(JSON.stringify(form)) > 16_384) throw unsupported('form_binding')
     return { form, target, source }
   }
   async requestCredential(ref) {
-    const { form, source } = await this.credentialForm(ref)
+    const { form, source, target } = await this.credentialForm(ref)
     const { privateKey, publicKey } = generateKeyPairSync('x25519')
     this.credentialRequest = { id: randomUUID(), origin: source.origin, source: source.href, ref,
+      ...(target.origin !== source.origin ? { recipientOrigin: target.origin } : {}),
       digest: jpegHash(JSON.stringify(form)), privateKey, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
     this.phase = 'manual'
   }
@@ -588,9 +599,12 @@ export class FullSession {
   }
   async submitCredential(action, request) {
     const { form, target, source } = await this.credentialForm(request.ref)
-    if (source.href !== request.source || request.origin !== action.origin || jpegHash(JSON.stringify(form)) !== request.digest)
+    if (source.href !== request.source || request.origin !== action.origin ||
+        request.recipientOrigin !== action.recipientOrigin || target.origin !== (request.recipientOrigin ?? request.origin) ||
+        jpegHash(JSON.stringify(form)) !== request.digest)
       throw new Rejected(422, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
-    const { username, password } = this.decryptCredential(action.box, request)
+    const { username, password } = this.decryptCredential(action.box, request,
+      request.recipientOrigin ? [request.id, request.origin, request.recipientOrigin] : undefined)
     if (typeof password !== 'string' || !password || password.length > 512 ||
         form.username && (typeof username !== 'string' || !username || username.length > 512))
       throw new Rejected(422, 'Revisa los datos de inicio de sesión.')
@@ -598,7 +612,7 @@ export class FullSession {
     const page = this.page
     const fields = page.locator('form').nth(form.formIndex)
     const field = (name, selector) => fields.locator(selector + '[name=' + JSON.stringify(name) + ']')
-    const navigation = { page, origin: source.origin, target: target.href, submitting: false, sent: false }
+    const navigation = { page, origin: source.origin, recipientOrigin: request.recipientOrigin, target: target.href, submitting: false, sent: false }
     this.credentialNavigation = navigation
     try {
       if (form.username) await field(form.username, 'input').fill(username)
@@ -619,7 +633,7 @@ export class FullSession {
       }, source.href, { timeout: 5000 }).then(async handle => {
         try { return await handle.jsonValue() } finally { await handle.dispose() }
       })
-      if (await this.prepareOtp(source.origin)) return
+      if (await this.prepareOtp(safeUrl(page.url(), true) === target.origin ? target.origin : source.origin)) return
       if (!result.form && !result.error)
         this.summary = 'El sitio respondió y ya no muestra el formulario de inicio de sesión.'
       else this.summary = 'El sitio sigue mostrando el formulario, indicó un error o no completó la navegación.'
@@ -754,8 +768,19 @@ export class FullSession {
       case 'input':
         if (actor !== 'user') break
         if (action.event === 'click') {
-          this.logManualNavigation('click', this.page.url())
-          return this.page.mouse.click(action.x, action.y)
+          const { x, y } = action, page = this.page, address = page.url()
+          const hit = await Promise.race([page.evaluate(({ x, y }) => {
+            const element = document.elementFromPoint(x, y)
+            if (!element) return 'none'
+            if (element.closest('a[href]')) return 'link'
+            if (element.closest('button,input[type=submit],[role=button]')) return 'button'
+            if (element.matches('iframe,frame')) return 'frame'
+            return 'other'
+          }, { x, y }).catch(() => 'unknown'), delay(250, 'unknown', { ref: false })])
+          this.logManualNavigation('click', address, undefined, { x, y, hit })
+          await page.mouse.click(x, y)
+          this.logManualNavigation('click_dispatched', address)
+          return
         }
         if (action.event === 'key') return this.press(action.key, actor)
         if (action.event === 'text') return this.page.keyboard.insertText(action.text)
