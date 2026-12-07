@@ -55,7 +55,7 @@ test('último resultado por rutina, sin límite global, sin solapes ni errores y
 
 test('la construcción del índice conserva avisos recientes y no expone el fallo interno', async () => {
   class PendingIndex extends MemoryAutomations {
-    async *reminderCandidates(_ruleId: string): AsyncIterable<Occurrence> {
+    async *reminderCandidates(_ruleId: string): AsyncGenerator<Occurrence, void, unknown> {
       throw Object.assign(new Error('The query requires an index'), { code: 9 })
     }
   }
