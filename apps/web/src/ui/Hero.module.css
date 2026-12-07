@@ -1,0 +1,16 @@
+.hero { position:relative; height:280px; margin:10px; border-radius:30px; overflow:hidden; background-color:var(--nx-halftone-base); background-image:var(--nx-halftone-image); background-size:var(--nx-halftone-size); flex:none; }
+.header { position:relative; padding:18px 18px 0 22px; display:flex; align-items:center; justify-content:space-between; z-index:var(--nx-z-hero-ui); }
+.brand { display:flex; align-items:center; gap:7px; padding:0; border:0; background:transparent; min-height:44px; font:600 18px var(--nx-font-display); }
+.brand span { width:12px; height:12px; border-radius:50%; background:var(--nx-ink); box-shadow:inset -3px -2px 0 var(--nx-halftone-base); }
+.intro { position:absolute; top:94px; left:22px; right:22px; z-index:var(--nx-z-hero-ui); display:flex; flex-direction:column; align-items:center; text-align:center; gap:12px; }
+.status { display:flex; align-items:center; gap:7px; min-height:20px; padding:0; border:0; background:none; text-align:left; color:var(--nx-muted); font-size:11px; font-weight:600; }
+.status>span { width:7px; height:7px; border-radius:50%; background:var(--nx-muted); flex:none; }
+.status[data-active=true]>span { background:var(--nx-accent); animation:nx-status-pulse 2s infinite; }
+.intro h1 { display:grid; font:600 36px/1.12 var(--nx-font-display); letter-spacing:-.03em; max-width:100%; }
+.intro h1>span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.settings { flex:none; }
+@keyframes nx-status-pulse { 50% { opacity:.4; } }
+@media (max-width:767px) {
+ .hero { height:252px; margin:calc(10px + env(safe-area-inset-top,0px)) 10px 0; }
+ .intro h1 { font-size:28px; }
+}

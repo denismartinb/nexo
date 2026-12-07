@@ -1,0 +1,4 @@
+.button { inline-size:var(--br-44); block-size:var(--br-44); flex:none; display:grid; place-items:center; padding:0; border:var(--br-line); border-radius:50%; background:var(--nx-surface); color:var(--nx-ink); font-weight:600; cursor:pointer; }
+.button:hover { background:var(--nx-subtle); }
+.button:focus-visible { outline:2px solid var(--nx-ink); outline-offset:2px; }
+.button img { inline-size:100%; block-size:100%; border-radius:50%; object-fit:cover; }

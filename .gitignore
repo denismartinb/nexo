@@ -7,9 +7,15 @@ node_modules/
 .env.*
 !.env.example
 *.pem
+!infra/k8s/nexo-agente-browser/ca.pem
+!infra/k8s/nexo-agente-claude/ca.pem
 *.key
 *.json
 !package.json
 !package-lock.json
 !tsconfig.json
 .DS_Store
+screenshots/
+playwright-report/
+test-results/
+storybook-static/

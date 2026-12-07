@@ -1,0 +1,46 @@
+import { CronExpressionParser } from 'cron-parser'
+import cronstrue from 'cronstrue/i18n.js'
+import type { z } from 'zod'
+import { routineDefaults, routineDraft, routineSource } from '../../packages/contracts/src/routine-displays.ts'
+
+export const minute = 60_000
+export const defaultTimezone = routineDefaults.timezone
+export const source = routineSource
+export const routineInput = routineDraft.superRefine(({ timezone, trigger }, ctx) => {
+  try { new Intl.DateTimeFormat('es', { timeZone: timezone }) }
+  catch { ctx.addIssue({ code: 'custom', path: ['timezone'], message: 'Zona horaria IANA no válida.' }); return }
+  if (trigger.kind !== 'cron') return
+  try {
+    cronNext(trigger.expression, timezone, Date.now())
+    humanCron(trigger.expression)
+  } catch { ctx.addIssue({ code: 'custom', path: ['trigger', 'expression'], message: 'Cron no válido.' }) }
+})
+export type RoutineInput = z.infer<typeof routineInput>
+
+export function cronNext(expression: string, timezone: string, after: number) {
+  return CronExpressionParser.parse(expression, { tz: timezone, currentDate: after }).next().getTime()
+}
+
+function humanCron(expression: string) {
+  return cronstrue.toString(expression, { locale: 'es', use24HourTimeFormat: true, verbose: false }).replace(/\b0(\d:)/g, '$1')
+}
+
+export function humanSchedule({ trigger, timezone }: RoutineInput) {
+  switch (trigger.kind) {
+    case 'cron': {
+      const [, , day, month, weekday] = trigger.expression.split(/\s+/)
+      const clock = trigger.expression.match(/^(\d+)\s+(\d+)\s+/)
+      const days = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados', 'domingos']
+      const time = clock ? `${Number(clock[2])}:${clock[1].padStart(2, '0')}` : undefined
+      const daily = day === '*' && month === '*' && time
+      const text = daily && weekday === '*' ? `Todos los días a las ${time}`
+        : daily && /^[0-7]$/.test(weekday) ? `Todos los ${days[Number(weekday)]} a las ${time}`
+        : humanCron(trigger.expression)
+      return `${text} (${timezone === defaultTimezone ? 'Madrid' : timezone})`
+    }
+    case 'interval': return `Cada ${trigger.everyMinutes} min`
+    case 'watch': return `Vigilar cada ${trigger.everyMinutes} min`
+    case 'webhook': return 'Al recibir un webhook'
+    case 'event': return trigger.source === 'gmail' ? 'Al recibir un evento de Gmail' : 'Al recibir un evento de Calendar'
+  }
+}

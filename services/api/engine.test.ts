@@ -1,0 +1,1151 @@
+import assert from 'node:assert/strict'
+import { test } from './test-fixture.ts'
+import { Engine } from './engine.ts'
+import { checkedPlan, OutputLimit, Problem } from './mission.ts'
+import type { Mission, Node } from './mission.ts'
+import type { Model } from './model.ts'
+import { completeVertexText, ModelFormatError, normalizeModelPlan, PromptModel, VertexQuotaError } from './model.ts'
+import { allowedOrigin } from './origin.ts'
+import { ProjectDelivery } from './project-delivery.ts'
+import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
+import type { Store } from './store.ts'
+
+const node = (id: string, dependsOn: string[] = []): Node => ({
+  id, title: id, instruction: 'Revisar objetivo', tool: 'draft', dependsOn, risks: [],
+})
+
+function fixture() {
+  const items = new Map<string, Mission>()
+  const store: Store = {
+    async read(id) { return structuredClone(items.get(id)) },
+    async list() { return structuredClone([...items.values()]) },
+    async active() { return (await this.list()).filter(mission => ['queued', 'running', 'waiting'].includes(mission.state)) },
+    async due(at) { return [...items.values()].filter(m => m.nextRunAt !== null && m.nextRunAt <= at).map(m => m.id) },
+    async change(id, update) {
+      const { value, mission } = update(structuredClone(items.get(id)))
+      if (mission) items.set(id, structuredClone(mission))
+      return value
+    },
+  }
+  const model: Model = {
+    async plan() { return [node('one'), node('two'), node('final', ['one', 'two'])] },
+    async run(_, step) { return 'Resultado ' + step.id },
+    async expand() { return { reason: 'Falta verificar alcance', node: { ...node('ignored'), id: 'IGNORAR ESTE ID', title: 'Paso extra' } } },
+    async reply() { return 'Respuesta contextual' },
+    async verify() { return { ok: true, reason: 'Cumple el objetivo' } },
+  }
+  let now = 1234
+  const clock = () => now
+  return { store, model, clock, advance: (ms: number) => { now += ms } }
+}
+
+test('entrega un deck Legacy, reintentando un informe y un recuento incorrecto', async () => {
+  const { store, model, clock, advance } = fixture()
+  const slide = { title: 'Resultados', bullets: ['Ingresos: 36000 €'], notes: 'Destacar el total.',
+    table: { columns: ['Concepto', 'Total'], rows: [['Ingresos', '36000 €']] } }
+  const replies = ['## Diapositiva 1\nInforme', JSON.stringify({ title: 'Trimestre', slides: [slide] }),
+    JSON.stringify({ title: 'Trimestre', slides: [slide, { ...slide, title: 'Conclusiones' }] })]
+  model.run = async () => replies.shift()!
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('deck', { goal: 'Hazme dos diapositivas con los resultados' })
+  for (let i = 0; i < 5; i++) {
+    await engine.work(id)
+    if (i < 3) assert.notEqual((await store.read(id))?.state, 'completed')
+    advance(30_000)
+  }
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(saved.deck?.slides.length, 2)
+  assert.equal((await engine.readPresentation(id, 'pptx', saved.deck!.pptx.sha256)).subarray(0, 2).toString(), 'PK')
+  assert.equal((await engine.readPresentation(id, 'pdf', saved.deck!.pdf.sha256)).subarray(0, 4).toString(), '%PDF')
+})
+
+test('prepara el borrador de Hacienda sin consultar cuentas ni formar un ciclo de aprobación', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('El alcance explícito no requiere un plan abierto.')
+  model.run = async () => 'A la atención de la Agencia Tributaria: solicito que se tenga por presentado este escrito. Adjunta aquí el requerimiento para completar los documentos.'
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('hacienda', { goal: 'Contesta a Hacienda con los documentos que piden. Solo prepara un borrador y pídeme los documentos faltantes aquí; no accedas a mis cuentas ni envíes nada.' })
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.match(saved.result!, /Agencia Tributaria/)
+  assert.deepEqual(saved.plan.at(-1)?.nodes.map(node => node.tool), ['draft'])
+})
+
+test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en el mismo paso', async () => {
+  const { store, model, clock } = fixture()
+  const url = 'https://comercio.example/auriculares'
+  const queries: string[] = []
+  let drafts = 0
+  model.plan = async () => assert.fail('La comparación pública no necesita un plan abierto.')
+  model.run = async (_, step, inputs) => {
+    assert.equal(step.id, 'public-comparison')
+    assert.ok(inputs.some(input => input.includes(url)))
+    return 'Modelo A: 249 €, disponible. ' + (++drafts === 1 ? 'https://otro.example/' : url)
+  }
+  model.verify = async (goal, result) => {
+    assert.match(goal, /No exijas compra/)
+    assert.ok(result.includes(url))
+    return { ok: true, reason: 'La oferta se puede comprobar.' }
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      queries.push(query)
+      return { summary: 'Modelo A: 249 €, disponible.', sources: [{ title: 'Comercio', url }],
+        queries: [query], searchedAt: '2026-12-07' }
+    } })
+  const { id } = await engine.create('auriculares', {
+    goal: 'Busca los mejores auriculares con cancelación por menos de 350 €. Solo compara; no compres ni añadas nada a ningún carrito.',
+  })
+  for (let i = 0; i < 8; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.ok(saved.result?.includes(url))
+  assert.equal(new Set(queries).size, 2)
+  assert.equal(drafts, 2)
+  assert.deepEqual(saved.decisions, [])
+  assert.equal(saved.plan.at(-1)?.nodes.length, 3)
+})
+
+test('busca estudios del sector de las tarifas aportadas y amplía las fuentes antes de rehacer la comparación', async () => {
+  const { store, model, clock, advance } = fixture()
+  const queries: string[] = []
+  const reply = 'Consulta 150 € (1 hora); proyecto básico 1.500 € (concepto y planos); integral 3.500 € (planos y tres visitas).'
+  const url = 'https://estudio.example/'
+  let drafts = 0
+  model.plan = async () => assert.fail('La comparación de tarifas tiene plan propio.')
+  model.run = async (goal, step, inputs) => {
+    assert.ok(goal.includes(reply))
+    assert.equal(step.id, 'public-comparison')
+    assert.ok(inputs.some(input => input.includes(url)))
+    if (++drafts > 1) {
+      assert.match(step.instruction, /Faltan estudios comparables/)
+      assert.ok(inputs.some(input => input.includes(url + (drafts + 1))))
+    }
+    return reply
+  }
+  model.verify = async (goal, result) => {
+    assert.match(goal, /cinco estudios del mismo sector/)
+    assert.match(goal, /Admite estudios sin tarifa pública/)
+    assert.ok(goal.includes(url) && result.includes(reply))
+    return { ok: drafts === 4, reason: 'Faltan estudios comparables.' }
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      assert.match(query, /concepto y planos/)
+      assert.doesNotMatch(query, /150|1\.500|3\.500|tiendas online|creación de webs/)
+      queries.push(query)
+      return { summary: 'Estudios de arquitectura.', queries: [query], searchedAt: '2026-12-07',
+        sources: [{ title: 'Estudio', url: url + queries.length }] }
+    } })
+  const { id } = await engine.create('public-rates', {
+    goal: 'Compara mis precios con los de 5 estudios de Madrid. No accedas a cuentas ni archivos personales; pídeme aquí mis precios si faltan.',
+  })
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, reply)
+  for (let i = 0; i < 15; i++) await engine.work(id)
+  const deferred = (await store.read(id))!
+  assert.equal(deferred.state, 'running')
+  assert.equal(deferred.block, undefined)
+  assert.equal(deferred.result, undefined)
+  assert.equal(deferred.nextRunAt, clock() + 120_000)
+  assert.equal(drafts, 3)
+  await engine.work(id)
+  assert.equal(queries.length, 4)
+  advance(120_000)
+  for (let i = 0; i < 4; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(drafts, 4)
+  assert.equal(queries.length, 5)
+  assert.match(queries[2], /Amplía la búsqueda/)
+  assert.equal(saved.plan.at(-1)?.nodes.length, 3)
+  assert.deepEqual(saved.decisions, [])
+})
+
+test('distingue una segunda aprobación bloqueada por trabajo activo de una versión obsoleta', async () => {
+  const { store, model, clock } = fixture()
+  const started = Promise.withResolvers<void>()
+  const unblock = Promise.withResolvers<void>()
+  model.plan = async () => ['primera', 'segunda'].map(id => ({ ...node(id), risks: ['personal_data'] }))
+  model.run = async (_, step) => {
+    if (step.id === 'primera') { started.resolve(); await unblock.promise }
+    return 'Resultado ' + step.id
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('dos-aprobaciones', { goal: 'Prepara dos borradores' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.resolve(id, 'primera', 1, 'approve')
+  const work = engine.work(id)
+  await started.promise
+  try {
+    await assert.rejects(engine.resolve(id, 'segunda', 1, 'approve'), { status: 423 })
+    await assert.rejects(engine.resolve(id, 'segunda', 2, 'approve'), { status: 409 })
+  } finally {
+    unblock.resolve()
+    await work
+  }
+  await engine.resolve(id, 'segunda', 1, 'approve')
+  assert.equal((await store.read(id))?.decisions.find(d => d.stepId === 'segunda')?.choice, 'approve')
+})
+
+test('solicita el extracto o el PDF ausentes antes de invocar el planificador', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe planificar ni buscar el adjunto por su cuenta')
+  const engine = new Engine(store, model, clock)
+  for (const goal of ['Analiza este extracto y dime en qué gasto más', 'Resúmeme este PDF de 80 páginas']) {
+    const mission = await engine.create(goal, { goal })
+    await engine.work(mission.id)
+    const saved = (await store.read(mission.id))!
+    assert.match(saved.chat.at(-1)!.text, /adjuntar el documento o pegar/)
+    assert.equal(saved.state, 'waiting')
+    assert.equal(saved.events.some(event => event.type === 'mission.completed'), false)
+    assert.deepEqual(saved.plan, [])
+    assert.deepEqual(saved.decisions, [])
+    const files = [{ name: 'sintetico.txt', data: 'YWJjCg==' }]
+    const resumed = await engine.chat(mission.id, 'Adjunto el documento.', files, 'synthetic-document')
+    assert.equal(resumed.state, 'queued')
+    assert.equal(resumed.needsDocument, undefined)
+    assert.deepEqual(resumed.attachments, files)
+    assert.deepEqual(await engine.chat(mission.id, 'Adjunto el documento.', files, 'synthetic-document'), resumed)
+  }
+})
+
+test('una calculadora pedida directamente se crea como proyecto web si hay un sandbox', async () => {
+  const { store, model, clock } = fixture()
+  const workspace = new ProjectWorkspace({ available: true, run: async () => assert.fail('No ejecuta al crear') },
+    { read: async () => assert.fail('No lee al crear'), put: async () => assert.fail('No escribe al crear') })
+  const engine = new Engine(store, model, clock, undefined, workspace)
+  const mission = await engine.create('mortgage-project', { goal: 'Hazme una calculadora de hipoteca para comparar bancos' })
+  assert.equal(mission.project, 'web')
+})
+
+test('el planificador repara una instrucción larga sin truncar la condición final', async () => {
+  const original = { ...node('borrrador'), instruction: 'a'.repeat(660) + ' No envíes nada.' }
+  const repaired = { ...original, instruction: 'Prepara el borrador. No envíes nada.' }
+  const calls: unknown[] = []
+  class ModelUnderTest extends PromptModel {
+    protected async ask(_prompt: string, input: unknown) {
+      calls.push(input)
+      return JSON.stringify([calls.length === 1 ? original : repaired])
+    }
+  }
+  assert.deepEqual(await new ModelUnderTest().plan('Prepara un borrador'), [repaired])
+  assert.deepEqual((calls[1] as { issues: unknown }).issues, [{ path: [0, 'instruction'], code: 'too_big' }])
+})
+
+test('analiza un CSV adjunto sin plan de proyecto ni herramientas externas', async () => {
+  const { store, model, clock } = fixture()
+  const attachments = [{ name: 'gastos.csv', data: Buffer.from('Rubro,Total\nComida,80').toString('base64') }]
+  model.plan = async () => assert.fail('No debe pedir un plan con conectores')
+  model.run = async (_goal, step, _inputs, _progress, context) => {
+    assert.equal(step.id, 'analyse-inputs')
+    assert.deepEqual(context?.attachments, attachments)
+    return 'El mayor gasto fue Comida: 80 €. '
+  }
+  const engine = new Engine(store, model, clock)
+  const mission = await engine.create('analyse-csv', { goal: 'Analiza este extracto. No accedas a cuentas ni conectores.', attachments })
+  await engine.work(mission.id)
+  await engine.work(mission.id)
+  await engine.work(mission.id)
+  const saved = (await store.read(mission.id))!
+  assert.equal(saved.project, undefined)
+  assert.equal(saved.state, 'completed')
+  assert.deepEqual(saved.decisions, [])
+  assert.match(saved.result!, /Comida: 80/)
+})
+
+test('las preguntas posteriores conservan la posición de una aprobación antigua sin autorizarla', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [{ ...node('approval'), risks: ['publication'] }]
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('approval-chat-position', { goal: 'Preparar un borrador' })
+  await engine.work(id)
+  await engine.work(id)
+  const before = (await store.read(id))!
+  assert.equal(before.decisions[0].chatIndex, before.chat.length)
+  await store.change(id, current => {
+    delete current!.decisions[0].chatIndex // Documento anterior al marcador.
+    return { value: current, mission: current! }
+  })
+  await engine.chat(id, '¿Qué vas a compartir?')
+  const updated = await engine.chat(id, 'No lo envíes todavía.')
+  assert.equal(updated.decisions[0].chatIndex, before.chat.length)
+  assert.equal(updated.decisions[0].choice, undefined)
+  assert.equal(updated.state, 'waiting')
+})
+
+test('Vertex quota errors retry with backoff and a visible quota message', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => { throw new VertexQuotaError() }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('quota-retry', { goal: 'Brief sobre IA' })
+  await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.retrying?.message, 'Cuota de Vertex agotada para este modelo; reintentando…')
+  assert.equal(mission.retrying?.at - clock(), 30_000)
+  assert.equal(mission.events.at(-1)?.type, 'plan.retrying')
+  assert.match(mission.events.at(-1)?.detail ?? '', /Cuota de Vertex agotada/)
+})
+
+test('step.retrying incluye diagnóstico redactado y clase/mensaje del error', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  model.run = async () => { throw new ModelFormatError('El modelo no devolvió JSON válido.') }
+  model.lastResponseDiagnostic = () => ({
+    stop_reason: 'max_tokens',
+    text_preview: 'Bearer hidden-value token=private-value',
+  })
+  const warnings: string[] = []
+  const originalWarn = console.warn
+  console.warn = ((...args: unknown[]) => { warnings.push(String(args[0])) }) as typeof console.warn
+  try {
+    const engine = new Engine(store, model, clock)
+    const { id } = await engine.create('step-diagnostic', { goal: 'Brief sobre IA' })
+    await engine.work(id)
+    await engine.work(id)
+    const mission = (await store.read(id))!
+    const retry = mission.events.find(event => event.type === 'step.retrying')
+    assert.match(retry?.detail ?? '', /error_class=ModelFormatError/)
+    assert.match(retry?.detail ?? '', /error_message=El modelo no devolvió JSON válido\./)
+    assert.match(retry?.detail ?? '', /stop_reason=max_tokens/)
+    assert.match(retry?.detail ?? '', /Bearer \[REDACTED\]/)
+    assert.doesNotMatch(retry?.detail ?? '', /hidden-value|private-value/)
+    const log = JSON.parse(warnings[0]!)
+    assert.equal(log.event, 'step.retrying')
+    assert.equal(log.mission_id, id)
+    assert.equal(log.step_id, 'one')
+    assert.equal(log.error_class, 'ModelFormatError')
+    assert.equal(log.stop_reason, 'max_tokens')
+    assert.match(log.text_preview, /Bearer \[REDACTED\]/)
+    assert.equal(mission.retrying?.at, clock() + 5000)
+  } finally {
+    console.warn = originalWarn
+  }
+})
+
+test('step.retrying conserva el mensaje visible de VertexQuotaError', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  model.run = async () => { throw new VertexQuotaError() }
+  const warnings: string[] = []
+  const originalWarn = console.warn
+  console.warn = ((...args: unknown[]) => { warnings.push(String(args[0])) }) as typeof console.warn
+  try {
+    const engine = new Engine(store, model, clock)
+    const { id } = await engine.create('step-quota-retry', { goal: 'Brief sobre IA' })
+    await engine.work(id)
+    await engine.work(id)
+    const mission = (await store.read(id))!
+    const message = 'Cuota de Vertex agotada para este modelo; reintentando…'
+    assert.equal(mission.retrying?.message, message)
+    assert.equal(mission.steps.one?.error, message)
+    assert.match(mission.events.find(event => event.type === 'step.retrying')?.detail ?? '', /error_class=VertexQuotaError/)
+    assert.match(mission.events.find(event => event.type === 'step.retrying')?.detail ?? '', /error_message=Cuota de Vertex agotada para este modelo; reintentando…/)
+    const log = JSON.parse(warnings[0]!)
+    assert.equal(log.error_class, 'VertexQuotaError')
+    assert.equal(log.error_message, message)
+  } finally {
+    console.warn = originalWarn
+  }
+})
+
+test('step.retrying no atribuye el diagnóstico de otra llamada a un timeout concurrente', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  const GaxiosError = class GaxiosError extends Error {}
+  model.run = async () => { throw new GaxiosError('timeout of 30000ms exceeded') }
+  model.lastResponseDiagnostic = () => ({ stop_reason: 'end_turn', text_preview: 'salida exitosa de otro paso' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('step-timeout-diagnostic', { goal: 'Brief sobre IA' })
+  await engine.work(id)
+  await engine.work(id)
+  const mission = (await store.read(id))!
+  const retry = mission.events.find(event => event.type === 'step.retrying')
+  assert.match(retry?.detail ?? '', /error_class=GaxiosError/)
+  assert.match(retry?.detail ?? '', /error_message=timeout of 30000ms exceeded/)
+  assert.match(retry?.detail ?? '', /stop_reason=unknown/)
+  assert.match(retry?.detail ?? '', /text_preview=$/)
+  assert.doesNotMatch(retry?.detail ?? '', /salida exitosa de otro paso/)
+})
+
+test('persiste una corrección enviada mientras la misión sigue ejecutando un paso', async () => {
+  const { store, model, clock } = fixture()
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  model.plan = async () => [node('writing')]
+  model.run = async () => {
+    started.resolve()
+    await release.promise
+    return 'Resultado actualizado'
+  }
+  model.reply = async (_, question) => 'Corrección aplicada: ' + question
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('running-mission-correction', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  const work = engine.work(id)
+  await started.promise
+  assert.equal((await store.read(id))?.state, 'running')
+
+  const updated = await engine.chat(id, 'Añade un resumen ejecutivo.')
+  assert.deepEqual(updated.chat.slice(-2), [
+    { role: 'user', text: 'Añade un resumen ejecutivo.' },
+    { role: 'assistant', text: 'Corrección aplicada: Añade un resumen ejecutivo.' },
+  ])
+
+  release.resolve()
+  await work
+  assert.deepEqual((await store.read(id))?.chat.slice(-2), updated.chat.slice(-2))
+})
+
+test('la corrección mid-mission llega al siguiente paso y a la revisión final', async () => {
+  const { store, model, clock } = fixture()
+  const replyStarted = Promise.withResolvers<void>()
+  const releaseReply = Promise.withResolvers<void>()
+  const stepPrompts = new Map<string, string>()
+  let planPrompt = ''
+  let reviewPrompt = ''
+  model.plan = async goal => {
+    planPrompt = goal
+    return [node('first'), node('next', ['first'])]
+  }
+  model.run = async (goal, step) => {
+    stepPrompts.set(step.id, goal)
+    return 'Resultado ' + step.id
+  }
+  model.reply = async () => {
+    replyStarted.resolve()
+    await releaseReply.promise
+    return 'Respuesta del chat'
+  }
+  model.verify = async goal => {
+    reviewPrompt = goal
+    return { ok: true, reason: 'Cumple' }
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('mid-mission-guidance', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  await engine.work(id)
+
+  const correction = 'Añade una mitigación concreta para incidencias de portabilidad.'
+  const chat = engine.chat(id, correction)
+  await replyStarted.promise
+  assert.deepEqual((await store.read(id))?.chat.at(-1), { role: 'user', text: correction })
+
+  await engine.work(id)
+  await engine.work(id)
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.doesNotMatch(planPrompt, /Indicaciones del usuario durante la misión/)
+  assert.doesNotMatch(stepPrompts.get('first') ?? '', /Indicaciones del usuario durante la misión/)
+  assert.match(stepPrompts.get('next') ?? '', /Indicaciones del usuario durante la misión/)
+  assert.match(stepPrompts.get('next') ?? '', /incidencias de portabilidad/)
+  assert.match(reviewPrompt, /Indicaciones del usuario durante la misión/)
+  assert.match(reviewPrompt, /incidencias de portabilidad/)
+  assert.doesNotMatch(reviewPrompt, /Respuesta del chat/)
+
+  releaseReply.resolve()
+  await chat
+  const storedChat = (await store.read(id))?.chat ?? []
+  assert.ok(storedChat.some(message => message.role === 'user' && message.text === correction))
+  assert.ok(storedChat.some(message => message.role === 'assistant' && message.text === 'Respuesta del chat'))
+})
+
+test('una consulta solo en el chat no cambia el informe original que sigue en curso', async () => {
+  const { store, model, clock } = fixture()
+  const original = 'A 250 kWh conviene B: 49,50 €.\n![Gráfico 250 kWh](https://example.org/tarifas.png)'
+  const question = 'Sin esperar el PNG, ¿qué tarifa conviene a 100 kWh? Dame la respuesta solo en este chat.'
+  model.plan = async () => [node('calculate'), node('report', ['calculate'])]
+  model.run = async goal => {
+    assert.match(goal, /250 kWh/)
+    assert.doesNotMatch(goal, /100 kWh/)
+    return original
+  }
+  model.verify = async (goal, result) => {
+    assert.doesNotMatch(goal, /100 kWh/)
+    assert.equal(result, original)
+    return { ok: true, reason: 'Cumple' }
+  }
+  model.reply = async (_goal, text) => {
+    assert.equal(text, question)
+    return 'A 100 kWh conviene A.'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('chat-only-comparison', { goal: 'Compara a 250 kWh y entrega un informe con PNG.' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.chat(id, question)
+  await engine.work(id)
+  await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(saved.result, original)
+  assert.ok(saved.chat.some(message => message.text === 'A 100 kWh conviene A.'))
+})
+
+test('limita la guía de chat a los últimos diez mensajes de usuario y 4.000 caracteres', async () => {
+  const { store, model, clock } = fixture()
+  let planPrompt = ''
+  model.plan = async goal => {
+    planPrompt = goal
+    return [node('one')]
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('bounded-chat-guidance', { goal: 'Preparar un brief' })
+  await store.change(id, current => {
+    for (let i = 0; i < 12; i++) {
+      current!.chat.push(
+        { role: 'user', text: `Cambio-${i} ${'x'.repeat(700)}` },
+        { role: 'assistant', text: `Respuesta-${i}` },
+      )
+    }
+    return { value: undefined, mission: current }
+  })
+
+  await engine.work(id)
+  const guidance = planPrompt.split('Indicaciones del usuario durante la misión:\n')[1] ?? ''
+  const messages = guidance.split('\n').filter(line => line.startsWith('- ')).map(line => line.slice(2))
+  assert.match(guidance, /Cambio-11/)
+  assert.doesNotMatch(guidance, /Cambio-(?:0|1)(?!\d)/)
+  assert.doesNotMatch(guidance, /Respuesta-/)
+  assert.ok(messages.reduce((length, message) => length + message.length, 0) <= 4_000)
+})
+
+test('step.retrying atribuye al review su diagnóstico cuando falla la validación', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('one')]
+  model.run = async () => 'Entrega final'
+  model.verify = async () => ({ ok: 'sí', reason: 'válido' })
+  model.lastResponseDiagnostic = () => ({ stop_reason: 'end_turn', text_preview: '{"ok":"sí"}' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('verify-diagnostic', { goal: 'Brief sobre IA' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.work(id)
+  const mission = (await store.read(id))!
+  const retry = mission.events.find(event => event.type === 'step.retrying')
+  assert.equal(mission.events.some(event => event.type === 'plan.retrying'), false)
+  assert.match(retry?.detail ?? '', /error_class=ZodError/)
+  assert.match(retry?.detail ?? '', /kind=review/)
+  assert.match(retry?.detail ?? '', /stop_reason=end_turn/)
+  assert.match(retry?.detail ?? '', /text_preview=\{"ok":"sí"\}/)
+})
+
+test('la revisión final reintenta una vez OutputLimit con una instrucción concisa', async () => {
+  const { store, model, clock } = fixture()
+  const prompts: string[] = []
+  model.plan = async () => [node('one')]
+  model.run = async () => 'Entregable'
+  model.verify = async goal => {
+    prompts.push(goal)
+    if (prompts.length === 1) throw new OutputLimit()
+    return { ok: true, reason: 'Cumple' }
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('review-output-limit', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.work(id)
+
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(prompts.length, 2)
+  assert.doesNotMatch(prompts[0]!, /Sé conciso/)
+  assert.match(prompts[1]!, /Sé conciso/)
+})
+
+test('un paso review reintenta una vez OutputLimit con una instrucción concisa', async () => {
+  const { store, model, clock } = fixture()
+  const prompts: { goal: string; instruction: string }[] = []
+  model.plan = async () => [{ ...node('review'), tool: 'review' }]
+  model.run = async (goal, step) => {
+    prompts.push({ goal, instruction: step.instruction })
+    if (prompts.length === 1) throw new OutputLimit()
+    return 'Revisión breve'
+  }
+  model.verify = async () => ({ ok: true, reason: 'Cumple' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('review-step-output-limit', { goal: 'Preparar un brief' })
+  await engine.work(id)
+  await engine.work(id)
+  await engine.work(id)
+
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.equal(prompts.length, 2)
+  assert.doesNotMatch(prompts[0]!.goal, /Sé conciso/)
+  assert.match(prompts[1]!.goal, /Sé conciso/)
+  assert.match(prompts[1]!.instruction, /Sé conciso/)
+})
+
+test('procesa pasos independientes en paralelo y reanuda el plan tras recrear el motor', async () => {
+  const { store, model, clock } = fixture()
+  const started: string[] = []
+  const release = Promise.withResolvers<void>()
+  const both = Promise.withResolvers<void>()
+  model.run = async (_, step, inputs) => {
+    started.push(step.id)
+    if (started.length === 2) both.resolve()
+    if (step.id === 'final') assert.deepEqual(inputs, ['one', 'two'])
+    await release.promise
+    return step.id
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('unique-mission-id', { goal: 'Resumen' })
+  await engine.tick()
+  const working = engine.tick()
+  await both.promise
+  assert.deepEqual(started, ['one', 'two'])
+  assert.deepEqual((await store.read(id))?.activity?.stepIds, ['one', 'two'])
+  await new Engine(store, model, clock).tick()
+  assert.deepEqual(started, ['one', 'two'])
+  release.resolve()
+  await working
+  await new Engine(store, model, clock).tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+})
+
+test('la planificación cambia a en marcha al tomar el lease, antes de recibir el plan', async () => {
+  const { store, model, clock } = fixture()
+  const plan = Promise.withResolvers<Node[]>()
+  const entered = Promise.withResolvers<void>()
+  model.plan = () => { entered.resolve(); return plan.promise }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('visible-plan', { goal: 'Objetivo' })
+  const running = engine.work(id)
+  await entered.promise
+  const snapshot = await store.read(id)
+  assert.equal(snapshot?.state, 'running')
+  assert.equal(snapshot?.activity?.phase, 'planning')
+  assert.equal(snapshot?.events.at(-1)?.type, 'mission.working')
+  plan.resolve([node('one')])
+  await running
+  assert.equal((await store.read(id))?.activity, undefined)
+})
+
+test('una misión web corrige el build tras un navegador rojo, espera aprobación y reprueba la revisión privada', async () => {
+  const { store, model, clock, advance } = fixture()
+  const stored = new Map<string, string>()
+  const objects = {
+    async put(path: string, data: string, _type: string, generation: string) {
+      assert.equal(generation, '0')
+      if (stored.has(path)) throw new Problem(409, 'Conflicto')
+      stored.set(path, data)
+      return '1'
+    },
+    async read(path: string) { return stored.get(path)! },
+  }
+  const files = { 'src/App.jsx': 'export default App', 'test/app.test.js': 'import "node:test"' }
+  const repairs: (string | undefined)[] = []
+  model.projectManifest = async () => { repairs.push(undefined); return Object.keys(files).map(path => ({ path, purpose: path })) }
+  model.projectFile = async ({ file, repair }) => ({
+    done: true, code: repair ? 'export default () => "Cafetería"' : files[file.path as keyof typeof files],
+  })
+  model.projectRepair = async ({ diagnostic }) => {
+    repairs.push(diagnostic)
+    return { cause: 'integration', instruction: 'Renderizar el título', paths: ['src/App.jsx'] }
+  }
+  model.projectRelease = async () => ({ private: true })
+  model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
+  model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({
+    ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>',
+  }) }, objects)
+  const inspected: string[] = []
+  const delivery = new ProjectDelivery(workspace, { inspectProject: async html => {
+    inspected.push(html)
+    return inspected.length === 1 ? { ok: false, errors: 1, passed: 0, denied: 0 } :
+      { ok: true, errors: 0, passed: 1, denied: 0, jpeg: '/9j/' }
+  } }, objects, 'nexo-artifacts-test')
+  const engine = new Engine(store, model, clock, undefined, workspace, delivery, undefined, undefined, undefined, 'a'.repeat(32))
+  const { id } = await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })
+  for (let i = 0; i < 4; i++) await engine.work(id)
+  assert.equal((await store.read(id))?.steps.build.state, 'queued')
+  advance(5000)
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const waiting = (await store.read(id))!
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(waiting.projectRelease, undefined)
+  assert.equal(waiting.decisions[0].projectSha256, waiting.projectPreview?.sha256)
+  assert.match(repairs[1]!, /0\/1 comprobaciones/)
+  assert.match(repairs[1]!, /Primera comprobación fallida: \{"index":1,"kind":"text","name":"Cafetería"\}/)
+  await engine.resolve(id, 'private-release', waiting.decisions[0].version, 'approve')
+  await engine.work(id)
+  await engine.work(id)
+  const complete = (await store.read(id))!
+  assert.equal(complete.state, 'completed')
+  assert.equal(complete.projectRelease?.active, 1)
+  assert.equal(complete.events.find(event => event.type === 'project.release')?.approvedBy, 'test-user')
+  assert.equal(inspected.length, 4)
+  assert.equal(inspected[2], inspected[3])
+  assert.equal(await delivery.releasedHtml(complete), inspected[3])
+})
+
+test('los fallos de tests no consumen el presupuesto genérico y se difieren al agotar el de reparación', async () => {
+  const { store, model, clock, advance } = fixture()
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: 'not ok 1 - validarEmail' }) },
+    { put: async () => '1', read: async () => '' })
+  workspace.build = async mission => {
+    if (mission.projectRepairState) mission.projectRepairState.attempts++
+    mission.projectRepair = 'not ok 1 - validarEmail'
+    throw new ProjectRepairPending('Falló validarEmail.')
+  }
+  const engine = new Engine(store, model, clock, undefined, workspace)
+  const { id } = await engine.create('prueba-presupuesto', { goal: 'Crea una web de cafetería', project: 'web' })
+  for (let i = 0; i < 10; i++) { await engine.work(id); advance(20_000) }
+  const active = (await store.read(id))!
+  assert.equal(active.state, 'running')
+  assert.equal(active.block, undefined)
+  assert.ok(active.projectRepairState!.attempts > 6)
+  advance(35 * 60_000)
+  await engine.work(id)
+  const stopped = (await store.read(id))!
+  assert.equal(stopped.state, 'running')
+  assert.equal(stopped.block, undefined)
+  assert.equal(stopped.nextRunAt, clock() + 120_000)
+  assert.equal(stopped.projectRepair, 'not ok 1 - validarEmail')
+})
+
+test('el selector opcional solo sustituye el modelo del paso de código', async () => {
+  const { store, model, clock } = fixture()
+  const code = { ...model }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: '' }) },
+    { put: async () => '1', read: async () => '' })
+  const roles: string[] = []
+  model.run = async () => { roles.push('diseño'); return 'Diseño' }
+  model.verify = async () => { roles.push('verificación'); return { ok: true, reason: 'Cumple' } }
+  workspace.build = async (_mission, selected) => {
+    assert.equal(selected, code)
+    roles.push('código')
+    return 'Compilación verificada'
+  }
+  const engine = new Engine(store, model, clock, undefined, workspace, undefined, () => ({ model: code, provider: 'claude' }))
+  const { id } = await engine.create('seleccion-por-paso', { goal: 'Crea una web', project: 'web' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  assert.deepEqual(roles, ['diseño', 'código', 'verificación'])
+  assert.equal((await store.read(id))?.state, 'completed')
+})
+
+test('recupera un lease vencido sin repetir un paso ya confirmado', async () => {
+  const { store, model, clock, advance } = fixture()
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('unique-mission-id', { goal: 'Resumen' })
+  await engine.tick()
+  await engine.tick()
+  await store.change(id, mission => {
+    mission!.lease = { id: 'crashed', until: clock() + 120_000 }
+    mission!.nextRunAt = mission!.lease.until
+    return { value: undefined, mission }
+  })
+  const runs: string[] = []
+  model.run = async (_, step) => { runs.push(step.id); return 'Listo' }
+  await engine.tick()
+  assert.deepEqual(runs, [])
+  advance(120_000)
+  await new Engine(store, model, clock).tick()
+  assert.deepEqual(runs, ['final'])
+})
+
+test('replantea receta, espera aprobación, valida la versión y resuelve una sola vez', async () => {
+  const { store, model, clock } = fixture()
+  const engine = new Engine(store, model, clock)
+  model.run = async (_, step, context) => {
+    if (step.id === 'final') assert.ok(context.includes('Resultado Paso extra'), 'el resultado imprevisto forma parte del contexto final')
+    return 'Resultado ' + step.title
+  }
+  const request = { goal: 'Resumen', recipe: 'review-brief', params: { topic: 'operación' } }
+  const { id } = await engine.create('unique-mission-id', request)
+  assert.equal((await engine.create('unique-mission-id', request)).id, id)
+  await assert.rejects(engine.create('unique-mission-id', { goal: 'otro' }), { status: 409 })
+  for (let i = 0; i < 4; i++) await engine.tick()
+  const waiting = (await store.read(id))!
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(waiting.plan[1].reason, 'Falta verificar alcance')
+  const extra = waiting.plan[1].nodes.find(step => step.title === 'Paso extra')!
+  assert.match(extra.id, /^step-/)
+  assert.deepEqual(waiting.plan[1].nodes.find(step => step.id === 'approval')?.dependsOn, ['inspect', extra.id])
+  await assert.rejects(engine.resolve(id, 'approval', 1, 'approve'), { status: 409 })
+  await engine.resolve(id, 'approval', 2, 'approve')
+  await assert.rejects(engine.resolve(id, 'approval', 2, 'approve'), { status: 409 })
+  await engine.tick()
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.deepEqual((await engine.chat(id, '¿Resultado?')).chat.at(-1), { role: 'assistant', text: 'Respuesta contextual' })
+})
+
+test('bloquea todos los riesgos declarados y no ejecuta pasos dependientes tras rechazar', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [{ ...node('sensitive'), risks: ['cost', 'publication', 'personal_data', 'irreversible'] }, node('later', ['sensitive'])]
+  model.run = async () => assert.fail('No ejecutar sin aprobación')
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('unique-mission-id', { goal: 'Resumen' })
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'waiting')
+  await engine.resolve(id, 'sensitive', 1, 'reject')
+  assert.equal((await store.read(id))?.steps.later.state, 'failed')
+})
+
+test('rechaza ciclos, dependencias inexistentes y herramientas no registradas', () => {
+  assert.throws(() => checkedPlan([node('one', ['two']), node('two', ['one'])]))
+  assert.throws(() => checkedPlan([node('one', ['missing'])]))
+  assert.throws(() => checkedPlan([{ ...node('one'), tool: 'shell' }]))
+})
+
+test('Claude conserva el contexto íntegro, replantea y conserva los pasos terminados al reanudar', async () => {
+  const { store, model, clock, advance } = fixture()
+  const inputsSeen: number[] = []
+  let available = false
+  model.run = async (_, step, inputs) => {
+    if (step.id !== 'final') return 'x'.repeat(1600)
+    inputsSeen.push(inputs[0].length)
+    if (!available) throw new Problem(504, 'detalle del proveedor que no debe persistirse')
+    return 'Comparativa terminada'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-retry-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.steps.final.state, 'queued')
+  await engine.tick()
+  assert.deepEqual(inputsSeen, [1600])
+  advance(5000)
+  await engine.tick()
+  const replanned = (await store.read(id))!
+  assert.equal(replanned.plan.length, 2)
+  assert.equal(replanned.state, 'running')
+  assert.equal(replanned.steps.final.error, 'Claude superó el tiempo de respuesta.')
+  assert.equal(replanned.steps.one.state, 'done')
+  const retryEvent = replanned.events.find(event => event.type === 'step.retrying')
+  assert.match(retryEvent?.detail ?? '', /error_class=Problem/)
+  assert.match(retryEvent?.detail ?? '', /error_message=Claude superó el tiempo de respuesta\./)
+  assert.doesNotMatch(retryEvent?.detail ?? '', /detalle del proveedor que no debe persistirse/)
+  assert.deepEqual(inputsSeen, [1600, 1600])
+  for (let i = 0; i < 5; i++) { advance(120_000); await engine.tick() }
+  const blocked = (await store.read(id))!
+  assert.equal(blocked.state, 'waiting')
+  assert.equal(blocked.block?.kind, 'recovery')
+  assert.equal(blocked.nextRunAt, null)
+  available = true
+  assert.equal((await engine.retry(id)).state, 'running')
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  await assert.rejects(() => engine.retry(id), { status: 409 })
+})
+
+test('un error transitorio se recupera sin cambiar el plan ni pedir intervención', async () => {
+  const { store, model, clock, advance } = fixture()
+  let calls = 0
+  model.plan = async () => [node('only')]
+  model.run = async () => { if (++calls === 1) throw new Problem(504, 'timeout'); return 'Listo' }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-transient-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  await engine.tick()
+  advance(5000)
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.equal((await store.read(id))?.plan.length, 1)
+})
+
+test('Claude sin cuota pausa la misión y permite reanudar tras recuperar el acceso', async () => {
+  const { store, model, clock } = fixture()
+  const plan = model.plan
+  model.plan = async () => { throw new Problem(429, 'detalle privado') }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('claude-quota-test', { goal: 'Comparativa', execution: { provider: 'claude' } })
+  await engine.tick()
+  const paused = (await store.read(id))!
+  assert.equal(paused.state, 'waiting')
+  assert.deepEqual(paused.block, { kind: 'quota', message: 'Cuota Claude agotada.' })
+  assert.equal(paused.nextRunAt, null)
+  model.plan = plan
+  await engine.retry(id)
+  await engine.tick()
+  assert.equal((await store.read(id))?.plan.length, 1)
+})
+
+test('descarta una tabla truncada y corrige el resultado si la verificación lo rechaza', async () => {
+  const { store, model, clock, advance } = fixture()
+  let attempts = 0
+  model.plan = async () => [node('table')]
+  model.run = async (_, step, inputs) => {
+    if (step.id !== 'table') {
+      assert.deepEqual(inputs, ['Tabla completa sin recomendación'])
+      return 'Tabla completa y recomiendo la opción A'
+    }
+    return completeVertexText(++attempts === 1
+      ? { finishReason: 'MAX_TOKENS', content: { parts: [{ text: '| Característica | AutoGen' }] } }
+      : { finishReason: 'STOP', content: { parts: [{ text: 'Tabla completa sin recomendación' }] } })
+  }
+  model.verify = async (_, result) => ({ ok: result.includes('recomiendo'), reason: 'Debe incluir la recomendación' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('complete-output-test', { goal: 'Tabla y recomendación' })
+  await engine.tick()
+  await engine.tick()
+  assert.equal((await store.read(id))?.steps.table.output, undefined)
+  advance(5000)
+  await engine.tick()
+  assert.equal((await store.read(id))?.state, 'running')
+  await engine.tick()
+  assert.equal((await store.read(id))?.plan.length, 2)
+  await engine.tick()
+  await engine.tick()
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.events.at(-2)?.type, 'mission.verified')
+  assert.match(mission.chat.at(-1)!.text, /recomiendo/)
+})
+
+test('difiere en backend una entrega que no cumple el mínimo aunque se agoten las correcciones', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('informe')]
+  model.verify = async () => ({ ok: false, reason: 'Falta el archivo solicitado.' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('reject-incomplete', { goal: 'Entrega el archivo solicitado' })
+  for (let i = 0; i < 20; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'running')
+  assert.equal(mission.block, undefined)
+  assert.equal(mission.nextRunAt, clock() + 120_000)
+  assert(!mission.events.some(event => ['mission.verified', 'mission.completed'].includes(event.type)))
+})
+
+test('entrega la revisión conservada que cumple el mínimo si las correcciones empeoraron el resultado', async () => {
+  const { store, model, clock } = fixture()
+  const usable = 'Guía en tres pasos: prepara el material, monta el estante y comprueba la estabilidad.'
+  model.plan = async () => [node('guia')]
+  model.run = async (_, step) => step.id === 'guia' ? usable : 'Prepararé una guía más detallada.'
+  model.verify = async (goal, result) => ({
+    ok: goal.includes('Verifica la entrega mínima') && result === usable, reason: 'Faltan detalles.',
+  })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('preserve-minimum', { goal: 'Prepara una guía breve para montar un estante' })
+  for (let i = 0; i < 12; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.result, usable)
+  assert.equal(mission.chat.at(-1)?.text, usable)
+  assert.equal(mission.nextRunAt, null)
+  assert.equal(mission.events.at(-2)?.type, 'mission.verified')
+})
+
+test('pide los precios privados una sola vez y reanuda el mismo encargo cuando se aportan', async () => {
+  const { store, model, clock } = fixture()
+  let plans = 0
+  model.plan = async () => { plans++; return [node('comparar')] }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('missing-private-prices', { goal: 'Compara mis precios con los de 5 estudios de Madrid. Pídeme aquí mis precios si faltan.' })
+  await engine.work(id)
+  assert.equal(plans, 0)
+  assert.match((await store.read(id))!.chat.at(-1)!.text, /indicarme tus precios/)
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, 'Web básica: 950 €.')
+  await engine.work(id)
+  assert.equal(plans, 1)
+  assert.equal((await store.read(id))!.chat.filter(message => /indicarme tus precios/.test(message.text)).length, 1)
+})
+
+test('un guion no completa una misión legacy que pide entregar un vídeo reproducible', async () => {
+  const { store, model, clock, advance } = fixture()
+  model.plan = async () => [node('guion')]
+  model.run = async () => 'Este es el guion de un vídeo de 30 segundos.'
+  model.verify = async () => ({ ok: true })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('verify-video-delivery', { goal: 'Hazme un vídeo de 30 s con fotos del viaje',
+    attachments: [{ name: 'foto.png', data: 'aW1n' }] })
+  for (let i = 0; i < 5; i++) { await engine.work(id); advance(30_000) }
+  const mission = (await store.read(id))!
+  assert.equal(mission.block?.message, 'No pude entregar el vídeo reproducible solicitado.')
+  assert(!mission.events.some(event => event.type === 'mission.completed'))
+})
+
+test('una lista de correos empresariales públicos no espera permiso para buscar', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe delegar el plan de búsqueda pública')
+  const queries: string[] = []
+  model.run = async () => assert.fail('No debe reescribir los contactos comprobados')
+  model.verify = async () => assert.fail('No debe rechazar la entrega parcial por su recuento')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    async search(query) {
+      queries.push(query)
+      const row = 'Ejemplo Público | info@ejemplo.test'
+      const missing = 'Sin coincidencia | falta@ejemplo.test'
+      const badStatus = 'Sin HTTP válido | mala@ejemplo.test'
+      const obfuscated = 'Ejemplo Cloudflare | hola@cloudflare.test'
+      return {
+        summary: [row, 'Otra tienda | info@ejemplo.test', 'Sin comprobar | dudoso@ejemplo.test', missing, badStatus, obfuscated].join('\n'),
+        sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row, 'Otra tienda | info@ejemplo.test'] },
+          { title: 'Sin coincidencia', url: 'https://ejemplo.test/ausente', citedText: [missing] },
+          { title: 'Sin HTTP válido', url: 'https://ejemplo.test/error', citedText: [badStatus] },
+          { title: 'Cloudflare', url: 'https://cloudflare.test/', citedText: [obfuscated] }],
+        queries: [query], searchedAt: '2026-01-01',
+      }
+    },
+  }, undefined, undefined, undefined, async url => {
+    if (url.endsWith('/ausente')) return { url, status: 200, body: 'prefalta@ejemplo.test' }
+    if (url.endsWith('/error')) return { url, status: 404, body: 'mala@ejemplo.test' }
+    if (url.includes('cloudflare.test')) {
+      const encoded = Buffer.concat([Buffer.of(0x42), Buffer.from('hola@cloudflare.test').map(byte => byte ^ 0x42)]).toString('hex')
+      return { url, status: 200, body: '<a data-cfemail="' + encoded + '">correo</a>' }
+    }
+    return { url, status: 200, body: '<a href="mailto:info@ejemplo.test">Contacto</a>' }
+  })
+  const { id } = await engine.create('public-businesses', { goal: 'Hazme una lista de tiendas con correos empresariales publicados. No contactes con nadie.' })
+  for (let i = 0; i < 8; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.deepEqual(mission.decisions, [])
+  assert.equal(new Set(queries).size, 18)
+  assert.equal(mission.events.filter(event => event.type === 'web.searched').length, 1)
+  assert.match(mission.result!, /\*\*2 de 30\*\*/)
+  assert.match(mission.result!, /info@ejemplo\.test.*https:\/\/ejemplo\.test/)
+  assert.match(mission.result!, /hola@cloudflare\.test.*https:\/\/cloudflare\.test/)
+  assert.match(mission.result!, /dentro del presupuesto de búsqueda/)
+  assert.doesNotMatch(mission.result!, /dudoso|Otra tienda|falta@|mala@/)
+})
+
+test('el directorio se entrega al reunir los contactos solicitados sin ejecutar más rondas', async () => {
+  const { store, model, clock } = fixture()
+  let searches = 0
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    async search(query) {
+      const row = 'Ejemplo Público | info@ejemplo.test'
+      searches++
+      return { summary: row, sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row] }],
+        queries: [query], searchedAt: '2026-01-01' }
+    },
+  }, undefined, undefined, undefined, async url => ({ url, status: 200, body: 'info@ejemplo.test' }))
+  const { id } = await engine.create('public-one', { goal: 'Hazme una lista de 1 comercio con correo empresarial publicado. No contactes a nadie. Sin contactar.' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(searches, 3)
+  assert.match(mission.result!, /\*\*1 de 1\*\*/)
+})
+
+test('compone el cartel en PNG y conserva la fecha y el lugar del encargo', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe delegar el plan del cartel')
+  model.prompt = async () => JSON.stringify({
+    title: 'Mercadillo de Navidad', date: '19 de diciembre a las 16:00', place: 'Centro Cultural La Estación',
+    proposedDate: false, proposedPlace: false, illustration: 'Puestos de madera iluminados.',
+  })
+  const base = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, { async generate(prompt) {
+      assert.match(prompt, /sin letras/i)
+      assert.doesNotMatch(prompt, /19 de diciembre|Centro Cultural/)
+      return { data: base, mimeType: 'image/png', alt: 'Ilustración' }
+    } })
+  const { id } = await engine.create('poster', { goal: 'Diseña un cartel para el mercadillo de Navidad el 19 de diciembre a las 16:00 en el Centro Cultural La Estación.' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.match(mission.result!, /\*\*Fecha:\*\* 19 de diciembre a las 16:00/)
+  assert.match(mission.result!, /\*\*Lugar:\*\* Centro Cultural La Estación/)
+  assert.equal(mission.images![0].mimeType, 'image/png')
+  const { data } = await engine.readImage(id, mission.images![0].sha256)
+  assert.equal(data.readUInt32BE(16), 1000)
+  assert.ok(data.readUInt32BE(20) > 700)
+})
+
+test('genera y guarda el MP4 con las fotos que llegan en el seguimiento', async () => {
+  const { store, model, clock } = fixture()
+  const file = { name: 'foto.png', data: 'aW1n' }
+  const mp4 = Buffer.from('....ftyp........moov........mdat........')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, { async generate(_, photos) {
+      assert.deepEqual(photos, [{ mimeType: 'image/png', data: file.data }])
+      return mp4
+    } })
+  const { id } = await engine.create('deliver-video', { goal: 'Hazme un vídeo de 30 s con fotos del viaje' })
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, 'Adjunto la foto.', [file])
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.video?.mimeType, 'video/mp4')
+  assert.deepEqual(await engine.readVideo(id, mission.video.sha256), mp4)
+  assert.match(mission.result!, /\/videos\/[a-f0-9]{64}/)
+})
+
+test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {
+  const key = 'analizar-criterios-priorizacion'
+  assert.equal(checkedPlan([node(key), node('final', [key])])[1].dependsOn[0], key)
+})
+
+test('normaliza identificadores del modelo sin perder dependencias ni aceptar referencias inexistentes', () => {
+  const key = 'Analizar criterios'
+  const plan = checkedPlan(normalizeModelPlan([node(key), node('model-step-1', [key])]))
+  assert.equal(plan[1].dependsOn[0], plan[0].id)
+  assert.notEqual(plan[0].id, plan[1].id)
+  assert.throws(() => checkedPlan(normalizeModelPlan([node(key, ['inexistente']), node('final')])))
+})
+
+test('acepta la web local detrás del proxy Cloud Run y rechaza peticiones de otro origen', () => {
+  const host = 'nexo.example.run'
+  assert.equal(allowedOrigin('https://' + host, host, 'same-origin'), true)
+  assert.equal(allowedOrigin('http://localhost:8080', host, 'same-origin'), true)
+  assert.equal(allowedOrigin('http://localhost:8080', host, 'cross-site'), false)
+  assert.equal(allowedOrigin('https://otro.example', host, 'same-origin'), false)
+})
+
+test('conserva el modelo elegido durante los pasos y las respuestas de una misión', async () => {
+  const { store, model, clock, advance } = fixture()
+  const calls: string[] = []
+  const selected: Model = {
+    async plan(goal) { calls.push('plan'); return model.plan(goal) },
+    async run(goal, task, inputs, progress) { calls.push('run'); return model.run(goal, task, inputs, progress) },
+    async expand(goal, task, inputs) { calls.push('expand'); return model.expand(goal, task, inputs) },
+    async reply(goal, question, context) { calls.push('reply'); return model.reply(goal, question, context) },
+    async verify(goal, result) { calls.push('verify'); return model.verify(goal, result) },
+  }
+  const engine = new Engine(store, mission => {
+    assert.equal(mission.model, 'gemini-2.5-pro')
+    return selected
+  }, clock)
+  const { id } = await engine.create('chosen-model-mission', { goal: 'Resumen', model: 'gemini-2.5-pro' })
+  assert.equal((await store.read(id))?.model, 'gemini-2.5-pro')
+  for (let attempt = 0; attempt < 10 && (await store.read(id))?.state !== 'completed'; attempt++) {
+    await engine.work(id)
+    advance(5_000)
+  }
+  assert.equal((await store.read(id))?.state, 'completed')
+  await engine.chat(id, 'Añade una nota')
+  assert.ok(calls.includes('plan'))
+  assert.ok(calls.includes('run'))
+  assert.ok(calls.includes('verify'))
+  assert.ok(calls.includes('reply'))
+  await assert.rejects(engine.create('chosen-model-mission', { goal: 'Resumen', model: 'gemini-2.5-flash' }), { status: 409 })
+})
+
+test('el navegador fuera de la lista permitida bloquea la misión con un motivo claro', async () => {
+  const { store, model, clock } = fixture()
+  const engine = new Engine(store, model, clock, async () => { throw new Problem(403, 'El operador no completó la acción.') })
+  const { id } = await engine.create('browser-denied-test', { goal: 'Resume la portada', browserUrl: 'https://www.movistar.es/' })
+  await engine.tick()
+  const blocked = (await store.read(id))!
+  assert.equal(blocked.state, 'waiting')
+  assert.equal(blocked.block?.kind, 'access')
+  assert.match(blocked.block!.message, /lista de sitios autorizados/)
+  assert.equal(blocked.steps.browser?.error, blocked.block!.message)
+  assert.equal(blocked.nextRunAt, null)
+})
+
+test('la verificación de una misión de navegador recibe la salida del navegador como evidencia', async () => {
+  const { store, model, clock } = fixture()
+  const goals: string[] = []
+  const verify = model.verify.bind(model)
+  model.verify = async (goal, result, context) => { goals.push(goal); return verify(goal, result, context) }
+  const engine = new Engine(store, model, clock, async () => 'Example Domain. Enlace «Learn more» → https://www.iana.org/domains/example')
+  const { id } = await engine.create('browser-evidence-test', { goal: 'Resume la página', browserUrl: 'https://example.com/' })
+  for (let i = 0; i < 4 && (await store.read(id))?.state !== 'completed'; i++) await engine.tick()
+  assert.equal((await store.read(id))?.state, 'completed')
+  assert.match(goals.at(-1)!, /navegador real sobre https:\/\/example\.com\//)
+})

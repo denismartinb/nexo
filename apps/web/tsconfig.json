@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "paths": { "@nexo/contracts": ["../../packages/contracts/src/events.ts"], "@nexo/contracts/v2": ["../../packages/contracts/src/v2.ts"], "@nexo/contracts/v21": ["../../packages/contracts/src/v21.ts"] },
+    "jsx": "react-jsx",
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src"],
+  "exclude": ["src/*.test.ts"]
+}

@@ -1,0 +1,37 @@
+import type { Tokens } from './budget.ts'
+import { maxModelOutputTokens, modelRequestTimeoutMs } from './model-limits.ts'
+import type { HttpRunnerStore, RunnerHttp } from './remote.ts'
+
+export type Block = { type: 'text'; text: string } |
+  { type: 'image'; source: { type: 'base64'; media_type: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string } }
+export type ModelRoute = '/internal/model' | '/internal/runner/review' | '/internal/runner/revise'
+
+const stopReasons = ['end_turn', 'max_tokens', 'stop_sequence', 'tool_use', 'pause_turn', 'refusal'] as const
+export type StopReason = typeof stopReasons[number] | 'other' | 'missing'
+export type ModelReply = { text: string; stopReason: StopReason; outputTokens: number }
+
+// Solo metadatos de una lista cerrada: nunca texto del modelo en los logs.
+export function stopReasonLabel(value: unknown): StopReason {
+  if (value === undefined || value === null) return 'missing'
+  return stopReasons.find(reason => reason === value) ?? 'other'
+}
+
+export function modelRequests(remote: Pick<RunnerHttp, 'post' | 'launch'>, store: Pick<HttpRunnerStore, 'allowed' | 'recordTurn'>) {
+  return async function request(route: ModelRoute, system: string, content: Block[], signal?: AbortSignal): Promise<ModelReply> {
+    if (!await store.allowed()) throw new Error('No queda presupuesto para revisar la entrega.')
+    const timeout = AbortSignal.timeout(modelRequestTimeoutMs)
+    const reply = await remote.post(route, { launch: remote.launch, payload: {
+      // Solo revise usa el tope de la pasarela: devuelve ediciones de varios archivos.
+      max_tokens: route === '/internal/runner/revise' ? maxModelOutputTokens : 4096, system, messages: [{ role: 'user', content }],
+    } }, signal ? AbortSignal.any([signal, timeout]) : timeout)
+    const result = await reply.json() as { usage?: Tokens; content?: Block[]; stop_reason?: unknown }
+    // El gasto se registra una vez y antes de decidir nada: un corte también se cobra.
+    if (result.usage && !await store.recordTurn(result.usage)) throw new Error('Presupuesto de entrega agotado.')
+    const output = result.usage?.output_tokens
+    return {
+      text: result.content?.filter(block => block.type === 'text').map(block => block.text).join('') ?? '',
+      stopReason: stopReasonLabel(result.stop_reason),
+      outputTokens: Number.isSafeInteger(output) && output! > 0 ? output! : 0,
+    }
+  }
+}

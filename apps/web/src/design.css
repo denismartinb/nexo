@@ -1,0 +1,37 @@
+
+body{margin:0;background:#EDF1F4}
+a{color:#141A24;text-decoration:none}a:hover{color:#3F4C5C}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes breathe{0%,100%{transform:scale(.95)}50%{transform:scale(1.04)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+@keyframes shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@keyframes draw{from{stroke-dashoffset:26}to{stroke-dashoffset:0}}
+@keyframes sweep{from{transform:translateX(-120%)}to{transform:translateX(320%)}}
+@keyframes slidein{from{transform:translateX(100%);opacity:.6}to{transform:none;opacity:1}}
+@keyframes sheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:none}40%{opacity:1;transform:translateY(-3px)}}
+.spin{animation:spin linear infinite}.breathe{animation:breathe 5s ease-in-out infinite}
+.rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) both}.fade{animation:fade .3s both}
+.slidein{animation:slidein .5s cubic-bezier(.2,.9,.2,1) both}.sheet{animation:sheet .6s cubic-bezier(.2,1.15,.35,1) both}
+.shim{background:linear-gradient(90deg,#4A5768 40%,#0E131B 50%,#4A5768 60%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shimmer 2.6s linear infinite}
+.sweep{position:absolute;inset:0;width:35%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);animation:sweep 1.5s ease-in-out infinite}
+.check path{stroke-dasharray:26;animation:draw .6s .1s ease-out both}
+.typing i{display:inline-block;width:5px;height:5px;margin:0 2px;border-radius:50%;background:#4A5768;animation:dot 1.2s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+.lift{transition:transform .4s cubic-bezier(.2,.8,.2,1),box-shadow .4s}.lift:hover{transform:translateY(-2px);box-shadow:0 18px 40px -22px rgba(20,26,36,.3)}
+.composer{transition:box-shadow .4s}.composer:focus-within{box-shadow:0 0 0 6px rgba(20,26,36,.05),0 24px 60px -30px rgba(20,26,36,.45)}
+.btn{transition:transform .2s,background .2s,color .2s}.btn:active{transform:scale(.96)}
+.nav{transition:background .25s,color .25s}.nav:hover{background:rgba(255,255,255,.7)}
+.scroll{overflow-y:auto;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+
+.skel{background:linear-gradient(90deg,#E3E9EE 25%,#F1F4F7 50%,#E3E9EE 75%);background-size:200% 100%;animation:shimmer 1.4s linear infinite}
+@keyframes blink{50%{opacity:0}}.caret{animation:blink 1s steps(1) infinite}
+.morph{transition:flex-basis .75s cubic-bezier(.2,.9,.2,1),opacity .4s}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.field{border:1px solid rgba(20,26,36,.12);border-radius:14px;background:#fff;padding:11px 14px;font:inherit;font-size:14px;color:#141A24;outline:0}.field:focus{border-color:#141A24;box-shadow:0 0 0 4px rgba(20,26,36,.06)}
+
+@media(max-width:767px){.field{border:1px solid rgba(20,26,36,.12);border-radius:14px;background:#fff;padding:12px 14px;font:inherit;font-size:16px;color:#141A24;outline:0}.field:focus{border-color:#141A24}
+
+}

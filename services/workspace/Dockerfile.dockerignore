@@ -1,0 +1,9 @@
+**
+!apps/
+!apps/web/
+!apps/web/package.json
+!apps/web/package-lock.json
+!services/
+!services/workspace/
+!services/workspace/runner.mjs
+!services/workspace/test-reporter.mjs

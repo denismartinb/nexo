@@ -1,0 +1,458 @@
+import assert from 'node:assert/strict'
+import { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, randomBytes } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { setTimeout as delay } from 'node:timers/promises'
+import { test } from 'node:test'
+import { BrowserArtifacts } from './full-artifacts.mjs'
+import { FullSession } from './full-session.mjs'
+import { job, proxyJob } from './full-jobs.mjs'
+import { BrowserBudget, publicTarget } from './network.mjs'
+
+const site = 'https://shop.example/'
+const html = body => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body })
+const redirect = location => ({ status: 302, headers: { location }, body: '' })
+
+test('la apertura registra solo etapa y categoría de fallos de identidad y artefactos', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const failure = status => Object.assign(new Error('https://private.example?token=secret'), {
+    response: { status, data: 'private body' }, code: 'private token',
+  })
+  for (const [stage, status] of [['auth_init', 404], ['sts', 404], ['gcs-read', 400], ['kms', 403]]) {
+    const work = await mkdtemp('/tmp/nexo-diagnostics-')
+    try {
+      const auth = { getClient: async () => {
+        if (stage === 'auth_init') throw failure(status)
+        return {
+          getAccessToken: async () => { if (stage === 'sts') throw failure(status) },
+          request: async ({ url }) => {
+            if (stage === 'sts') assert.fail('Un 404 de identidad no indica ausencia del perfil.')
+            if (stage === 'gcs-read' || new URL(url).hostname === 'cloudkms.googleapis.com') throw failure(status)
+            return { headers: new Headers({ 'x-goog-generation': '1' }), data: { key: 'private key' } }
+          },
+        }
+      } }
+      const artifacts = new BrowserArtifacts({ bucket: 'test', ring: 'projects/test/locations/global/keyRings/test', auth })
+      const session = new FullSession({ id: 'test', user: 'test', work, artifacts })
+      await assert.rejects(session.open(site))
+      assert.equal(session.view().phase, 'finished')
+    } finally { await rm(work, { recursive: true, force: true }) }
+  }
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'preflight', status: 404, category: 'auth_init' })],
+    [JSON.stringify({ stage: 'preflight', status: 404, category: 'sts' })],
+    [JSON.stringify({ stage: 'read_profile', status: 400, category: 'http' })],
+    [JSON.stringify({ stage: 'read_profile', status: 403, category: 'kms' })],
+  ])
+})
+
+test('el proxy distingue un fallo de conexión de una respuesta del Pod sin registrar el cuerpo', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const id = 'a'.repeat(64)
+  const kubeRequest = async () => ({ status: 200, data: { items: [
+    { status: { podIP: '10.21.0.2', conditions: [{ type: 'Ready', status: 'True' }] } },
+  ] } })
+  const error = new TypeError('https://private.example?token=secret', { cause: { code: 'ECONNREFUSED' } })
+  await assert.rejects(proxyJob(id, 'observe', undefined, { kubeRequest, fetchPod: async () => { throw error } }), error)
+  const upstream = { error: 'private body' }
+  assert.deepEqual(await proxyJob(id, 'observe', undefined, { kubeRequest,
+    fetchPod: async () => ({ status: 502, json: async () => upstream }) }), { status: 502, data: upstream })
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'preflight', category: 'proxy_pod' })],
+    [JSON.stringify({ stage: 'preflight', status: 502, category: 'proxy_upstream' })],
+  ])
+})
+
+test('el cierre distingue el guardado fallido de un error al cerrar Chromium', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const secret = 'https://private.example?token=secret'
+  const saveFailure = Object.assign(new Error(secret), { response: { status: 431, data: 'private body' } })
+  const closeFailure = new Error(secret)
+  const session = new FullSession({ user: 'test', artifacts: { save: async () => { throw saveFailure } } })
+  session.context = { storageState: async () => ({}) }
+  await assert.rejects(session.close(), saveFailure)
+  const closing = new FullSession({ user: 'test' })
+  closing.browser = { close: async () => { throw closeFailure } }
+  await assert.rejects(closing.close(), closeFailure)
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'persist_profile', status: 431, category: 'http' })],
+    [JSON.stringify({ stage: 'close', category: 'unexpected' })],
+  ])
+})
+
+async function until(read, check) {
+  for (let i = 0; i < 50; i++) {
+    const value = await read()
+    if (check(value)) return value
+    await delay(100)
+  }
+  throw Error('No se observó el estado esperado.')
+}
+function action(session, actor, kind, args = {}) {
+  return session.action(actor, { kind, revision: session.view().revision, ...args })
+}
+function ref(tree, text) {
+  return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
+}
+
+test('el formulario autorizado envía la credencial solo al origen y no renderiza la respuesta ni sigue redirecciones', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-credentials-')
+  const password = 'valor-ficticio-de-prueba', inputs = '<input name="user" autocomplete="username" aria-label="Usuario">' +
+    '<input name="password" type="password" aria-label="Contraseña"><input name="csrf" type="hidden" value="fixture"><button>Entrar</button>'
+  let saved
+  const requests = []
+  const loginSession = id => new FullSession({ id, user: 'a', work, sandbox: false,
+    artifacts: { load: async () => saved, save: async (_uid, state) => { saved = state } }, fetcher: async (url, options) => {
+      requests.push([url.href, options.method, options.body?.toString()])
+      if (options.method === 'POST') {
+        if (options.body.toString() !== 'csrf=fixture&user=alice&password=' + password) return { status: 403, headers: {}, body: '' }
+        return { status: 307, headers: { location: 'https://other.example/', 'set-cookie': 'session=fixture; Secure; Path=/' },
+          body: '<h1>La respuesta no se debe renderizar: ' + password + '</h1>' }
+      }
+      if (options.headers.cookie === 'session=fixture') return html('<h1>Sesión iniciada</h1>')
+      return html('<form action="https://other.example/login" method="post">' + inputs + '</form>' +
+        '<form action="/login" method="post">' + inputs.replace('Contraseña', 'Contraseña del sitio') + '</form>')
+    } })
+  const session = loginSession('credential'), next = loginSession('credential-followup')
+  t.after(async () => { await session.close(); await next.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  const { tree } = await session.observe()
+  await assert.rejects(action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') }), { status: 422 })
+  const pending = await action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña del sitio') })
+  const { id, origin, publicKey: encoded } = pending.credential
+  assert.equal(origin, new URL(site).origin)
+  assert.equal(pending.phase, 'manual')
+  assert.equal(pending.jpeg, undefined)
+  assert.equal((await session.observe()).tree, undefined)
+  assert.equal(requests.filter(([, method]) => method === 'POST').length, 0)
+  const { privateKey, publicKey } = generateKeyPairSync('x25519')
+  const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(encoded, 'base64url'), type: 'spki', format: 'der' }) })
+  const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from(JSON.stringify([id, origin])))
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ username: 'alice', password })), cipher.final()]).toString('base64')
+  const box = { ciphertext, nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
+    publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  await assert.rejects(action(session, 'agent', 'submit_credential', { id, origin, box }), { status: 409 })
+  await assert.rejects(action(session, 'user', 'submit_credential', { id, origin: 'https://other.example', box }), { status: 422 })
+  const done = await action(session, 'user', 'submit_credential', { id, origin, box })
+  assert.equal(done.phase, 'finished')
+  assert.ok(!JSON.stringify(done).includes(password))
+  assert.ok(saved.cookies.some(cookie => cookie.name === 'session' && cookie.value === 'fixture'))
+  assert.deepEqual(requests.filter(([, method]) => method === 'POST'), [[site + 'login', 'POST', 'csrf=fixture&user=alice&password=' + password]])
+  assert.equal(requests.some(([url]) => url.startsWith('https://other.example')), false)
+  await next.open(site)
+  const authenticated = await next.observe()
+  assert.match(authenticated.tree, /Sesión iniciada/)
+  assert.ok(!JSON.stringify(authenticated).includes(password))
+})
+
+test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-otp-')
+  const otp = '654321', posted = [], captured = []
+  let profile
+  const session = new FullSession({ id: 'session', user: 'owner', work, sandbox: false,
+    artifacts: { load: async () => undefined, frame: async () => captured.push(true),
+      save: async (_uid, state) => { profile = state } },
+    fetcher: async (url, { method, body, headers }) => {
+      if (url.pathname === '/login') return { ...redirect('/challenge'), status: 303, headers: {
+        location: '/challenge', 'set-cookie': 'challenge=fixture; Secure; Path=/',
+      } }
+      if (url.pathname === '/challenge') {
+        assert.equal(headers.cookie, 'challenge=fixture')
+        return html('<form action="/verify" method="post"><input type="hidden" name="csrf" value="fixture">' +
+          '<input name="code" autocomplete="one-time-code"><button>Verificar</button></form>')
+      }
+      if (url.pathname === '/verify') {
+        assert.equal(method, 'POST')
+        posted.push(body.toString())
+        const response = redirect('/account?code=' + otp)
+        response.headers['set-cookie'] = [
+          'signed-in=yes; Secure; HttpOnly; Path=/',
+          'literal-percent=100%; Secure; Path=/',
+          'non-utf8=%FF; Secure; Path=/',
+          'reflected=' + otp + '; Secure; Path=/',
+          'path-reflection=yes; Secure; Path=/' + otp,
+          'encoded-reflection=yes; Secure; Path=/%36' + otp.slice(1),
+          'mixed-attributes-reflection=%FF; Secure; Path=/%36' + otp.slice(1),
+          'mixed-path-reflection=yes; Secure; Path=/%FF/%36' + otp.slice(1),
+        ].join('\n')
+        return { ...response, body: '<h1>' + otp + '</h1>' }
+      }
+      if (url.pathname === '/account') {
+        assert.equal(url.search, '')
+        if (!headers.cookie?.includes('signed-in=yes')) return { ...html('Sin acceso'), status: 401 }
+        assert.doesNotMatch(headers.cookie, /reflected=/)
+        return html('<title>Cuenta protegida</title><h1>Cuenta protegida</h1>')
+      }
+      return html('<form action="/login" method="post"><input name="password" type="password" aria-label="Clave"></form>')
+    } })
+  t.after(async () => { await session.close({ save: false }); await rm(work, { recursive: true, force: true }) })
+  const box = (publicKey, payload, aad) => {
+    const sender = generateKeyPairSync('x25519')
+    const key = diffieHellman({ privateKey: sender.privateKey,
+      publicKey: createPublicKey({ key: Buffer.from(publicKey, 'base64url'), type: 'spki', format: 'der' }) })
+    const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+    cipher.setAAD(Buffer.from(JSON.stringify(aad)))
+    return { publicKey: sender.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), nonce: nonce.toString('base64'),
+      ciphertext: Buffer.concat([cipher.update(JSON.stringify(payload)), cipher.final()]).toString('base64'), tag: cipher.getAuthTag().toString('base64') }
+  }
+  await session.open(site)
+  const live = session.page
+  await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'account' }), { status: 502 })
+  await action(session, 'agent', 'navigate', { url: site })
+  const login = await action(session, 'agent', 'request_credential', { ref: ref((await session.observe()).tree, 'Clave') })
+  const password = login.credential
+  const trial = await action(session, 'user', 'submit_credential', { id: password.id, origin: password.origin,
+    box: box(password.publicKey, { password: 'ficticia' }, [password.id, password.origin]) })
+  const { id, origin, publicKey, fieldRef, expiresAt } = trial.credential
+  assert.equal(session.page, live)
+  assert.equal(session.page.url(), site + 'challenge')
+  assert.equal(trial.phase, 'manual')
+  const savedFrames = captured.length
+  const screenshot = t.mock.method(live, 'screenshot', async () => assert.fail('No se debe capturar el reto'))
+  await session.capture(true)
+  const masked = await session.observe()
+  for (const key of ['jpeg', 'reference', 'tree']) assert.equal(masked[key], undefined)
+  const aad = [id, origin, 'owner', 'session', trial.revision, fieldRef, expiresAt, 'otp']
+  const args = { id, origin, field: 'otp', fieldRef, box: box(publicKey, { otp }, aad) }
+  await assert.rejects(action(session, 'agent', 'fillCredential', args), { status: 409 })
+  for (const invalid of [{ origin: 'https://wrong.example' }, { fieldRef: 'wrong' }, { revision: trial.revision - 1 }])
+    await assert.rejects(action(session, 'user', 'fillCredential', { ...args, ...invalid }), { status: 409 })
+  for (const index of [2, 3]) {
+    const wrong = [...aad]; wrong[index] = 'wrong'
+    await assert.rejects(action(session, 'user', 'fillCredential', { ...args, box: box(publicKey, { otp }, wrong) }), { status: 422 })
+  }
+  const clock = t.mock.method(Date, 'now', () => expiresAt)
+  await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  clock.mock.restore()
+  assert.deepEqual(posted, [])
+  assert.equal(captured.length, savedFrames)
+  const result = await action(session, 'user', 'fillCredential', args)
+  assert.equal(result.phase, 'agent')
+  assert.equal(live.isClosed(), true)
+  assert.notEqual(session.page, live)
+  assert.equal(result.credential, undefined)
+  assert.ok(!JSON.stringify(result).includes(otp))
+  assert.deepEqual(posted, ['csrf=fixture&code=' + otp])
+  assert.equal(screenshot.mock.callCount(), 0)
+  await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  await action(session, 'agent', 'navigate', { url: site + 'account' })
+  assert.match((await session.observe()).tree, /Cuenta protegida/)
+  await session.close()
+  assert.ok(profile.cookies.some(cookie => cookie.name === 'signed-in' && cookie.value === 'yes'))
+  assert.equal(profile.cookies.find(cookie => cookie.name === 'literal-percent')?.value, '100%')
+  assert.equal(profile.cookies.find(cookie => cookie.name === 'non-utf8')?.value, '%FF')
+  assert.ok(!profile.cookies.some(cookie => cookie.name.endsWith('-reflection')))
+  assert.ok(!JSON.stringify(profile).includes(otp))
+})
+
+test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-work-')
+  const requests = []
+  const session = new FullSession({ id: 'shop', user: 'a', work, sandbox: false,
+    fetcher: async (url, options) => {
+      requests.push([url.pathname, options.method, options.body?.toString()])
+      if (url.pathname === '/start') return redirect(site)
+      if (url.pathname === '/private') return redirect('https://169.254.169.254/')
+      if (options.method === 'POST') return html('<title>Carrito</title><h1>Añadido al carrito</h1><form action="/pay" method="post"><button>Pagar 20 EUR</button></form>')
+      return html('<title>Tienda</title><main></main><script>document.querySelector("main").innerHTML = \'<h1>Libro de prueba</h1><form action="/cart" method="post"><input name="product" value="Libro" type="hidden"><button>Añadir al carrito</button></form>\'</script>')
+    } })
+  try {
+    await session.open(site + 'start')
+    const observation = await session.observe()
+    assert.equal(observation.title, 'Tienda')
+    assert.match(observation.tree, /Libro de prueba/)
+    assert.ok(observation.jpeg)
+    let current = await action(session, 'agent', 'click', { ref: ref(observation.tree, 'Añadir al carrito') })
+    assert.equal(current.phase, 'approval')
+    const click = session.view().approval
+    await assert.rejects(action(session, 'agent', 'decision', { id: click.id, choice: 'approve' }), { status: 409 })
+    assert.equal(requests.filter(item => item[1] === 'POST').length, 0)
+    current = await action(session, 'user', 'decision', { id: click.id, choice: 'approve' })
+    if (current.phase !== 'approval') current = await until(() => session.view(), view => view.phase === 'approval')
+    assert.equal(current.phase, 'approval')
+    assert.equal(current.approval.label, 'POST')
+    assert.equal(requests.filter(item => item[1] === 'POST').length, 0)
+    await action(session, 'user', 'decision', { id: current.approval.id, choice: 'approve' })
+    const cart = await until(() => session.observe(), view => /Añadido al carrito/.test(view.tree ?? ''))
+    assert.deepEqual(requests.filter(item => item[1] === 'POST'), [['/cart', 'POST', 'product=Libro']])
+    await action(session, 'agent', 'click', { ref: ref(cart.tree, 'Pagar 20 EUR') })
+    assert.equal(session.view().approval.label, 'Pagar 20 EUR')
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'reject' })
+    assert.equal(requests.some(([path]) => path === '/pay'), false)
+    await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'private' }))
+    assert.equal(requests.filter(([path]) => path === '/').length, 1)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('la autorización de sesión cubre enlaces del origen, no los POST ni otros orígenes, y se puede revocar', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-session-approval-')
+  const calls = []
+  const session = new FullSession({ id: 'session-policy', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => {
+      calls.push([url.href, options.method])
+      return { ...html('<label>Usuario <input name="user"></label><a href="/next">Siguiente</a>' +
+        '<a href="https://login.example/">Otro origen</a><form action="/login" method="post" ' +
+        'onsubmit="event.preventDefault(); fetch(this.action, { method: this.method }).catch(() => {})"><button>Acceder</button></form>'),
+        headers: { 'content-type': 'text/html; charset=utf-8' } }
+    } })
+  const click = async locator => {
+    const box = await locator.boundingBox()
+    return action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+  }
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    await click(session.page.getByText('Siguiente'))
+    const first = session.view()
+    assert.equal(first.approval.canApproveAll, true)
+    assert.equal(first.manualControl, true)
+    await click(session.page.locator('input'))
+    await action(session, 'user', 'input', { event: 'text', text: 'usuario-sintetico' })
+    assert.equal(await session.page.locator('input').inputValue(), 'usuario-sintetico')
+    assert.equal(session.view().revision, first.revision)
+    assert.equal(session.view().approval.id, first.approval.id)
+    await assert.rejects(action(session, 'agent', 'decision', { id: first.approval.id, choice: 'approve_all' }), { status: 409 })
+    await action(session, 'user', 'decision', { id: first.approval.id, choice: 'approve_all' })
+    await until(() => session.page.url(), url => url === site + 'next')
+    await click(session.page.getByText('Siguiente'))
+    assert.equal(session.view().approval, undefined)
+    await click(session.page.getByText('Otro origen'))
+    const foreign = session.view().approval
+    assert.equal(foreign.canApproveAll, false)
+    await assert.rejects(action(session, 'user', 'decision', { id: foreign.id, choice: 'approve_all' }), { status: 409 })
+    await action(session, 'user', 'decision', { id: foreign.id, choice: 'reject' })
+    await click(session.page.getByText('Acceder'))
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve' })
+    const post = await until(() => session.view().approval, item => item?.label === 'POST')
+    assert.equal(calls.some(([, method]) => method === 'POST'), false)
+    await action(session, 'user', 'decision', { id: post.id, choice: 'reject' })
+    await action(session, 'user', 'revoke_approval')
+    assert.equal(session.view().sessionApproval, undefined)
+    await click(session.page.getByText('Siguiente'))
+    assert.equal(session.view().approval.canApproveAll, true)
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve_all' })
+    await session.close()
+    assert.equal(session.view().sessionApproval, undefined)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('las peticiones de telemetría se abortan sin aprobación y el POST normal sigue requiriéndola', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-telemetry-')
+  const calls = []
+  const session = new FullSession({ id: 'telemetry', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => { calls.push([url.href, options.method]); return html('<title>Inicio</title>') } })
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    await session.page.evaluate(async () => {
+      await fetch('https://a.live.dynatrace.com/bf', { method: 'POST', mode: 'no-cors', body: 'evento' }).catch(() => {})
+    })
+    await session.page.evaluate(() => { navigator.sendBeacon('https://other.example/bf', 'evento') })
+    await session.page.evaluate(() => { void fetch('/normal', { method: 'POST', body: 'normal' }).catch(() => {}) })
+    const approval = await until(() => session.view().approval, item => !!item)
+    assert.equal(approval.target, site + 'normal')
+    assert.equal(calls.length, 1)
+    await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
+    await until(() => calls, requests => requests.length === 2)
+    assert.deepEqual(calls, [[site, 'GET'], [site + 'normal', 'POST']])
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('la observación indica que el campo está relleno sin exponer su valor', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-filled-')
+  const session = new FullSession({ id: 'form', user: 'a', work, sandbox: false,
+    fetcher: async () => html('<label>Nombre <input name="name"></label>') })
+  try {
+    await session.open(site)
+    const before = await session.observe()
+    assert.doesNotMatch(before.tree, /campo relleno/)
+    await action(session, 'agent', 'type', { ref: ref(before.tree, 'textbox Nombre'), text: 'Alba Ejemplo' })
+    const after = await session.observe()
+    assert.match(after.tree, /Nombre \[ref=\d+\] \[campo relleno; valor oculto\]/)
+    assert.doesNotMatch(after.tree, /Alba Ejemplo/)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('el perfil conserva el login entre misiones y el agente no observa el control manual', async () => {
+  const profiles = new Map()
+  const work = await mkdtemp('/tmp/nexo-test-profile-')
+  const artifacts = { load: uid => profiles.get(uid), save: (uid, state) => profiles.set(uid, state) }
+  const fetcher = async (_url, options) => {
+    if (options.method === 'POST') {
+      assert.match(options.body.toString(), /credential=ficticia/)
+      return { ...html('<title>Cuenta privada</title><h1>Cuenta privada</h1>'),
+        headers: { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'signed-in=yes; Path=/; Secure; HttpOnly' } }
+    }
+    return options.headers.cookie?.includes('signed-in=yes') ? html('<title>Cuenta privada</title><h1>Cuenta privada</h1>') :
+      html('<title>Inicio de sesión</title><form method="post" action="/login"><label>Contraseña<input type="password" name="credential"></label><button>Iniciar sesión</button></form>')
+  }
+  const create = (id, user) => new FullSession({ id, user, work, sandbox: false, artifacts, fetcher })
+  const first = create('first', 'a'), second = create('second', 'a'), other = create('other', 'b')
+  try {
+    await first.open(site)
+    await action(first, 'agent', 'request_user', { reason: 'Inicia sesión para continuar.' })
+    assert.equal(first.view().phase, 'manual')
+    const hidden = await first.observe()
+    assert.equal(hidden.jpeg, undefined)
+    assert.equal(hidden.tree, undefined)
+    await assert.rejects(action(first, 'agent', 'navigate', { url: site }), { status: 409 })
+    await action(first, 'user', 'input', { event: 'click', x: 90, y: 16 })
+    await action(first, 'user', 'input', { event: 'text', text: 'ficticia' })
+    let frame = await action(first, 'user', 'input', { event: 'key', key: 'Enter' })
+    for (let i = 0; i < 2; i++) {
+      if (frame.phase !== 'approval') frame = await until(() => first.view(), next => next.phase === 'approval')
+      assert.equal(frame.phase, 'approval')
+      assert.deepEqual(frame.approval.fields, [])
+      assert.equal(JSON.stringify(frame).includes('ficticia'), false)
+      frame = await action(first, 'user', 'decision', { id: frame.approval.id, choice: 'approve' })
+    }
+    await action(first, 'user', 'resume')
+    await first.close()
+    assert.equal((await second.open(site)).title, 'Cuenta privada')
+    assert.equal((await other.open(site)).title, 'Inicio de sesión')
+  } finally {
+    await Promise.all([first.close(), second.close(), other.close()])
+    await rm(work, { recursive: true, force: true })
+  }
+})
+
+test('destinos bloqueados, cuotas y aislamiento del Job por sesión', () => {
+  const blocked = new Set(['*.corp.example'])
+  for (const url of ['https://169.254.169.254/', 'http://example.com/', 'https://localhost/', 'https://thing.cluster.local/',
+    'https://x.corp.example/', 'https://[::1]/']) assert.throws(() => publicTarget(url, blocked), { status: 403 })
+  const budget = new BrowserBudget()
+  for (let i = 0; i < 2000; i++) budget.chargeRequest()
+  assert.throws(() => budget.chargeRequest(), { status: 429 })
+  assert.throws(() => budget.chargeBytes(200 * 1024 * 1024 + 1), { status: 429 })
+  const { spec } = job('1'.repeat(64), 'user', { NEXO_BROWSER_IMAGE: 'image' })
+  assert.equal(spec.template.spec.serviceAccountName, 'nexo-agente-browser-session')
+  assert.equal(spec.template.spec.automountServiceAccountToken, false)
+  assert.deepEqual(spec.template.spec.containers[0].resources.limits, { cpu: '1', memory: '2Gi', 'ephemeral-storage': '1Gi' })
+})
+
+test('el Job del broker usa solo la identidad y las entradas admitidas para una sesión', () => {
+  const id = '1'.repeat(64)
+  const task = job(id, 'user', {
+    NEXO_BROWSER_IMAGE: 'image',
+    NEXO_BROWSER_BUCKET: 'nexo-agente-browser-mov-dev19',
+    NEXO_BROWSER_KMS_RING: 'projects/mov-dev19/locations/europe-west1/keyRings/nexo-agente-browser',
+    NEXO_BROWSER_WIF_AUDIENCE: 'nexo-agente-browser-sts',
+    NEXO_BROWSER_HMAC_KEY: 'no debe salir del broker',
+  })
+  const pod = task.spec.template.spec
+  assert.deepEqual(task.spec.template.metadata.labels, {
+    'app.kubernetes.io/name': 'nexo-agente-browser-session',
+    'nexo-session': 'browser-' + id.slice(0, 48),
+  })
+  assert.deepEqual(pod.volumes.map(({ name, ...source }) => [name, Object.keys(source)]), [
+    ['tmp', ['emptyDir']], ['work', ['emptyDir']], ['identity', ['projected']], ['wif-config', ['configMap']],
+  ])
+  assert.deepEqual(pod.volumes[2].projected.sources, [
+    { serviceAccountToken: { path: 'token', audience: 'nexo-agente-browser-sts', expirationSeconds: 3600 } },
+  ])
+  assert.deepEqual(pod.containers[0].env.map(item => item.name), [
+    'NEXO_BROWSER_MODE', 'NEXO_BROWSER_SESSION', 'NEXO_BROWSER_UID', 'NEXO_BROWSER_BUCKET', 'NEXO_BROWSER_KMS_RING',
+    'GOOGLE_APPLICATION_CREDENTIALS', 'NEXO_BROWSER_BLOCKED',
+  ])
+  assert.ok(pod.containers[0].env.every(item => typeof item.value === 'string' && !('valueFrom' in item)))
+})

@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: system-ui, sans-serif;
+  --color-background: #fcfaf6;
+  --color-foreground: #17201b;
+  --color-primary: #24543c;
+  --color-primary-foreground: #ffffff;
+  --color-card: #ffffff;
+  --color-border: #c9d0ca;
+  --color-ring: #24543c;
+}
+
+@layer base {
+  body { @apply bg-background font-sans text-foreground; }
+  :focus-visible { @apply outline-2 outline-offset-4 outline-ring; }
+}

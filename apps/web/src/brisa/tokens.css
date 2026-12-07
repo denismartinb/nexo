@@ -1,0 +1,258 @@
+@import "./motion.css";
+
+:root,.nx-generated {
+
+  color-scheme: light;
+  --nx-ground: #FAF7F2;
+  --nx-line-20: rgba(20,20,20,.2);
+  --nx-orb-halo-default: rgb(var(--nx-orb-halo-default-rgb));
+  --nx-surface: #FFFFFF;
+  --nx-halftone-base: #EAE5DD;
+  --nx-inset: #F6F2EA;
+  --nx-subtle: #F3EEE5;
+  --nx-sheet: #FBF8F3;
+  --nx-sheet-btn: #EFE8DC;
+  --nx-grid-dot: #DDD3C2;
+  --nx-body-bg: #EDF1F4;
+
+  --nx-ink: #141414;
+  --nx-ink-inverse: #FFFFFF;
+  --nx-ink-inverse-soft: #FFFFFE;
+  --nx-muted: #5E5A52;
+  --nx-placeholder: #757575;
+  --nx-hero-word: rgba(255, 255, 255, .88);
+
+  --nx-accent: #FF4A1C;
+  --nx-accent-rgb: 255, 74, 28;
+  --nx-accent-bg: #FFE2D8;
+  --nx-accent-ink: #8A2A0E;
+  --nx-gate-bg: #FFF0EA;
+  --nx-gate-border: #FFC2AE;
+  --nx-ok: #16A34A;
+  --nx-ok-ink: #15803D;
+  --nx-ok-bg: rgba(22, 163, 74, .14);
+  --nx-dot-off: #C9C2B6;
+  --nx-dot-off-mobile: #B7C4BE;
+  --nx-badge: #8A2A0E;
+  --nx-status-wait: #9A5300;
+  --nx-select: #2F5BFF;
+  --nx-design-dark: #141414;
+  --nx-design-light: #FFFFFF;
+  --nx-orb-halo-default-rgb: 194, 106, 0;
+
+  --nx-line-06: rgba(20, 20, 20, .06);
+  --nx-line-07: rgba(20, 20, 20, .07);
+  --nx-line-10: rgba(20, 20, 20, .1);
+  --nx-line-12: rgba(20, 20, 20, .12);
+  --nx-line-14: rgba(20, 20, 20, .14);
+  --nx-line-15: rgba(20, 20, 20, .15);
+  --nx-track: rgba(20, 20, 20, .1);
+  --nx-track-kpi: rgba(20, 20, 20, .08);
+  --nx-switch-off: rgba(20, 20, 20, .2);
+  --nx-chip-dark: rgba(20, 20, 20, .78);
+  --nx-back-btn: rgba(255, 255, 255, .95);
+  --nx-cta-poster: rgba(255, 255, 255, .92);
+  --nx-skeleton-bg: rgba(255, 255, 255, .6);
+  --nx-tag-on-dark-14: rgba(255, 255, 255, .14);
+  --nx-tag-on-dark-22: rgba(255, 255, 255, .22);
+
+  --nx-shim-a: #5E5A52;
+  --nx-shim-b: #141414;
+  --nx-link: #141A24;
+  --nx-link-hover: #3F4C5C;
+
+  --nx-swatch-1: #141A24;
+  --nx-swatch-2: #2F5BFF;
+  --nx-swatch-3: #E8A33D;
+  --nx-swatch-4: #2E6B55;
+  --nx-poster-ink-dark: #141A24;
+
+  --nx-mock-bg: #F4F1E9;
+  --nx-mock-ink: #1D2C27;
+  --nx-mock-cta: #274B3A;
+
+  --nx-halftone-image-desktop: radial-gradient(circle at 50% 45%, rgba(255, 255, 255, 0) 0, rgba(110, 90, 70, .30) 78%), radial-gradient(rgba(20, 20, 20, .22) 1.3px, transparent 1.7px);
+  --nx-halftone-image-mobile: radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0) 0, rgba(110, 90, 70, .30) 78%), radial-gradient(rgba(20, 20, 20, .22) 1.3px, transparent 1.7px);
+  --nx-halftone-size: 100% 100%, 7px 7px;
+  --nx-torch: radial-gradient(circle, rgba(255, 250, 225, .75), rgba(255, 240, 180, 0) 62%);
+  --nx-card-routine-dark: linear-gradient(160deg, #2A2622 0%, #141414 60%, #3A1A10 100%);
+  --nx-shim-gradient: linear-gradient(90deg, #4A5768 40%, #0E131B 50%, #4A5768 60%);
+  --nx-sweep-gradient: linear-gradient(90deg, transparent, rgba(255, 255, 255, .85), transparent);
+  --nx-canvas-grid-desktop: radial-gradient(#DDD3C2 1px, transparent 1px);
+  --nx-canvas-grid-mobile: radial-gradient(#DDD3C2 1px, transparent 1px);
+
+  --nx-font-ui: Inter, system-ui, sans-serif;
+  --nx-font-display: 'Inter Tight';
+  --nx-font-mono: 'JetBrains Mono';
+  --nx-font-mock-serif: Georgia, serif;
+  --nx-font-z-raster: 'Inter Tight', Inter, sans-serif;
+
+  --nx-weight-regular: 400;
+  --nx-weight-medium: 500;
+  --nx-weight-semibold: 600;
+  --nx-weight-bold: 700;
+
+  --nx-text-8: 8px;
+  --nx-text-9: 9px;
+  --nx-text-10: 10px;
+  --nx-text-11: 11px;
+  --nx-text-12: 12px;
+  --nx-text-13: 13px;
+  --nx-text-14: 14px;
+  --nx-text-15: 15px;
+  --nx-text-16: 16px;
+  --nx-text-17: 17px;
+  --nx-text-18: 18px;
+  --nx-text-22: 22px;
+  --nx-text-24: 24px;
+  --nx-text-26: 26px;
+  --nx-text-30: 30px;
+  --nx-text-32: 32px;
+  --nx-text-34: 34px;
+  --nx-text-40: 40px;
+  --nx-text-hero-word-desktop: clamp(150px, 17vw, 250px);
+  --nx-text-hero-word-mobile: 118px;
+
+  --nx-leading-hero: .8;
+  --nx-leading-poster: .95;
+  --nx-leading-1: 1;
+  --nx-leading-card-title: 1.05;
+  --nx-leading-h1-mobile: 1.1;
+  --nx-leading-lead: 1.35;
+  --nx-leading-tight: 1.4;
+  --nx-leading-body: 1.45;
+  --nx-leading-ack-mobile: 1.55;
+  --nx-leading-ack: 1.6;
+
+  --nx-tracking-hero: -.065em;
+  --nx-tracking-display: -.04em;
+  --nx-tracking-title: -.03em;
+  --nx-tracking-segment: .06em;
+  --nx-tracking-eyebrow: .08em;
+  --nx-tracking-mock: .14em;
+
+  --nx-space-2: 2px;
+  --nx-space-3: 3px;
+  --nx-space-4: 4px;
+  --nx-space-5: 5px;
+  --nx-space-6: 6px;
+  --nx-space-8: 8px;
+  --nx-space-10: 10px;
+  --nx-space-12: 12px;
+  --nx-space-14: 14px;
+  --nx-space-16: 16px;
+  --nx-space-18: 18px;
+  --nx-space-20: 20px;
+  --nx-space-22: 22px;
+  --nx-space-24: 24px;
+  --nx-space-26: 26px;
+  --nx-space-28: 28px;
+  --nx-space-30: 30px;
+
+  --nx-app-min-height: 760px;
+  --nx-hero-height: 420px;
+  --nx-hero-margin: 12px;
+  --nx-hero-pad-x: 28px;
+  --nx-composer-home-width: min(760px, calc(100% - 48px));
+  --nx-composer-home-overlap: -32px;
+  --nx-thread-max: 720px;
+  --nx-chat-max-with-panel: 500px;
+  --nx-panel-flex: 1.35 1 0;
+  --nx-panel-cols: 170px minmax(0, 1fr) 200px;
+  --nx-card-width: 250px;
+  --nx-card-height: 300px;
+  --nx-m-width: 390px;
+  --nx-m-height: 844px;
+  --nx-m-hero-height: 350px;
+  --nx-m-hero-height-chat: 66px;
+  --nx-m-hero-inset: 10px;
+  --nx-m-page-pad: 30px 18px 110px;
+  --nx-m-nav-bottom: 22px;
+  --nx-m-nav-item: 110px;
+  --nx-m-composer-chat-margin: 0 12px 96px;
+  --nx-m-sheet-top: 34px;
+
+  --nx-radius-pill: 999px;
+  --nx-radius-30: 30px;
+  --nx-radius-28: 28px;
+  --nx-radius-26: 26px;
+  --nx-radius-24: 24px;
+  --nx-radius-22: 22px;
+  --nx-radius-20: 20px;
+  --nx-radius-18: 18px;
+  --nx-radius-16: 16px;
+  --nx-radius-14: 14px;
+  --nx-radius-12: 12px;
+  --nx-radius-10: 10px;
+  --nx-radius-9: 9px;
+  --nx-radius-8: 8px;
+  --nx-radius-6: 6px;
+  --nx-radius-5: 5px;
+  --nx-radius-3: 3px;
+  --nx-radius-2: 2px;
+  --nx-radius-bubble: 22px 22px 6px 22px;
+  --nx-radius-bubble-mobile: 20px 20px 6px 20px;
+  --nx-radius-note: 14px 14px 14px 4px;
+  --nx-radius-sheet: 30px 30px 0 0;
+
+  --nx-shadow-frost: 0 18px 40px -30px rgba(20, 20, 20, .35);
+  --nx-shadow-frost-mobile: 0 14px 30px -24px rgba(20, 20, 20, .3);
+  --nx-shadow-composer-home: 0 24px 60px -24px rgba(60, 50, 40, .35);
+  --nx-shadow-composer-chat: 0 20px 50px -26px rgba(60, 50, 40, .35);
+  --nx-shadow-composer-home-mobile: 0 20px 40px -20px rgba(60, 50, 40, .35);
+  --nx-shadow-composer-focus: 0 0 0 6px rgba(20, 26, 36, .05), 0 24px 60px -30px rgba(20, 26, 36, .45);
+  --nx-shadow-card-hover: 0 30px 50px -30px rgba(20, 20, 20, .45);
+  --nx-shadow-card-line: 0 1px 0 rgba(20, 20, 20, .06);
+  --nx-shadow-panel: 0 30px 70px -40px rgba(20, 20, 20, .45);
+  --nx-shadow-poster: 0 30px 60px -30px rgba(20, 20, 20, .5);
+  --nx-shadow-note: 0 14px 30px -18px rgba(20, 20, 20, .4);
+  --nx-shadow-nav-mobile: 0 18px 40px -20px rgba(20, 20, 20, .45);
+  --nx-shadow-sheet: 0 -20px 50px -20px rgba(20, 20, 20, .45);
+  --nx-shadow-knob-mobile: 0 1px 3px rgba(0, 0, 0, .2);
+  --nx-shadow-logo-dot: inset -3px -2px 0 #EAE5DD;
+  --nx-shadow-lift-hover: 0 18px 40px -22px rgba(20, 26, 36, .3);
+
+  --nx-blur-chip-dark: blur(10px);
+  --nx-blur-segment: blur(8px);
+  --nx-blur-rise: blur(6px);
+  --nx-blur-mist: blur(22px);
+
+  --nx-z-hero-word: 1;
+  --nx-z-hero-canvas: 2;
+  --nx-z-hero-ui: 3;
+  --nx-z-composer: 5;
+  --nx-z-m-composer: 2;
+  --nx-z-m-nav: 4;
+  --nx-z-m-sheet: 9;
+
+  --nx-ease-out: cubic-bezier(.2, .8, .2, 1);
+  --nx-ease-slide: cubic-bezier(.2, .9, .2, 1);
+  --nx-ease-sheet: cubic-bezier(.2, 1.15, .35, 1);
+  --nx-ease-spring: cubic-bezier(.3, 1.4, .5, 1);
+  --nx-ease-nav-pill: cubic-bezier(.3, 1.25, .5, 1);
+  --nx-ease-draw: cubic-bezier(.4, 0, .2, 1);
+
+  --nx-dur-rise: .7s;
+  --nx-dur-fade: .3s;
+  --nx-dur-slidein: .5s;
+  --nx-dur-sheet: .6s;
+  --nx-dur-up: .9s;
+  --nx-dur-grow: .9s;
+  --nx-dur-draw: 1.6s;
+  --nx-dur-check: .6s;
+  --nx-delay-check: .1s;
+  --nx-dur-ping: 1.6s;
+  --nx-dur-shimmer: 2.6s;
+  --nx-dur-sweep: 1.5s;
+  --nx-dur-dot: 1.2s;
+  --nx-dur-breathe: 5s;
+  --nx-dur-glow: 3s;
+  --nx-dur-drift: 24s;
+  --nx-dur-wave: 2.6s;
+  --nx-dur-chat-resize: .7s;
+  --nx-dur-m-hero: .8s;
+  --nx-dur-m-nav-pill: .5s;
+  --nx-dur-switch-knob: .35s;
+  --nx-dur-press: .2s;
+  --nx-dur-torch: .12s;
+}

@@ -1,0 +1,199 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, nexo/next]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  api-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash services/api/scripts/docker-smoke.sh
+
+  runner:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/runner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            services/runner/package-lock.json
+            packages/contracts/package-lock.json
+            services/api/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix ../../packages/contracts
+      - run: npm ci --prefix ../api
+      - run: npm run check
+      - run: npm test
+
+  api:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            services/api/package-lock.json
+            services/projects/package-lock.json
+            services/runner/package-lock.json
+            packages/pdf/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix ../../packages/contracts
+      - run: npm ci --prefix ../../packages/sheet
+      - run: npm ci --prefix ../../packages/pdf
+      - run: npm ci --prefix ../projects
+      - run: npm ci --prefix ../runner
+      - run: npm run build --prefix ../../packages/contracts
+      - run: npm run check
+      - run: npm test
+
+  pdf:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/pdf-renderer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            packages/pdf/package-lock.json
+            services/pdf-renderer/package-lock.json
+      - run: npm ci --prefix ../../packages/contracts
+      - run: npm ci --prefix ../../packages/sheet
+      - run: npm ci --prefix ../../packages/pdf
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check
+      - run: npm test
+
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix ../../packages/contracts
+      - run: npm ci --prefix ../../packages/sheet
+      - run: npm run build
+      - run: npm run build-storybook
+      - run: npm test
+
+  workers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            services/browser-worker/package-lock.json
+            services/claude-worker/package-lock.json
+            services/projects/package-lock.json
+      - run: npm ci --prefix apps/web
+      - run: npm ci --prefix services/browser-worker
+      - run: npm ci --prefix services/claude-worker
+      - run: npm ci --prefix services/projects
+      - run: npx playwright install --with-deps chromium
+        working-directory: services/browser-worker
+      - run: npm test --prefix services/browser-worker
+      - run: npm test --prefix services/claude-worker
+      - run: node --test services/workspace/*.test.mjs
+
+  terraform:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        stack: [dev, dev/cluster, prod, prod/cluster]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.13.5
+      - run: terraform fmt -check -recursive infra/terraform
+      - run: terraform init -backend=false -input=false
+        working-directory: infra/terraform/envs/${{ matrix.stack }}
+      - run: terraform validate
+        working-directory: infra/terraform/envs/${{ matrix.stack }}
+      - if: matrix.stack == 'dev'
+        run: terraform init -backend=false -input=false && terraform test
+        working-directory: infra/terraform
+
+  evals:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm test --prefix evals
+
+  e2e:
+    runs-on: ubuntu-24.04
+    needs: [api, web]
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            services/api/package-lock.json
+            services/projects/package-lock.json
+            services/runner/package-lock.json
+            packages/pdf/package-lock.json
+      - run: npm ci --prefix ../../services/api
+      - run: npm ci --prefix ../../packages/contracts
+      - run: npm ci --prefix ../../packages/sheet
+      - run: npm ci --prefix ../../packages/pdf
+      - run: npm ci --prefix ../../services/projects
+      - run: npm ci --prefix ../../services/runner
+      - run: npm run build --prefix ../../packages/contracts
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --grep-invert @screenshots
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
