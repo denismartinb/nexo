@@ -71,7 +71,10 @@ export async function startModelRelay(http: RunnerHttp, receipts?: ModelReceipts
     try {
       const payload = JSON.parse((await body(req, 1_900_000)).toString())
       const started = Date.now()
-      const response = await http.post('/internal/model', { launch: http.launch, payload },
+      // P06: las cabeceras beta viajan en el sobre; el broker decide cuáles llegan a Vertex.
+      const betaHeader = req.headers['anthropic-beta']
+      const betas = (Array.isArray(betaHeader) ? betaHeader.join(',') : betaHeader ?? '').split(',').map(b => b.trim()).filter(Boolean).slice(0, 20)
+      const response = await http.post('/internal/model', { launch: http.launch, payload, ...(betas.length ? { betas } : {}) },
         AbortSignal.any([controller.signal, AbortSignal.timeout(modelRequestTimeoutMs)]))
       const meta = callMeta(payload, req.headers['x-stainless-retry-count'], response.status, Date.now() - started)
       // Las llamadas fallidas no tienen recibo (no hay tokens), pero sí registro.

@@ -11,6 +11,7 @@ import { modelRequests } from './delivery-model.ts'
 import { reviewMission } from './mission-review.ts'
 import { FileRunnerObjects, HttpRunnerObjects } from './objects.ts'
 import { startModelRelay } from './model-relay.ts'
+import { turnLimits } from './model-limits.ts'
 import { ModelReceipts } from './usage-receipts.ts'
 import { HttpRunnerStore, RunnerHttp } from './remote.ts'
 import { runMission } from './runner.ts'
@@ -107,8 +108,10 @@ async function main() {
       return current
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
+    // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
+    const brokerMode = remote ? await remote.command<{ broker?: { mode?: string } }>('state').then(s => s.broker?.mode, () => undefined) : undefined
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
-      model: process.env.NEXO_RUNNER_MODEL,
+      model: process.env.NEXO_RUNNER_MODEL, limits: turnLimits(brokerMode === 'on' ? 'on' : 'off'),
       allowShell: !!remote, inputs,
       refreshInputs,
       proxy: proxy = remote ? await startModelRelay(remote, receipts) : await startVertex(auth!, project),

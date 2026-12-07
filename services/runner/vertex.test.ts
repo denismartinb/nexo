@@ -30,7 +30,7 @@ test('la pasarela conserva el límite solicitado para no truncar archivos de her
 
 test('rechaza límites inválidos o excesivos antes de llamar al proveedor, sin recortarlos', async t => {
   const { calls, send } = await fixture(t)
-  for (const tokens of [0, -1, 1.5, null, undefined, 32_769, '16384']) {
+  for (const tokens of [0, -1, 1.5, null, undefined, 65_537, '16384']) {
     const response = await send(tokens)
     assert.equal(response.status, 400)
     await response.body?.cancel()

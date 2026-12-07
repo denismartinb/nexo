@@ -12,7 +12,9 @@ import { investigator } from './tools/subagent.ts'
 import { artifactToolNames, type ToolContext } from './tools/types.ts'
 import type { EventPayload } from './events.ts'
 import { AgentTurnFailure, TurnUsage, tokenCounters } from './turn-failure.ts'
-import { sdkOutputTokens } from './model-limits.ts'
+import { turnLimits, type TurnLimits } from './model-limits.ts'
+import { effortFor, normalizeModel } from './model-choice.ts'
+import type { Effort } from '../../packages/contracts/src/router.ts'
 import { inputMediaType } from './input-media.ts'
 import { restoreProjectCheckpoint, saveProjectCheckpoint } from './project-checkpoint.ts'
 
@@ -53,6 +55,8 @@ export class SdkSession implements AgentSession {
   private restoredProject = false
   private readonly options: {
     profile: string; cwd: string; objects: RunnerObjects; proxy: { url: string; key: string }; allowShell?: boolean; model?: string
+    /** P06: esfuerzo explícito en cada llamada y límites del turno (model-limits.ts). */
+    effort?: Effort; limits?: TurnLimits
     inputs?: { name: string; data: string }[]
     refreshInputs?: () => Promise<{ name: string; data: string }[]>
   }
@@ -75,6 +79,8 @@ export class SdkSession implements AgentSession {
 
   async turn(text: string, ctx: ToolContext, remainingCents: number, controller: AbortController, chatOnly = false) {
     const { cwd, profile, proxy, allowShell, model = opus } = this.options
+    const limits = this.options.limits ?? turnLimits('off')
+    const effort = this.options.effort ?? effortFor(normalizeModel(model) ?? 'claude-opus-5-5', undefined)
     await mkdir(profile, { recursive: true, mode: 0o700 })
     const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
     const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions + (this.restoredProject
@@ -105,14 +111,14 @@ export class SdkSession implements AgentSession {
       yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }
     }
     const sdk = query({ prompt: user(), options: {
-      abortController: controller, cwd, model, maxTurns: 30, maxBudgetUsd: Math.max(0.01, remainingCents / 100),
+      abortController: controller, cwd, model, effort, maxTurns: limits.maxTurns, maxBudgetUsd: Math.max(0.01, remainingCents / 100),
       ...(this.id ? { resume: this.id, ...(chatOnly ? { forkSession: true } : {}) } : {}),
       systemPrompt: chatOnly ? 'Responde solo en el chat. El objetivo y sus entregables no cambian. Usa el contexto, sin ejecutar acciones.' : systemPrompt,
       tools: chatOnly ? [] : ['Agent'], agents: chatOnly ? {} : { investigator }, settingSources: [], strictMcpConfig: true,
       skills: [], permissionMode: 'default', mcpServers: { nexo: mcp }, persistSession: true,
       env: { PATH: process.env.PATH, HOME: profile, CLAUDE_CONFIG_DIR: profile,
         ANTHROPIC_AUTH_TOKEN: proxy.key, ANTHROPIC_BASE_URL: proxy.url,
-        CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(sdkOutputTokens),
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(limits.outputTokens),
         DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         CLAUDE_AGENT_SDK_CLIENT_APP: 'nexo-runner/1.0.0' },
       hooks: { PreToolUse: [{ hooks: [async input => {

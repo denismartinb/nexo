@@ -9,11 +9,17 @@ import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { searchInput, VertexSearch } from './search.ts'
 import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
+import { chooseModel, effortFor, type BrokerPolicy } from './model-choice.ts'
+import { callGemini, geminiInput } from './gemini.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
 const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
+const brokerPolicy = z.object({ mode: z.enum(['off', 'shadow', 'on']), allowed: z.array(z.string()) })
+/** Cabeceras beta que el broker deja llegar a Vertex (NEXO_VERTEX_BETAS). Vacía por defecto: el SDK manda betas de la API directa. */
+export function parseBetas(value: string | undefined) { return new Set((value ?? '').split(',').map(s => s.trim()).filter(s => /^[a-z0-9-]{3,80}$/.test(s))) }
+export function forwardedBetas(header: string[] | undefined, allowed: Set<string>) { return [...new Set(header ?? [])].filter(b => allowed.has(b)) }
 class BodyTooLarge extends Error {}
 const userId = z.string().refine(isRunnerUserId)
 const launchInput = z.object({ userId,
@@ -42,7 +48,11 @@ export async function startBroker(options: {
   callbacks: URL; project: string; auth: GoogleAuth; port: number; host: string;
   authenticate?: () => Promise<string>; tls?: { key: Buffer; cert: Buffer };
   claudePersonal?: { ownerUid: string; url: URL; authenticate: () => Promise<string> };
+  betas?: Set<string>;
+  gemini?: typeof callGemini;
 }) {
+  const betasAllowed = options.betas ?? new Set<string>()
+  const gemini = options.gemini ?? callGemini
   const { callbacks, project, auth, authenticate } = options
   if (options.claudePersonal && !isRunnerUserId(options.claudePersonal.ownerUid)) throw new Error('UID del propietario no válido.')
   const vertex = new Map<string, ReturnType<typeof startVertex>>()
@@ -67,12 +77,15 @@ export async function startBroker(options: {
         return
       }
       const isModel = modelEndpoints.has(route.pathname)
-      if (!isModel && !['/internal/search', '/internal/fetch'].includes(route.pathname)) { fail(res, 404); return }
-      const { launch, payload } = z.object({ launch: launchInput, payload: z.unknown() }).strict()
+      if (!isModel && !['/internal/search', '/internal/fetch', '/internal/gemini'].includes(route.pathname)) { fail(res, 404); return }
+      const { launch, payload, betas } = z.object({ launch: launchInput, payload: z.unknown(),
+        betas: z.array(z.string().max(100)).max(20).optional() }).strict()
         .parse(JSON.parse((await body(req, isModel ? maxModelRequest : 2_000_000)).toString()))
       const state = await callback('/internal/runner/state', Buffer.from(JSON.stringify(launch)), 'application/json')
       if (!state.ok) { await state.body?.cancel(); fail(res, state.status); return }
-      const { mission } = await state.json() as { mission: { model: string; userId?: string; execution?: { provider: string } } }
+      const snapshot = await state.json() as { mission: { model: string; userId?: string; execution?: { provider: string } }; broker?: unknown }
+      const { mission } = snapshot
+      const policy: BrokerPolicy | undefined = brokerPolicy.safeParse(snapshot.broker).data as BrokerPolicy | undefined
       if (isModel) {
         if (mission.execution?.provider === 'claude-personal') {
           const relay = options.claudePersonal
@@ -87,17 +100,31 @@ export async function startBroker(options: {
           return
         }
         if (mission.execution && mission.execution.provider !== 'gemini') { fail(res, 403); return }
-        const model = models.parse(mission.model)
+        // P06: con `broker.multi` en sombra se registra la decisión; encendida, se aplica (modelo y esfuerzo por llamada).
+        const input = z.record(z.string(), z.unknown()).parse(payload)
+        const decision = chooseModel(input.model, mission.model, policy)
+        if (decision.mode !== 'off') console.log(JSON.stringify({ event: 'broker.choice', missionId: launch.missionId, endpoint: route.pathname, ...decision }))
+        const model = decision.model
+        const live = decision.mode === 'on'
+        const outputConfig = (input.output_config ?? {}) as Record<string, unknown>
+        const forwarded = live ? { ...input, output_config: { ...outputConfig, effort: effortFor(model, outputConfig.effort) } } : payload
+        const beta = live ? forwardedBetas(betas, betasAllowed) : []
         let pending = vertex.get(model)
         if (!pending) {
-          pending = startVertex(auth, project, model)
+          pending = startVertex(auth, project, model, betasAllowed)
           vertex.set(model, pending)
           void pending.catch(() => vertex.delete(model))
         }
         const proxy = await pending
         await pipe(await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: {
-          'content-type': 'application/json', 'x-api-key': proxy.key,
-        }, signal: signal.signal, body: JSON.stringify(payload), redirect: 'error' }), res)
+          'content-type': 'application/json', 'x-api-key': proxy.key, ...(beta.length ? { 'anthropic-beta': beta.join(',') } : {}),
+        }, signal: signal.signal, body: JSON.stringify(forwarded), redirect: 'error' }), res)
+      } else if (route.pathname === '/internal/gemini') {
+        // P06: llamada única a Gemini. Solo con la bandera encendida y con un modelo disponible en el entorno.
+        const request = geminiInput.parse(payload)
+        if (policy?.mode !== 'on' || !policy.allowed.includes(request.model)) { fail(res, 403); return }
+        const result = await gemini(auth, project, request, signal.signal)
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(result))
       } else {
         const result = route.pathname === '/internal/search' ? await search.search(searchInput.parse(payload), signal.signal)
           : await fetchPublic(z.object({ url: z.url().max(4096) }).strict().parse(payload).url, signal.signal)
@@ -143,5 +170,6 @@ if (import.meta.main) {
       ownerUid, url: relayUrl, authenticate: () => relayClient.idTokenProvider.fetchIdToken(audience),
     } : undefined,
     tls: local ? undefined : { key: await readFile('/tls/tls.key'), cert: await readFile('/tls/tls.crt') },
+    betas: parseBetas(process.env.NEXO_VERTEX_BETAS),
   })
 }

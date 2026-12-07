@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { modelRequests, stopReasonLabel, type ModelReply } from './delivery-model.ts'
-import { maxModelOutputTokens, sdkOutputTokens } from './model-limits.ts'
+import { reviseOutputTokens, sdkOutputTokens } from './model-limits.ts'
 import { applyRevisionEdits, RevisionRejected, reviseProject } from './revision-edits.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 
@@ -116,7 +116,7 @@ test('cobra una sola vez la respuesta truncada y solo revise usa el tope global'
   const result = await request('/internal/runner/revise', 's', [])
   assert.deepEqual(result, { text: '[{"path"', stopReason: 'max_tokens', outputTokens: 16_384 })
   await request('/internal/runner/review', 's', [])
-  assert.deepEqual(posts.map(post => post.maxTokens), [maxModelOutputTokens, 4096])
+  assert.deepEqual(posts.map(post => post.maxTokens), [reviseOutputTokens, 4096])
   assert.equal(sdkOutputTokens, 16_384)
   assert.deepEqual(receipts, [usage, usage])
 })

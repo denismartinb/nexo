@@ -1,3 +1,4 @@
+import { MODELS } from '../../../packages/contracts/src/router.ts'
 import { createHash } from 'node:crypto'
 import type { Artifact, UserStreamEvent } from '@nexo/contracts'
 import { buildSince } from '@nexo/contracts/v21'
@@ -28,8 +29,15 @@ const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
+/** P06: modo de `broker.multi` del usuario y modelos Claude que responden en este entorno (sonda de P04). */
+export async function brokerPolicy(flags: ApiContext['flags'], availability: ApiContext['modelAvailability'], userId: string) {
+  const mode = await flags.mode('broker.multi', userId)
+  const allowed = mode === 'off' ? [] : (await availability.available()).filter(m => MODELS[m].family === 'claude')
+  return { mode, allowed }
+}
+
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -290,7 +298,10 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.status(204).end()
     })
     app.post('/internal/runner/state', express.json({ limit: '4kb' }), async (req, res) => {
-      res.json(await runner.runnerSnapshot(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
+      const launch = launchInput.parse(req.body)
+      const snapshot = await runner.runnerSnapshot(launch, token(req.get('X-Nexo-Runner-Token')))
+      // P06: política del broker para esta misión. Con la bandera apagada el broker se comporta como antes.
+      res.json({ ...snapshot, broker: await brokerPolicy(flags, modelAvailability, launch.userId) })
     })
     app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))

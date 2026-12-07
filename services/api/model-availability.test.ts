@@ -81,3 +81,16 @@ test('P04: lista fija por entorno, tabla del contrato en local y rutas solo para
     server.close()
   }
 })
+
+test('P06: la política del broker sale de la bandera del usuario y de los Claude disponibles', async () => {
+  const { brokerPolicy } = await import('./routes/runner.ts')
+  const { Flags, MemoryFlagBackend } = await import('./flags.ts')
+  const flags = new Flags(new MemoryFlagBackend(), {}, undefined, () => {})
+  const availability = new ModelAvailability({ probe: async m => dev19(m), log: () => {} })
+  assert.deepEqual(await brokerPolicy(flags, availability, 'u1'), { mode: 'off', allowed: [] })
+  await flags.set('broker.multi', 'shadow', { userId: 'u1' })
+  const shadow = await brokerPolicy(flags, availability, 'u1')
+  assert.equal(shadow.mode, 'shadow')
+  assert.deepEqual([...shadow.allowed].sort(), ['claude-haiku-5-5', 'claude-opus-5-5'])
+  assert.equal((await brokerPolicy(flags, availability, 'otro')).mode, 'off')
+})

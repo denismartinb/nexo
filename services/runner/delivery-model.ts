@@ -1,5 +1,5 @@
 import type { Tokens } from './budget.ts'
-import { maxModelOutputTokens, modelRequestTimeoutMs } from './model-limits.ts'
+import { reviseOutputTokens, modelRequestTimeoutMs } from './model-limits.ts'
 import type { HttpRunnerStore, RunnerHttp } from './remote.ts'
 
 export type Block = { type: 'text'; text: string } |
@@ -22,7 +22,7 @@ export function modelRequests(remote: Pick<RunnerHttp, 'post' | 'launch'>, store
     const timeout = AbortSignal.timeout(modelRequestTimeoutMs)
     const reply = await remote.post(route, { launch: remote.launch, payload: {
       // Solo revise usa el tope de la pasarela: devuelve ediciones de varios archivos.
-      max_tokens: route === '/internal/runner/revise' ? maxModelOutputTokens : 4096, system, messages: [{ role: 'user', content }],
+      max_tokens: route === '/internal/runner/revise' ? reviseOutputTokens : 4096, system, messages: [{ role: 'user', content }],
     } }, signal ? AbortSignal.any([signal, timeout]) : timeout)
     const result = await reply.json() as { usage?: Tokens; content?: Block[]; stop_reason?: unknown }
     // El gasto se registra una vez y antes de decidir nada: un corte también se cobra.

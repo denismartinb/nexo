@@ -32,13 +32,13 @@ const DEUDA = {
   },
   // Puertas de llamada a modelos que existen hoy. P06 las reúne en el broker con lista permitida.
   'llamada-a-modelo-fuera-del-broker': {
-    'services/runner/session.ts': 'P06', 'services/runner/search.ts': 'P06/P09', 'services/runner/vertex.ts': 'P06',
-    'services/runner/tools/subagent.ts': 'P06', 'services/runner/artifacts/model.ts': 'P06',
+    'services/runner/search.ts': 'P09 (la búsqueda pasa al adaptador Gemini del broker)',
+    'services/runner/artifacts/model.ts': 'P07 (el limitador por modelo exige que todas las llamadas pasen por el broker)',
     'services/claude-worker/server.mjs': 'P05 (se retira la suscripción personal)',
-    'services/api/image-generator.ts': 'P06', 'services/api/review.ts': 'P05', 'services/api/memory.ts': 'P13',
-    'services/api/web-search.ts': 'P05', 'services/api/model.ts': 'P05', 'services/api/services.ts': 'P06',
-    'services/api/video-generator.ts': 'P06', 'services/api/model-catalog.ts': 'P06 (la sonda de P04 vive aquí hasta que el broker reúna las puertas)',
-    'services/browser-worker/full-opus-smoke.mjs': 'P06', 'evals/vertex.mjs': 'P01',
+    'services/api/image-generator.ts': 'P07', 'services/api/review.ts': 'P05', 'services/api/memory.ts': 'P13',
+    'services/api/web-search.ts': 'P05', 'services/api/model.ts': 'P05', 'services/api/services.ts': 'P05 (Legacy en solo lectura)',
+    'services/api/video-generator.ts': 'P07', 'services/api/model-catalog.ts': 'P07 (la sonda de P04 vive aquí hasta que el limitador reúna las puertas)',
+    'services/browser-worker/full-opus-smoke.mjs': 'P07', 'evals/vertex.mjs': 'P01',
   },
 }
 
@@ -46,6 +46,11 @@ const DEUDA = {
 const EXENTOS = {
   'llamada-a-modelo-fuera-del-broker': {
     'evals/v22/judge.mjs': 'juez de la batería: debe ser independiente del broker que evalúa (otra familia, coste con MODELS)',
+    // P06: la puerta misma. Lista permitida (model-choice.ts), esfuerzo explícito y registro model.call con coste.
+    'services/runner/vertex.ts': 'pasarela del broker hacia Claude en Vertex',
+    'services/runner/gemini.ts': 'adaptador de llamada única a Gemini del broker',
+    'services/runner/session.ts': 'el SDK del agente llama solo al relay del broker (ANTHROPIC_BASE_URL)',
+    'services/runner/tools/subagent.ts': 'subagente del SDK: hereda modelo y pasa por el broker',
   },
 }
 
