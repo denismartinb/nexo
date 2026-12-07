@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import type { Mission } from '../mission-types'
 import { RichResponse } from '../rich-response'
-import { plainExcerpt } from '../rich-content'
+import { plainExcerpt, richBlocks } from '../rich-content'
 import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
 import { artifactRevision, latestWebArtifact } from '../project-artifact'
 import { copy } from '../copy/es'
