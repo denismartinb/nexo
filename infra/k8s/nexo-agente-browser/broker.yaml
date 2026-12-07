@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: broker
-          image: europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:6d0518ff3ddb547ddf309462dc4eb8c2a2a175c59f71143802c6e2fe30217887
+          image: europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:d7aaf93347a8d431c9323143636cf5ca0ae07fab6a84b65e9a4d0b033406e438
           command: ["node", "full-server.mjs"]
           ports:
             - containerPort: 8443
@@ -61,7 +61,7 @@ spec:
             - name: NEXO_BROWSER_MODE
               value: broker
             - name: NEXO_BROWSER_IMAGE
-              value: europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:6d0518ff3ddb547ddf309462dc4eb8c2a2a175c59f71143802c6e2fe30217887
+              value: europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:d7aaf93347a8d431c9323143636cf5ca0ae07fab6a84b65e9a4d0b033406e438
             - name: NEXO_BROWSER_NAMESPACE
               valueFrom:
                 fieldRef:

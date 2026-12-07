@@ -364,11 +364,19 @@ Cloud Build `c2374c20-9e88-4e70-9abe-95a47a61fbde`, fuente `157e20f`:
   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-claude-worker@sha256:5677fb3e23e074511acf38a5aa49e1c29e218f46f6af16feb7fee8af8ee777e2`.
 
 El broker y los Jobs de **browser full** usan el build oficial
-`2536307f-dec0-4a30-bfe2-9ef3527bba54`, fuente `5af9c78`, que incorpora
-la rotación de versiones KMS tras borrar un perfil:
-`europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:6d0518ff3ddb547ddf309462dc4eb8c2a2a175c59f71143802c6e2fe30217887`.
+`ed342322-b742-4e30-8e4c-c2dc8cef120f`, fuente `bbe2a7051e2c4276ac9becbbb0f70fdf2248e91b`,
+con ID KMS de 51 caracteres, rotación tras borrado, proyecto WIF explícito
+y diagnóstico seguro por etapas:
+`europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:d7aaf93347a8d431c9323143636cf5ca0ae07fab6a84b65e9a4d0b033406e438`.
 La admisión y los dos pins del broker coinciden; el binding conserva `Deny`.
 No actualizar legacy ni preview para este cambio.
+
+La imagen candidata común de API/callbacks procede del mismo SHA, build
+`e428c8c8-d58c-4938-b29d-ff6a474f4aad`, tag `integracion-bbe2a7051e2c`:
+`europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-agente@sha256:51e9eb74e1f4bf35f83f17ed7ab373c42db5fa2a1d1f43dcaea194e85e375dff`.
+Verificar el build y el tag por GET antes de utilizarla; un tag no constituye
+por sí solo una attestation de procedencia. Los cambios posteriores solo de
+pins o de esta documentación no cambian el código de esa imagen.
 
 ## Plan de imágenes y conmutación
 
