@@ -128,7 +128,7 @@ function FullControls({ id, frame, active, post, update }: {
     {active && frame.phase !== 'finished' && <button className="button secondary" disabled={busy}
       onClick={() => void control('control', { kind: 'close' })}>Cerrar navegador</button>}
     {active && <BrowserApproval id={id} frame={frame} />}
-    {error && <p role="alert">{error}</p>}
+    {(error || frame.navigationError) && <p role="alert">{error || frame.navigationError}</p>}
   </>
 }
 

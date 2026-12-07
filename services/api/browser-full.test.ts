@@ -121,26 +121,33 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
 test('un clic manual con respuesta perdida se reconcilia sin reenviarlo y el lienzo no espera el archivo', async t => {
   const archive = Promise.withResolvers<void>()
   const url = 'https://example.com/', reference = 'gs://fixture/frames/login.jpg'
-  let clicks = 0, statusChecks = 0, ready = false
+  let clicks = 0, statusChecks = 0, ready = false, rendered = false, addressOpens = 0
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
     if (endpoint === 'control') {
-      clicks++
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      const payload = JSON.parse(raw)
+      if (payload.action.kind === 'navigate') {
+        assert.equal(payload.action.url, url + 'login')
+        addressOpens++
+      } else clicks++
       res.writeHead(502).end()
       return
     }
     assert.equal(endpoint, 'status')
     const latest = ++statusChecks >= 2
     res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ id, revision: latest ? 3 : 2, phase: 'manual', frameSequence: latest ? 2 : 1,
+    res.end(JSON.stringify({ id, revision: addressOpens ? 4 : latest ? 3 : 2, phase: 'manual', frameSequence: rendered ? 3 : latest ? 2 : 1,
       width: 960, height: 600, url: latest ? url + 'login' : url, title: '', expiresAt: Date.now() + 60_000,
-      ...(latest ? { jpeg: 'YWJj', ...(ready ? { reference } : {}) } : {}) }))
+      ...(latest ? { jpeg: rendered ? 'ZGVm' : 'YWJj', ...(ready ? { reference } : {}) } : {}) }))
   })
   const workerUrl = await start(worker)
   t.after(() => { archive.resolve(); worker.closeAllConnections(); worker.close() })
   const config = { ...loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
     NEXO_LOCAL_OWNER: '1', NEXO_BROWSER_FULL_URL: workerUrl }), localMode: false }
   const context = createServices(config)
+  t.mock.method(context.runner!, 'browserFrame', async () => { await archive.promise })
   const api = createServer(createApp(config, undefined, context))
   const base = await start(api)
   t.after(() => { api.closeAllConnections(); api.close() })
@@ -154,9 +161,13 @@ test('un clic manual con respuesta perdida se reconcilia sin reenviarlo y el lie
   assert.equal((await click.json()).url, url + 'login')
   assert.equal(clicks, 1)
   assert.equal(statusChecks, 2)
-  const abort = new AbortController()
+  const address = await post('/v1/missions/' + id + '/browser/control', { kind: 'navigate', revision: 3, url: url + 'login' })
+  assert.equal(address.status, 200)
+  assert.equal((await address.json()).revision, 4)
+  assert.equal(addressOpens, 1)
+  const abort = AbortSignal.timeout(5000)
   try {
-    const response = await fetch(base + '/v1/browser/' + id + '/frames', { signal: abort.signal })
+    const response = await fetch(base + '/v1/browser/' + id + '/frames', { signal: abort })
     const reader = response.body!.getReader()
     const readUntil = async (event: string) => {
       let received = ''
@@ -170,7 +181,10 @@ test('un clic manual con respuesta perdida se reconcilia sin reenviarlo y el lie
     assert.match(await readUntil('frame'), /"jpeg":"YWJj"/)
     ready = true
     assert.match(await readUntil('browser.frame'), /"sequence":2/)
-  } finally { abort.abort() }
+    rendered = true
+    assert.match(await readUntil('frame'), /"jpeg":"ZGVm"/)
+    await reader.cancel()
+  } finally { archive.resolve() }
 })
 
 test('devolver el control solicitado por el Runner reanuda la misión en la página manual', async t => {

@@ -152,6 +152,7 @@ export class BrowserWorker {
 const fullView = z.object({
   id: z.string(), revision, frameSequence: z.number(), phase: z.enum(['agent', 'manual', 'approval', 'finished']), expiresAt: z.number(),
   manualControl: z.boolean().optional(), sessionApproval: z.string().optional(),
+  navigationError: z.string().max(250).optional(),
   width: z.number(), height: z.number(), url: z.string(), title: z.string(), jpeg: z.string().max(600_000).optional(),
   reference: z.string().max(500).optional(), reason: z.string().max(250).optional(), summary: z.string().max(1200).optional(),
   credentialResult: z.object({ id: z.uuid(), summary: z.string().max(1200) }).optional(),

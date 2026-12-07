@@ -114,6 +114,7 @@ export class FullSession {
     if (this.tabs.size > 12) { void page.close().catch(() => {}); return }
     page.on('framenavigated', frame => {
       if (page === this.page && frame === page.mainFrame()) {
+        this.captureTimeouts = 0
         if (this.manualRedirect?.page === page && frame.url() !== this.manualRedirect.from)
           delete this.manualRedirect
         this.refs.clear()
@@ -123,6 +124,9 @@ export class FullSession {
           if (!this.busy) void this.capture(true).catch(() => {})
         }
       }
+    })
+    page.on('load', () => {
+      if (!this.busy && page === this.page && this.phase === 'manual') void this.capture(true).catch(() => {})
     })
     page.on('close', () => {
       this.tabs.delete(key)
@@ -296,7 +300,7 @@ export class FullSession {
   async capture(force = false) {
     const redirecting = () => this.phase === 'manual' && this.manualRedirect &&
       this.manualRedirect.page === this.page && this.manualRedirect.until > Date.now()
-    if (!this.page || this.credentialRequest || this.protectedPage || redirecting() || this.capturing ||
+    if (!this.page || this.closing || this.credentialRequest || this.protectedPage || redirecting() || this.capturing ||
         (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
     this.capturing = true
     const page = this.page
@@ -304,17 +308,19 @@ export class FullSession {
     const secrets = [...this.credentialValues ?? []]
     const revision = this.revision
     try {
-      const options = { type: 'jpeg', quality: 55, timeout: 3000, maskColor: '#e5e7eb' }
+      const timeout = manual ? 3000 * (1 + Math.min(this.captureTimeouts ?? 0, 2)) : 3000
+      const options = { type: 'jpeg', quality: 55, timeout, maskColor: '#e5e7eb' }
       const jpeg = secrets.length ? await this.captureProtected(page, secrets, options) :
         await page.screenshot({ ...options, mask: page.frames().map(frame => frame.locator(input)) })
       this.capturedAt = Date.now()
       if (!jpeg) return
       const hash = jpegHash(jpeg)
       const url = this.externalUrl(page.url())
-      const current = () => !this.protectedPage && !this.credentialRequest && !redirecting() && secrets.length === (this.credentialValues?.size ?? 0) &&
+      const current = () => !this.closing && !this.protectedPage && !this.credentialRequest && !redirecting() && secrets.length === (this.credentialValues?.size ?? 0) &&
         manual === (this.phase === 'manual') && page === this.page && revision === this.revision
       const title = manual ? 'Control manual' : this.externalText(await page.title())
       if (!current()) return
+      this.captureTimeouts = 0
       if (this.frame?.hash === hash && this.frame.url === url && this.frame.title === title &&
           this.frame.manual === manual) return
       this.frame = { hash, url, title, manual, jpeg: jpeg.toString('base64') }
@@ -323,6 +329,8 @@ export class FullSession {
       void this.archiveFrame()
     } catch (error) {
       if (error?.name !== 'TimeoutError') throw error
+      if (manual && page === this.page && revision === this.revision)
+        this.captureTimeouts = (this.captureTimeouts ?? 0) + 1
       reportBrowserFailure('screenshot', error)
     } finally { this.capturing = false }
   }
@@ -341,18 +349,32 @@ export class FullSession {
     const opaque = 'iframe,frame,object,embed,canvas,video,img,svg,[contenteditable],input[autocomplete=one-time-code]'
     try {
       if (secrets.some(secret => !secret.trim())) throw new Error()
-      const cdp = await this.context.newCDPSession(page)
-      try {
-        const { documents, strings } = await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [] })
-        if (documents.some(doc => doc.nodes.shadowRootType?.value.some(index => strings[index] === 'closed'))) throw new Error()
-      } finally { await cdp.detach().catch(() => {}) }
+      const inspection = new AbortController()
+      const canMask = await Promise.race([
+        this.canMaskProtectedPage(page, inspection.signal),
+        delay(3000, false, { signal: inspection.signal, ref: false }),
+      ]).finally(() => inspection.abort())
+      if (!canMask) return undefined
       const mask = [page.locator(input), page.locator(opaque),
         ...secrets.map(secret => page.getByText(secret.trim().replace(/\s+/g, ' ')))]
       return await page.screenshot({ ...options, mask, animations: 'disabled',
         style: '* { background-image: none !important; list-style-image: none !important } iframe,frame,object,embed { opacity: 0 !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
     } catch (error) {
-      if (error?.name === 'TimeoutError') reportBrowserFailure('screenshot', error)
+      if (error?.name === 'TimeoutError') throw error
       return undefined
+    }
+  }
+  async canMaskProtectedPage(page, signal) {
+    const cdp = await this.context.newCDPSession(page)
+    const detach = () => cdp.detach().catch(() => {})
+    signal.addEventListener('abort', detach, { once: true })
+    try {
+      if (signal.aborted) return false
+      const { documents, strings } = await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [] })
+      return !documents.some(doc => doc.nodes.shadowRootType?.value.some(index => strings[index] === 'closed'))
+    } finally {
+      signal.removeEventListener('abort', detach)
+      await detach()
     }
   }
   rememberCredential(value) {
@@ -417,6 +439,7 @@ export class FullSession {
         ...(credential.recipientOrigin ? { recipientOrigin: credential.recipientOrigin } : {}),
         ...(credential.fieldRef ? { fieldRef: credential.fieldRef, expiresAt: credential.expiresAt } : {}) } } : {}),
       ...(!agent ? { manualControl: this.phase === 'manual', sessionApproval: this.approvedOrigin,
+        ...(this.phase === 'manual' && this.navigationError ? { navigationError: this.navigationError } : {}),
         ...(approval.id ? { approval: { ...approval, canApproveAll: !!scope && scope !== this.approvedOrigin } } : {}) } : {}),
       ...(this.reason && !agent ? { reason: this.reason } : {}),
       ...(this.credentialResult && !agent ? { credentialResult: this.credentialResult } : {}),
@@ -964,7 +987,7 @@ export class FullSession {
       }
       this.revision++
       this.scheduleExpiry()
-      if (this.phase !== 'finished') {
+      if (this.phase !== 'finished' && !(actor === 'user' && action.kind === 'navigate')) {
         const capture = this.capture(['submit_credential', 'decision', 'input'].includes(action.kind)).catch(() => {})
         if (action.kind !== 'input') await capture
       }
@@ -978,10 +1001,31 @@ export class FullSession {
     this.phase = 'agent'
     delete this.reason
     delete this.manualRedirect
+    delete this.addressNavigation
+    delete this.navigationError
   }
   async execute(actor, action) {
     switch (action.kind) {
-      case 'navigate': return this.goto(action.url)
+      case 'navigate': {
+        if (actor !== 'user') return this.goto(action.url)
+        const target = publicTarget(action.url, this.blocked)
+        const page = this.page
+        this.navigationHops = 0
+        delete this.manualRedirect
+        delete this.navigationError
+        this.logManualNavigation('address_dispatched', target.href)
+        const navigation = page.goto(target.href, { waitUntil: 'commit', timeout: 12_000 })
+        this.addressNavigation = navigation
+        void navigation.catch(error => {
+          if (this.closing || this.phase !== 'manual' || this.page !== page || this.addressNavigation !== navigation) return
+          reportBrowserFailure('manual_address', error)
+          this.navigationError = 'No se pudo abrir la dirección. Comprueba la página antes de repetirlo.'
+          this.revision++
+        }).finally(() => {
+          if (this.addressNavigation === navigation) delete this.addressNavigation
+        })
+        return
+      }
       case 'snapshot': case 'download': return
       case 'scroll': return this.page.mouse.wheel(0, action.delta)
       case 'press': return this.press(action.key, actor)
@@ -1035,7 +1079,12 @@ export class FullSession {
       })
       case 'input':
         if (actor !== 'user') break
+        if (this.navigationError) {
+          delete this.navigationError
+          this.revision++
+        }
         if (action.event === 'click') {
+          delete this.addressNavigation
           const { x, y } = action, page = this.page, address = page.url()
           const hit = await Promise.race([page.evaluate(({ x, y }) => {
             const element = document.elementFromPoint(x, y)

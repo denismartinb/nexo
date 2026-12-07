@@ -167,6 +167,7 @@ test('FULL devuelve el control tras un conflicto de generación sin sobrescribir
   await session.open(site)
   await action(session, 'user', 'take')
   await action(session, 'user', 'navigate', { url: site + 'cuenta' })
+  await session.page.waitForURL(site + 'cuenta')
   await assert.rejects(action(session, 'user', 'resume'), { status: 403 })
   assert.equal(session.view().phase, 'manual')
   status = 412
@@ -278,8 +279,10 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   assert.equal(session.view().frameSequence, done.frameSequence)
   assert.equal((await action(session, 'user', 'take')).phase, 'manual')
   await action(session, 'user', 'navigate', { url: site + 'account' })
+  await page.waitForURL(site + 'account')
   assert.equal(page.url(), site + 'account')
   await session.capture(true)
+  await until(() => session.view(), view => view.url === site + 'account')
   assert.equal(session.view().url, site + 'account')
   assert.equal(page.isClosed(), false)
   assert.equal((await action(session, 'user', 'close')).phase, 'finished')
@@ -656,6 +659,62 @@ test('el clic manual se confirma y se ve el documento aunque sigan pendientes la
   assert.equal(archived.jpeg, frame.jpeg)
 })
 
+test('Abrir dirección no espera la respuesta y el visor actualiza el esqueleto tras renderizar', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-manual-address-')
+  const documentReady = Promise.withResolvers()
+  const renderReady = Promise.withResolvers()
+  const target = site + 'guide'
+  const session = new FullSession({ id: 'manual-address', user: 'owner', work, sandbox: false,
+    fetcher: async url => {
+      if (url.href === target) {
+        await documentReady.promise
+        return html(`<h1>Cargando guía</h1><script>
+          fetch('/ready').then(() => { document.querySelector('h1').textContent = 'Guía completa' })
+        </script>`)
+      }
+      if (url.pathname === '/ready') {
+        await renderReady.promise
+        return html('')
+      }
+      return html('<h1>Inicio</h1>')
+    } })
+  t.after(async () => {
+    documentReady.resolve()
+    renderReady.resolve()
+    await session.close()
+    await rm(work, { recursive: true, force: true })
+  })
+  await session.open(site)
+  session.rememberCredential('valor-ficticio')
+  await action(session, 'user', 'take')
+  await until(() => session.view(), view => view.url === site && !!view.jpeg)
+  const accepted = await Promise.race([
+    action(session, 'user', 'navigate', { url: target }),
+    delay(2000).then(() => assert.fail('Abrir dirección no debe esperar el documento.')),
+  ])
+  assert.equal(accepted.phase, 'manual')
+  assert.equal(accepted.url, site)
+  assert.equal(accepted.navigationError, undefined)
+  documentReady.resolve()
+  const early = await until(() => session.view(), view => view.url === target && !!view.jpeg)
+  await session.page.waitForLoadState('load')
+  const screenshot = session.page.screenshot.bind(session.page)
+  const timeouts = []
+  t.mock.method(session.page, 'screenshot', async options => {
+    timeouts.push(options.timeout)
+    if (options.timeout < 6000) throw new errors.TimeoutError('Render tardío de prueba')
+    return screenshot(options)
+  })
+  renderReady.resolve()
+  await session.page.getByRole('heading', { name: 'Guía completa' }).waitFor()
+  const final = await until(() => session.view(), view => view.frameSequence > early.frameSequence)
+  assert.equal(final.url, target)
+  assert.equal(final.revision, early.revision)
+  assert.notEqual(final.jpeg, early.jpeg)
+  assert.equal(final.approval, undefined)
+  assert.deepEqual(timeouts.slice(0, 2), [3000, 6000])
+})
+
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
   const work = await mkdtemp('/tmp/nexo-test-otp-')
   const otp = '654321', posted = [], captured = []
@@ -825,6 +884,7 @@ test('Chromium espera el logout retenido del agente y el clic manual no crea una
   assert.equal(logouts, 1)
   slowClick.mock.restore()
   await action(session, 'user', 'navigate', { url: site + 'secure' })
+  await page.waitForURL(site + 'secure')
   info.mock.resetCalls()
   const box = await page.getByRole('link', { name: 'Logout' }).boundingBox()
   const manual = await action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
@@ -842,6 +902,7 @@ test('Chromium espera el logout retenido del agente y el clic manual no crea una
     { event: 'browser.manual_navigation', ...trace, origin })
 
   await action(session, 'user', 'navigate', { url: site + 'secure' })
+  await page.waitForURL(site + 'secure')
   await action(session, 'user', 'resume')
   await action(session, 'agent', 'click', { ref: ref((await session.observe()).tree, 'Logout') })
   const changed = session.view()

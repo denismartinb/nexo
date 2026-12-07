@@ -163,19 +163,26 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
   })
 }
 
+async function manualNavigation(context: ApiContext, key: string, action: { revision: number },
+  operation: () => Promise<FullBrowserView>, message: string) {
+  try { return await operation() }
+  catch (error) {
+    if (!(error instanceof Problem) || ![502, 503, 504].includes(error.status)) throw error
+    for (const pause of [0, 350, 650]) {
+      if (pause) await delay(pause)
+      const current = await context.browser.operation(key, 'status').catch(() => undefined)
+      if (current && current.revision > action.revision) return current
+    }
+    throw new Problem(error.status, message)
+  }
+}
+
 async function manualInput(context: ApiContext, key: string, data: unknown) {
   const runner = await browserMission(context, key, 'control')
   const action = input.parse(data)
-  const frame = await context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
-    .catch(async error => {
-      if (action.input.event !== 'click' || !(error instanceof Problem) || ![502, 503, 504].includes(error.status)) throw error
-      for (const pause of [0, 350, 650]) {
-        if (pause) await delay(pause)
-        const current = await context.browser.operation(key, 'status').catch(() => undefined)
-        if (current && current.revision > action.revision) return current
-      }
-      throw new Problem(error.status, 'No se pudo confirmar el clic. Comprueba la página antes de repetirlo.')
-    })
+  const operate = () => context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
+  const frame = await (action.input.event === 'click' ? manualNavigation(context, key, action, operate,
+    'No se pudo confirmar el clic. Comprueba la página antes de repetirlo.') : operate())
   if (runner?.jobToken && runner.state !== 'completed' && frame.approval) await context.recordBrowserApproval(
     { userId: runner.userId, missionId: key, seq: runner.launchSeq }, runner.jobToken, frame)
     .catch(error => {
@@ -214,7 +221,9 @@ async function browserControl(context: ApiContext, key: string, body: unknown) {
       return { value: undefined, mission }
     })
   }
-  const result = await context.browser.operation(key, 'control', action)
+  const operate = () => context.browser.operation(key, 'control', action)
+  const result = await (action.kind === 'navigate' ? manualNavigation(context, key, action, operate,
+    'No se pudo confirmar que se abrió la dirección. Comprueba la página antes de repetirlo.') : operate())
   if (action.kind === 'resume' && result.phase === 'agent' && runner?.browserControlPending)
     await context.runner!.resumeBrowser(runner.userId, key)
   return result
@@ -293,6 +302,7 @@ export function registerBrowser(app: Express, context: ApiContext) {
       const end = Date.now() + 20_000
       let revision = 0, frameSequence = 0
       let reference: string | undefined
+      let recording = false
       while (!res.destroyed && Date.now() < end) {
         try {
           const frame = await browser.operation(key, 'status')
@@ -305,11 +315,16 @@ export function registerBrowser(app: Express, context: ApiContext) {
             revision = frame.revision
             frameSequence = frame.frameSequence
           }
-          if (frame.reference && frame.reference !== reference) {
-            if (mission) await context.runner!.browserFrame(mission.userId, key, frame.frameSequence,
-              { type: 'browser.frame', href: frame.reference, url: frame.url, title: frame.title, mode: frame.phase === 'manual' ? 'user' : 'agent' })
+          if (frame.reference && frame.reference !== reference && !recording) {
             if (!emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
             reference = frame.reference
+            if (mission) {
+              recording = true
+              void context.runner!.browserFrame(mission.userId, key, frame.frameSequence,
+                { type: 'browser.frame', href: frame.reference, url: frame.url, title: frame.title, mode: frame.phase === 'manual' ? 'user' : 'agent' })
+                .catch(() => { console.warn(JSON.stringify({ event: 'browser.frame_recording_failed' })) })
+                .finally(() => { recording = false })
+            }
           }
           if (frame.phase === 'finished') break
         } catch (error) {
