@@ -20,6 +20,8 @@ RUN ln -s /opt/nexo/services/runner/node_modules packages/contracts/node_modules
 COPY apps/web/src/deliverable-contract.ts apps/web/src/deliverable-contract.ts
 COPY services/api/monitor.ts services/api/monitor.ts
 COPY services/api/outbound-policy.ts services/api/outbound-policy.ts
+COPY services/api/artifacts/editing-schema.ts services/api/artifacts/editing-schema.ts
+RUN ln -s /opt/nexo/services/runner/node_modules services/api/node_modules
 RUN mkdir -p /work && chown node:node /work
 WORKDIR /work
 USER node

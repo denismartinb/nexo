@@ -142,6 +142,7 @@ export function registerBrowserSocket(server: Server, context: ApiContext) {
   if (!context.browser.full || context.config.env.NEXO_ENTRYPOINT === 'callbacks') return
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096, perMessageDeflate: false })
   server.on('upgrade', async (req, socket, head) => {
+    if(req.url?.startsWith('/v1/collaboration'))return
     const match = /^\/v1\/missions\/([a-f0-9]{64})\/browser\/socket$/.exec(req.url ?? '')
     const origin = header(req, 'origin')
     if (!match || !origin || !allowedOrigin(origin, header(req, 'host'), header(req, 'sec-fetch-site'))) return socket.destroy()

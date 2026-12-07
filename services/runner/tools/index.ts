@@ -3,7 +3,7 @@ import { once } from '../effects.ts'
 import { decide } from '../policy.ts'
 import type { ToolResult } from '../store.ts'
 import { artifact } from './artifact.ts'
-import { docPropose, pdfBuild, pdfPatch } from './artifact-editing.ts'
+import { canvasPatchApply, docPropose, pdfBuild, pdfPatch, sheetApply } from './artifact-editing.ts'
 import { deliverableToolInput } from '../artifacts/service.ts'
 import { askUser } from './ask.ts'
 import { listFiles, readFile, writeFile } from './files.ts'
@@ -12,7 +12,7 @@ import { lineUpdate, setDisplay, show, suggest } from './presentation.ts'
 import { webSearch } from './search.ts'
 import { shell } from './shell.ts'
 import { status } from './status.ts'
-import { define, json, type ToolContext } from './types.ts'
+import { artifactToolNames, define, json, type ToolContext } from './types.ts'
 import { webFetch } from './web-fetch.ts'
 
 const deliverable = define(deliverableToolInput.shape,
@@ -45,13 +45,13 @@ const browserStep = define({ revision: z.number().int().positive().optional(), a
 export const definitions = {
   status_set: status, plan_update: plan, web_search: webSearch, web_fetch: webFetch,
   set_display: setDisplay, plan_set: planSet, line_update: lineUpdate, report_progress: reportProgress, suggest, show,
-  pdf_build: pdfBuild, pdf_patch: pdfPatch, doc_propose: docPropose,
+  pdf_build: pdfBuild, pdf_patch: pdfPatch, doc_propose: docPropose, sheet_apply: sheetApply, canvas_patch: canvasPatchApply,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
   connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
 }
 export type ToolName = keyof typeof definitions
-const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', 'pdf_build', 'pdf_patch', 'doc_propose'])
+const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', ...artifactToolNames])
 
 export function toolName(key: string): key is ToolName { return Object.hasOwn(definitions, key) }
 

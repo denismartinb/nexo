@@ -15,6 +15,9 @@ export type ConnectorRequest = { tool?: string; input?: Record<string, unknown> 
 export type ConnectorCall = (request: ConnectorRequest) => Promise<{ state?: string } & Record<string, unknown>>
 export type BrowserCall = (request: { revision?: number; action?: Record<string, unknown> }) =>
   Promise<{ state?: string } & Record<string, unknown>>
+export const artifactToolNames = ['pdf_build', 'pdf_patch', 'doc_propose', 'sheet_apply', 'canvas_patch'] as const
+export type ArtifactToolName = typeof artifactToolNames[number]
+
 export type ToolContext = {
   store: RunnerStore
   workspace: LocalRunnerWorkspace
@@ -25,7 +28,7 @@ export type ToolContext = {
   fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
   connector?: ConnectorCall
   browser?: BrowserCall
-  artifactEdit?: (request: { name: 'pdf_build' | 'pdf_patch' | 'doc_propose'; input: Record<string, unknown> }) => Promise<unknown>
+  artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   addSearchUsage(usage: Usage): void
   signal: AbortSignal

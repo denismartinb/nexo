@@ -9,7 +9,9 @@ import { runnerPublicMission, runnerSummary, type RunnerService } from '../runne
 import type { F1Mission, RunnerPurge } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
 import { asUser, requireUserId } from '../user-context.ts'
-import { executeArtifactTool } from '../runner-artifact-tools.ts'
+import { executeArtifactTool } from '../artifacts/tools.ts'
+import { sheetApply, canvasPatchApply } from '../artifact-editing.ts'
+import { sheetOps, canvasPatch, versionInput } from '../artifacts/editing-schema.ts'
 import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
@@ -22,7 +24,7 @@ const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -255,15 +257,21 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/artifact-tool', express.json({ limit: '256kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
-      const { name, input } = z.strictObject({ name: z.enum(['pdf_build', 'pdf_patch', 'doc_propose']),
+      const { name, input } = z.strictObject({ name: z.enum(['pdf_build', 'pdf_patch', 'doc_propose', 'sheet_apply', 'canvas_patch']),
         input: z.record(z.string(), z.unknown()) }).parse(payload)
       const secret = token(req.get('X-Nexo-Runner-Token'))
       const result = await runner.store.withWriter(launch.userId, launch.missionId, mission => {
         runner.authorize(mission, launch.seq, secret)
         if (name === 'pdf_build' && input.missionId !== undefined && input.missionId !== launch.missionId)
           throw new Problem(403, 'El entregable no pertenece a esta misión.')
-        return asUser({ uid: launch.userId, email: '' }, () => executeArtifactTool(undefined, name,
-          name === 'pdf_build' ? { ...input, missionId: launch.missionId } : input))
+        return asUser({ uid: launch.userId, email: '' }, async () => {
+          const artifactId = z.string().regex(/^[\w-]{1,128}$/)
+          if (name === 'sheet_apply') return sheetApply(artifacts, z.strictObject({
+            artifactId, version: versionInput, summary: z.string().min(1).max(500), ops: sheetOps,
+          }).parse(input))
+          if (name === 'canvas_patch') return canvasPatchApply(artifacts, canvasPatch.extend({ artifactId, version: versionInput }).parse(input))
+          return executeArtifactTool(artifacts, name, name === 'pdf_build' ? { ...input, missionId: launch.missionId } : input)
+        })
       })
       if (result === undefined) throw new Problem(404, 'Misión inexistente.')
       res.json(result)

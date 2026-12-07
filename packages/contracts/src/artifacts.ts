@@ -10,12 +10,12 @@ export type ArtifactSelection =
   | { kind: 'canvas'; nodeIds: string[]; label: string }
 export type ArtifactRecord = {
   id: string; kind: ArtifactKindV21; title: string; version: number; missionId?: string; routineId?: string
-  palette: Palette; collaborators: Collaborator[]; link: { enabled: boolean; perm: SharePerm; expiresAt?: number }
-  updatedAt: number; content: Record<string, unknown>; summary: string
+  palette: Palette; collaborators: Collaborator[]; link: { enabled: boolean; perm: SharePerm; expiresAt?: number;generation?:string };access?:SharePerm|'owner'
+  updatedAt: number; content: Record<string, unknown>; summary: string;ownerEmail?:string
 }
 export type ArtifactVersion = Pick<ArtifactRecord, 'id' | 'title' | 'version' | 'updatedAt' | 'summary'>
 export type ExportFormat = 'pdf' | 'docx' | 'md' | 'xlsx' | 'csv' | 'png' | 'jpg' | 'gdocs' | 'gsheets' | 'link'
-export type ExportJob = { id: string; artifactId: string; version: number; format: ExportFormat; state: 'queued' | 'running' | 'ready' | 'failed'; href?: string; error?: string }
+export type ExportJob = { id: string; artifactId: string; version: number; format: ExportFormat; state: 'approval' | 'queued' | 'running' | 'ready' | 'failed'; href?: string; error?: string;approval?:{summary:string;preview:string} }
 export const EXPORTS: Record<ArtifactKindV21, ExportFormat[]> = {
   report: ['pdf', 'link'], pdf: ['pdf', 'link', 'docx'], doc: ['pdf', 'docx', 'gdocs', 'md'],
   sheet: ['xlsx', 'gsheets', 'pdf', 'csv'], canvas: ['png', 'jpg', 'pdf', 'link'], site: ['link'], image: ['png', 'jpg'],

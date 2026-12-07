@@ -11,7 +11,7 @@ export type Observation = { at: number; value: number | string | boolean }
 export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action; observations?: Observation[] }
 type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
-export type Reminder = Run & { preview: string }
+export type Reminder = Run & { preview: string;artifactId?:string }
 export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[]; reminders?: Reminder[]; remindersUpdating?: boolean }
 type Mutate = <T>(path: string, data: unknown) => Promise<T>
 

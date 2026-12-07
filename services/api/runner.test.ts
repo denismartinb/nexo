@@ -328,7 +328,24 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   const pdf = { name: 'pdf_build', input: { spec: {}, title: 'Informe' } }
   assert.equal((await artifact(pdf, '0'.repeat(64))).status, 403)
   assert.equal((await artifact({ ...pdf, input: { ...pdf.input, missionId: 'other' } })).status, 403)
-  assert.equal((await artifact(pdf)).status, 503)
+  assert.equal((await artifact(pdf)).status, 400)
+  const built = await artifact({ ...pdf, input: { ...pdf.input, spec: {
+    template: 'report', palette: 'brisa', size: 'A4', orientation: 'portrait', footer: '',
+    blocks: [{ id: 'summary', type: 'paragraph', text: 'Resumen' }],
+  } } })
+  assert.equal(built.status, 200)
+  const record = await built.json()
+  assert.equal(record.missionId, mission.id)
+  assert.equal(record.kind, 'pdf')
+  assert.equal((await runner.store.get(context.artifacts.path(record.id, userId))) !== undefined, true)
+  const sheet = await asUser({ uid: userId, email: '' }, () => context.artifacts.createArtifact({
+    kind: 'sheet', title: 'Presupuesto', content: { tabs: [{ id: 'tab', name: 'Datos', frozenRows: 0, cells: {}, cols: [] }] },
+  }))
+  const edited = await artifact({ name: 'sheet_apply', input: { artifactId: sheet.id, version: 1, summary: 'Añade importe',
+    ops: [{ op: 'set', tab: 'tab', a1: 'A1', cell: { v: 26 } }],
+  } })
+  assert.equal(edited.status, 200)
+  assert.equal((await edited.json()).artifact.version, 2)
   assert.equal((await effect({ id: 'save' }, '0'.repeat(64))).status, 403)
   const claims = await Promise.all([effect({ id: 'save' }, token), effect({ id: 'save' }, token)])
   assert.deepEqual((await Promise.all(claims.map(response => response.json()))).map(({ state }) => state).sort(), ['new', 'pending'])
