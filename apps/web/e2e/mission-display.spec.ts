@@ -51,12 +51,15 @@ test('la propuesta abre una ficha que recibe cambios sin salir de la misión', a
   api.emit(mission, { type: 'attention.resolved', itemId: attentionId, resolution: { choice: 'start', by: 'user' } })
   api.emit(mission, { type: 'ficha.started' })
   await article.getByRole('button', { name: 'Ver ficha' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Viaje a Lisboa')
   const section = page.getByRole('article', { name: 'Hotel' })
   const gate = { missionId: mission.id, id: 'review-lisbon-hotel', stepId: 'hotel', kind: 'decision' as const, title: '¿Elijo este hotel?',
     state: 'open' as const, createdAt: Date.now(), options: [{ id: 'choose', label: 'Elegir hotel', style: 'primary' as const }] }
   api.items.set(gate.id, gate)
   api.emit(mission, { type: 'attention.requested', item: gate })
   await expect(page.getByRole('region', { name: 'Ficha del viaje' }).getByRole('article').first()).toHaveAccessibleName('Hotel')
+  if (process.env.NEXO_V21_CAPTURES)
+    await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/ficha-espera-ok-' + info.project.name + '.png', animations: 'disabled' })
   await section.getByRole('button', { name: 'Elegir hotel' }).click()
   await expect(page.getByRole('region', { name: 'Ficha del viaje' }).getByRole('article').first()).toHaveAccessibleName('Vuelos')
   api.emit(mission, { type: 'section.updated', section: { key: 'hotel', state: 'done', body: { type: 'text', text: 'Hotel en Alfama' } } })

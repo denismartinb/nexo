@@ -49,7 +49,7 @@ export function FichaView({ ficha, mission, edit, send, openArtifact, actions }:
     : ficha.capCents ? { value: spent, max: ficha.capCents, text: money.format(spent / 100) + ' de ' + money.format(ficha.capCents / 100) } : undefined
   return <section className={s.view} aria-label={fichaTitles[ficha.template]}>
     <p className={s.eyebrow}>{[...ficha.facts, complete ? 'Listo' : pending.length ? 'Espera tu OK' : 'En marcha'].join(' · ')}</p>
-    <h2>{ficha.title}</h2>
+    <h1>{ficha.title}</h1>
     {meter && <div className={s.meter}><progress aria-label="Avance de la ficha" value={meter.value} max={meter.max} /><span>{meter.text}</span></div>}
     {sections.map(section => <article className={s.section} key={section.key} aria-label={section.title} data-waiting={!!attentionFor(section).length}>
       <header><span aria-hidden="true">{icons[section.key] ?? '◇'}</span><h3>{section.title}</h3>

@@ -26,7 +26,7 @@ import { useChatDeletion } from './use-chat-deletion'
 import { MissionNotificationPrompt } from './MissionNotifications'
 import { HomeSuggestions } from './MemoryReview'
 import { FirstUse } from './FirstUse'
-import { House, Layers2 } from 'lucide-react'
+import { House, Layers2, MessageCircle } from 'lucide-react'
 import { Glass } from '../ui/Glass'
 import { useNativeNavigation, haptic } from './use-native-navigation'
 import { useOfflineMissions } from './use-offline-missions'
@@ -217,11 +217,11 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>
-      <div className={s.chatBackdrop} aria-hidden="true" />
+      {!showFicha && <div className={s.chatBackdrop} aria-hidden="true" />}
       <header className={`${s.chatHeader} ${showFicha ? s.fichaHeader : ''}`}>{!selected && !routineOpen && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
         {(selected || routineOpen) && <button className={'glass ' + s.chatsButton} aria-label="Volver a Inicio" onClick={goHome}><span aria-hidden="true">‹</span> {copy.home}</button>}
-        {(selected || routine) && <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>}
-        {ficha?.status === 'running' && <button className="button secondary" onClick={() => switchFicha(showFicha ? 'chat' : 'ficha')}>{showFicha ? <><span aria-hidden="true">♧ </span>Conversación</> : 'Ficha'}</button>}
+        {!showFicha && (selected || routine) && <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>}
+        {ficha?.status === 'running' && <button className={showFicha ? 'glass ' + s.fichaToggle : 'button secondary'} onClick={() => switchFicha(showFicha ? 'chat' : 'ficha')}>{showFicha ? <><MessageCircle size={16} aria-hidden="true" />Conversación</> : 'Ficha'}</button>}
         {selected && !showFicha && <button className={s.chatBrand} onClick={goHome}>
           <ParticleOrb size={22} state={missionState} typingSignal={typingSignal} burstSignal={burstSignal} />
           <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>
