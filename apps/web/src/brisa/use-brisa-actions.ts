@@ -66,7 +66,7 @@ export function useBrisaActions(options: Options) {
       } else if (options.runner) {
         const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
         const payload = { goal: text, ...(attachments ? { attachments } : {}),
-          ...(options.runnerQuality && options.runnerQuality !== 'equilibrada' && { quality: options.runnerQuality }) }
+          ...(options.runnerQuality && { quality: options.runnerQuality }) }
         const serialized = JSON.stringify(payload)
         if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
         const next = await post<{ id: string }>('missions', payload, { 'Idempotency-Key': requestKey.current.key })
