@@ -11,6 +11,7 @@ test('las pills admiten gestos horizontales sin desplazar verticalmente el carru
   await page.evaluate(() => document.fonts.ready)
   expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(50)
   const bounds = (await row.boundingBox())!
+  expect((await row.getByRole('button', { name: 'Web', exact: true }).boundingBox())!.y).toBe(bounds.y)
   const main = page.locator('main')
   const before = await main.evaluate(element => element.scrollTop)
   const cdp = await page.context().newCDPSession(page)

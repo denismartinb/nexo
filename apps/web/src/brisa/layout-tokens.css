@@ -2,11 +2,12 @@
 
   --br-1:1px; --br-2:2px; --br-3:3px; --br-4:4px; --br-5:5px; --br-6:6px; --br-7:7px; --br-8:8px;
   --br-10:10px; --br-11:11px; --br-12:12px; --br-13:13px; --br-14:14px; --br-15:15px; --br-16:16px;
-  --br-17:17px; --br-18:18px; --br-20:20px; --br-22:22px; --br-24:24px; --br-26:26px; --br-28:28px;
+  --br-17:17px; --br-18:18px; --br-20:20px; --br-22:22px; --br-24:24px; --br-25:25px; --br-26:26px; --br-28:28px;
   --br-30:30px; --br-32:32px; --br-34:34px; --br-36:36px; --br-38:38px; --br-40:40px; --br-42:42px;
   --br-44:44px; --br-48:48px; --br-56:56px; --br-60:60px; --br-64:64px; --br-68:68px;
-  --br-90:90px; --br-96:96px; --br-110:110px; --br-118:118px; --br-144:144px; --br-150:150px;
-  --br-170:170px; --br-200:200px; --br-250:250px; --br-300:300px; --br-350:350px; --br-500:500px; --br-520:520px;
+  --br-80:80px; --br-90:90px; --br-96:96px; --br-110:110px; --br-118:118px; --br-144:144px; --br-150:150px;
+  --br-170:170px; --br-200:200px; --br-240:240px; --br-250:250px; --br-300:300px; --br-350:350px; --br-500:500px; --br-520:520px;
+  --br-greeting-width:330px; --br-poster-mobile-width:230px; --br-poster-thumb-width:52px;
   --br-720:720px; --br-760:760px;
   --br-circle:50%; --br-disabled:.55; --br-text-line:1.4; --br-word-line:.8; --br-word-track:-.065em;
   --br-word-size:clamp(150px,17vw,250px); --br-word-mobile:clamp(100px,30.26vw,118px);
@@ -34,7 +35,9 @@
   --br-torch-offset:-260px;
   --br-dark-glass:var(--nx-chip-dark);
   --br-mobile-home-day-pad:20px 18px 110px; --br-home-day-pad:26px 24px 30px;
-  --br-day-title:26px; --br-card-pad:20px; --br-card-title:22px;
+  --br-day-title:26px; --br-card-pad:20px; --br-card-title:22px; --br-topic-chart-height:70px;
+  --br-routine-switch-width:46px;
+  --br-chat-backdrop-height:66px;
   --br-chip-pad:0 14px; --br-tag-pad:5px 10px;
   --br-nav-bottom:22px; --br-nav-pad:5px; --br-nav-minheight:44px;
   --br-chat-header-margin:12px 12px 0; --br-chat-header-pad:10px 24px;

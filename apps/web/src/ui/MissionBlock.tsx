@@ -35,7 +35,7 @@ export function AgentsPanel({ mission }: { mission: Mission }) {
   if (!nodes.length) return null
   const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
   const percent = Math.round(done / nodes.length * 100)
-  return <section className={s.agents} aria-label={copy.agents}><header><span>{copy.agents}</span><strong>{percent}%</strong></header>
+  return <section className={mission.design ? `${s.agents} ${s.designAgents}` : s.agents} aria-label={copy.agents}><header><span>{mission.design ? 'Subagentes en paralelo' : copy.agents}</span><strong>{percent}%</strong></header>
     <div>{nodes.map(node => {
       const state = mission.steps[node.id]?.state ?? 'queued'
       const executing = mission.activity?.stepIds.includes(node.id) && state === 'queued'
@@ -87,11 +87,13 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>
-      {mission.design && mission.state === 'completed' ? <article className={s.result}>
-        {mission.designVersion && <Poster design={mission.designVersion} />}
-        <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ?? mission.goal}</strong></span><b>{copy.openCanvas} ↗</b></div>
-        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir diseño" />
+      {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>}
+      {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
+        {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
+        <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
+          <small className={s.designHint}>Toca para abrir el lienzo</small>
+          <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
+        <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
       {mission.f1 && <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)}
@@ -108,7 +110,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     element: <ApprovalCard key={item.id} item={item} actions={actions} />,
   })
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
-  return <article className={s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
+  return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}

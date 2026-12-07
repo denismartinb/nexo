@@ -1,7 +1,13 @@
 import type { DesignRevision } from '../mission-types'
 
-export type Layer = 'background' | 'title' | 'subtitle' | 'action'
+export type Layer = 'background' | 'title' | 'subtitle' | 'shape' | 'action'
 const width = 250, height = 340
+
+export function posterInk(background: string) {
+  const rgb = background.slice(1).match(/../g)!.map(value => parseInt(value, 16) / 255)
+  const [r, g, b] = rgb.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+  return r * .2126 + g * .7152 + b * .0722 > .179 ? '--nx-design-dark' : '--nx-design-light'
+}
 
 function linesOf(ctx: CanvasRenderingContext2D, text: string, max: number) {
   const lines: string[] = []
@@ -14,38 +20,38 @@ function linesOf(ctx: CanvasRenderingContext2D, text: string, max: number) {
   return lines
 }
 
-export function drawPoster(canvas: HTMLCanvasElement, design: DesignRevision, selected?: Layer) {
+export function drawPoster(canvas: HTMLCanvasElement, design: DesignRevision) {
   canvas.width = width * 3
   canvas.height = height * 3
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('No se puede dibujar el cartel en este navegador.')
   ctx.scale(3, 3)
-  const rgb = design.background.slice(1).match(/../g)!.map(value => parseInt(value, 16) / 255)
-  const luminance = rgb.map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
   const tokens = getComputedStyle(document.documentElement)
-  const ink = tokens.getPropertyValue(luminance[0] * .2126 + luminance[1] * .7152 + luminance[2] * .0722 > .179 ? '--nx-design-dark' : '--nx-design-light').trim()
+  const ink = tokens.getPropertyValue(posterInk(design.background)).trim()
   ctx.fillStyle = design.background
   ctx.fillRect(0, 0, width, height)
   ctx.strokeStyle = ink
+  for (const frame of design.frame ?? []) ctx.strokeRect(frame.x * width, frame.y * height, frame.width * width, frame.height * height)
   ctx.globalAlpha = .55
-  ctx.beginPath(); ctx.arc(184, 66, 40, 0, Math.PI * 2); ctx.stroke()
+  ctx.beginPath(); ctx.arc(189, 61, 39, 0, Math.PI * 2); ctx.stroke()
   ctx.globalAlpha = 1
   ctx.fillStyle = ink
   ctx.textBaseline = 'top'
-  function text(value: string, size: number, weight: number, top: number, maxHeight: number): void {
-    ctx!.font = weight + ' ' + size + 'px system-ui'
-    const lines = linesOf(ctx!, value, 206)
-    if (lines.length * size > maxHeight) return text(value, size - 1, weight, top, maxHeight)
-    for (const [index, line] of lines.entries()) ctx!.fillText(line, 22, top + index * size)
+  function text(value: string, size: number, weight: number, bottom: number, maxHeight: number, font: string): void {
+    ctx!.font = weight + ' ' + size + 'px ' + font
+    const lines = value.split('\n').flatMap(line => linesOf(ctx!, line, 206))
+    if (lines.length * size > maxHeight) return text(value, size - 1, weight, bottom, maxHeight, font)
+    for (const [index, line] of lines.entries()) ctx!.fillText(line, 22, bottom - (lines.length - index) * size)
   }
-  text(design.title, design.titleSize, 750, 116, 115)
-  text(design.subtitle, 15, 500, 240, 30)
-  text(design.action, 13, 700, 294, 16)
-  if (selected) {
-    const box = { background: [2, 2, 246, 336], title: [17, 112, 216, 122],
-      subtitle: [17, 236, 216, 41], action: [17, 286, 216, 33] }[selected]
-    ctx.strokeStyle = tokens.getPropertyValue('--nx-select').trim(); ctx.lineWidth = 2
-    ctx.strokeRect(box[0], box[1], box[2], box[3])
+  text(design.title, design.titleSize, 600, 251, 37, '"Inter Tight", sans-serif')
+  text(design.subtitle, 12, 400, 279, 22, 'Inter, sans-serif')
+  if (design.action) {
+    ctx.font = '600 11px Inter, sans-serif'
+    ctx.globalAlpha = .92
+    ctx.beginPath(); ctx.roundRect(22, 290, Math.min(206, ctx.measureText(design.action).width + 26), 28, 14); ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.fillStyle = design.background
+    ctx.fillText(design.action, 35, 298, 180)
   }
 }
 

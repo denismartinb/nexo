@@ -20,6 +20,8 @@ export function Hero(props: HeroProps) {
   const [flash, setFlash] = useState(false)
   const firstName = props.firstName?.trim().normalize('NFC').split(/\s+/)[0]
   const shortName = firstName && (Array.from(firstName).length > 20 ? Array.from(firstName).slice(0, 19).join('') + '…' : firstName)
+  const hour = Number(props.clock.split(':')[0])
+  const greeting = hour < 6 || hour >= 21 ? 'Buenas noches' : hour < 13 ? 'Buenos días' : 'Buenas tardes'
   return <section className={s.hero} aria-label="Tu equipo, en marcha" onPointerMove={event => {
     const bounds = event.currentTarget.getBoundingClientRect()
     torch.current?.style.setProperty('--torch-x', event.clientX - bounds.left - bounds.width / 2 + 'px')
@@ -42,9 +44,10 @@ export function Hero(props: HeroProps) {
     <div className={s.selector} aria-label="Palabra del héroe" title="Cambia la palabra que decora el inicio">{(['HAZLO', 'HECHO', 'LISTO'] as const).map(word =>
       <button key={word} onClick={() => props.onWord(word)} aria-pressed={props.word === word} title={wordMeaning[word]}>{word}</button>)}</div>
     <div className={s.intro}><p className={s.status}><span aria-hidden="true" />{props.status}</p>
-      <h1><span>{shortName ? <>Hola, <span className={s.name} title={firstName}>{shortName}</span></> : 'Hola.'}</span>{' '}<span>¿Qué necesitas?</span></h1></div>
+      {shortName ? <h1><span>Hola, <span className={s.name} title={firstName}>{shortName}</span></span>{' '}<span>¿Qué necesitas?</span></h1>
+        : <h1 className={s.greeting}>{greeting}. <span className={s.desktopGreeting}>Pide una web, una gestión, un diseño o un dato. Del resto se encarga tu equipo.</span><span className={s.mobileGreeting}>¿Qué te resuelvo?</span></h1>}</div>
     <div className={s.counters}>
-      <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas activas</small></button>
+      <button onClick={props.onChat}><span>{copy.working}</span><strong>{props.loading ? '…' : props.working}</strong><small>tareas con subagentes</small></button>
       <button className={s.waiting} onClick={props.onApproval} disabled={props.loading || !props.onApproval}><span>{copy.approval}{props.pending > 0 && <i aria-hidden="true" />}</span><strong>{props.loading ? '…' : props.pending}</strong><small>decisiones</small></button>
     </div>
     {flash && <div className={s.flash} aria-hidden="true" onAnimationEnd={() => setFlash(false)} />}

@@ -152,9 +152,11 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
       <header className={s.chatHeader}>{!selected && !routine && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
-        {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}>‹ Chats</button>}
-        <div className={s.missionHeading}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
-        <button className={s.accountButton} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} aria-label="Cuenta y ajustes" title="Cuenta y ajustes"><ParticleOrb size={22} state={selected ? missionState : state} typingSignal={typingSignal} burstSignal={burstSignal} /></button>
+        {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}><span aria-hidden="true">‹</span> Chats</button>}
+        <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
+        <button className={`${s.accountButton} ${selected ? s.chatBrand : ''}`} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} aria-label={selected ? undefined : 'Cuenta y ajustes'} title="Cuenta y ajustes"><ParticleOrb size={22} state={selected ? missionState : state} typingSignal={typingSignal} burstSignal={burstSignal} />
+          {selected && <><span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span><span className={s.accountLabel}>Cuenta y ajustes</span></>}
+        </button>
       </header>
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={`${s.chatColumn} ${!selected ? s.chatList : ''}`}>
         {notice}{error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
@@ -164,7 +166,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         <MissionNotificationPrompt waiting={!sessionExpired && (selected ? activeMission?.state === 'waiting' : missions.some(mission => mission.state === 'waiting'))} />
         {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined }} loading={!activeMission && data.detailLoading} />
-          : routine ? <RoutineHistory runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
+          : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
             : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} create={startNew} loadMore={data.loadMore} />}
         {data.agenda?.pendingEmail.filter(email => routine ? email.ruleId === routine.id : !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id} aria-label="Correo por revisar">
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
@@ -172,8 +174,9 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         {showChatComposer && <div className={s.chatComposer}>{composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
-    <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>{copy.chat}{pending ? <span>{pending}</span> : null}</button></nav>
-  </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} title={settings ? copy.settings : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
+    <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>Chat{pending ? <span>{pending}</span> : null}</button></nav>
+  </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} design={!settings && canvasKind === 'design'}
+    title={settings ? copy.settings : canvasKind === 'design' && canvasMission?.designVersion?.title ? 'Cartel · ' + canvasMission.designVersion.title : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
     <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} runner={data.runner} ownerAccess={ownerAccess} signOut={signOut} canEraseIapData={canEraseIapData} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('legacy-quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
       : canvasMission ? <ResultCanvas key={canvasMission.id} mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>

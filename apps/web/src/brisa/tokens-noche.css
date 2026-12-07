@@ -18,6 +18,7 @@
   --nx-ink-inverse: #232934;
   --nx-ink-inverse-soft: #161A20;
   --nx-muted: #98A2B0;
+  --nx-placeholder: var(--nx-muted);
   --nx-hero-word: #E6EAF0;
   --nx-accent: #FF6A3D;
   --nx-accent-bg: #3A2420;

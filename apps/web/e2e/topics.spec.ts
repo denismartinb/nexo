@@ -6,17 +6,52 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
     trigger: { kind: 'monitor', format: 'json' },
     action: { kind: 'notice', text: 'Cambio en las ventas.' },
     observations: [{ at: 1800000000000, value: 12 }, { at: 1800000060000, value: 14 }],
-  }]
+  }, { id: 'web', title: 'Tu web', active: true, nextAt: null,
+    trigger: { kind: 'monitor', format: 'json' }, action: { kind: 'notice', text: 'Visitas recientes.' },
+    observations: [] }]
   await page.route('**/v1/automations', route => route.fulfill({ json: rules }))
   await page.goto('/')
-  await expect(page.getByText('Último dato: 14').filter({ visible: true })).toBeVisible()
+  const mobile = test.info().project.name === 'mobile'
   await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toBeVisible()
+  if (mobile) {
+    const chart = page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })
+    await expect(chart).toHaveCSS('height', '44px')
+    await expect(chart.locator('rect').last()).toHaveAttribute('height', '44')
+    const card = page.getByRole('article').filter({ has: chart })
+    await expect(card).toHaveCSS('width', '200px')
+    await expect.poll(async () => (await card.boundingBox())?.x).toBe(0)
+    const second = page.getByRole('article').filter({ has: page.getByRole('button', { name: 'Tu web', exact: true }) })
+    await expect.poll(async () => (await second.boundingBox())?.x).toBe(240)
+  } else {
+    await expect(page.getByRole('img', { name: 'Tendencia de las últimas observaciones' })).toHaveCSS('height', '70px')
+  }
+  const topic = page.getByRole('button', { name: 'Ventas', exact: true })
+  const card = page.getByRole('article').filter({ has: topic })
+  await expect(card.getByText('Último dato: 14')).toHaveCount(0)
+  await expect(card.getByRole('switch')).toHaveCount(0)
+  await topic.click()
+  const detail = page.getByRole('region', { name: 'Detalle del tema' })
+  await expect(detail.getByText('Último dato: 14')).toBeVisible()
+  await expect(detail.getByRole('switch', { name: 'Ventas' })).toBeChecked()
   await expect(page.getByText('Sube respecto a la observación anterior.').filter({ visible: true })).toBeVisible()
   rules = []
-  await page.reload()
+  await page.goto('/')
   await expect(page.getByRole('region', { name: 'Tu día' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Tus temas' })).toHaveCount(0)
   await expect(page.getByText('Último dato: 14')).toHaveCount(0)
+})
+
+test('el carrusel de Tu día no recorta sus filtros de escritorio', async ({ page }, info) => {
+  test.skip(info.project.name === 'mobile', 'Móvil muestra grupos en lugar de filtros.')
+  const rules = Array.from({ length: 8 }, (_, id) => ({
+    id: String(id), title: 'Tema ' + id, active: true, nextAt: null,
+    trigger: { kind: 'monitor', format: 'json' }, action: { kind: 'notice', text: 'Observación' },
+  }))
+  await page.route('**/v1/automations', route => route.fulfill({ json: rules }))
+  await page.goto('/')
+  const day = page.getByRole('region', { name: 'Tu día' })
+  await expect(day.getByRole('button', { name: 'Tema 0', exact: true })).toBeVisible()
+  await expect(day.getByRole('button', { name: 'Rutinas', exact: true })).toBeInViewport({ ratio: 1 })
 })
 
 test('cada filtro de Tu día explica qué falta cuando está vacío', async ({ page }, info) => {

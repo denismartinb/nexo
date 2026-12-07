@@ -109,12 +109,12 @@ async function fixture(baseURL: string) {
   }
 }
 
-test('tres misiones activas comparten un SSE sin peticiones periódicas y reciben correcciones en vivo', async ({ page, baseURL }) => {
+test('tres misiones activas comparten un SSE sin peticiones periódicas y reciben correcciones en vivo', async ({ page, baseURL }, info) => {
   const api = await fixture(baseURL!)
   try {
     await page.goto(api.url)
     await expect(page.getByText('Trabajando en 3 tareas', { exact: true }).first()).toBeAttached()
-    await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Chats', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: info.project.name === 'mobile' ? 'Chat' : 'Chats', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Chats de tus misiones' }).getByRole('button', { name: /En curso/ })).toHaveCount(3)
     const artifacts = page.waitForResponse(res => res.url() === api.url + '/v1/missions/mission-1/artifacts' && res.ok())
     await page.getByRole('button', { name: /Comparar opciones/ }).click()
@@ -249,13 +249,18 @@ test('el navegador recibe los eventos de la API F1 real en memoria', async ({ pa
     await page.goto(origin + '/chat')
     await stream
     for (const title of titles) await expect(page.getByRole('button', { name: new RegExp(title) })).toContainText('Terminada')
-    const detail = page.waitForResponse(res => res.url() === origin + '/v1/missions/' + ids[0] && res.ok())
+    const missionPath = '/v1/missions/' + ids[0]
+    const detail = page.waitForResponse(res => res.url() === origin + missionPath && res.ok())
+    const artifacts = page.waitForRequest(req => req.method() === 'GET' && req.url() === origin + missionPath + '/artifacts')
     await page.getByRole('button', { name: new RegExp(titles[0]) }).click()
-    await detail
+    await Promise.all([detail, artifacts])
     const article = page.getByRole('article', { name: titles[0], exact: true })
     const baseline = observed.length
     await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
+    const reply = page.waitForRequest(req => req.method() === 'POST' && req.url() === origin + missionPath + '/messages')
     await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+    const response = await (await reply).response()
+    expect(response?.status()).toBe(202)
     await expect(article.getByText(correction, { exact: true })).toBeVisible()
     await article.getByText('Ver progreso').click()
     await expect(article.getByRole('progressbar', { name: correction, exact: true })).toBeVisible()
