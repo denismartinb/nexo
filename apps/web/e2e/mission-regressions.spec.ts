@@ -111,3 +111,24 @@ test('una comparativa presenta la recomendación, grafica el total mensual y con
     text: '| Plan | Plazo |\n| --- | --- |\n| B | Doce meses |' })
   await expect(article.getByRole('cell', { name: 'Doce meses' })).toBeVisible()
 })
+
+test('muestra las respuestas de seguimiento con tabla tras completar la misión sin exponer borradores', async ({ page, api }) => {
+  const mission = api.seed('Comparativa de tarifas eléctricas', 'running')
+  const draft = '## Borrador\n\n| Tarifa | Total |\n| --- | --- |\n| Provisional | 99 € |'
+  const final = '## Comparativa 250 kWh\n\n| Tarifa | Total |\n| --- | --- |\n| A | 52,50 € |\n| B | 49,50 € |'
+  const followUp = '## Con 100 kWh/mes conviene Tarifa A\n\nAhorras **3,00 € al mes**.\n\n| Tarifa | Total |\n| --- | --- |\n| A | 24,00 € |\n| B | 27,00 € |'
+  const article = await openMission(page, mission)
+  await expect.poll(() => api.connected).toBe(1)
+  api.emit(mission, { type: 'message.completed', messageId: 'draft', role: 'assistant', text: draft })
+  await expect(article.getByRole('table')).toHaveCount(0)
+  api.emit(mission, { type: 'message.completed', messageId: 'final', role: 'assistant', text: final })
+  api.emit(mission, { type: 'mission.completed', summary: final, artifactIds: [] })
+  await expect(article.getByRole('button', { name: 'Abrir informe', exact: true })).toHaveCount(1)
+  await expect(article.getByRole('table')).toHaveCount(0)
+  api.emit(mission, { type: 'message.completed', messageId: 'followup-user', role: 'user', text: '¿Y a 100 kWh al mes?' })
+  api.emit(mission, { type: 'message.completed', messageId: 'followup-reply', role: 'assistant', text: followUp })
+  await expect(article.getByText('¿Y a 100 kWh al mes?')).toBeVisible()
+  await expect(article.getByRole('table')).toHaveCount(1)
+  await expect(article.getByRole('cell', { name: '24,00 €' })).toBeVisible()
+  await expect(article.getByText('Provisional')).toHaveCount(0)
+})
