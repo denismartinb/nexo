@@ -96,13 +96,13 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const latestCompletion = mission.events.slice().reverse().find(event => 'type' in event && event.type === 'mission.completed')
   const finalIds = latestCompletion && 'artifactIds' in latestCompletion ? latestCompletion.artifactIds : []
   const latestUser = mission.chat.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
-  const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
-    : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-      : readReport(message.text, mission.goal) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
-        : <RichResponse key={'chat-' + index} missionId={mission.id} text={chatProse(message.text)} />)
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
+  const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
+    : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
+      : (index === resultTurn && readReport(message.text, mission.goal)) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
+        : <RichResponse key={'chat-' + index} missionId={mission.id} text={chatProse(message.text)} />)
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
@@ -133,6 +133,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
+      {finished && actions.busy && latestUser === mission.chat.length - 1 && <p className={s.thinking} role="status">Respondiendo…<span aria-hidden="true"><i /><i /><i /></span></p>}
       {mission.f1?.costCents != null && <p className={s.receipt}>Coste estimado: {dollars.format(mission.f1.costCents / 100)}</p>}
       {!mission.readOnly && <div className={s.controls}>
         {actions.control && (thinking || mission.state === 'paused') && <button disabled={actions.busy}
