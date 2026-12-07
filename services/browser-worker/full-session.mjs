@@ -303,8 +303,7 @@ export class FullSession {
   async captureProtected(page, secrets, options) {
     const opaque = 'iframe,frame,object,embed,canvas,video,img,svg,[contenteditable],input[autocomplete=one-time-code]'
     try {
-      if (page.frames().length !== 1 || secrets.some(secret => !secret.trim()) ||
-          await page.locator('iframe,frame,object,embed').count()) throw new Error()
+      if (secrets.some(secret => !secret.trim())) throw new Error()
       const cdp = await this.context.newCDPSession(page)
       try {
         const { documents, strings } = await cdp.send('DOMSnapshot.captureSnapshot', { computedStyles: [] })
@@ -313,7 +312,7 @@ export class FullSession {
       const mask = [page.locator(input), page.locator(opaque),
         ...secrets.map(secret => page.getByText(secret.trim().replace(/\s+/g, ' ')))]
       return await page.screenshot({ ...options, mask, animations: 'disabled',
-        style: '* { background-image: none !important; list-style-image: none !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
+        style: '* { background-image: none !important; list-style-image: none !important } iframe,frame,object,embed { opacity: 0 !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
     } catch {
       const safe = await this.browser.newPage({ viewport: { width: 960, height: 600 } })
       try {
@@ -715,20 +714,32 @@ export class FullSession {
       if (!navigation.sent || navigation.blocked || !(navigation.status < 400)) throw new Error()
       stage = 'verify'
       let result
-      const deadline = Date.now() + 5000
+      const deadline = Date.now() + 8000
       while (!result && !navigation.blocked && Date.now() < deadline) {
         if (navigation.status !== undefined && navigation.status >= 400) {
           stage = 'http_error'
           break
         }
-        if (navigation.status !== undefined) result = await page.evaluate(({ address, resultDocument, recipientOrigin }) => {
-          if (resultDocument && location.href.split('#')[0] !== resultDocument) return
-          if (location.origin === 'null' || document.readyState === 'loading' ||
-              location.origin === recipientOrigin && document.querySelector('form input[name="SAMLResponse"]')) return
-          const form = !!document.querySelector('input[type=password]')
-          const error = [...document.querySelectorAll('[role=alert],[aria-invalid=true]')].some(el => el.checkVisibility())
-          if (location.href !== address || !form || error) return { form, error }
-        }, { address: source.href, resultDocument: navigation.resultDocument, recipientOrigin: navigation.recipientOrigin }).catch(() => undefined)
+        if (navigation.status !== undefined) {
+          const { resultDocument } = navigation
+          const candidate = await page.evaluate(({ address, destination, resultDocument }) => {
+            const url = new URL(location.href)
+            const source = new URL(address), target = new URL(destination)
+            const response = resultDocument && new URL(resultDocument)
+            if ((url.origin !== source.origin && url.origin !== target.origin) ||
+                (response && (url.origin !== response.origin || url.pathname !== response.pathname || url.search !== response.search)) ||
+                document.readyState === 'loading' || document.querySelector('form input[name="SAMLResponse"]')) return
+            const loginPage = [source, target].some(address => url.origin === address.origin && url.pathname === address.pathname)
+            return { url: url.href, loginPage }
+          }, { address: source.href, destination: target.href, resultDocument }).catch(() => undefined)
+          if (candidate) {
+            const counts = await Promise.all(page.frames().map(frame => frame.locator('input[type=password]').count())).catch(() => undefined)
+            if (counts && page.url() === candidate.url && navigation.resultDocument === resultDocument) {
+              const form = counts.some(Boolean)
+              if (!candidate.loginPage || !form) result = { loginPage: candidate.loginPage, form }
+            }
+          }
+        }
         if (!result) await delay(100)
       }
       if (!result) throw new Error()
@@ -736,13 +747,13 @@ export class FullSession {
         log('verify', 'otp')
         return
       }
-      if (!result.form && !result.error) {
+      if (!result.form && !result.loginPage) {
         this.summary = 'El sitio respondió y ya no muestra el formulario de inicio de sesión.'
         log('verify', 'form_gone')
       } else {
         failed = true
         this.summary = 'El sitio sigue mostrando el formulario, indicó un error o no completó la navegación.'
-        log('verify', result.error ? 'site_error' : 'form_present')
+        log('verify', result.form ? 'form_present' : 'login_page')
       }
     } catch {
       failed = true

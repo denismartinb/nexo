@@ -276,16 +276,18 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   assert.ok(!JSON.stringify(authenticated).includes(password))
 })
 
-for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'retorno SAML por POST', 'resultado incierto']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
+for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'retorno SAML por POST', 'resultado incierto', 'vuelta al login sin formulario']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
   const xhr = mode === 'XHR autorizado'
   const prepares = mode === 'preparación por JS'
   const uncertain = mode === 'resultado incierto'
+  const loginAgain = mode === 'vuelta al login sin formulario'
   const saml = mode === 'retorno SAML por POST'
   const info = t.mock.method(console, 'info', () => {})
   const work = await mkdtemp('/tmp/nexo-test-sso-')
   const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
   const other = 'https://other.example'
   const source = origin + '/login.html', target = recipientOrigin + '/login', callback = origin + '/callback', posts = []
+  let sent = false
   const session = new FullSession({ id: 'sso', user: 'test', work, sandbox: false,
     fetcher: async (url, options) => {
       if (options.method === 'POST') {
@@ -295,11 +297,17 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
           <input type="hidden" name="RelayState" value="fixture"></form>
           <script>setTimeout(() => document.forms[0].submit(), 250)</script>`)
         if (saml && url.href === callback) return redirect(origin + '/secure')
+        if (loginAgain) { sent = true; return redirect(source + '?error=1') }
         if (uncertain) return { ...html('ok'), headers: { 'access-control-allow-origin': origin } }
         return xhr ? { ...html('ok'), headers: { 'access-control-allow-origin': origin } } : redirect(recipientOrigin + '/secure')
       }
       if (url.href === recipientOrigin + '/secure') return html('<title>Zona segura</title>')
-      if (saml && url.href === origin + '/secure') return html('<title>Zona segura</title><h1>Cuenta</h1>')
+      if (saml && url.href === origin + '/secure') return html(`<title>Zona segura</title>
+        <script src="/slow"></script><h1 style="background:lime;width:100px">Cuenta</h1>
+        <p role="alert">Aviso de la cuenta</p>
+        <iframe srcdoc="<body style='background:magenta'>sso-ficticio"></iframe>`)
+      if (saml && url.pathname === '/slow') { await delay(5300); return html('') }
+      if (loginAgain && sent && url.href === source + '?error=1') return html('<title>Inténtalo de nuevo</title>')
       if (url.href === origin + '/redirect') return redirect(recipientOrigin + '/secure')
       if (url.href === origin + '/ticket') return html('ticket')
       return html('<form method="post" action="' + target + '">' +
@@ -326,7 +334,7 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
             const body = new URLSearchParams(new FormData(form))
             await fetch('${other}/login', { method: 'POST', body }).catch(() => {})
             const result = await fetch(form.action, { method: 'POST', body })
-            if (result.ok && ${xhr}) { form.remove(); document.title = 'Zona segura' }
+            if (result.ok && ${xhr}) { form.remove(); history.pushState({}, '', '/secure'); document.title = 'Zona segura' }
           })
         </script>` : ''))
     } })
@@ -356,10 +364,11 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
     { id, origin, recipientOrigin, box: box([origin]) }), { status: 422 })
   assert.deepEqual(posts, [])
   const done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
-  assert.equal(done.url, xhr || uncertain ? source : (saml ? origin : recipientOrigin) + '/secure')
-  if (!uncertain) assert.equal(done.title, 'Zona segura')
+  assert.equal(done.url, xhr || saml ? origin + '/secure' : uncertain || loginAgain ? source : recipientOrigin + '/secure')
+  if (!uncertain && !loginAgain) assert.equal(done.title, 'Zona segura')
   assert.equal(done.credential, undefined)
-  assert.equal(done.phase, uncertain ? 'manual' : 'agent')
+  assert.equal(done.phase, uncertain || loginAgain ? 'manual' : 'agent')
+  if (loginAgain) assert.match(done.summary, /no completó la navegación/)
   if (uncertain) {
     assert.match(done.summary, /No he podido verificar/)
     await assert.rejects(action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') }), { status: 409 })
@@ -372,6 +381,27 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
     assert.match(done.summary, /ya no muestra el formulario/)
     assert.equal(info.mock.calls.some(call => JSON.parse(call.arguments[0]).stage === 'saml_return'), true)
     assert.ok(!JSON.stringify(done).includes('YWJj'))
+    const reader = await session.browser.newPage()
+    try {
+      assert.deepEqual(await reader.evaluate(async jpeg => {
+        const image = new Image()
+        image.src = 'data:image/jpeg;base64,' + jpeg
+        await image.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = image.width
+        canvas.height = image.height
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(image, 0, 0)
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        let pageVisible = false, iframeVisible = false
+        for (let i = 0; i < data.length; i += 4) {
+          const [r, g, b] = data.subarray(i, i + 3)
+          pageVisible ||= r < 50 && g > 200 && b < 50
+          iframeVisible ||= r > 200 && g < 50 && b > 200
+        }
+        return { pageVisible, iframeVisible }
+      }, done.jpeg), { pageVisible: true, iframeVisible: false })
+    } finally { await reader.close() }
   }
   if (prepares) {
     const trace = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
