@@ -69,7 +69,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   }
   const items = [...attention.values()].filter(item => item.state === 'open')
   return {
-    id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true,
+    id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true, routineRun: base.origin === 'routine',
     f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),

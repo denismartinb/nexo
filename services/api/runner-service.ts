@@ -134,6 +134,7 @@ export class RunnerService {
   }
 
   emit(tx: RunnerTransaction, path: string, mission: F1Mission, at: number, input: EventInput) {
+    if (input.type === 'mission.completed') mission.result = input.summary
     const event = { ...input, missionId: mission.id, at, seq: ++mission.eventSeq } as MissionEvent
     tx.set(path + '/events/' + eventKey(event.seq), event)
     mission.updatedAt = at
