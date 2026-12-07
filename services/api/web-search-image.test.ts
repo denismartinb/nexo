@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Engine } from './engine.ts'
 import type { ImageGenerator } from './image-generator.ts'
-import type { Model } from './model.ts'
+import { normalizeModelPlan, type Model } from './model.ts'
+import { checkedPlan } from './mission.ts'
 import { MemoryOutputStore } from './outputs.ts'
 import { MemoryStore } from './store.ts'
 import { asUser } from './user-context.ts'
@@ -223,4 +224,24 @@ test('el planificador autónomo puede elegir browser con URL HTTPS y ejecutar el
   assert.equal(done?.state, 'completed')
   assert.equal(done?.browserUrl, 'https://www.movistar.es')
   assert.deepEqual(visitedUrls, ['https://www.movistar.es'])
+})
+
+test('normalizeModelPlan no trunca silenciosamente una instrucción larga con condición final y deja que checkedPlan la rechace', () => {
+  const trailingCondition = 'NO confirmar compra ni enviar pago sin aprobación explícita del usuario.'
+  const longInstruction = `${'Navega por el portal y recopila resultados detallados. '.repeat(14)}${trailingCondition}`
+  assert.ok(longInstruction.length > 650)
+
+  const normalized = normalizeModelPlan([{
+    id: 'paso-largo',
+    title: 'Buscar con condición final',
+    instruction: longInstruction,
+    tool: 'browser',
+    url: 'https://www.iberia.com',
+    dependsOn: [],
+    risks: [],
+  }]) as Array<{ instruction: string }>
+
+  assert.equal(normalized[0]?.instruction, longInstruction)
+  assert.ok(normalized[0]?.instruction.endsWith(trailingCondition))
+  assert.throws(() => checkedPlan(normalized))
 })
