@@ -14,11 +14,12 @@ test('el arranque real conserva captcha IAM sin API key y sirve su configuració
     NEXO_SITES_CAPTCHA_AUTH: 'iam', NEXO_SITES_CAPTCHA_SITE_KEY: 'public-site-key' })
   let tokenRequests = 0
   const app = express()
-  registerSites(app, config, env => siteServer(env, {
+  // La declaración pública del módulo JS omite sus dependencias opcionales de prueba.
+  registerSites(app, config, env => Reflect.apply(siteServer, undefined, [env, {
     db: {}, projects: {},
     publications: { sitesOrigin: env.NEXO_SITES_ORIGIN, async site() { return { prefix: 'test-publication/' } } },
     getAccessToken: async () => { tokenRequests++; throw new Error('El GET no debe evaluar el captcha') },
-  }))
+  }]))
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => { server.closeAllConnections(); server.close() })
