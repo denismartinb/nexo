@@ -37,3 +37,16 @@ test('un gate fallido devuelve el diagnóstico al agente sin publicar ni invitar
   assert.deepEqual(JSON.parse(result.text).problems, problems)
   assert.match(JSON.parse(result.text).message, /no repitas artifact_save/)
 })
+
+test('si la corrección automática no se completa el agente recibe los problemas y la orden de corregir él', async () => {
+  const problems = ['Tabla de coste sin desplazamiento en móvil']
+  const ctx = { project: { verify: async () => ({ ok: false, problems, reason: 'revision_incomplete' }) } } as unknown as ToolContext
+  const result = await definitions.artifact_save.execute(ctx, { kind: 'web', title: 'Coste', path: 'project', template: 'web' }, 'incomplete')
+  assert.equal(result.error, true)
+  const body = JSON.parse(result.text)
+  assert.deepEqual(body.problems, problems)
+  assert.match(body.message, /Corrige tú estos problemas editando los archivos de project\//)
+  assert.match(body.message, /no se ha cambiado ningún archivo/)
+  assert.doesNotMatch(body.message, /Se agotaron/)
+  assert.deepEqual(Object.keys(body).sort(), ['message', 'problems'])
+})

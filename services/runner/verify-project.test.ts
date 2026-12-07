@@ -101,3 +101,19 @@ test('no entrega si Lighthouse o la revisión visual tienen problemas', async ()
   assert.deepEqual(diagnostic.problems, result.problems)
   assert.equal(uploads.length, 0)
 })
+
+test('si la corrección automática no se completa devuelve los problemas reales sin gastar más rondas', async () => {
+  const { runner, commands, uploads } = workspace(cmd => cmd === 'npm run build' ? { code: 1, stderr: 'tabla sin scroll' } : {})
+  const repairs: number[] = []
+  const result = await verifyProject(runner, {
+    cwd: 'project', template: 'web', title: 'Tabla',
+    review: async () => assert.fail('Build no válido para autocrítica'),
+    revise: async ({ round }) => { repairs.push(round); return 'incomplete' },
+  })
+  assert.ok(!result.ok)
+  assert.equal(result.reason, 'revision_incomplete')
+  assert.match(result.problems.join(' '), /tabla sin scroll/)
+  assert.deepEqual(repairs, [1])
+  assert.equal(commands.filter(cmd => cmd === 'npm run build').length, 1)
+  assert.deepEqual(uploads, [])
+})
