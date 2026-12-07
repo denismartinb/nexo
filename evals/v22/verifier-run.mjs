@@ -1,0 +1,76 @@
+// Mide el verificador de P08 (V-D1/V-D2) con modelos reales. Usa verify.ts del Runner tal cual y sus puertas:
+// la pasarela de Vertex (runner/vertex.ts) para Claude y el adaptador (runner/gemini.ts) para la segunda opinión.
+//   GCP_SA_KEY_B64=… EVAL_GCP_PROJECT=mov-dev19 EVAL_BUDGET_USD=2 node evals/v22/verifier-run.mjs [salida]
+// Requiere `npm ci` en services/runner. Escribe verifier-report.json y verifier-report.md.
+import { mkdir, writeFile } from 'node:fs/promises'
+import { GoogleAuth } from 'google-auth-library'
+import { costOf } from '../../packages/contracts/src/router.ts'
+import { startVertex } from '../../services/runner/vertex.ts'
+import { callGemini } from '../../services/runner/gemini.ts'
+import { approved, verificationPlan, verify, writeCriteria } from '../../services/runner/verify.ts'
+import { VERIFIER_CASES } from './verifier-cases.mjs'
+
+export function summarizeVerifier(rows) {
+  const bad = rows.filter(r => !r.expect), good = rows.filter(r => r.expect)
+  const caught = bad.filter(r => !r.approved).length, falseReject = good.filter(r => !r.approved).length
+  return { defects: bad.length, caught, detection: bad.length ? caught / bad.length : null,
+    correct: good.length, falseRejects: falseReject, falseRejectRate: good.length ? falseReject / good.length : null,
+    pass: bad.length > 0 && caught / bad.length >= 0.9 && good.length > 0 && falseReject / good.length <= 0.1,
+    byDefect: Object.fromEntries([...new Set(bad.map(r => r.defect))].map(d => [d, `${bad.filter(r => r.defect === d && !r.approved).length}/${bad.filter(r => r.defect === d).length}`])) }
+}
+
+export async function runVerifierBattery({ cases = VERIFIER_CASES, deps, available, budgetUsd, spent = { usd: 0 }, log = console.log }) {
+  const rows = []
+  for (const c of cases) {
+    if (spent.usd > budgetUsd - 0.15) { log(`Corte por presupuesto antes de ${c.id}`); break }
+    const plan = verificationPlan(c.goal, 'claude-opus-5-5', available)
+    const criteria = await writeCriteria(deps, plan.verifier.model, c.goal)
+    const out = await verify(deps, { ...c, criteria, files: [] }, plan)
+    const ok = out.verdicts.length > 0 && out.verdicts.every(approved)
+    rows.push({ id: c.id, expect: c.expect, defect: c.defect, approved: ok, right: ok === c.expect, secondOpinion: out.secondOpinion, criteria,
+      verdicts: out.verdicts.map(v => ({ by: v.by, layer: v.layer, ok: approved(v), reason: v.reason })) })
+    log(`${ok === c.expect ? '✓' : '✗'} ${c.id} → ${ok ? 'aprueba' : 'rechaza'} · ${spent.usd.toFixed(3)} $`)
+  }
+  return { rows, summary: summarizeVerifier(rows), spentUsd: spent.usd }
+}
+
+if (import.meta.main) {
+  const { GCP_SA_KEY_B64, EVAL_GCP_PROJECT: project, EVAL_BUDGET_USD } = process.env
+  if (!project || !EVAL_BUDGET_USD) throw new Error('Faltan EVAL_GCP_PROJECT y EVAL_BUDGET_USD.')
+  const credentials = GCP_SA_KEY_B64 ? JSON.parse(Buffer.from(GCP_SA_KEY_B64, 'base64').toString()) : undefined
+  const auth = new GoogleAuth({ credentials, scopes: 'https://www.googleapis.com/auth/cloud-platform' })
+  const spent = { usd: 0 }
+  const proxies = new Map()
+  const deps = {
+    async claude(model, effort, system, content) {
+      if (!proxies.has(model)) proxies.set(model, await startVertex(auth, project, model))
+      const proxy = proxies.get(model)
+      const res = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': proxy.key },
+        body: JSON.stringify({ max_tokens: 4096, system, messages: [{ role: 'user', content }], output_config: { effort } }) })
+      const data = await res.json()
+      if (!res.ok) throw new Error('Claude ' + res.status)
+      spent.usd += costOf(model, { input: data.usage?.input_tokens ?? 0, output: data.usage?.output_tokens ?? 0 }) / 100
+      return { text: (data.content ?? []).filter(b => b.type === 'text').map(b => b.text).join(''), stopReason: data.stop_reason }
+    },
+    async gemini(model, prompt) {
+      const r = await callGemini(auth, project, { model, effort: 'high', prompt, json: true, thread: 'verificador' })
+      spent.usd += r.costCents / 100
+      return r.text
+    },
+  }
+  const available = (process.env.EVAL_AVAILABLE ?? 'claude-opus-5-5,claude-haiku-5-5,gemini-4-carbon').split(',')
+  const out = process.argv[2] ?? new URL('./out/verificador', import.meta.url).pathname
+  try {
+    const result = await runVerifierBattery({ deps, available, budgetUsd: Number(EVAL_BUDGET_USD), spent })
+    await mkdir(out, { recursive: true })
+    await writeFile(out + '/verifier-report.json', JSON.stringify(result, null, 2))
+    const s = result.summary
+    await writeFile(out + '/verifier-report.md', [`# Verificador P08 · V-D1/V-D2`, '',
+      `- Detección de defectos (V-D1, objetivo ≥ 90 %): ${s.caught}/${s.defects}`,
+      `- Rechazos de entregas correctas (V-D2, objetivo ≤ 10 %): ${s.falseRejects}/${s.correct}`,
+      `- Por defecto: ${Object.entries(s.byDefect).map(([k, v]) => k + ' ' + v).join(' · ')}`,
+      `- Resultado: ${s.pass ? 'PASA' : 'NO PASA'} · gasto ${result.spentUsd.toFixed(3)} $`, '', '## Fallos', '',
+      ...result.rows.filter(r => !r.right).map(r => `- ${r.id} (${r.expect ? 'correcta' : r.defect}): ${r.approved ? 'aprobó' : 'rechazó'} — ${r.verdicts.map(v => v.by + ': ' + v.reason).join(' | ')}`)].join('\n') + '\n')
+    console.log(`Informe en ${out} · ${result.spentUsd.toFixed(3)} $`)
+  } finally { for (const p of proxies.values()) p.close() }
+}

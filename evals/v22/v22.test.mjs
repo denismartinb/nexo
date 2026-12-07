@@ -117,3 +117,23 @@ test('driver: la reserva por caso respeta el tope por misión del servidor', asy
   const r = await runBattery({ api, cases: [byId('QA-01')], reps: 5, fixtures: 'f', budgetUsd: 3.5, missionCapUsd: 1, log: () => {}, pollMs: 0 })
   assert.equal(r.rows.length, 3)
 })
+
+test('V-D1/V-D2: 10 correctas y 10 con defecto; el resumen aplica los umbrales del plan', async () => {
+  const { VERIFIER_CASES } = await import('./verifier-cases.mjs')
+  const { runVerifierBattery, summarizeVerifier } = await import('./verifier-run.mjs')
+  assert.equal(VERIFIER_CASES.filter(c => c.expect).length, 10)
+  assert.equal(VERIFIER_CASES.filter(c => !c.expect).length, 10)
+  assert.equal(new Set(VERIFIER_CASES.map(c => c.id)).size, 20)
+  // Un verificador que lo aprueba todo no pasa; uno perfecto sí.
+  const all = VERIFIER_CASES.map(c => ({ ...c, approved: true }))
+  assert.equal(summarizeVerifier(all).pass, false)
+  assert.equal(summarizeVerifier(VERIFIER_CASES.map(c => ({ ...c, approved: c.expect }))).pass, true)
+  // Con dependencias falsas: la batería usa verify.ts real y corta por presupuesto.
+  const spent = { usd: 0 }
+  const deps = { claude: async (_m, _e, system) => { spent.usd += 0.5
+      return { text: system.startsWith('Escribe') ? '{"criteria":["a"]}' : '{"ok":true,"criteria":[{"criterion":"a","met":"yes"}],"reason":"ok"}', stopReason: 'end_turn' } },
+    gemini: async () => '{"ok":false,"criteria":[],"reason":"no"}' }
+  const r = await runVerifierBattery({ deps, available: ['claude-opus-5-5', 'gemini-4-carbon'], budgetUsd: 2, spent, log: () => {} })
+  assert.equal(r.rows.length, 2)
+  assert.ok(r.rows.every(row => row.approved === false && row.secondOpinion === 'used'))
+})
