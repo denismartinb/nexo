@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { AttentionItem, RunnerLaunch } from '../../packages/contracts/src/events.ts'
 import type { Tokens } from './budget.ts'
+import type { CallMeta } from './usage-receipts.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 import type { Claim, MissionMessage, MissionRecord, RunnerStore, ToolResult } from './store.ts'
 
@@ -162,10 +163,11 @@ export class HttpRunnerStore implements RunnerStore {
   async artifacts() { return (await this.snapshot()).artifactIds }
   async dailyUsage() { return { costCents: 0, extraCents: 0 } }
   async allowed() { return (await this.http.command<{ continue: boolean }>('budget')).continue }
-  async recordTurn(usage: Tokens, turnId: string = randomUUID()) {
+  async recordTurn(usage: Tokens, turnId: string = randomUUID(), call?: CallMeta) {
     const cachedTokens = usage.cache_read_input_tokens ?? 0
     return (await this.http.command<{ continue: boolean }>('turn', { turnId,
       inputTokens: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + cachedTokens,
-      outputTokens: usage.output_tokens ?? 0, cachedTokens, cacheCreationTokens: usage.cache_creation_input_tokens ?? 0 })).continue
+      outputTokens: usage.output_tokens ?? 0, cachedTokens, cacheCreationTokens: usage.cache_creation_input_tokens ?? 0,
+      ...(call ? { call } : {}) })).continue
   }
 }

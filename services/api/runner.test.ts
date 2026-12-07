@@ -903,7 +903,8 @@ test('el presupuesto diario suma misiones del mismo usuario sin cobrar dos veces
   const first = await runner.create('user-a', 'first', input)
   const second = await runner.create('user-a', 'second', input)
   for (const task of tasks) await runner.start(task)
-  const half = { inputTokens: 0, outputTokens: 20_000, cachedTokens: 0 }
+  // 25.000 de salida de Opus 5.5 (20 $/M, MODELS) = 50 céntimos: dos turnos llenan el tope diario de 100.
+  const half = { inputTokens: 0, outputTokens: 25_000, cachedTokens: 0 }
   const result = await runner.recordTurn(tasks[0], first.jobToken!, 'turn-1', half)
   assert.equal(result.continue, true)
   assert.deepEqual(await runner.recordTurn(tasks[0], first.jobToken!, 'turn-1', half), result)
@@ -925,10 +926,32 @@ test('cobra creación de caché a su tarifa y conserva la idempotencia del turno
   const usage = { inputTokens: 8000, outputTokens: 2000, cachedTokens: 3000, cacheCreationTokens: 4000 }
   const first = await runner.recordTurn(tasks[0], mission.jobToken!, 'cache-turn', usage)
   assert.deepEqual(await runner.recordTurn(tasks[0], mission.jobToken!, 'cache-turn', usage), first)
+  // Opus 5.5 según MODELS: 1.000 sin caché × 4 $ + 2.000 de salida × 20 $ + 3.000 leídos × 0,20 $ + 4.000 escritos × 5 $ (por millón).
   assert.deepEqual((await runner.read('cache-user', mission.id))?.usage, {
-    inputTokens: 8000, outputTokens: 2000, cachedTokens: 3000, costCents: 8.15, budgetCents: 500,
+    inputTokens: 8000, outputTokens: 2000, cachedTokens: 3000, costCents: 6.46, budgetCents: 500,
   })
   await assert.rejects(runner.recordTurn(tasks[0], mission.jobToken!, 'invalid-cache', { ...usage, cachedTokens: 7000 }), /no es válido/)
+})
+
+test('P03 · I-B1: cada llamada deja su registro model.call con modelo, esfuerzo, latencia y coste, y suma al recibo de su modelo', async t => {
+  const logged: Record<string, unknown>[] = []
+  t.mock.method(console, 'log', (line: unknown) => { try { const v = JSON.parse(String(line)); if (v.event === 'model.call') logged.push(v) } catch { /* otra traza */ } })
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, { enqueue: async task => { tasks.push(task) }, create: async () => {}, delete: async () => true })
+  const mission = await runner.create('calls-user', 'calls', { ...input, quality: 'maxima' })
+  await runner.start(tasks[0])
+  const call = { effort: 'high', latencyMs: 1234, stopReason: 'end_turn', retries: 1, status: 200 }
+  await runner.recordTurn(tasks[0], mission.jobToken!, 'model:a', { inputTokens: 10_000, outputTokens: 1000, cachedTokens: 0 }, call)
+  await runner.recordTurn(tasks[0], mission.jobToken!, 'model:a', { inputTokens: 10_000, outputTokens: 1000, cachedTokens: 0 }, call)
+  await runner.recordTurn(tasks[0], mission.jobToken!, 'model:b', { inputTokens: 5000, outputTokens: 0, cachedTokens: 5000 })
+  assert.equal(logged.length, 2, 'un turno repetido no registra ni cobra dos veces')
+  assert.deepEqual(logged[0], { event: 'model.call', missionId: mission.id, turnId: 'model:a', thread: 'mision', model: 'scripted',
+    effort: 'high', inputTokens: 10_000, outputTokens: 1000, cachedTokens: 0, cacheCreationTokens: 0, latencyMs: 1234,
+    stopReason: 'end_turn', retries: 1, costCents: 6 })
+  assert.equal(logged[1].effort, 'default')
+  const stored = await runner.read('calls-user', mission.id) as unknown as { receipts?: Record<string, { calls: number; costMicroCents: number }>; usage: { costCents: number } }
+  assert.deepEqual(stored.receipts?.scripted, { calls: 2, inputTokens: 15_000, outputTokens: 1000, cachedTokens: 5000, costMicroCents: 6_100_000 })
+  assert.equal(stored.usage.costCents, 6.1)
 })
 
 test('pausa y cancelación retiran el Job y la reanudación invalida el token anterior', async () => {

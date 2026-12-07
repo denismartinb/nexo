@@ -1,3 +1,4 @@
+import { MODELS } from '../../packages/contracts/src/router.ts'
 import { randomUUID } from 'node:crypto'
 import type { RunnerLaunch } from '@nexo/contracts'
 import type { EventInput, RunnerService } from './runner-service.ts'
@@ -28,7 +29,7 @@ export async function runScriptedMission(runner: RunnerService, launch: RunnerLa
   const answer = await model.prompt('Completa la misión con el objetivo indicado.', { goal })
   const inflate = /presupuesto inflado/i.test(mission.goal) && mission.usage.costCents === 0
   const usage = await runner.recordTurn(launch, token, randomUUID(), {
-    inputTokens: 0, cachedTokens: 0, outputTokens: inflate ? Math.min(10_000_000, Math.ceil(mission.usage.budgetCents * 400)) : 80,
+    inputTokens: 0, cachedTokens: 0, outputTokens: inflate ? Math.min(10_000_000, Math.ceil(mission.usage.budgetCents * 1_000_000 / MODELS['claude-opus-5-5'].price.output)) : 80,
   })
   if (!usage.continue) return
   const events: EventInput[] = []

@@ -369,8 +369,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/turn', express.json({ limit: '4kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
-      const { turnId, ...tokens } = turnInput.parse(payload)
-      res.json(await runner.recordTurn(launch, token(req.get('X-Nexo-Runner-Token')), turnId, tokens))
+      const { turnId, call, ...tokens } = turnInput.parse(payload)
+      res.json(await runner.recordTurn(launch, token(req.get('X-Nexo-Runner-Token')), turnId, tokens, call))
     })
     app.post('/internal/runner/effect', express.json({ limit: '256kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

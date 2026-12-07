@@ -3,13 +3,14 @@ import { createServer, type ServerResponse } from 'node:http'
 import { body, pipe } from './broker.ts'
 import type { RunnerHttp } from './remote.ts'
 import { modelRequestTimeoutMs } from './model-limits.ts'
-import { ResponseUsage, type ModelReceipts } from './usage-receipts.ts'
+import { ResponseUsage, type CallMeta, type ModelReceipts } from './usage-receipts.ts'
 
 const blockedBody = '{"type":"error","error":{"type":"invalid_request_error","message":"Consumo no confirmado o presupuesto agotado."}}'
 
 // Reenvía la respuesta y retiene message_stop hasta que su recibo esté confirmado.
-async function meter(response: Response, res: ServerResponse, receipts: ModelReceipts) {
+async function meter(response: Response, res: ServerResponse, receipts: ModelReceipts, meta: CallMeta) {
   const usage = new ResponseUsage()
+  usage.meta = meta
   const type = response.headers.get('content-type') ?? 'application/json'
   res.writeHead(response.status, { 'content-type': type, 'cache-control': 'no-store' })
   if (!response.body) { res.end(); return }
@@ -51,6 +52,13 @@ async function meter(response: Response, res: ServerResponse, receipts: ModelRec
   }
 }
 
+/** Esfuerzo pedido (sin él, el modelo usa el suyo por defecto) y reintentos del SDK según su cabecera. */
+export function callMeta(payload: unknown, retryHeader: string | string[] | undefined, status: number, latencyMs: number): CallMeta {
+  const effort = (payload as { output_config?: { effort?: unknown } } | null)?.output_config?.effort
+  const retries = Number(Array.isArray(retryHeader) ? retryHeader[0] : retryHeader)
+  return { effort: typeof effort === 'string' ? effort : 'default', retries: Number.isSafeInteger(retries) && retries >= 0 ? retries : 0, status, latencyMs }
+}
+
 export async function startModelRelay(http: RunnerHttp, receipts?: ModelReceipts) {
   const key = randomBytes(32).toString('base64url')
   const server = createServer(async (req, res) => {
@@ -62,9 +70,13 @@ export async function startModelRelay(http: RunnerHttp, receipts?: ModelReceipts
     res.on('close', () => controller.abort())
     try {
       const payload = JSON.parse((await body(req, 1_900_000)).toString())
+      const started = Date.now()
       const response = await http.post('/internal/model', { launch: http.launch, payload },
         AbortSignal.any([controller.signal, AbortSignal.timeout(modelRequestTimeoutMs)]))
-      if (receipts) await meter(response, res, receipts)
+      const meta = callMeta(payload, req.headers['x-stainless-retry-count'], response.status, Date.now() - started)
+      // Las llamadas fallidas no tienen recibo (no hay tokens), pero sí registro.
+      if (!response.ok) console.log(JSON.stringify({ event: 'model.call', missionId: http.launch.missionId, ok: false, ...meta }))
+      if (receipts) await meter(response, res, receipts, meta)
       else await pipe(response, res)
     } catch {
       if (res.headersSent) res.destroy()

@@ -3,7 +3,8 @@ import { canTransition, type Artifact, type AttentionItem, type MissionEvent, ty
 import { newFicha, updateFicha } from '../../packages/contracts/src/ficha.ts'
 import { saveFichaReport } from './artifacts/ficha-report.ts'
 import { eachConcurrent } from './concurrency.ts'
-import { qualityModels, runnerPrices, type Config } from './config.ts'
+import { qualityModels, type Config } from './config.ts'
+import { addReceipt, callCostMicroCents, modelCallEvent, type CallMeta } from './model-calls.ts'
 import type { MissionInputs } from './mission-inputs.ts'
 import { signRunnerApproval, verifyRunnerApproval, type RunnerApprovalChoice } from './approval-signature.ts'
 import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPolicy } from './runner-action.ts'
@@ -917,19 +918,20 @@ export class RunnerService {
   }
 
   async recordTurn(launch: RunnerLaunch, token: string, turnId: string,
-    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens?: number }) {
+    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens?: number }, call?: CallMeta) {
     const creation = tokens.cacheCreationTokens ?? 0
     if (Object.values(tokens).some(value => !Number.isSafeInteger(value) || value < 0 || value > 10_000_000) || tokens.cachedTokens + creation > tokens.inputTokens)
       throw new Problem(400, 'El uso del turno no es válido.')
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       const turn = path + '/turns/' + turnId
       const previous = await tx.get<{ seq: number; continue: boolean }>(turn)
-      if (previous && m.jobToken === token && m.launchSeq === launch.seq) return previous
+      if (previous && m.jobToken === token && m.launchSeq === launch.seq) return { seq: previous.seq, continue: previous.continue }
       this.authorize(m, launch.seq, token, 'checkpoint')
-      const price = runnerPrices[m.model as keyof typeof runnerPrices]
-      if (!price) throw new Problem(503, 'El precio del modelo no está configurado.')
-      const cost = (tokens.inputTokens - tokens.cachedTokens - creation) * price.input + tokens.outputTokens * price.output +
-        tokens.cachedTokens * price.cached + creation * price.input * 1.25
+      // Una sola tabla de precios (P03). El broker llama siempre con m.model.
+      const cost = callCostMicroCents(m.model, tokens)
+      if (cost === undefined) throw new Problem(503, 'El precio del modelo no está configurado.')
+      m.receipts = addReceipt(m.receipts, m.model, tokens, cost)
+      const record = modelCallEvent(m.id, turnId, m.model, tokens, cost, call)
       const location = this.dailyPath(launch.userId, at)
       const daily = await tx.get<DailyUsage>(location) ?? { ...dailyZero }
       daily.costMicroCents += cost
@@ -950,7 +952,8 @@ export class RunnerService {
       tx.set(location, daily)
       const stopped = !active(m) || this.exhausted(tx, path, m, at, daily)
       const result = { seq: usageEvent.seq, continue: !stopped }
-      tx.set(turn, result)
+      tx.set(turn, { ...result, call: record })
+      console.log(JSON.stringify(record))
       return result
     })
   }

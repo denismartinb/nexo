@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import test, { type TestContext } from 'node:test'
-import { startModelRelay } from './model-relay.ts'
+import { callMeta, startModelRelay } from './model-relay.ts'
 import { HttpRunnerStore, RunnerHttp } from './remote.ts'
 import { ModelReceipts, ResponseUsage } from './usage-receipts.ts'
 
@@ -147,4 +147,30 @@ test('SIGKILL del worker conserva los recibos confirmados y la reanudación no d
   assert.deepEqual([...server.charged.keys()], ['model:msg_one', 'model:msg_three'])
   assert.equal(server.charged.get('model:msg_one')!.outputTokens, 4216)
   assert.equal([...server.attempts.values()].reduce((a, b) => a + b, 0), 2)
+})
+
+test('P03 · el recibo lleva esfuerzo, reintentos del SDK, latencia y motivo de parada (model.call)', async t => {
+  const { base, charged } = await api(t, res => { res.end(start('msg_meta') + delta(30) + stop) })
+  const http = new RunnerHttp(new URL(base), { userId: 'synthetic', missionId: 'm'.repeat(64), seq: 1 }, 'b'.repeat(64))
+  const store = new HttpRunnerStore(http)
+  const proxy = await startModelRelay(http, new ModelReceipts((turnId, usage, call) => store.recordTurn(usage, turnId, call), { attempts: 1 }))
+  t.after(() => proxy.close())
+  const response = await fetch(proxy.url + '/v1/messages', { method: 'POST',
+    headers: { 'x-api-key': proxy.key, 'content-type': 'application/json', 'x-stainless-retry-count': '2' },
+    body: JSON.stringify({ stream: true, messages: [], output_config: { effort: 'xhigh' } }) })
+  await response.text()
+  const receipt = charged.get('model:msg_meta') as unknown as { call: { effort: string; retries: number; stopReason: string; status: number; latencyMs: number } }
+  assert.equal(receipt.call.effort, 'xhigh')
+  assert.equal(receipt.call.retries, 2)
+  assert.equal(receipt.call.stopReason, 'tool_use')
+  assert.equal(receipt.call.status, 200)
+  assert.ok(Number.isInteger(receipt.call.latencyMs) && receipt.call.latencyMs >= 0)
+})
+
+test('P03 · sin esfuerzo pedido se registra «default» y la respuesta JSON también trae su parada', () => {
+  assert.deepEqual(callMeta({ messages: [] }, undefined, 429, 12), { effort: 'default', retries: 0, status: 429, latencyMs: 12 })
+  assert.equal(callMeta(null, 'x', 200, 0).retries, 0)
+  const usage = new ResponseUsage()
+  usage.json(JSON.stringify({ type: 'message', id: 'msg_j', stop_reason: 'max_tokens', usage: { input_tokens: 3, output_tokens: 4 } }))
+  assert.equal(usage.stopReason, 'max_tokens')
 })

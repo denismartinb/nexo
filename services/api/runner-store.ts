@@ -1,3 +1,4 @@
+import type { ModelReceipt } from './model-calls.ts'
 import { randomUUID } from 'node:crypto'
 import { Firestore, type Query, type Transaction } from '@google-cloud/firestore'
 import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission } from '@nexo/contracts'
@@ -21,6 +22,8 @@ export type F1Mission = RunnerMission & {
   requestedQuality?: RunnerMission['quality']
   jobToken?: string
   costMicroCents?: number
+  /** P03: recibo por modelo (llamadas, tokens y coste). */
+  receipts?: Record<string, ModelReceipt>
   warnedAtBudget?: number
   routineContext?: string
   notificationEmail?: string

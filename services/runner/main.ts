@@ -98,7 +98,7 @@ async function main() {
     }
     stage = 'relay'
     const receipts = remote && !scripted && store instanceof HttpRunnerStore
-      ? new ModelReceipts((turnId, usage) => store.recordTurn(usage, turnId)) : undefined
+      ? new ModelReceipts((turnId, usage, call) => store.recordTurn(usage, turnId, call)) : undefined
     const refreshInputs = remote && (async () => {
       const current = await remote.command<typeof inputs>('inputs')
       const knownNames = new Set(inputs.map(file => file.name))

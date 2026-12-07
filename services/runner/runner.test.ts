@@ -146,7 +146,7 @@ test('no cierra como completada una web sin entrega verificada aunque el SDK ter
   } }, { instructions: '', async verify() { throw new Error('Error privado del proveedor de revisión') } })
   assert.equal((await store.mission()).state, 'failed')
   assert.equal(turns, 3)
-  assert.equal((await store.mission()).usage!.costCents, 10)
+  assert.equal((await store.mission()).usage!.costCents, 8)
   assert(!store.events.some(event => event.type === 'mission.completed'))
   assert(!JSON.stringify(store.events).includes('Error privado'))
   const types = store.events.map(event => event.type)
@@ -224,6 +224,7 @@ test('los fallos internos no incluyen datos técnicos en los eventos de usuario'
   assert.ok(!JSON.stringify(store.events).includes('Diagnóstico técnico'))
 })
 
+// Precios de MODELS (router.ts): Opus 5.5 a 4 $ / 20 $ por millón; caché leída a 0,20 $.
 test('un turno fallido conserva el gasto antes de publicar el fallo y no reinicia el saldo', async t => {
   const { store, run } = await fixture(t, 'Conserva el saldo tras un fallo')
   const failure = new AgentTurnFailure('SDK_BUDGET', 'claude-opus-5-5', {
@@ -232,9 +233,9 @@ test('un turno fallido conserva el gasto antes de publicar el fallo y no reinici
   })
   await run({ async restore() {}, async checkpoint() { return { id: 'partial', object: 'source-snapshot' } }, async turn() { throw failure } })
   const usage = (await store.mission()).usage!
-  assert.equal(usage.costCents, 16)
+  assert.equal(usage.costCents, 12.4)
   assert.equal(usage.inputTokens, 30000)
-  assert.equal((await store.dailyUsage(Date.now())).costCents, 16)
+  assert.equal((await store.dailyUsage(Date.now())).costCents, 12.4)
   assert.equal((await store.mission()).state, 'failed')
   assert.deepEqual((await store.mission()).checkpoint, { id: 'partial', object: 'source-snapshot' })
   const types = store.events.map(event => event.type)
@@ -244,11 +245,11 @@ test('un turno fallido conserva el gasto antes de publicar el fallo y no reinici
   await store.patch({ state: 'queued' })
   await run({ async restore() {}, async checkpoint() { return undefined },
     async turn(_text, _ctx, remaining) {
-      assert.equal(remaining, 484)
+      assert.equal(remaining, 487.6)
       return { model: 'claude-opus-5-5', usage: {}, text: 'Terminado.' }
     },
   })
-  assert.equal((await store.mission()).usage!.costCents, 16)
+  assert.equal((await store.mission()).usage!.costCents, 12.4)
 })
 
 test('el límite de turnos retoma el contexto y conserva la entrega verificada y todo el gasto', async t => {
@@ -263,7 +264,7 @@ test('el límite de turnos retoma el contexto y conserva la entrega verificada y
         await ctx.project!.verify({ cwd: 'project', template: 'web', title: 'Web' })
         throw new AgentTurnFailure('SDK_TURNS', 'claude-opus-5-5', { output_tokens: 4000 })
       }
-      assert.equal(remaining, 490)
+      assert.equal(remaining, 492)
       assert.match(prompt, /No regeneres/)
       assert.deepEqual((await store.mission()).checkpoint, { id: 'same-session', object: 'saved-sources' })
       return { model: 'claude-opus-5-5', usage: { output_tokens: 4000 }, text: 'Tu web está lista.' }
@@ -273,8 +274,8 @@ test('el límite de turnos retoma el contexto y conserva la entrega verificada y
   assert.equal(verifications, 1)
   assert.equal(snapshots, 2)
   assert.equal((await store.mission()).state, 'completed')
-  assert.equal((await store.mission()).usage!.costCents, 20)
-  assert.equal((await store.dailyUsage(Date.now())).costCents, 20)
+  assert.equal((await store.mission()).usage!.costCents, 16)
+  assert.equal((await store.dailyUsage(Date.now())).costCents, 16)
   assert(!store.events.some(event => event.type === 'mission.failed'))
   assert(!JSON.stringify(store.events).includes('SDK_TURNS'))
 })
@@ -288,8 +289,8 @@ test('la reanudación por límite de turnos está acotada y nunca descarta consu
   } })
   assert.equal(calls, 3)
   assert.equal((await store.mission()).state, 'failed')
-  assert.equal((await store.mission()).usage!.costCents, 30)
-  assert.equal((await store.dailyUsage(Date.now())).costCents, 30)
+  assert.equal((await store.mission()).usage!.costCents, 24)
+  assert.equal((await store.dailyUsage(Date.now())).costCents, 24)
 })
 
 test('el consumo parcial se deduplica por mensaje aunque llegue en varios bloques', () => {
@@ -306,7 +307,7 @@ test('un fallo al guardar la sesión tampoco pierde el consumo ya generado', asy
   await run({ async restore() {}, async checkpoint() { throw new Error('Error privado de archivo') },
     async turn() { return { model: 'claude-opus-5-5', usage: { output_tokens: 4000 }, text: 'Terminé.' } },
   })
-  assert.equal((await store.mission()).usage!.costCents, 10)
+  assert.equal((await store.mission()).usage!.costCents, 8)
   assert.equal((await store.mission()).state, 'failed')
   assert(!JSON.stringify(store.events).includes('Error privado de archivo'))
 })
@@ -314,7 +315,8 @@ test('un fallo al guardar la sesión tampoco pierde el consumo ya generado', asy
 test('el fin de presupuesto del SDK entra en el flujo normal de presupuesto, no en fallo', async t => {
   const { store, run } = await fixture(t, 'Presupuesto agotado', 10)
   await run({ async restore() {}, async checkpoint() { return undefined },
-    async turn() { throw new AgentTurnFailure('SDK_BUDGET', 'claude-opus-5-5', { output_tokens: 4000 }) },
+    // 5.000 de salida de Opus 5.5 = 10 céntimos: agota justo el presupuesto de 10.
+    async turn() { throw new AgentTurnFailure('SDK_BUDGET', 'claude-opus-5-5', { output_tokens: 5000 }) },
   })
   assert.equal((await store.mission()).usage!.costCents, 10)
   assert.equal((await store.mission()).state, 'waiting_user')

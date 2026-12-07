@@ -104,7 +104,7 @@ Tamaño: S ≤ 1 día de Devin · M 2–3 días · L una semana. «Bandera» = s
 | **P00 Base** | Rama de integración desde R4 (que ya contiene el tag r2 y el PR #61) **más** los PR #58 y #60 (arreglos del Runner y de móvil que el corte no lleva). `npm run setup` único. Node 24 fijado. `packages/contracts/src/router.ts` y su prueba dentro de `packages/contracts` y del CI. Tabla del estado real de cada PR v2.1 frente al corte | raíz, `.github`, `packages/contracts` | — | — | S |
 | **P01 Evaluación real** | Batería que ejecuta encargos contra dev19 3 veces, con comprobadores deterministas, evaluador con rúbrica, coste y capturas. Entorno de pruebas: web con rendimiento controlable, repo, sitio de alojamientos con trampas, buzón de pruebas, reloj inyectable. **Línea base del Runner** | `evals/`, `infra/terraform` (entorno de pruebas) | P00 | — | L |
 | **P02 Banderas** | Banderas por entorno y por usuario en Firestore, con apagado inmediato y modo sombra (calcular y registrar sin actuar) | `services/api/config.ts`, nuevo `flags.ts` | P00 | — | S |
-| **P03 Registro y precios** | Evento `model.call` por llamada (hilo, modelo, esfuerzo, tokens, caché, latencia, parada, reintentos, coste). **Una** tabla de precios (`MODELS`) en lugar de las dos actuales. Recibos por modelo. Panel de coste | `runner/budget.ts`, `api/config.ts:152`, `runner-service.ts:929`, `runner.ts:206` | P00 | — | M |
+| **P03 Registro y precios** | Evento `model.call` por llamada (hilo, modelo, esfuerzo, tokens, caché, latencia, parada, reintentos, coste). **Una** tabla de precios (`MODELS`) en lugar de las dos actuales. Recibos por modelo (el panel que los muestra va en P27) | `runner/budget.ts`, `api/config.ts:152`, `runner-service.ts:929`, `runner.ts:206` | P00 | — | M |
 | **P04 Modelos** | Cuota de Fable 5.2, alta de Sonnet 5.5, Gemini 4 en el catálogo, sonda periódica que publica qué modelos responden (`available`). Decisión de residencia de datos (`global` frente a `eu`) | `model-catalog.ts:36`, `infra` | — | — | S + gestión |
 
 ### H1 · Motor fiable
@@ -158,7 +158,7 @@ Tamaño: S ≤ 1 día de Devin · M 2–3 días · L una semana. «Bandera» = s
 |---|---|---|---|---|---|
 | **P25 Hilos** | Una sesión por hilo, resumen de traspaso, manifiesto de reanudación (hilo → sesión, modelo, intento, estado). `planTeam` y `pickModel` en vivo. Prompt y herramientas estables por modelo para aprovechar la caché | `runner.ts`, `session.ts:66-74` | P08 | `team.live` | L |
 | **P26 Campeones** | Comparativa en la batería: solo Opus frente a equipo, barrido de esfuerzo, Gemini 4 Neon y Carbon en sus papeles. Resultado en `evals/roles.json`, que `pickModel` lee como `overrides` | `evals/` | P25, P01 | — | M |
-| **P27 Equipo en pantalla** | Sección Equipo en Ver progreso. Ajustes › Calidad (Automática, Máxima, Ahorro) en lugar de los dos controles actuales. Fuera la etiqueta «Modelo:» | `ui/MissionProgress.tsx:24`, `Settings.tsx:38-57` | P25 | — | S |
+| **P27 Equipo en pantalla** | Sección Equipo en Ver progreso, con coste por hilo y por modelo (panel de coste, datos de P03). Ajustes › Calidad (Automática, Máxima, Ahorro) en lugar de los dos controles actuales. Fuera la etiqueta «Modelo:» | `ui/MissionProgress.tsx:24`, `Settings.tsx:38-57` | P25 | — | S |
 
 ### H7 · Salida
 

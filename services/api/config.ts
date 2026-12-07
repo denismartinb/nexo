@@ -151,10 +151,4 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
     memoryMode, scriptedMode, identityMode, engineMode: env.NEXO_ENGINE ?? 'legacy', localMode: memoryMode && scriptedMode, localAccess: authConfig.local, scriptedRemote }
 }
 export type Config = ReturnType<typeof loadConfig>
-
-export const runnerPrices = {
-  'claude-haiku-5-5': { input: 100, output: 500, cached: 10 },
-  'claude-sonnet-5-5': { input: 300, output: 1500, cached: 30 },
-  'claude-opus-5-5': { input: 500, output: 2500, cached: 50 },
-  scripted: { input: 500, output: 2500, cached: 50 },
-} as const
+// Los precios viven en MODELS (packages/contracts/src/router.ts); ver model-calls.ts.

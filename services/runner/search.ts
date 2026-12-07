@@ -1,3 +1,4 @@
+import { costOf } from '../../packages/contracts/src/router.ts'
 import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
 
@@ -46,14 +47,22 @@ export class VertexSearch {
   async search(input: z.input<typeof searchInput>, signal?: AbortSignal): Promise<SearchResult> {
     const { query } = searchInput.parse(input)
     const client = await this.auth.getClient()
-    const response = await client.request({
+    const started = Date.now()
+    const log = (fields: Record<string, unknown>) => console.log(JSON.stringify({ event: 'model.call', thread: 'busqueda',
+      model: 'gemini-2.5-flash', effort: 'none', latencyMs: Date.now() - started, retries: 0, ...fields }))
+    let response
+    try { response = await client.request({
       url: `https://aiplatform.googleapis.com/v1/projects/${this.project}/locations/global/publishers/google/models/gemini-2.5-flash:generateContent`,
       method: 'POST', signal, timeout: 60_000,
       data: {
         contents: [{ role: 'user', parts: [{ text: 'Busca ahora en Google y responde brevemente con información verificable y sus fuentes. Consulta: ' + query }] }],
         tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 2048, temperature: 0, thinkingConfig: { thinkingBudget: 0 } },
       },
-    })
+    }) } catch (error) { log({ ok: false, status: (error as { response?: { status?: number } }).response?.status }); throw error }
+    // P03: también las llamadas únicas dejan su registro, con la tarifa de búsqueda con Google (router.ts).
+    const data = response.data as { usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } }
+    const tokens = { input: data?.usageMetadata?.promptTokenCount ?? 0, output: data?.usageMetadata?.candidatesTokenCount ?? 0, searches: 1 }
+    log({ ok: true, inputTokens: tokens.input, outputTokens: tokens.output, costCents: costOf('gemini-2.5-flash', tokens) })
     return groundedResult(response.data)
   }
 }

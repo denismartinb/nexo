@@ -7,10 +7,21 @@ const counters = ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'c
 
 // Uso de una respuesta del modelo leído del protocolo: message_start trae la entrada y
 // message_delta los contadores acumulados finales. Los frames del SDK no traen el output final.
+/** Lo que se sabe de una llamada al modelo además de sus tokens (P03, evento model.call). */
+export type CallMeta = {
+  effort?: string
+  latencyMs?: number
+  stopReason?: string
+  retries?: number
+  status?: number
+}
+
 export class ResponseUsage {
   id?: string
   tokens: Tokens = {}
   complete = false
+  stopReason?: string
+  meta: CallMeta = {}
   private buffer = ''
   private merge(value: unknown) {
     const next = tokenCounters(value)
@@ -23,7 +34,11 @@ export class ResponseUsage {
       if (typeof frame.message.id === 'string') this.id = frame.message.id
       this.merge(frame.message.usage)
     }
-    if (frame.type === 'message_delta') this.merge(frame.usage)
+    if (frame.type === 'message_delta') {
+      this.merge(frame.usage)
+      const reason = (frame as { delta?: { stop_reason?: unknown } }).delta?.stop_reason
+      if (typeof reason === 'string') this.stopReason = reason
+    }
     if (frame.type === 'message_stop') this.complete = true
   }
   // Devuelve true cuando el frame recibido cierra el mensaje.
@@ -40,9 +55,10 @@ export class ResponseUsage {
   }
   json(body: string) {
     try {
-      const message = JSON.parse(body) as { id?: unknown; type?: unknown; usage?: unknown }
+      const message = JSON.parse(body) as { id?: unknown; type?: unknown; usage?: unknown; stop_reason?: unknown }
       if (message.type !== 'message') return
       if (typeof message.id === 'string') this.id = message.id
+      if (typeof message.stop_reason === 'string') this.stopReason = message.stop_reason
       this.merge(message.usage)
       this.complete = true
     } catch { /* sin uso legible */ }
@@ -50,7 +66,7 @@ export class ResponseUsage {
   get spent() { return counters.some(key => (this.tokens[key] ?? 0) > 0) }
 }
 
-export type ReceiptSink = (turnId: string, usage: Tokens) => Promise<boolean>
+export type ReceiptSink = (turnId: string, usage: Tokens, call?: CallMeta) => Promise<boolean>
 
 // Recibos idempotentes por respuesta del modelo. Un recibo sin confirmar bloquea todo
 // gasto posterior: el contador nunca va por detrás del consumo real.
@@ -73,7 +89,7 @@ export class ModelReceipts {
     if (this.confirmed.has(turnId)) return !this.stopped
     for (let attempt = 0; ; attempt++) {
       try {
-        const allowed = await this.sink(turnId, usage.tokens)
+        const allowed = await this.sink(turnId, usage.tokens, { ...usage.meta, ...(usage.stopReason ? { stopReason: usage.stopReason } : {}) })
         this.confirmed.add(turnId)
         if (!allowed) this.stopped = true
         return allowed

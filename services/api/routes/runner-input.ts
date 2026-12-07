@@ -1,3 +1,4 @@
+import { callMeta } from '../model-calls.ts'
 import { z } from 'zod'
 import { missionDisplays, missionTemplates, parseOutput } from '@nexo/contracts'
 import { fichaProposal, fichaSectionUpdate } from '../../../packages/contracts/src/ficha.ts'
@@ -83,4 +84,5 @@ export const checkpointInput = z.object({
 const tokens = z.number().int().min(0).max(10_000_000)
 export const turnInput = z.object({
   turnId: segment, inputTokens: tokens, outputTokens: tokens, cachedTokens: tokens, cacheCreationTokens: tokens.optional(),
+  call: callMeta.optional(),
 }).strict()
