@@ -190,7 +190,13 @@ export class FullSession {
         if (!redirects.has(response.status) || !response.headers.location) {
           if (credentialResponse) {
             credential.status = response.status
-            if (req.isNavigationRequest()) credential.resultDocument = req.url()
+            if (req.isNavigationRequest()) {
+              credential.resultDocument = req.url()
+              if (response.status >= 200 && response.status < 300 && url.origin === credential.origin &&
+                  safeUrl(url.href) !== credential.loginPage && safeUrl(url.href) !== safeUrl(credential.target) &&
+                  (method === 'GET' || credential.returned)) credential.finalDocument = req.url()
+              else delete credential.finalDocument
+            }
           }
           if (req.isNavigationRequest() && response.status >= 400)
             reportBrowserFailure('navigate', { status: response.status })
@@ -690,12 +696,22 @@ export class FullSession {
     const page = this.page
     const fields = page.locator('form').nth(form.formIndex)
     const field = (name, selector) => fields.locator(selector + '[name=' + JSON.stringify(name) + ']')
-    const navigation = { page, origin: source.origin, recipientOrigin: request.recipientOrigin, target: target.href, submitting: false, sent: false }
+    const navigation = { page, origin: source.origin, loginPage: safeUrl(source.href), recipientOrigin: request.recipientOrigin,
+      target: target.href, submitting: false, sent: false }
     this.credentialNavigation = navigation
-    const log = (stage, outcome) => console.info(JSON.stringify({ event: 'browser.credential_submit', stage,
-      ...(outcome ? { outcome } : {}) }))
+    const log = (stage, outcome, details) => console.info(JSON.stringify({ event: 'browser.credential_submit', stage,
+      ...(outcome ? { outcome } : {}), ...details }))
+    let cdp
     let stage = 'fill', failed = false
     try {
+      cdp = await this.context.newCDPSession(page)
+      cdp.on('Page.frameNavigated', ({ frame }) => {
+        if (frame.parentId || !navigation.finalDocument || frame.url.split('#')[0] !== navigation.finalDocument ||
+            this.credentialNavigation !== navigation) return
+        delete this.credentialNavigation
+        log('credential_scope', 'released_on_commit')
+      })
+      await cdp.send('Page.enable')
       if (form.username) await field(form.username, 'input').fill(username)
       if (page.url() !== source.href) throw new Error()
       await field(form.password, 'input[type=password]').fill(password)
@@ -743,24 +759,26 @@ export class FullSession {
         if (!result) await delay(100)
       }
       if (!result) throw new Error()
+      const evidence = { passwordField: result.form, loginPage: result.loginPage }
       if (await this.prepareOtp(safeUrl(page.url(), true) === target.origin ? target.origin : source.origin)) {
-        log('verify', 'otp')
+        log('verify', 'otp', evidence)
         return
       }
       if (!result.form && !result.loginPage) {
         this.summary = 'El sitio respondió y ya no muestra el formulario de inicio de sesión.'
-        log('verify', 'form_gone')
+        log('verify', 'form_gone', evidence)
       } else {
         failed = true
         this.summary = 'El sitio sigue mostrando el formulario, indicó un error o no completó la navegación.'
-        log('verify', result.form ? 'form_present' : 'login_page')
+        log('verify', result.form ? 'form_present' : 'login_page', evidence)
       }
     } catch {
       failed = true
       log(stage, 'unverified')
       this.summary = 'No he podido verificar el resultado del inicio de sesión.'
     } finally {
-      delete this.credentialNavigation
+      if (this.credentialNavigation === navigation) delete this.credentialNavigation
+      await cdp?.detach().catch(() => {})
       if (page.url() === source.href) await field(form.password, 'input[type=password]').fill('').catch(() => {})
       this.resultUrl = this.externalUrl(page.url())
       this.resultTitle = this.externalText(await page.title().catch(() => ''))

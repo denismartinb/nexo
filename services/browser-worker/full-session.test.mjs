@@ -63,6 +63,23 @@ test('el proxy distingue un fallo de conexión de una respuesta del Pod sin regi
   ])
 })
 
+test('el proxy da margen al envío de credenciales sin alargar las demás llamadas', async t => {
+  const timeouts = []
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    timeouts.push(ms)
+    return new AbortController().signal
+  })
+  const options = {
+    kubeRequest: async () => ({ status: 200, data: { items: [
+      { status: { podIP: '10.21.0.2', conditions: [{ type: 'Ready', status: 'True' }] } },
+    ] } }),
+    fetchPod: async () => ({ status: 200, json: async () => ({}) }),
+  }
+  await proxyJob('a'.repeat(64), 'control', { action: { kind: 'submit_credential' } }, options)
+  await proxyJob('a'.repeat(64), 'control', { action: { kind: 'resume' } }, options)
+  assert.deepEqual(timeouts, [30_000, 16_000])
+})
+
 test('el cierre distingue el guardado fallido de un error al cerrar Chromium', async t => {
   const warn = t.mock.method(console, 'warn', () => {})
   const secret = 'https://private.example?token=secret'
@@ -287,6 +304,7 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
   const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
   const other = 'https://other.example'
   const source = origin + '/login.html', target = recipientOrigin + '/login', callback = origin + '/callback', posts = []
+  const resources = []
   let sent = false
   const session = new FullSession({ id: 'sso', user: 'test', work, sandbox: false,
     fetcher: async (url, options) => {
@@ -295,7 +313,8 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
         if (saml && url.href === target) return html(`<title>Volviendo</title>
           <form method="post" action="${callback}"><input type="hidden" name="SAMLResponse" value="YWJj">
           <input type="hidden" name="RelayState" value="fixture"></form>
-          <script>setTimeout(() => document.forms[0].submit(), 250)</script>`)
+          <script>fetch('${other}/before-return').catch(() => {})
+          setTimeout(() => document.forms[0].submit(), 250)</script>`)
         if (saml && url.href === callback) return redirect(origin + '/secure')
         if (loginAgain) { sent = true; return redirect(source + '?error=1') }
         if (uncertain) return { ...html('ok'), headers: { 'access-control-allow-origin': origin } }
@@ -303,10 +322,19 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
       }
       if (url.href === recipientOrigin + '/secure') return html('<title>Zona segura</title>')
       if (saml && url.href === origin + '/secure') return html(`<title>Zona segura</title>
-        <script src="/slow"></script><h1 style="background:lime;width:100px">Cuenta</h1>
+        <script src="${other}/account.js"></script><h1 style="background:lime;width:100px">Cuenta</h1>
         <p role="alert">Aviso de la cuenta</p>
-        <iframe srcdoc="<body style='background:magenta'>sso-ficticio"></iframe>`)
-      if (saml && url.pathname === '/slow') { await delay(5300); return html('') }
+        <iframe src="${other}/widget"></iframe>`)
+      if (saml && url.origin === other) {
+        resources.push(url.pathname)
+        if (url.pathname === '/account.js') {
+          await delay(5300)
+          return { status: 200, headers: { 'content-type': 'text/javascript' },
+            body: "fetch('/account-data').then(r => r.text()).then(value => document.documentElement.dataset.account = value)" }
+        }
+        return html('<body style="background:magenta">sso-ficticio</body>')
+      }
+      if (saml && url.pathname === '/account-data') { resources.push(url.pathname); return html('Cargada') }
       if (loginAgain && sent && url.href === source + '?error=1') return html('<title>Inténtalo de nuevo</title>')
       if (url.href === origin + '/redirect') return redirect(recipientOrigin + '/secure')
       if (url.href === origin + '/ticket') return html('ticket')
@@ -379,7 +407,16 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
       : [[target, 'password=sso-ficticio']])
   if (saml) {
     assert.match(done.summary, /ya no muestra el formulario/)
-    assert.equal(info.mock.calls.some(call => JSON.parse(call.arguments[0]).stage === 'saml_return'), true)
+    const events = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
+    assert.equal(events.some(event => event.stage === 'saml_return'), true)
+    assert.deepEqual(events.find(event => event.stage === 'credential_scope'), {
+      event: 'browser.credential_submit', stage: 'credential_scope', outcome: 'released_on_commit',
+    })
+    assert.deepEqual(events.find(event => event.stage === 'verify'), {
+      event: 'browser.credential_submit', stage: 'verify', outcome: 'form_gone', passwordField: false, loginPage: false,
+    })
+    await session.page.waitForFunction(() => document.documentElement.dataset.account === 'Cargada')
+    assert.deepEqual(resources.sort(), ['/account-data', '/account.js', '/widget'])
     assert.ok(!JSON.stringify(done).includes('YWJj'))
     const reader = await session.browser.newPage()
     try {

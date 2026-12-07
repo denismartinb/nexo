@@ -73,8 +73,9 @@ export async function proxyJob(id, endpoint, data, { kubeRequest = kube, fetchPo
       const pod = pods.data.items.find(item => item.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
       if (pod && /^\d+(?:\.\d+){3}$/.test(pod.status.podIP)) {
         category = 'proxy_pod'
+        const timeout = endpoint === 'control' && data?.action?.kind === 'submit_credential' ? 30_000 : 16_000
         const response = await fetchPod('http://' + pod.status.podIP + ':8080/operations/' + id + '/' + endpoint, {
-          method: data === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(16_000),
+          method: data === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout),
           ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
         })
         const result = { status: response.status, data: await response.json() }
