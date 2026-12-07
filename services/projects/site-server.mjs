@@ -23,7 +23,8 @@ export function siteServer(env, options = {}) {
     notify: formNotification({ db, publications }),
   })
   const onError = () => console.error('No se pudo completar una operación de sitios.')
-  const published = publicSites({ publications, forms, onError })
+  const published = publicSites({ publications, forms, onError,
+    captchaSiteKey: env.NEXO_SITES_CAPTCHA_API_KEY ? env.NEXO_SITES_CAPTCHA_SITE_KEY : undefined })
   const preview = env.NEXO_PREVIEW_SIGNING_KEY ? privatePreview({ projects, onError,
     tokens: previewTokens({ secret: env.NEXO_PREVIEW_SIGNING_KEY }), appOrigin: env.NEXO_APP_ORIGIN }) : undefined
   return request => new URL(request.url).pathname.startsWith('/p/') && preview ? preview(request) : published(request)

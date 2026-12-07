@@ -153,7 +153,7 @@ export function privatePreview({ projects, tokens, appOrigin, onError }) {
 
 const notice = '<!doctype html><html lang="es"><meta charset="utf-8"><title>Sitio retirado</title><main><h1>Sitio retirado</h1><p>Este sitio no está disponible tras una revisión de contenido denunciado.</p></main></html>'
 
-export function publicSites({ publications, forms, onError }) {
+export function publicSites({ publications, forms, captchaSiteKey, onError }) {
   return async request => handle(async () => {
     const url = new URL(request.url)
     const pathSite = url.origin === publications.sitesOrigin && /^\/sites\/([^/]+)(?:\/(.*))?$/.exec(url.pathname)
@@ -166,10 +166,17 @@ export function publicSites({ publications, forms, onError }) {
     if (pathSite && pathSite[2] === undefined && ['GET', 'HEAD'].includes(request.method)) {
       return response(null, 308, { Location: url.pathname + '/' + url.search })
     }
+    const sitePath = pathSite || url.pathname.startsWith('/sites/' + slug + '/') ? url.pathname : '/sites/' + slug + url.pathname
+    if (sitePath === '/sites/' + slug + '/forms/config') {
+      requireValue(['GET', 'HEAD'].includes(request.method), 404, 'Ruta no encontrada.')
+      requireValue(captchaSiteKey, 503, 'El formulario todavía no está disponible.')
+      return request.method === 'HEAD' ? response(null, 200, { 'Content-Type': 'application/json' }) :
+        json({ provider: 'recaptcha-enterprise', siteKey: captchaSiteKey, action: 'contact' })
+    }
     if (request.method === 'POST') {
-      const match = /^\/sites\/([^/]+)\/forms\/([^/]+)$/.exec(url.pathname)
+      const match = /^\/sites\/([^/]+)\/forms\/([^/]+)$/.exec(sitePath)
       if (match?.[1] === slug) await forms.submit(slug, match[2], await parseJson(request), request)
-      else if (url.pathname === '/sites/' + slug + '/reports') await forms.report(slug, await parseJson(request), request)
+      else if (sitePath === '/sites/' + slug + '/reports') await forms.report(slug, await parseJson(request), request)
       else throw new ProjectError(404, 'Ruta no encontrada.')
       return json({ ok: true }, 202)
     }

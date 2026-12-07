@@ -3,6 +3,33 @@ import { test } from 'node:test'
 import { formNotification } from '../projects/form-notification.mjs'
 import { publicRelay } from '../projects/public-relay.mjs'
 import { verifyEnterpriseCaptcha } from '../projects/publication.mjs'
+import { publicSites } from '../projects/http.mjs'
+
+test('la configuración pública del formulario solo revela la clave pública y respeta la retirada', async () => {
+  const site = { prefix: 'published/site/' }
+  const publications = { sitesOrigin: 'https://sites.run.app', site: async () => site,
+    publicObjects: { read: () => { throw Error('No debe leer objetos para la configuración.') } } }
+  const request = new Request('https://sites.run.app/sites/estudio/forms/config')
+  const enabled = publicSites({ publications, captchaSiteKey: 'public-site-key' })
+  assert.deepEqual(await (await enabled(request)).json(), { provider: 'recaptcha-enterprise', siteKey: 'public-site-key', action: 'contact' })
+  assert.equal((await enabled(new Request(request.url, { method: 'POST' }))).status, 404)
+  assert.equal((await publicSites({ publications })(request)).status, 503)
+  site.withdrawn = true
+  assert.equal((await enabled(request)).status, 410)
+})
+
+test('un dominio propio conserva el contrato relativo de contacto y el anterior endpoint absoluto', async () => {
+  const calls = []
+  const publications = { sitesDomain: 'sites.example', site: async () => ({ prefix: 'published/site/' }) }
+  const handler = publicSites({ publications, captchaSiteKey: 'public-site-key', forms: { submit: async (...args) => calls.push(args) } })
+  assert.equal((await handler(new Request('https://estudio.sites.example/forms/config'))).status, 200)
+  for (const path of ['/forms/contact', '/sites/estudio/forms/contact']) {
+    assert.equal((await handler(new Request('https://estudio.sites.example' + path, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'test-token', fields: { nombre: 'Prueba' } }) }))).status, 202)
+  }
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls.map(call => call.slice(0, 2)), [['estudio', 'contact'], ['estudio', 'contact']])
+})
 
 test('el relay solo publica sitios o capacidades firmadas; no transmite cookies, UID ni cabeceras privadas', async () => {
   const calls = []
