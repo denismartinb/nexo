@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { missionDisplays, missionTemplates, parseOutput } from '@nexo/contracts'
 
 export const segment = z.string().regex(/^[a-zA-Z0-9_.:-]{1,256}$/).refine(value => value !== '.' && value !== '..')
 const short = z.string().min(1).max(240)
@@ -30,6 +31,25 @@ const runnerEvent = z.discriminatedUnion('type', [
   event('mission.started', {}), event('mission.resumed', {}),
   event('status.changed', { phrase: z.string().min(1).max(80) }),
   event('plan.updated', { steps: z.array(planStep).max(40) }),
+  event('mission.display', { display: z.enum(missionDisplays), template: z.enum(missionTemplates).optional() }),
+  event('line.updated', { line: z.strictObject({
+    phrase: z.string().trim().min(1).max(120), summary: short.optional(), done: z.boolean(),
+    steps: z.array(z.strictObject({ title: short, sub: short.optional() })).max(4),
+  }) }),
+  event('thread.item', { item: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('suggestions'), id: segment, items: z.array(z.strictObject({
+      label: z.string().trim().min(1).max(60), prompt: z.string().trim().min(1).max(1000),
+    })).min(1).max(3) }),
+    z.strictObject({ kind: z.literal('output'), id: segment, at: z.number().int().nonnegative(), component: short, props: z.record(z.string(), z.unknown()) }),
+  ]).transform((item, ctx) => {
+    if (item.kind === 'suggestions') return item
+    const { kind, id, at, component, props } = item
+    try { return { ...parseOutput({ component, props }), kind, id, at } }
+    catch {
+      ctx.addIssue({ code: 'custom', message: 'La tarjeta no está disponible.' })
+      return z.NEVER
+    }
+  }) }),
   event('message.delta', { messageId: segment, text }),
   event('message.completed', { messageId: segment, role: z.literal('assistant'), text, sources: sources.optional() }),
   event('tool.started', { toolUseId: segment, tool: short, summary: short }),

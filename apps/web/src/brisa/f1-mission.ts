@@ -1,9 +1,11 @@
-import type { AttentionItem, MissionEvent, MissionSummary, PlanStep, Usage } from '@nexo/contracts'
+import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStep, Usage } from '@nexo/contracts'
 import type { Mission } from '../mission-types'
 
 export type MissionDocument = MissionSummary & {
   goal?: string
   browserUrl?: string
+  display?: MissionDisplay
+  template?: MissionTemplate
   events?: MissionEvent[]
   plan?: PlanStep[]
   usage?: Pick<Usage, 'costCents'>
@@ -21,10 +23,12 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   const attention = new Map(openItems.map(item => [item.id, item]))
   const attentionAt: Record<string, number> = Object.create(null)
   const chat = new Map<string, Mission['chat'][number]>()
+  const outputs = new Map<string, NonNullable<Mission['outputs']>[number]>()
   let state = stateFor(base.state)
   let statusPhrase = base.statusPhrase, costCents = document.usage?.costCents
   let plan = document.plan ?? [], result: string | undefined, error: string | undefined
   let retryable: boolean | undefined
+  let presentation: Mission['presentation']
   for (const event of ordered) {
     const current = event.at > base.updatedAt || (!liveSummary && event.at === base.updatedAt)
     switch (event.type) {
@@ -48,11 +52,28 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
       case 'status.changed': if (current || !statusPhrase) statusPhrase = event.phrase; break
       case 'usage.updated': if (event.at >= document.updatedAt || !document.usage) costCents = event.usage.costCents; break
       case 'plan.updated': if (event.at >= document.updatedAt || !document.plan) plan = event.steps; break
+      case 'mission.display':
+        presentation = { ...presentation, display: event.display, template: event.template, index: chat.size }
+        break
+      case 'line.updated':
+        if (presentation?.display === 'line') {
+          const last = presentation.line
+          const run = !last || last.done && !event.line.done
+          presentation.line = { ...event.line, index: run ? chat.size : last.index,
+            startedAt: run ? event.at : last.startedAt, updatedAt: event.at }
+        }
+        break
+      case 'thread.item':
+        if (event.item.kind === 'output') {
+          outputs.set(event.item.id, { item: event.item, index: outputs.get(event.item.id)?.index ?? chat.size })
+        } else if (presentation) presentation.suggestions = event.item.items
+        break
       case 'attention.requested':
         if (current) state = 'waiting'
         attentionAt[event.item.id] = chat.size
         if (!attention.has(event.item.id)) attention.set(event.item.id, event.item)
         break
+      case 'attention.deferred': attention.delete(event.itemId); break
       case 'attention.resolved': {
         const credential = attention.get(event.itemId)?.kind === 'credential'
         attention.delete(event.itemId)
@@ -70,6 +91,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         chat.set(event.messageId, { role: 'assistant', text: (chat.get(event.messageId)?.text ?? '') + event.text })
         break
       case 'message.completed':
+        if (presentation && event.role === 'user') delete presentation.suggestions
         chat.set(event.messageId, { role: event.role, text: event.text })
         break
     }
@@ -78,6 +100,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   return {
     id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true, routineRun: base.origin === 'routine',
     browserUrl: document.browserUrl,
+    presentation: presentation ?? (document.display && { display: document.display, template: document.template, index: 1 }),
+    outputs: [...outputs.values()],
     f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),

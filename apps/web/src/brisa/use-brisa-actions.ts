@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { post, request, RequestError } from '../client'
 import type { Mission } from '../mission-types'
+import type { OutputAction } from '../outputs/types'
 import type { EditableRoutine, RoutineInput } from '../ui/RoutineForm'
 
 type Options = {
@@ -52,8 +53,8 @@ export function useBrisaActions(options: Options) {
       throw new Error('La creación de rutinas no está disponible. Conservé tu petición.')
     }
   }
-  function send() {
-    const text = options.draft.trim()
+  function send(suggestion?: string) {
+    const text = (suggestion ?? options.draft).trim()
     if (!text || busy) return
     const active = options.missions.find(mission => mission.id === options.activeId)
     void perform(async () => {
@@ -87,7 +88,17 @@ export function useBrisaActions(options: Options) {
         requestKey.current = null
         options.openChat(next.id)
       }
-      options.setDraft(current => current.trim() === text ? '' : current)
+      if (!suggestion) options.setDraft(current => current.trim() === text ? '' : current)
+      options.onSent()
+    })
+  }
+  function outputAction(missionId: string, outputId: string, { action, payload, requiresApproval }: OutputAction) {
+    if (missionId !== options.activeId) return
+    void perform(async () => {
+      const text = 'Desde la tarjeta ' + outputId + ' solicito: ' + action + '.\n' +
+        (requiresApproval ? 'Prepara la acción concreta y pídeme aprobación antes de ejecutarla.\n' : '') +
+        (payload === undefined || action === 'open_as_sheet' ? '' : 'Datos: ' + JSON.stringify(payload))
+      await post('missions/' + missionId + '/messages', { text }, { 'Idempotency-Key': crypto.randomUUID() })
       options.onSent()
     })
   }
@@ -121,6 +132,6 @@ export function useBrisaActions(options: Options) {
   const toggle = (id: string, active: boolean) => void perform(async () => {
     await post('automations/' + id + '/state', { active }); if (options.runner) await options.refetchRoutines()
   })
-  return { busy, error, setError, perform, send, resolve, resolveAttention, cancel, retry, toggle, resolveEmail, routineMissing,
+  return { busy, error, setError, perform, send, outputAction, resolve, resolveAttention, cancel, retry, toggle, resolveEmail, routineMissing,
     saveRoutine: (input: RoutineInput, id?: string) => void perform(() => saveRoutine(input, id)) }
 }

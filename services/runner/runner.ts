@@ -8,13 +8,13 @@ import type { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure } from './turn-failure.ts'
 import type { ModelReceipts } from './usage-receipts.ts'
 
-type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project' | 'connector' | 'browser'> & {
+type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project' | 'connector' | 'browser' | 'artifactEdit'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
   // Recibos por respuesta del modelo ya confirmados por el relay: el runner no vuelve a cobrar el turno.
   receipts?: ModelReceipts; checkpointEveryMs?: number
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
   const initial = await store.mission()
   if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -138,7 +138,7 @@ export async function runMission({ store, session, workspace, missionId, search,
       try {
         stage = 'model'
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store, workspace, missionId, search, fetchPage, project: checkedProject, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+          { store, workspace, missionId, search, fetchPage, project: checkedProject, ask, artifactEdit, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             connector: connector && (async request => {
               const result = await connector(request)
               if (result.state === 'pending') waiting = true

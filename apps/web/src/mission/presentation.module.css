@@ -1,0 +1,16 @@
+.line, .fold summary { display:flex; gap:var(--br-8); align-items:center; color:var(--nx-muted); font-size:var(--br-13); }
+.line i { width:var(--br-16); height:var(--br-16); flex:none; border:2px dashed currentColor; border-radius:50%; animation:work 6s linear infinite; }
+.fold { border-radius:var(--nx-radius-20); }
+.fold[open] { background:var(--nx-surface); border:var(--br-frost-border); box-shadow:var(--nx-shadow-frost); padding:var(--br-12); }
+.fold summary { cursor:pointer; list-style:none; }
+.fold summary::-webkit-details-marker { display:none; }
+.fold[open] summary { color:var(--nx-ink); font-weight:600; }
+.chevron { margin-left:auto; }
+.fold[open] .chevron { transform:rotate(-90deg); }
+.fold ol { padding:0; list-style:none; display:grid; gap:var(--br-8); }
+.fold li { display:flex; gap:var(--br-8); }
+.fold small { display:block; color:var(--nx-muted); }
+.suggestions { display:flex; gap:var(--br-8); flex-wrap:wrap; }
+.outputPending { min-block-size:8rem; color:var(--nx-muted); font-size:var(--br-13); }
+@keyframes work { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) { .line i { animation:none; } }

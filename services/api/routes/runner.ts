@@ -8,7 +8,8 @@ import { browserTarget } from '../browser-intent.ts'
 import { runnerPublicMission, runnerSummary, type RunnerService } from '../runner-service.ts'
 import type { F1Mission, RunnerPurge } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
-import { requireUserId } from '../user-context.ts'
+import { asUser, requireUserId } from '../user-context.ts'
+import { executeArtifactTool } from '../runner-artifact-tools.ts'
 import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
@@ -132,9 +133,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     z.literal('open').optional().parse(req.query.state)
     res.json(await runner.attention(requireUserId()))
   })
+  app.get('/v1/inbox', async (_req, res) => {
+    res.set('Cache-Control', 'private, no-store').json({ cards: await runner.inbox(requireUserId()) })
+  })
   app.post('/v1/attention/:id/resolve', async (req, res) => {
     const input = z.object({ choice: segment, edit: z.string().max(12_000).optional(), remember: z.boolean().optional() }).strict().parse(req.body)
-    res.json(await runner.resolve(requireUserId(), segment.parse(req.params.id), input))
+    const idempotencyKey = key.optional().parse(req.get('Idempotency-Key'))
+    res.json(await runner.resolve(requireUserId(), segment.parse(req.params.id), { ...input, idempotencyKey }))
   })
   app.get('/v1/me/policies', async (_req, res) => { res.json(await runner.store.policies(requireUserId())) })
 
@@ -239,6 +244,21 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const request = z.object({ revision: z.number().int().positive().optional(), action: fullAgentAction.optional() }).strict().parse(payload)
       res.json(await runnerBrowser(launch, token(req.get('X-Nexo-Runner-Token')), request))
+    })
+    app.post('/internal/runner/artifact-tool', express.json({ limit: '256kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { name, input } = z.strictObject({ name: z.enum(['pdf_build', 'pdf_patch', 'doc_propose']),
+        input: z.record(z.string(), z.unknown()) }).parse(payload)
+      const secret = token(req.get('X-Nexo-Runner-Token'))
+      const result = await runner.store.withWriter(launch.userId, launch.missionId, mission => {
+        runner.authorize(mission, launch.seq, secret)
+        if (name === 'pdf_build' && input.missionId !== undefined && input.missionId !== launch.missionId)
+          throw new Problem(403, 'El entregable no pertenece a esta misión.')
+        return asUser({ uid: launch.userId, email: '' }, () => executeArtifactTool(undefined, name,
+          name === 'pdf_build' ? { ...input, missionId: launch.missionId } : input))
+      })
+      if (result === undefined) throw new Problem(404, 'Misión inexistente.')
+      res.json(result)
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
       const { userId, missionId, seq } = launchInput.parse(req.body)

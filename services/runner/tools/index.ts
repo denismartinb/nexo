@@ -3,10 +3,12 @@ import { once } from '../effects.ts'
 import { decide } from '../policy.ts'
 import type { ToolResult } from '../store.ts'
 import { artifact } from './artifact.ts'
+import { docPropose, pdfBuild, pdfPatch } from './artifact-editing.ts'
 import { deliverableToolInput } from '../artifacts/service.ts'
 import { askUser } from './ask.ts'
 import { listFiles, readFile, writeFile } from './files.ts'
 import { plan } from './plan.ts'
+import { lineUpdate, setDisplay, show, suggest } from './presentation.ts'
 import { webSearch } from './search.ts'
 import { shell } from './shell.ts'
 import { status } from './status.ts'
@@ -42,12 +44,14 @@ const browserStep = define({ revision: z.number().int().positive().optional(), a
 
 export const definitions = {
   status_set: status, plan_update: plan, web_search: webSearch, web_fetch: webFetch,
+  set_display: setDisplay, line_update: lineUpdate, suggest, show,
+  pdf_build: pdfBuild, pdf_patch: pdfPatch, doc_propose: docPropose,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
   connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
 }
 export type ToolName = keyof typeof definitions
-const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate'])
+const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', 'pdf_build', 'pdf_patch', 'doc_propose'])
 
 export function toolName(key: string): key is ToolName { return Object.hasOwn(definitions, key) }
 

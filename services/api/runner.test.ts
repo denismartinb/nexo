@@ -124,6 +124,39 @@ test('la creación y retirada de un Job Runner apuntan al namespace configurado'
     ['GET', url + '/' + job.metadata.name, undefined]])
 })
 
+test('POST messages deduplica reenvíos concurrentes y conserva la respuesta después de entregar el mensaje', async t => {
+  const context = createServices(config)
+  const jobs: RunnerJobs = { async enqueue() {}, async create() {}, async delete() { return true } }
+  const runner = new RunnerService(config, jobs)
+  const user = { uid: 'offline-test', email: 'offline@example.com' }
+  const mission = await runner.create(user.uid, 'offline-mission', input)
+  const app = express()
+  app.use(express.json(), (_req, _res, next) => asUser(user, next))
+  registerRunner(app, runner, context)
+  app.use((error: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.sendStatus(error.status ?? 400)
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/missions/' + mission.id + '/messages'
+  const send = (text: string) => fetch(url, { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'offline-message-1',
+  }, body: JSON.stringify({ text }) })
+  const responses = await Promise.all([send('Añade una conclusión'), send('Añade una conclusión')])
+  assert.deepEqual(responses.map(response => response.status), [202, 202])
+  const [first, second] = await Promise.all(responses.map(response => response.json()))
+  assert.deepEqual(second, first)
+  await runner.checkpoint({ userId: user.uid, missionId: mission.id, seq: mission.launchSeq }, mission.jobToken!,
+    { checkpointId: 'offline-delivery', delivered: [first.id] })
+  const retry = await send('Añade una conclusión')
+  assert.equal(retry.status, 202)
+  assert.deepEqual(await retry.json(), first)
+  assert.equal((await send('Otro mensaje')).status, 409)
+  const events = await runner.store.events(user.uid, mission.id)
+  assert.equal(events.filter(event => event.type === 'message.completed' && event.messageId === first.id).length, 1)
+})
+
 test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
   const service = 'https://tag---callbacks.example'
   const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',
@@ -291,6 +324,11 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   const effect = (payload: object, token: string, seq = 1) =>
     call('effect', JSON.stringify({ launch: { ...launch, seq }, payload }), token)
   const token = await readToken()
+  const artifact = (payload: object, secret = token) => call('artifact-tool', JSON.stringify({ launch, payload }), secret)
+  const pdf = { name: 'pdf_build', input: { spec: {}, title: 'Informe' } }
+  assert.equal((await artifact(pdf, '0'.repeat(64))).status, 403)
+  assert.equal((await artifact({ ...pdf, input: { ...pdf.input, missionId: 'other' } })).status, 403)
+  assert.equal((await artifact(pdf)).status, 503)
   assert.equal((await effect({ id: 'save' }, '0'.repeat(64))).status, 403)
   const claims = await Promise.all([effect({ id: 'save' }, token), effect({ id: 'save' }, token)])
   assert.deepEqual((await Promise.all(claims.map(response => response.json()))).map(({ state }) => state).sort(), ['new', 'pending'])
@@ -387,6 +425,50 @@ test('el conector de Runner no ejecuta una escritura antes de la decisión auten
   assert.equal(calls.mock.callCount(), 1)
   assert.deepEqual(calls.mock.calls[0].arguments.slice(0, 3), [uid, tool.tool, tool.input])
   assert.deepEqual(await runner.attention(uid), [])
+})
+
+test('el inbox pospone una decisión sin resolverla y reproduce la respuesta de la misma clave', async t => {
+  let now = 1000
+  const jobs: RunnerJobs = { async enqueue() {}, async create() {}, async delete() { return true } }
+  const runner = new RunnerService(config, jobs, () => now)
+  const uid = 'owner'
+  const mission = await runner.create(uid, 'defer-test', input)
+  await runner.change(uid, mission.id, async (tx, current, path) => runner.openAttention(tx, path, current, now, {
+    id: 'exact-approval', missionId: mission.id, kind: 'approval', title: '¿Envío este correo?', state: 'open', createdAt: now,
+    options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }],
+  }))
+  const [card] = await runner.inbox(uid)
+  assert.equal(card.missionTitle, mission.title)
+  assert.deepEqual(card.actions.map(action => action.id), ['pause', 'approve'])
+  assert.deepEqual(await runner.inbox('other-user'), [])
+  const app = express()
+  app.use(express.json(), (_req, _res, next) => asUser({ uid, email: 'owner@example.com' }, next))
+  registerRunner(app, runner, createServices(config))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/'
+  const inbox = () => fetch(url + 'inbox').then(response => response.json())
+  assert.deepEqual(await inbox(), { cards: [card] })
+  const choice = { choice: 'pause', idempotencyKey: 'same-decision-key' }
+  const pause = () => fetch(url + 'attention/' + card.attention.id + '/resolve', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': choice.idempotencyKey },
+    body: JSON.stringify({ choice: choice.choice }) })
+  const first = await pause()
+  assert.equal(first.status, 200)
+  const before = await first.json()
+  assert.equal(before.state, 'open')
+  assert.equal((await runner.read(uid, mission.id))?.state, 'paused')
+  assert.deepEqual(await runner.inbox(uid), [])
+  assert.deepEqual(await inbox(), { cards: [] })
+  await assert.rejects(runner.resolve(uid, card.attention.id, { ...choice, choice: 'approve' }), { status: 409 })
+  now += 30 * 60_000
+  await runner.sweep()
+  assert.equal((await runner.read(uid, mission.id))?.state, 'waiting_user')
+  const replay = await pause()
+  assert.equal(replay.status, 200)
+  assert.deepEqual(await replay.json(), before)
+  assert.equal((await runner.inbox(uid))[0].attention.id, before.id)
 })
 
 test('recordar el conector vincula la regla al titular y a los argumentos, no solo a la herramienta', async t => {

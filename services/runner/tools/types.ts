@@ -25,6 +25,7 @@ export type ToolContext = {
   fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
   connector?: ConnectorCall
   browser?: BrowserCall
+  artifactEdit?: (request: { name: 'pdf_build' | 'pdf_patch' | 'doc_propose'; input: Record<string, unknown> }) => Promise<unknown>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   addSearchUsage(usage: Usage): void
   signal: AbortSignal

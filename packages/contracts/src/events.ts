@@ -1,3 +1,10 @@
+import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
+import type { OutputThreadItem } from './outputs.js'
+
+export * from './mission-display.js'
+export { parseOutput } from './outputs.js'
+export type { OutputThreadItem } from './outputs.js'
+
 // Contrato de eventos de misión. Compartido por api, runner y web.
 // Destino en el repo: packages/contracts/src/events.ts
 // Regla: añadir tipos es compatible; cambiar o quitar campos exige versión nueva del contrato.
@@ -82,6 +89,8 @@ export type RunnerMission = MissionSummary & {
   usage: Usage
   sessionRef?: string
   plan?: PlanStep[]
+  display?: MissionDisplay
+  template?: MissionTemplate
   control?: 'pause' | 'cancel'
   controlId?: string
   checkpoint?: { id: string; object: string }
@@ -104,6 +113,10 @@ export type MissionEvent = Base & (
   | { type: 'mission.started' | 'mission.resumed' }
   | { type: 'status.changed'; phrase: string }
   | { type: 'plan.updated'; steps: PlanStep[] }
+  | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate }
+  | { type: 'line.updated'; line: LiveLine }
+  | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }
+      | OutputThreadItem }
   | { type: 'message.delta'; messageId: string; text: string }
   | { type: 'message.completed'; messageId: string; role: 'assistant' | 'user'; text: string; sources?: { title: string; url: string }[] }
   | { type: 'tool.started'; toolUseId: string; tool: string; summary: string }
@@ -111,6 +124,7 @@ export type MissionEvent = Base & (
   | { type: 'browser.frame'; href: string; url: string; title: string; mode: 'agent' | 'user' }
   | { type: 'artifact.created' | 'artifact.updated'; artifact: Artifact }
   | { type: 'attention.requested'; item: AttentionItem }
+  | { type: 'attention.deferred'; itemId: string }
   | { type: 'attention.resolved'; itemId: string; resolution: NonNullable<AttentionItem['resolution']> }
   | { type: 'attention.reminded'; itemId: string; afterDays: 1 | 3 }
   | { type: 'subagent.started'; subagentId: string; title: string }

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import type { Artifact, AttentionItem, MissionEvent, MissionMessage, MissionQuality, MissionSummary, RunnerLaunch } from '@nexo/contracts'
+import { canTransition, type Artifact, type AttentionItem, type MissionEvent, type MissionMessage, type MissionQuality, type MissionSummary, type RunnerLaunch } from '@nexo/contracts'
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
@@ -29,12 +29,14 @@ const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
 
 export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl?: string } {
   const { id, title, state, statusPhrase, attentionCount, origin, createdAt, updatedAt } = mission
-  return { id, title, state, ...(statusPhrase ? { statusPhrase } : {}), attentionCount, origin, createdAt, updatedAt,
+  return { id, title, state, ...(statusPhrase ? { statusPhrase } : {}), attentionCount: Math.max(0, attentionCount - Number(!!mission.deferredAttention)), origin, createdAt, updatedAt,
     ...(mission.browserUrl ? { browserUrl: mission.browserUrl } : {}) }
 }
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, ...mission }: F1Mission) { return mission }
+  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, deferredAttention, ...mission }: F1Mission) {
+  return { ...mission, attentionCount: Math.max(0, mission.attentionCount - Number(!!deferredAttention)) }
+}
 
 const uncertainResult = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.'
 
@@ -244,27 +246,34 @@ export class RunnerService {
   }
 
   async message(uid: string, id: string, input: { text: string; attachments: string[] }, key: string = randomUUID()) {
-    const before = await this.read(uid, id)
-    if (before?.state === 'paused' && !await this.cleanup(before)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
     const messageId = 'user-' + createHash('sha256').update(key).digest('hex')
-    const { m, message } = await this.change(uid, id, async (tx, m, path, at) => {
-      const messagePath = path + '/messages/' + messageId
+    const messagePath = this.store.mission(uid, id) + '/messages/' + messageId
+    const replay = ({ deliveredAt: _deliveredAt, ...message }: MissionMessage) => {
+      if (message.text !== input.text || JSON.stringify(message.attachments) !== JSON.stringify(input.attachments))
+        throw new Problem(409, 'Esa clave ya corresponde a otro mensaje.')
+      return message
+    }
+    const before = await this.read(uid, id)
+    const existing = before && await this.store.get<MissionMessage>(messagePath)
+    if (before && existing) {
+      const message = replay(existing)
+      await this.schedule(before)
+      return message
+    }
+    if (before?.state === 'paused' && !await this.cleanup(before)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
+    const { m, message, added } = await this.change(uid, id, async (tx, m, path, at) => {
       const existing = await tx.get<MissionMessage>(messagePath)
-      if (existing) {
-        if (existing.text !== input.text || JSON.stringify(existing.attachments) !== JSON.stringify(input.attachments))
-          throw new Problem(409, 'Esa clave ya corresponde a otro mensaje.')
-        return { m, message: existing }
-      }
+      if (existing) return { m, message: replay(existing), added: false }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
-      if (!active(m) && m.externalApprovalSweepAt === undefined) { m.restartCount = 0; this.nextLaunch(m, at) }
-      return { m, message }
+      if (!active(m) && m.externalApprovalSweepAt === undefined && !m.deferredAttention) { m.restartCount = 0; this.nextLaunch(m, at) }
+      return { m, message, added: true }
     })
-    await this.f2.remember?.(uid, input.text)
+    if (added) await this.f2.remember?.(uid, input.text)
     await this.schedule(m)
     return message
   }
@@ -289,11 +298,13 @@ export class RunnerService {
           for (const item of items) tx.set(path + '/attention/' + item.id, { ...item, state: 'expired' })
           m.attentionCount = 0
           delete m.attentionSweepAt
+          delete m.deferredAttention
           this.emit(tx, path, m, at, { type: 'mission.cancelled' })
         }
         return m
       }
       if (m.state === 'queued') return m
+      if (m.deferredAttention) throw new Problem(409, 'La misión tiene una decisión pospuesta.')
       if (m.externalApprovalSweepAt !== undefined) throw new Problem(409, 'La misión está esperando una decisión de acción externa.')
       if (action === 'resume' ? m.state !== 'paused' : m.state !== 'failed') throw new Problem(409, 'La misión no se puede reanudar en este estado.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
@@ -317,11 +328,31 @@ export class RunnerService {
     this.emit(tx, path, m, at, { type: 'attention.requested', item })
   }
 
-  async attention(uid: string) {
+  private async attentionRows(uid: string) {
     const missions = await this.store.list<F1Mission>(this.store.missions(uid), [{ field: 'attentionCount', op: '>', value: 0 }])
     const items = await Promise.all(missions.map(m => this.store.list<AttentionItem>(
       this.store.mission(uid, m.id) + '/attention', [{ field: 'state', op: '==', value: 'open' }])))
-    return items.flat().sort((a, b) => b.createdAt - a.createdAt)
+    return items.flatMap((rows, index) => rows.filter(row => row.id !== missions[index].deferredAttention?.id)
+      .map(attention => ({ attention, mission: missions[index] })))
+  }
+
+  async attention(uid: string) {
+    return (await this.attentionRows(uid)).map(row => row.attention).sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  async inbox(uid: string) {
+    const rank = (kind: AttentionItem['kind']) => kind === 'approval' ? 0 : kind === 'decision' ? 1 : 2
+    const cards = (await this.attentionRows(uid)).map(({ attention, mission }) => ({
+      attention, missionTitle: mission.title, icon: mission.browserUrl ? 'web' : 'doc',
+      actions: attention.kind === 'credential'
+        ? [{ id: 'open', label: 'Abrir', primary: true, effect: 'open' }]
+        : [{ id: 'pause', label: 'Ahora no', primary: false, effect: 'resolve' },
+          ...attention.options.filter(option => option.style === 'primary').slice(0, 1)
+            .map(option => ({ id: option.id, label: option.label, primary: true, effect: 'resolve' }))],
+      ...(attention.preview?.type === 'text' ? { preview: { type: 'text', text: attention.preview.content } } :
+        attention.preview?.type === 'image' ? { preview: { type: 'image', url: attention.preview.href, caption: attention.title } } : {}),
+    }))
+    return cards.sort((a, b) => rank(a.attention.kind) - rank(b.attention.kind) || a.attention.createdAt - b.attention.createdAt)
   }
 
   async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string) {
@@ -396,18 +427,48 @@ export class RunnerService {
     })
   }
 
-  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }, credential = false,
+  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean; idempotencyKey?: string }, credential = false,
     nextCredential?: { id: string; origin: string }) {
     const link = await this.store.get<{ missionId: string }>(this.store.user(uid) + '/attention/' + id)
     const missionId = link?.missionId ?? (await this.attention(uid)).find(item => item.id === id)?.missionId
     if (!missionId) throw new Problem(404, 'Elemento inexistente.')
     const { item, m, execution } = await this.change(uid, missionId, async (tx, m, path, at) => {
+      const receipt = input.idempotencyKey && path + '/attentionReceipts/' +
+        createHash('sha256').update(input.idempotencyKey).digest('hex')
+      const fingerprint = receipt && createHash('sha256').update(JSON.stringify([id, input.choice, input.edit, !!input.remember])).digest('hex')
+      const replay = receipt && await tx.get<{ fingerprint: string; item: StoredAttention }>(receipt)
+      if (replay) {
+        if (replay.fingerprint !== fingerprint) throw new Problem(409, 'La clave ya se usó con otra decisión.')
+        return { item: replay.item, m, execution: undefined }
+      }
+      const save = (item: StoredAttention, execution?: RunnerApproval) => {
+        if (receipt) tx.set(receipt, { fingerprint, item })
+        return { item, m, execution }
+      }
       const location = path + '/attention/' + id
       const item = await tx.get<StoredAttention>(location)
       if (!item) throw new Problem(404, 'Elemento inexistente.')
+      if (input.choice === 'pause') {
+        if (credential || item.kind === 'credential' || input.edit !== undefined || input.remember)
+          throw new Problem(400, 'No puedes posponer esta solicitud.')
+        if (m.deferredAttention?.id === id && item.state === 'open') return save(item)
+        if (m.state !== 'waiting_user' || m.pendingAttentionId !== id || item.state !== 'open')
+          throw new Problem(409, 'La solicitud ya no está pendiente.')
+        const approval = await tx.get<RunnerApproval>(path + '/externalApprovals/' + id)
+        const until = Math.min(at + 30 * 60_000, approval ? Math.floor((at + approval.expiresAt) / 2) : Infinity)
+        if (approval && (approval.state !== 'pending' || until <= at))
+          throw new Problem(409, 'La solicitud ya no está vigente.')
+        m.deferredAttention = { id, until }
+        m.attentionSweepAt = Math.min(m.attentionSweepAt ?? Infinity, until)
+        m.state = 'paused'
+        this.emit(tx, path, m, at, { type: 'attention.deferred', itemId: id })
+        this.emit(tx, path, m, at, { type: 'mission.paused', reason: 'user' })
+        return save(item)
+      }
+      if (m.deferredAttention) throw new Problem(409, 'La decisión está pospuesta.')
       if ((item.kind === 'credential') !== credential || credential && (input.edit !== undefined || input.remember))
         throw new Problem(403, 'La solicitud debe resolverse en su formulario seguro.')
-      if (item.state === 'resolved' && item.resolution?.choice === input.choice && item.resolution.edit === input.edit) return { item, m }
+      if (item.state === 'resolved' && item.resolution?.choice === input.choice && item.resolution.edit === input.edit) return save(item)
       if (item.state !== 'open' || !item.options.some(option => option.id === input.choice))
         throw new Problem(409, 'La opción no está disponible.')
       const approvalPath = path + '/externalApprovals/' + id
@@ -463,7 +524,7 @@ export class RunnerService {
           title: 'Introduce el código de verificación', credentialOrigin: nextCredential.origin, credentialField: 'otp',
           options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' }, { id: 'skip', label: 'Omitir', style: 'danger' }],
         })
-        return { item: resolved, m }
+        return save(resolved)
       }
       const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
         .some(other => other.id !== id && other.budgetScope)
@@ -471,7 +532,7 @@ export class RunnerService {
         m.restartCount = 0
         this.nextLaunch(m, at)
       }
-      return { item: resolved, m, execution }
+      return save(resolved, execution)
     })
     if (execution) await this.store.withWriter(uid, missionId, () => this.finishApproved(uid, missionId, id, execution))
     else await this.schedule(m)
@@ -613,6 +674,19 @@ export class RunnerService {
             continue
           }
           case 'plan.updated': m.plan = event.steps; break
+          case 'mission.display':
+            if (m.display && !canTransition(m.display, event.display) ||
+                (event.display === 'ficha') !== Boolean(event.template) ||
+                m.template && m.template !== event.template) throw new Problem(409, 'La presentación no se puede cambiar.')
+            m.display = event.display
+            if (event.template) m.template = event.template
+            break
+          case 'line.updated':
+            if (m.display !== 'line') throw new Problem(409, 'La misión no usa una línea viva.')
+            break
+          case 'thread.item':
+            if (event.item.kind === 'output') event.item.at = at
+            break
           case 'status.changed': m.statusPhrase = event.phrase; break
           case 'mission.completed': m.state = 'completed'; break
           case 'mission.failed': m.state = 'failed'; break
@@ -697,6 +771,10 @@ export class RunnerService {
               if (!m.attentionCount) delete m.attentionSweepAt
             }
             tx.set(approvalPath, { ...approval, state: 'rejected', result: 'La aprobación caducó sin ejecutar la acción.' } satisfies RunnerApproval)
+            if (m.deferredAttention?.id === id) {
+              delete m.deferredAttention
+              if (m.state === 'paused') m.state = 'waiting_user'
+            }
           } else if (approval?.state === 'executing') {
             tx.set(approvalPath, { ...approval, state: 'uncertain', result: uncertainResult } satisfies RunnerApproval)
           }
@@ -715,7 +793,20 @@ export class RunnerService {
         if (m.attentionSweepAt !== undefined && m.attentionSweepAt <= at) {
           const items = await tx.children<StoredAttention>(path + '/attention', 'state', 'open')
           delete m.attentionSweepAt
+          if (m.deferredAttention) {
+            const { id, until } = m.deferredAttention
+            if (until > at) m.attentionSweepAt = until
+            else {
+              delete m.deferredAttention
+              const item = items.find(row => row.id === id)
+              if (item && m.state === 'paused') {
+                m.state = 'waiting_user'
+                this.emit(tx, path, m, at, { type: 'attention.requested', item })
+              }
+            }
+          }
           for (const item of items) {
+            if (m.deferredAttention?.id === item.id) continue
             const age = at - item.createdAt
             if (age >= 14 * day && item.reminder !== 14) {
               if (m.state === 'waiting_user') {

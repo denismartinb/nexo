@@ -14,9 +14,27 @@ test('el chat conserva la sesión FULL al hidratar una misión del Runner', () =
 const attention: MissionEvent = { type: 'attention.requested', missionId: 'm', at: 7, seq: 2, item }
 const usage: MissionEvent = { type: 'usage.updated', missionId: 'm', at: 8, seq: 3, usage: { costCents: 34, budgetCents: 100, inputTokens: 21, outputTokens: 2, cachedTokens: 0 } }
 
+test('una decisión pospuesta se oculta hasta que vuelve la misma solicitud', () => {
+  const deferred: MissionEvent = { type: 'attention.deferred', missionId: 'm', at: 8, seq: 3, itemId: item.id }
+  const events: MissionEvent[] = [attention, deferred]
+  assert.deepEqual(missionFromEvents({ ...mission, events }, undefined, undefined, [item]).f1?.attention, [])
+  events.push({ ...attention, at: 10, seq: 4 })
+  assert.deepEqual(missionFromEvents({ ...mission, events }).f1?.attention, [item])
+})
+
 test('conserva el origen de rutina para separar sus resultados de Encargos', () => {
   assert.equal(missionFromEvents({ ...mission, origin: 'routine' }).routineRun, true)
   assert.equal(missionFromEvents(mission).routineRun, false)
+})
+
+test('ancla la salida entre los mensajes del hilo aunque llegue también por SSE', () => {
+  const output: MissionEvent = { type: 'thread.item', missionId: 'm', at: 7, seq: 2,
+    item: { kind: 'output', id: 'card', at: 7, component: 'steps',
+      props: { title: 'Pasos', items: [{ id: 'read', text: 'Leer', owner: 'user', done: false }] } } }
+  const reply: MissionEvent = { type: 'message.completed', missionId: 'm', at: 8, seq: 3,
+    messageId: 'reply', role: 'user', text: 'Gracias' }
+  const view = missionFromEvents({ ...mission, events: [delta, output, reply] }, undefined, new Map([[2, output]]))
+  assert.deepEqual(view.outputs, [{ item: output.item, index: 1 }])
 })
 
 test('mezcla el historial y el SSE sin repetir texto y decide por secuencia, no por orden de llegada', () => {

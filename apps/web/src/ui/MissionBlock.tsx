@@ -17,6 +17,9 @@ import { Poster } from './Poster'
 import { canRetryMission, missionBlockMessage } from '../brisa/mission-message'
 import { MissionProgress } from './MissionProgress'
 import { chatProse, readReport } from '../brisa/report'
+import { LiveLine } from '../mission/LiveLine'
+import type { OutputAction } from '../outputs/types'
+import presentationStyle from '../mission/presentation.module.css'
 import s from './Thread.module.css'
 
 export type ResultKind = 'document' | 'web' | 'browser' | 'design' | `artifact/${string}`
@@ -26,9 +29,12 @@ export type MissionActions = {
   resolveAttention: (id: string, choice: string, edit?: string, remember?: boolean) => void;
   cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
   control?: (action: 'pause' | 'resume') => void;
+  suggest?: (prompt: string) => void;
+  outputAction?: (missionId: string, outputId: string, action: OutputAction) => void;
 }
 const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
 const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
+const OutputCard = lazy(() => import('../outputs/OutputCard').then(module => ({ default: module.OutputCard })))
 export const resultText = (mission: Mission) => mission.result ?? (mission.state === 'completed' ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
   message.role === 'assistant' ? [extractHtmlDocument(message.text)] : []).find((html): html is string => !!html)
@@ -82,6 +88,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
+  const presentation = mission.presentation
   const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
     : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
@@ -107,8 +114,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
-      {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      {mission.design ? <AgentsPanel mission={mission} /> : <MissionProgress mission={mission} description={progress} cancel={cancel} busy={actions.busy} onToggle={setProgressOpen} />}
+      {thinking && !presentation && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
+      {mission.design ? <AgentsPanel mission={mission} /> : (!presentation || presentation.display === 'plan' || presentation.display === 'ficha') &&
+        <MissionProgress mission={mission} description={progress} cancel={cancel} busy={actions.busy} onToggle={setProgressOpen} />}
       {mission.design && finished ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
@@ -116,7 +124,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
           <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : finished && (finalIds.length ? <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)} finalIds={finalIds}
-        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense> : <ResultCard mission={mission} open={actions.openResult} />)}
+        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense> :
+          (presentation?.display !== 'answer' || resultTurn < 0) && <ResultCard mission={mission} open={actions.openResult} />)}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} active={active && !mission.readOnly} legacy={!mission.f1}
         open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
@@ -126,6 +135,17 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
+  if (presentation?.display === 'line' && presentation.line) inserts.push({
+    index: presentation.line.index,
+    element: <Fragment key="live-line"><LiveLine line={presentation.line} active={thinking} /></Fragment>,
+  })
+  for (const { item, index } of [...(mission.outputs ?? [])].reverse()) inserts.push({
+    index,
+    element: <Suspense key={item.id} fallback={<p className={presentationStyle.outputPending} role="status">Preparando la tarjeta…</p>}>
+      <OutputCard output={item} onAction={mission.readOnly || actions.busy || !actions.outputAction ? undefined
+        : action => actions.outputAction?.(mission.id, item.id, action)} />
+    </Suspense>,
+  })
   for (const item of mission.f1?.attention ?? []) {
     if (mission.browserUrl && item.kind === 'approval' && item.action?.verb === 'submit') continue
     inserts.push({
@@ -139,6 +159,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
+      {finished && presentation?.suggestions && !mission.readOnly && actions.suggest &&
+        <div className={presentationStyle.suggestions}>{presentation.suggestions.map(item =>
+          <button className="button secondary" key={item.prompt} disabled={actions.busy} onClick={() => actions.suggest?.(item.prompt)}>{item.label}</button>)}</div>}
       {mission.f1?.costCents != null && <p className={s.receipt}>Coste estimado: {dollars.format(mission.f1.costCents / 100)}</p>}
       {!mission.readOnly && <div className={s.controls}>
         {actions.control && (thinking || mission.state === 'paused') && <button disabled={actions.busy}

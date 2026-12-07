@@ -8,6 +8,7 @@ export const copy = {
   openChat: 'Abrir en el chat', thinking: 'Entendiendo lo que necesitas', agents: 'Subagentes en paralelo',
   workingActivity: 'Tu equipo está trabajando', checkingActivity: 'Comprobando el resultado',
   approve: 'Aprobar', reject: 'Todavía no', close: 'Cerrar', respond: 'Responder', cancel: 'Cancelar tarea',
+  missionSteps: 'Pasos del encargo',
   document: 'Documento', openCanvas: 'Abrir lienzo', download: 'Descargar', settings: 'Ajustes',
   connectionError: 'No he podido conectar. Tu encargo sigue aquí; vuelve a intentarlo.',
   offline: 'Estás sin conexión. Guarda esta pestaña y seguimos cuando vuelvas.',
