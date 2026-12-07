@@ -14,7 +14,10 @@ export function connectorAction(call: ConnectorCall) {
 const destinations = /(?:^|\.)(?:gmail\.com|mail\.google\.com|calendar\.google\.com|drive\.google\.com|docs\.google\.com|slack\.com)$/i
 export const isConnectorHost = (host: string) => destinations.test(host)
 export function wantsConnector(goal: string) {
-  return /\b(?:gmail|correos?|buz[oó]n|emails?|inbox|calendario|agenda|reuniones|google\s+(?:calendar|drive|docs)|drive|slack)\b/i.test(goal)
+  return /\b(?:gmail|google\s+(?:calendar|drive|docs)|drive|slack)\b/i.test(goal) ||
+    /\b(?:mi|mis|nuestro|nuestra|nuestros|nuestras)\s+(?:correos?|buz[oó]n|emails?|inbox|calendario|agenda|reuniones)\b/i.test(goal) ||
+    /\b(?:correos?|emails?)\b[^.!?]{0,80}\b(?:tengo|tienes|recib[ií]|recibidos|no le[ií]dos)\b/i.test(goal) ||
+    /\b(?:env[ií]a(?:me)?|manda(?:me)?|redacta(?:me)?|responde|reenv[ií]a|lee)\s+(?:(?:un|una|el|la|este|ese|los|las)\s+)?(?:correos?|emails?)\b/i.test(goal)
 }
 
 const google = (name: string) => 'https://www.googleapis.com/auth/' + name

@@ -9,7 +9,8 @@ export type GeneratedImage = {
 }
 
 export interface ImageGenerator {
-  generate(prompt: string, alt: string, signal?: AbortSignal): Promise<GeneratedImage>
+  generate(prompt: string, alt: string, signal?: AbortSignal,
+    references?: { mimeType: string; data: string }[]): Promise<GeneratedImage>
 }
 
 const allowedMimeTypes = new Set(['image/png', 'image/jpeg', 'image/webp'] as const)
@@ -43,7 +44,8 @@ export class VertexImageGenerator implements ImageGenerator {
     this.auth = auth
   }
 
-  async generate(prompt: string, alt: string, signal?: AbortSignal): Promise<GeneratedImage> {
+  async generate(prompt: string, alt: string, signal?: AbortSignal,
+    references: { mimeType: string; data: string }[] = []): Promise<GeneratedImage> {
     const cleaned = prompt.trim().slice(0, 6000)
     if (!cleaned) throw new Error('Descripción de imagen vacía.')
     let lastError: unknown
@@ -58,7 +60,7 @@ export class VertexImageGenerator implements ImageGenerator {
           retry: false,
           signal,
           data: {
-            contents: [{ role: 'user', parts: [{ text: cleaned }] }],
+            contents: [{ role: 'user', parts: [{ text: cleaned }, ...references.map(inlineData => ({ inlineData }))] }],
             generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
           },
         })

@@ -21,8 +21,7 @@ export function MissionProgress({ mission, description, cancel, busy, onToggle }
           return <li key={node.id}><Icon aria-hidden="true" className={step === 'running' ? s.spinning : undefined} size={16} />
             <div><span>{node.title}</span><small>{labels[step]}</small></div></li>
         })}</ol></>}
-      {(mission.model || cancel) && <footer>{mission.model && <span className={s.model}>Modelo: {mission.model}</span>}
-        {cancel && <button className="button secondary" disabled={busy} onClick={cancel}>Cancelar tarea</button>}</footer>}
+      {cancel && <footer><button className="button secondary" disabled={busy} onClick={cancel}>Cancelar tarea</button></footer>}
     </section>
   </details>
 }

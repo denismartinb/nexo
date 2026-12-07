@@ -10,6 +10,7 @@ export type MissionRecord = {
   context?: string;
   result?: string;
   attachments?: string[];
+  deliveries?: Pick<Artifact, 'kind' | 'title'>[];
   browserUrl?: string;
   display?: MissionDisplay
   template?: MissionTemplate
@@ -67,7 +68,10 @@ export class MemoryRunnerStore implements RunnerStore {
   }
   private readonly id: string
 
-  async mission() { return structuredClone(this.record) }
+  async mission() {
+    return structuredClone({ ...this.record, deliveries: this.deliveries.size
+      ? [...this.deliveries.values()].map(({ kind, title }) => ({ kind, title })) : this.record.deliveries })
+  }
   async patch(fields: Partial<MissionRecord>) {
     Object.assign(this.record, structuredClone(fields))
     const value = await this.mission()

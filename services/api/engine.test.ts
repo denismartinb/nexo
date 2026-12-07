@@ -48,8 +48,16 @@ test('solicita el extracto o el PDF ausentes antes de invocar el planificador', 
     await engine.work(mission.id)
     const saved = (await store.read(mission.id))!
     assert.match(saved.chat.at(-1)!.text, /adjuntar el documento o pegar/)
+    assert.equal(saved.state, 'waiting')
+    assert.equal(saved.events.some(event => event.type === 'mission.completed'), false)
     assert.deepEqual(saved.plan, [])
     assert.deepEqual(saved.decisions, [])
+    const files = [{ name: 'sintetico.txt', data: 'YWJjCg==' }]
+    const resumed = await engine.chat(mission.id, 'Adjunto el documento.', files, 'synthetic-document')
+    assert.equal(resumed.state, 'queued')
+    assert.equal(resumed.needsDocument, undefined)
+    assert.deepEqual(resumed.attachments, files)
+    assert.deepEqual(await engine.chat(mission.id, 'Adjunto el documento.', files, 'synthetic-document'), resumed)
   }
 })
 
@@ -737,6 +745,143 @@ test('descarta una tabla truncada y corrige el resultado si la verificación lo 
   assert.equal(mission.state, 'completed')
   assert.equal(mission.events.at(-2)?.type, 'mission.verified')
   assert.match(mission.chat.at(-1)!.text, /recomiendo/)
+})
+
+test('no completa un resultado rechazado aunque se agoten las correcciones', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('informe')]
+  model.verify = async () => ({ ok: false, reason: 'Falta el archivo solicitado.' })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('reject-incomplete', { goal: 'Entrega el archivo solicitado' })
+  for (let i = 0; i < 20; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.block?.kind, 'recovery')
+  assert(!mission.events.some(event => ['mission.verified', 'mission.completed'].includes(event.type)))
+})
+
+test('pide los precios privados una sola vez y reanuda el mismo encargo cuando se aportan', async () => {
+  const { store, model, clock } = fixture()
+  let plans = 0
+  model.plan = async () => { plans++; return [node('comparar')] }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('missing-private-prices', { goal: 'Compara mis precios con los de 5 estudios de Madrid. Pídeme aquí mis precios si faltan.' })
+  await engine.work(id)
+  assert.equal(plans, 0)
+  assert.match((await store.read(id))!.chat.at(-1)!.text, /indicarme tus precios/)
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, 'Web básica: 950 €.')
+  await engine.work(id)
+  assert.equal(plans, 1)
+  assert.equal((await store.read(id))!.chat.filter(message => /indicarme tus precios/.test(message.text)).length, 1)
+})
+
+test('un guion no completa una misión legacy que pide entregar un vídeo reproducible', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [node('guion')]
+  model.run = async () => 'Este es el guion de un vídeo de 30 segundos.'
+  model.verify = async () => ({ ok: true })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('verify-video-delivery', { goal: 'Hazme un vídeo de 30 s con fotos del viaje',
+    attachments: [{ name: 'foto.png', data: 'aW1n' }] })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.block?.message, 'No pude entregar el vídeo reproducible solicitado.')
+  assert(!mission.events.some(event => event.type === 'mission.completed'))
+})
+
+test('una lista de correos empresariales públicos no espera permiso para buscar', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe delegar el plan de búsqueda pública')
+  const queries: string[] = []
+  model.run = async () => assert.fail('No debe reescribir los contactos comprobados')
+  model.verify = async () => assert.fail('No debe rechazar la entrega parcial por su recuento')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    async search(query) {
+      queries.push(query)
+      const row = 'Ejemplo Público | info@ejemplo.test'
+      return {
+        summary: row + '\nOtra tienda | info@ejemplo.test\nSin comprobar | dudoso@ejemplo.test',
+        sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row, 'Otra tienda | info@ejemplo.test'] }],
+        queries: [query], searchedAt: '2026-01-01',
+      }
+    },
+  })
+  const { id } = await engine.create('public-businesses', { goal: 'Hazme una lista de tiendas con correos empresariales publicados. No contactes con nadie.' })
+  for (let i = 0; i < 8; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.deepEqual(mission.decisions, [])
+  assert.equal(new Set(queries).size, 18)
+  assert.equal(mission.events.filter(event => event.type === 'web.searched').length, 1)
+  assert.match(mission.result!, /\*\*1 de 30\*\*/)
+  assert.match(mission.result!, /info@ejemplo\.test.*https:\/\/ejemplo\.test/)
+  assert.match(mission.result!, /dentro del presupuesto de búsqueda/)
+  assert.doesNotMatch(mission.result!, /dudoso|Otra tienda/)
+})
+
+test('el directorio se entrega al reunir los contactos solicitados sin ejecutar más rondas', async () => {
+  const { store, model, clock } = fixture()
+  let searches = 0
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    async search(query) {
+      const row = 'Ejemplo Público | info@ejemplo.test'
+      searches++
+      return { summary: row, sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row] }],
+        queries: [query], searchedAt: '2026-01-01' }
+    },
+  })
+  const { id } = await engine.create('public-one', { goal: 'Hazme una lista de 1 comercio con correo empresarial publicado. No contactes a nadie. Sin contactar.' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(searches, 3)
+  assert.match(mission.result!, /\*\*1 de 1\*\*/)
+})
+
+test('compone el cartel en PNG y conserva la fecha y el lugar del encargo', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe delegar el plan del cartel')
+  model.prompt = async () => JSON.stringify({
+    title: 'Mercadillo de Navidad', date: '19 de diciembre a las 16:00', place: 'Centro Cultural La Estación',
+    proposedDate: false, proposedPlace: false, illustration: 'Puestos de madera iluminados.',
+  })
+  const base = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, { async generate(prompt) {
+      assert.match(prompt, /sin letras/i)
+      assert.doesNotMatch(prompt, /19 de diciembre|Centro Cultural/)
+      return { data: base, mimeType: 'image/png', alt: 'Ilustración' }
+    } })
+  const { id } = await engine.create('poster', { goal: 'Diseña un cartel para el mercadillo de Navidad el 19 de diciembre a las 16:00 en el Centro Cultural La Estación.' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.match(mission.result!, /\*\*Fecha:\*\* 19 de diciembre a las 16:00/)
+  assert.match(mission.result!, /\*\*Lugar:\*\* Centro Cultural La Estación/)
+  assert.equal(mission.images![0].mimeType, 'image/png')
+  const { data } = await engine.readImage(id, mission.images![0].sha256)
+  assert.equal(data.readUInt32BE(16), 1000)
+  assert.ok(data.readUInt32BE(20) > 700)
+})
+
+test('genera y guarda el MP4 con las fotos que llegan en el seguimiento', async () => {
+  const { store, model, clock } = fixture()
+  const file = { name: 'foto.png', data: 'aW1n' }
+  const mp4 = Buffer.from('....ftyp........moov........mdat........')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, { async generate(_, photos) {
+      assert.deepEqual(photos, [{ mimeType: 'image/png', data: file.data }])
+      return mp4
+    } })
+  const { id } = await engine.create('deliver-video', { goal: 'Hazme un vídeo de 30 s con fotos del viaje' })
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, 'Adjunto la foto.', [file])
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.video?.mimeType, 'video/mp4')
+  assert.deepEqual(await engine.readVideo(id, mission.video.sha256), mp4)
+  assert.match(mission.result!, /\/videos\/[a-f0-9]{64}/)
 })
 
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {

@@ -97,9 +97,13 @@ test('Aprobar todo envía solo las decisiones de conector que estaban visibles',
 })
 
 test('Adjuntar desde la aclaración envía el archivo en el mismo hilo', async ({ page, api }) => {
-  const mission = api.seed('Resume este PDF')
+  const mission = api.seed('Resume este PDF', 'waiting_user')
   mission.needsDocument = true
+  api.emit(mission, { type: 'message.completed', messageId: 'document-missing', role: 'assistant',
+    text: '¿Puedes adjuntar el documento o pegar aquí el texto que quieres que revise?' })
   await openMission(page, mission)
+  await expect(page.getByRole('button', { name: 'Adjuntar archivos', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Abrir lienzo', exact: true })).toHaveCount(0)
   const chooser = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Adjuntar', exact: true }).click()
   await (await chooser).setFiles({ name: 'prueba.pdf', mimeType: 'application/pdf', buffer: Buffer.from('sintético') })

@@ -79,7 +79,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined)))
   app.use('/v1', (req, res, next) => {
     const parser = req.method === 'PATCH' && /^\/me\/avatar\/?$/i.test(req.path) ? photoBody
-      : req.method === 'POST' && /^\/missions(?:\/[^/]+\/messages)?\/?$/i.test(req.path) ? missionBody : regularBody
+      : req.method === 'POST' && /^\/missions(?:\/[^/]+\/(?:messages|chat))?\/?$/i.test(req.path) ? missionBody : regularBody
     parser(req, res, next)
   })
 

@@ -73,7 +73,7 @@ export function useBrisaActions(options: Options) {
       }
       if (options.routine) await saveRoutine({ text })
       else if (active) {
-        const attachments = active.f1 && options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
+        const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
         const payload = {
           text: !suggestion && options.planContext ? options.planContext + '\n' + text : text,
           ...(attachments ? { attachments } : {}),
