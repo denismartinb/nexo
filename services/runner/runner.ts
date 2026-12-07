@@ -6,12 +6,15 @@ import type { Control, MissionMessage, MissionRecord, RunnerStore } from './stor
 import type { DeliverableTool, ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure } from './turn-failure.ts'
+import type { ModelReceipts } from './usage-receipts.ts'
 
 type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project' | 'connector' | 'browser'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
+  // Recibos por respuesta del modelo ya confirmados por el relay: el runner no vuelve a cobrar el turno.
+  receipts?: ModelReceipts; checkpointEveryMs?: number
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, signal, dailyBudgetCents = 2500 }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
   const initial = await store.mission()
   if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -56,9 +59,25 @@ export async function runMission({ store, session, workspace, missionId, search,
   const stopMission = store.watchMission(handleMission, handleError)
   const heartbeat = setInterval(() => { void store.patch({ heartbeatAt: Date.now() }).catch(handleError) }, 20_000)
   heartbeat.unref()
+  let saving: Promise<void> | undefined
   async function save() {
+    await saving
     const checkpoint = await session.checkpoint()
     if (checkpoint) await store.patch({ checkpoint, heartbeatAt: Date.now() })
+  }
+  // Checkpoint durante el turno: una muerte del worker no pierde las fuentes ya escritas.
+  function saveDuringTurn() {
+    if (saving) return
+    saving = (async () => {
+      const checkpoint = await session.checkpoint()
+      if (checkpoint) await store.patch({ checkpoint, heartbeatAt: Date.now() })
+    })().catch(() => { console.error(JSON.stringify({ event: 'runner.checkpoint_failed', stage: 'during_turn' })) })
+      .finally(() => { saving = undefined })
+  }
+  const unconfirmed = () => new Error('No se pudo confirmar el consumo del modelo.')
+  async function confirmedUsage() {
+    if (receipts?.failed) throw unconfirmed()
+    usage = (await store.mission()).usage ?? usage
   }
   async function ask(id: string, details: Parameters<ToolContext['ask']>[1], budgetScope?: 'mission' | 'daily') {
     const previous = await store.attention(id)
@@ -113,6 +132,8 @@ export async function runMission({ store, session, workspace, missionId, search,
       let extraCents = 0
       const childSignal = controller.signal
       const timeout = setTimeout(() => controller?.abort(), 1_800_000)
+      const periodic = setInterval(saveDuringTurn, checkpointEveryMs)
+      periodic.unref()
       let canContinue = true
       try {
         stage = 'model'
@@ -131,9 +152,13 @@ export async function runMission({ store, session, workspace, missionId, search,
             deliverable: deliverable && (input => deliverable(input, childSignal, Math.min(dailyLeft, missionLeft) - extraCents,
               item => { extraCents += item.costCents })) },
           Math.max(1, Math.min(dailyLeft, missionLeft)), controller)
+        clearInterval(periodic)
         usage = addUsage(usage, turn.model, turn.usage, extraCents)
         stage = 'usage'
-        if (store.recordTurn) canContinue = await store.recordTurn(turn.usage)
+        if (receipts) {
+          await confirmedUsage()
+          canContinue = !receipts.stopped && (!store.allowed || await store.allowed())
+        } else if (store.recordTurn) canContinue = await store.recordTurn(turn.usage)
         else {
           await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
           const updatedDaily = await store.dailyUsage(Date.now())
@@ -166,10 +191,16 @@ export async function runMission({ store, session, workspace, missionId, search,
           await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: output })
         }
       } catch (error) {
+        clearInterval(periodic)
         if (error instanceof AgentTurnFailure) {
           usage = addUsage(usage, error.model, error.usage, extraCents)
           let allowed = true
-          if (store.recordTurn) {
+          if (receipts) {
+            // Sin recibo confirmado no se guarda ni se sigue: fallo cerrado.
+            if (receipts.failed) throw unconfirmed()
+            await confirmedUsage()
+            allowed = !receipts.stopped && (!store.allowed || await store.allowed())
+          } else if (store.recordTurn) {
             allowed = await store.recordTurn(error.usage)
           } else {
             await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
@@ -196,6 +227,7 @@ export async function runMission({ store, session, workspace, missionId, search,
         if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) throw error
       } finally {
         clearTimeout(timeout)
+        clearInterval(periodic)
         controller = undefined
       }
       if ((command as Control | undefined) === 'cancel') { await cancel(); return }
