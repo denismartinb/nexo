@@ -428,6 +428,30 @@ test('HTTP de misiones y stream único emiten cambios de todas las misiones y pe
   }
 })
 
+test('el stream de chat no escribe más eventos después de cerrarse por contrapresión', async t => {
+  const server = createApp(config).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const created = await fetch(origin + '/v1/missions', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(),
+  }, body: JSON.stringify(input) })
+  assert.equal(created.status, 202)
+  let writes = 0
+  server.prependListener('request', (_req, res) => {
+    const write = res.write.bind(res)
+    t.mock.method(res, 'write', (chunk: string) => {
+      writes++
+      assert.equal(res.writableEnded, false)
+      write(chunk)
+      return false
+    })
+  })
+  const stream = await fetch(origin + '/v1/stream', { signal: AbortSignal.timeout(5000) })
+  assert.match(await stream.text(), /event: mission.summary/)
+  assert.equal(writes, 1)
+})
+
 test('modelo guionizado aplica mensajes, solicita edición y se detiene al agotar el presupuesto', async () => {
   const runner = new RunnerService(config)
   const uid = 'user-a'

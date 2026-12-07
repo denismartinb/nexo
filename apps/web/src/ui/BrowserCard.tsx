@@ -32,7 +32,8 @@ export function BrowserApproval({ id, frame }: { id: string; frame: FullFrame })
             {choice === 'approve' ? 'Aprobar' : choice === 'reject' ? 'Rechazar' : 'Aprobar todo'}
           </button>)}
       </div>
-      {approval.canApproveAll && <small>Aprueba esta acción y los enlaces del mismo origen hasta cerrar la sesión; no cubre otros envíos ni credenciales.</small>}
+      <small>«Aprobar todo» solo cubre enlaces del mismo origen en esta sesión. Un inicio de sesión en otro origen requiere otra aprobación.</small>
+      {approval.canApproveAll && <small>También aprueba esta acción, pero no cubre otros envíos ni credenciales.</small>}
     </>}
     {sessionApproval && <div><small>Autorización activa para enlaces de {sessionApproval}. </small>
       <button type="button" disabled={busy} onClick={() => void decide({ kind: 'revoke_approval' })}>Revocar autorización</button></div>}

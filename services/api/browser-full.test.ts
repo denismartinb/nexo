@@ -191,11 +191,19 @@ for (const [choice, observed] of [['approve', false], ['approve_all', false], ['
   let applied = 0
   let revision = 2
   let inputs = 0
+  let droppedStatus = 0
+  let dropNextStatus = false
   const worker = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const payload = raw ? JSON.parse(raw) : {}
     const [, , id, endpoint] = (req.url ?? '').split('/')
+    if (endpoint === 'status' && dropNextStatus) {
+      dropNextStatus = false
+      droppedStatus++
+      req.socket.destroy()
+      return
+    }
     if (payload.action?.kind === 'input') {
       assert.deepEqual(payload.action, { kind: 'input', revision: 16, event: 'text', text: 'ficticio' })
       inputs++
@@ -310,6 +318,7 @@ for (const [choice, observed] of [['approve', false], ['approve_all', false], ['
   assert.deepEqual(items.map(item => item.kind).sort(), ['approval', 'decision'])
   const item = items.find(item => item.kind === 'approval')!
   assert.match(item.preview?.type === 'text' ? item.preview.content : '', /Confirmo/)
+  assert.match(item.preview?.type === 'text' ? item.preview.content : '', /Un inicio de sesión en otro origen requiere otra aprobación/)
   assert.equal((await fetch(endpoint)).status, 200)
   assert.equal((await fetch(endpoint)).status, 200)
   assert.equal((await context.runner!.store.events('local-owner', id)).filter(event => event.type === 'browser.frame').length, 1)
@@ -325,7 +334,14 @@ for (const [choice, observed] of [['approve', false], ['approve_all', false], ['
     assert.equal((await decideAgent()).status, 200)
     await assertWaiting('approval')
   }
-  assert.equal((await decide(2)).status, 200)
+  if (asynchronous) assert.equal((await decide(2)).status, 200)
+  else {
+    dropNextStatus = true
+    const response = await fetch(base + '/v1/attention/' + item.id + '/resolve', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice }) })
+    assert.equal(response.status, 200)
+    assert.equal(droppedStatus, 1)
+  }
   if (asynchronous) {
     await assertWaiting('decision')
     assert.equal((await decideAgent()).status, 200)

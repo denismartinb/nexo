@@ -91,7 +91,8 @@ export class BrowserWorker {
     if (!header) throw new Problem(503, 'Identidad del operador no disponible.')
     const payload = data === undefined ? undefined : Buffer.from(JSON.stringify(data))
     const { status, response } = await new Promise<{ status: number; response: string }>((resolve, reject) => {
-      const req = request(address, { method: payload ? 'POST' : 'GET', signal: AbortSignal.timeout(full ? 45_000 : 33_000), ca: full ? this.fullRoot : this.root, headers: {
+      const req = request(address, { method: payload ? 'POST' : 'GET', signal: AbortSignal.timeout(full ? 45_000 : 33_000),
+        ...(full ? { agent: false } : {}), ca: full ? this.fullRoot : this.root, headers: {
         Authorization: header, ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
       } }, res => {
         const parts: Buffer[] = []
@@ -135,7 +136,13 @@ export class BrowserWorker {
       if (!this.fullKey && !this.local) throw new Problem(503, 'Delegación de navegador no configurada.')
       payload = { action: data, ...(this.fullKey ? { delegation: signBrowserDelegation(this.fullKey, id, requireUserId(), data) } : {}) }
     }
-    return fullView.parse(await this.call('/operations/' + id + '/' + endpoint, payload, true))
+    const path = '/operations/' + id + '/' + endpoint
+    const value = await this.call(path, payload, true).catch(error => {
+      if (!['status', 'approval'].includes(endpoint) || payload !== undefined || !(error instanceof Problem) ||
+          error.status !== 503 || error.message !== 'Operador no disponible.') throw error
+      return this.call(path, undefined, true)
+    })
+    return fullView.parse(value)
   }
 }
 

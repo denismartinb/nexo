@@ -331,9 +331,11 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   async function recordBrowserApproval(launch: RunnerLaunch, token: string, frame: FullBrowserView) {
     const action = pendingBrowserAction(frame)
     if (!runner || !action) throw new Problem(409, 'No hay una aprobación pendiente.')
+    const scope = '«Aprobar todo» solo cubre enlaces del mismo origen en esta sesión. Un inicio de sesión en otro origen requiere otra aprobación.'
     return runner.requestApproval(launch, token, action, {
       title: '¿Confirmas esta acción en el navegador?',
-      preview: { type: 'text', content: JSON.stringify({ destino: action.target, acción: action.label, campos: action.fields }, null, 2), editable: false },
+      preview: { type: 'text', content: scope + '\n\n' +
+        JSON.stringify({ destino: action.target, acción: action.label, campos: action.fields }, null, 2), editable: false },
     }, Math.min(frame.expiresAt, frame.approval?.expiresAt ?? Date.now() + 180_000))
   }
 

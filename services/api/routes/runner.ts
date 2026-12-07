@@ -129,10 +129,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
     const watches = new Map<string, () => void>()
     const snapshots = new Map<string, string>()
+    const write = (chunk: string) => {
+      if (!res.destroyed && !res.writableEnded && !res.write(chunk)) res.end()
+    }
     const send = (event: { type: string }, checkpoint?: string) => {
       const name = event.type === 'attention.reminded' || event.type === 'usage.warning' ? 'message' : event.type
-      if (!res.destroyed && !res.write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + name +
-        '\ndata: ' + JSON.stringify(event) + '\n\n')) res.end()
+      write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + name +
+        '\ndata: ' + JSON.stringify(event) + '\n\n')
     }
     const stop = () => res.end()
     let counters = ''
@@ -162,7 +165,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       for (const removed of remaining) { watches.get(removed)?.(); watches.delete(removed); snapshots.delete(removed) }
       sendCounters()
     }, stop)
-    const heartbeat = setInterval(() => { if (!res.destroyed && !res.write(': keepalive\n\n')) stop() }, 15_000)
+    const heartbeat = setInterval(() => write(': keepalive\n\n'), 15_000)
     const stopRoutines = automations.watch(uid, count => { routinesActive = count; sendCounters() }, run => {
       const event: UserStreamEvent = { type: 'routine.fired', routineId: run.ruleId,
         state: run.state === 'failed' ? 'failed' : 'started', ...(run.missionId ? { missionId: run.missionId } : {}) }
