@@ -15,6 +15,10 @@ const persistedVertexModels: VertexModelConfig[] = [
   { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (preview)', publisher: 'google', location: 'global', model: 'gemini-3.1-pro-preview' },
   { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', publisher: 'google', location: 'global', model: 'gemini-3.1-flash-lite' },
   { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', publisher: 'google', location: 'global', model: 'gemini-3.5-flash' },
+  // P04: Gemini 4 solo responde en `global` (medido en mov-dev19 el 7-dic-2026). Argon tiene retirada anunciada: no se añade.
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', publisher: 'google', location: 'global', model: 'gemini-4-carbon' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', publisher: 'google', location: 'global', model: 'gemini-4-neon' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', publisher: 'google', location: 'global', model: 'gemini-4-hydrogen' },
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', publisher: 'google', location: 'global', model: 'gemini-3.5-flash-lite' },
   { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-haiku-4-5' },
   { id: 'claude-opus-4-6', label: 'Claude Opus 4.6 · Vertex', publisher: 'anthropic', location: 'global', model: 'claude-opus-4-6' },
@@ -58,24 +62,41 @@ function validResponse(data: unknown, publisher: VertexPublisher) {
     choice?.message && typeof choice.finish_reason === 'string')
 }
 
-export async function probeVertexModel(project: string, config: VertexModelConfig, auth: GoogleAuth) {
+export type ProbeCall = { status: number; valid: boolean; latencyMs: number; effort: string; usage: { input: number; output: number } }
+
+/**
+ * Una llamada mínima al modelo para saber si responde. Esfuerzo explícito (`low`) en Claude; en Gemini no se manda
+ * nivel de pensamiento para no confundir «parámetro no admitido» con «modelo no disponible» (queda `default`).
+ */
+export async function probeModelCall(project: string, config: VertexModelConfig, auth: GoogleAuth): Promise<ProbeCall> {
   const client = await auth.getClient()
+  const legacyGemini = config.publisher === 'google' && !config.model.startsWith('gemini-4')
   const data = config.publisher === 'google' ? {
     contents: [{ role: 'user', parts: [{ text: 'Responde únicamente OK.' }] }],
     generationConfig: { maxOutputTokens: 256, temperature: 0,
-      ...(config.model === 'gemini-2.5-pro' ? {} : { thinkingConfig: { thinkingBudget: 0 } }) },
+      ...(legacyGemini && config.model !== 'gemini-2.5-pro' ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
   } : config.publisher === 'anthropic' ? {
-    anthropic_version: 'vertex-2023-10-16', max_tokens: 256,
+    anthropic_version: 'vertex-2023-10-16', max_tokens: 256, output_config: { effort: 'low' },
     system: 'Responde únicamente OK.', messages: [{ role: 'user', content: 'OK' }],
   } : { model: `openai/${config.model}`, messages: [{ role: 'user', content: 'Responde únicamente OK.' }], max_tokens: 256 }
+  const effort = config.publisher === 'anthropic' ? 'low' : 'default'
+  const started = Date.now()
   try {
-    const response = await client.request<unknown>({ url: endpoint(project, config), method: 'POST', timeout: 12_000, retry: false, data })
-    const available = response.status >= 200 && response.status < 300 && validResponse(response.data, config.publisher)
-    return available ? { available: true } : { available: false, reason: `HTTP ${response.status} · respuesta no válida` }
+    const response = await client.request<any>({ url: endpoint(project, config), method: 'POST', timeout: 12_000, retry: false, data })
+    const u = response.data?.usage ?? response.data?.usageMetadata ?? {}
+    return { status: response.status, valid: response.status >= 200 && response.status < 300 && validResponse(response.data, config.publisher),
+      latencyMs: Date.now() - started, effort,
+      usage: { input: u.input_tokens ?? u.promptTokenCount ?? 0, output: (u.output_tokens ?? u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) } }
   } catch (error) {
     const status = Number((error as { response?: { status?: number } }).response?.status)
-    return { available: false, reason: Number.isFinite(status) && status ? `HTTP ${status}` : 'Probe fallida' }
+    return { status: Number.isFinite(status) ? status : 0, valid: false, latencyMs: Date.now() - started, effort, usage: { input: 0, output: 0 } }
   }
+}
+
+export async function probeVertexModel(project: string, config: VertexModelConfig, auth: GoogleAuth) {
+  const call = await probeModelCall(project, config, auth)
+  if (call.valid) return { available: true }
+  return { available: false, reason: call.status ? `HTTP ${call.status}${call.status < 300 ? ' · respuesta no válida' : ''}` : 'Probe fallida' }
 }
 
 type ClaudeAvailability = { state?: string; canSubmit?: boolean }

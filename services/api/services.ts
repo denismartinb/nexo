@@ -34,7 +34,9 @@ import { startInProcessMissionTick } from './local-scheduler.ts'
 import { explicitPreference,LocalEmbeddings,Memories,safeMemoryText,VertexEmbeddings } from './memory.ts'
 import { MissionTasks } from './mission-tasks.ts'
 import { event,Problem,stepIdPattern,terminal,type Mission } from './mission.ts'
-import { ModelCatalog,findVertexModel,vertexModels } from './model-catalog.ts'
+import { GoogleAuth } from 'google-auth-library'
+import { ModelCatalog,findVertexModel,probeModelCall,vertexModels } from './model-catalog.ts'
+import { ModelAvailability, parseModelList } from './model-availability.ts'
 import { AnthropicVertex,OpenAIOnVertex,Vertex,parseModelJson,type Model } from './model.ts'
 import { traceMission, withModelUsage } from './observability.ts'
 import { FirestoreNotifications,MemoryNotifications,Notifications,vapid } from './notifications.ts'
@@ -118,6 +120,13 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const vertexConfigs = vertexModels.map(configureVertex)
 
   const modelCatalog = new ModelCatalog({ project, claudeStatus: () => claude.status(), scripted: scriptedMode, candidates: vertexConfigs })
+  // P04: qué modelos del equipo responden aquí (PolicyCtx.available). Sin sonda en modo local: tabla del contrato.
+  const probeAuth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
+  const modelAvailability = new ModelAvailability({
+    fixed: parseModelList(config.env.NEXO_MODELS_AVAILABLE),
+    ttlMs: Number(config.env.NEXO_MODELS_PROBE_MINUTES) * 60_000,
+    probe: memoryMode || scriptedMode ? undefined : model => probeModelCall(project, configureVertex(findVertexModel(model)!), probeAuth),
+  })
   const identityModel = scriptedMode
     ? { id: 'scripted', label: 'Proveedor de pruebas', provider: 'vertex' as const, available: true }
     : { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 · Vertex', provider: 'vertex' as const, available: true }
@@ -546,6 +555,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }
   const artifacts=new ArtifactStore(runner?.store??new RunnerStore(config))
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
-  return { flags, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

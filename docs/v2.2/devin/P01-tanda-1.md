@@ -36,6 +36,9 @@ o, si no, su último commit), medida con la batería nueva `evals/v22`. Concreta
    --region europe-west1 --allow-unauthenticated --max-instances 2`. Comprueba
    `GET /healthz`, `GET /caida` → 503 y `GET /hoteles/la-lumbre?entrada=2026-12-12&salida=2026-12-16&personas=3` → «60,50 €».
    Déjalo desplegado (escala a cero) para las tandas siguientes.
+   Comprueba también la sonda de modelos (8 llamadas mínimas, coste < 0,01 $): `POST /v1/models/probe` y guarda la
+   respuesta en `resultados/tanda-1/models-available.json`. Lo esperado: Opus 5.5, Haiku 5.5, Gemini 4 y 2.5 Flash `ok`,
+   Fable `quota`, Sonnet `off`. Si un Gemini 4 sale `error` con 400, dilo: puede ser un parámetro de la sonda.
 4. **Ejecuta** (Node 24, `npm ci --prefix evals`):
    ```sh
    EVAL_API_URL=<url de la API v22> EVAL_TOKEN=<token del usuario de pruebas> EVAL_FIXTURES=<url de fixtures> \

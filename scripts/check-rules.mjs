@@ -37,7 +37,7 @@ const DEUDA = {
     'services/claude-worker/server.mjs': 'P05 (se retira la suscripción personal)',
     'services/api/image-generator.ts': 'P06', 'services/api/review.ts': 'P05', 'services/api/memory.ts': 'P13',
     'services/api/web-search.ts': 'P05', 'services/api/model.ts': 'P05', 'services/api/services.ts': 'P06',
-    'services/api/video-generator.ts': 'P06', 'services/api/model-catalog.ts': 'P04',
+    'services/api/video-generator.ts': 'P06', 'services/api/model-catalog.ts': 'P06 (la sonda de P04 vive aquí hasta que el broker reúna las puertas)',
     'services/browser-worker/full-opus-smoke.mjs': 'P06', 'evals/vertex.mjs': 'P01',
   },
 }

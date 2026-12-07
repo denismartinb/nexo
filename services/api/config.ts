@@ -121,6 +121,9 @@ const schema = z.object({
   // Banderas v2.2 (flags.ts): «router.shadow=shadow,email.self=on» y apagado inmediato «email.self,team.live» o «*».
   NEXO_FLAGS: optional,
   NEXO_FLAGS_KILL: optional,
+  // P04 (model-availability.ts): lista fija de modelos disponibles («claude-opus-5-5,claude-haiku-5-5») y cada cuánto se sondea.
+  NEXO_MODELS_AVAILABLE: optional,
+  NEXO_MODELS_PROBE_MINUTES: count('360', 15),
 })
 
 export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
