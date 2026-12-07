@@ -12,8 +12,14 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
   if (test.info().project.name === 'desktop') {
-    const agent = article.getByRole('progressbar').first().locator('..').locator('div')
-    await expect(agent).toHaveCSS('flex-direction', 'row')
+    const progress = article.getByRole('region', { name: 'Progreso del encargo' })
+    await expect(progress).toBeHidden()
+    await article.getByText('Ver progreso', { exact: true }).click()
+    await expect(progress).toBeVisible()
+    const completed = progress.getByRole('progressbar', { name: 'Pasos terminados' })
+    await expect(completed).toHaveAttribute('value', (await completed.getAttribute('max'))!)
+    await article.getByText('Ver progreso', { exact: true }).click()
+    await expect(progress).toBeHidden()
   } else {
     const hint = article.getByText('Toca para abrir el lienzo', { exact: true })
     await expect(hint).toBeVisible()
