@@ -14,7 +14,7 @@
   .design>header { min-height:calc(var(--br-42) + var(--br-20) + var(--br-1)); }
   .design>header>button { min-width:var(--br-36); min-height:var(--br-36); font-size:var(--br-16); border-radius:var(--nx-radius-10); }
   .design h2 { margin:0; padding-inline:var(--br-8); font:600 var(--br-13) var(--nx-font-ui); }
-  .toolbar { margin-inline-start:auto; display:flex; align-items:center; gap:var(--br-8); }
+  .toolbar { margin-inline-start:auto; display:flex; align-items:center; gap:var(--br-6); }
   .design .body { padding:0; }
 }
 @media (max-width:767px) {

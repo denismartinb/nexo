@@ -53,6 +53,9 @@
   .homeButton { display:none; }.chatHeader .chatBrand { order:-1; min-height:var(--br-34); gap:var(--br-10); }.chatBrand>.brandText { flex-direction:column; align-items:flex-start; gap:0; }.chatBrand::before { content:''; position:absolute; inset:calc(-1 * var(--br-6)) 0; }.headerStatus { font-size:var(--br-11); font-weight:600; }.headerStatus::before { content:none; }
   .chatHeader:has(.selectedHeading) .chatsButton { margin-left:auto; background:transparent; min-height:var(--br-34); font-size:var(--br-12); }
   .chatHeader:has(.selectedHeading) .settings { margin-left:0; }
+  .chatHeader:has(.selectedHeading):not(:has(+ .withPanel)) { padding-block:calc(var(--br-18) + env(safe-area-inset-top,0px)) var(--br-6); }
+  .chatHeader .chatBrand,.chatBrand>.brandText { min-width:0; }
+  .headerStatus { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chatMain { padding:0; gap:0; }.chatComposer { margin:0 var(--br-12) calc(var(--br-96) + env(safe-area-inset-bottom,0px)); width:auto; }
   .notice { margin:var(--br-8) var(--br-14); }.replying { padding:0 var(--br-14); }.email { margin:var(--br-8) var(--br-14); }
 }

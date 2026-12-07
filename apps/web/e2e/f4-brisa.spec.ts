@@ -38,6 +38,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await geometry(poster, [80, 257, 230, 312], '6px')
   } else {
     const panel = page.getByRole('region').filter({ has: editor })
+    await expect(panel.getByRole('group', { name: 'Herramientas' }).locator('..')).toHaveCSS('column-gap', '6px')
     await geometry(panel, [540, 92, 876, 788], '28px')
     const grid = editor.locator('[class*="_layout_"]')
     await expect(grid).toHaveCSS('grid-template-columns', '170px 504px 200px')
@@ -170,6 +171,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
   const mission = await createMission(request, 'Entrega corta para medir el lienzo F4')
   await waitForState(request, mission.id, 'completed')
+  await page.route('**/v1/day', route => route.fulfill({ json: { missions: [], working: 12, pending: 0 } }))
   const article = await openMission(page, mission)
   const mobile = info.project.name === 'mobile'
   if (!mobile) {
@@ -178,6 +180,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
     await expect(header.getByRole('button', { name: /^Nexo .* Inicio$/ })).toBeVisible()
     await expect(header.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(header.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+    await expect(page.getByRole('form', { name: 'Responder a Nexo' }).getByRole('textbox')).toHaveCSS('padding-inline-start', '2px')
     const send = page.getByRole('button', { name: 'Pedir', exact: true })
     await expect(send).toBeDisabled()
     await expect(send).toHaveCSS('background-color', 'rgb(20, 20, 20)')
@@ -186,6 +189,8 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   else {
     await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
     await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Nexo')
+    await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Trabajando en 12 tareas')
+    await expect(page.getByRole('banner')).toHaveCSS('height', '68px')
     await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
     await expect(page.getByPlaceholder('Pide otra cosa…', { exact: true })).toHaveValue('')

@@ -15,6 +15,7 @@
 .files { display:flex; flex-wrap:wrap; gap:var(--br-8); padding:0; list-style:none; }
 .files li { display:flex; align-items:center; gap:var(--br-8); overflow-wrap:anywhere; }
 @media (min-width:768px) {
+  .chat textarea { padding-inline-start:var(--br-2); }
   .composer textarea:placeholder-shown ~ button[type=submit]:disabled[aria-busy=false] { opacity:1; }
 }
 @media (max-width:767px) {
