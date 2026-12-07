@@ -4,6 +4,10 @@ export function wantsVideo(goal: string) {
   return /\b(?:crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|el)\s+)?video\b/.test(normalize(goal))
 }
 
+export function wantsEventPoster(goal: string) {
+  return /\b(?:disena(?:me)?|crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|el)\s+)?cartel\b/.test(normalize(goal))
+}
+
 export function needsPublicResearch(goal: string) {
   const text = normalize(goal)
   return !/\b(?:sin (?:consultar|usar) fuentes externas|no (?:busques|consultes|uses) (?:en )?(?:internet|la web|fuentes externas))\b/.test(text) &&

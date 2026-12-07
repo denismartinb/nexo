@@ -793,15 +793,17 @@ test('una lista de correos empresariales públicos no espera permiso para buscar
   const { store, model, clock } = fixture()
   model.plan = async () => assert.fail('No debe delegar el plan de búsqueda pública')
   const queries: string[] = []
-  model.run = async (_, step, inputs) => {
-    assert.equal(step.id, 'public-comparison')
-    assert.equal(inputs.filter(input => input.includes('Ejemplo Público')).length, 8)
-    return 'Ejemplo Público — info@ejemplo.test'
-  }
+  model.run = async () => assert.fail('No debe reescribir los contactos comprobados')
+  model.verify = async () => assert.fail('No debe rechazar la entrega parcial por su recuento')
   const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
     async search(query) {
       queries.push(query)
-      return { summary: 'Ejemplo Público', sources: [{ title: 'Contacto', url: 'https://ejemplo.test/' }], queries: [query], searchedAt: '2026-01-01' }
+      const row = 'Ejemplo Público | info@ejemplo.test'
+      return {
+        summary: row + '\nOtra tienda | info@ejemplo.test\nSin comprobar | dudoso@ejemplo.test',
+        sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row, 'Otra tienda | info@ejemplo.test'] }],
+        queries: [query], searchedAt: '2026-01-01',
+      }
     },
   })
   const { id } = await engine.create('public-businesses', { goal: 'Hazme una lista de tiendas con correos empresariales publicados. No contactes con nadie.' })
@@ -809,8 +811,57 @@ test('una lista de correos empresariales públicos no espera permiso para buscar
   const mission = (await store.read(id))!
   assert.equal(mission.state, 'completed')
   assert.deepEqual(mission.decisions, [])
-  assert.equal(new Set(queries).size, 8)
-  assert.equal(mission.events.filter(event => event.type === 'web.searched').length, 8)
+  assert.equal(new Set(queries).size, 18)
+  assert.equal(mission.events.filter(event => event.type === 'web.searched').length, 1)
+  assert.match(mission.result!, /\*\*1 de 30\*\*/)
+  assert.match(mission.result!, /info@ejemplo\.test.*https:\/\/ejemplo\.test/)
+  assert.match(mission.result!, /dentro del presupuesto de búsqueda/)
+  assert.doesNotMatch(mission.result!, /dudoso|Otra tienda/)
+})
+
+test('el directorio se entrega al reunir los contactos solicitados sin ejecutar más rondas', async () => {
+  const { store, model, clock } = fixture()
+  let searches = 0
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    async search(query) {
+      const row = 'Ejemplo Público | info@ejemplo.test'
+      searches++
+      return { summary: row, sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row] }],
+        queries: [query], searchedAt: '2026-01-01' }
+    },
+  })
+  const { id } = await engine.create('public-one', { goal: 'Hazme una lista de 1 comercio con correo empresarial publicado. No contactes a nadie. Sin contactar.' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(searches, 3)
+  assert.match(mission.result!, /\*\*1 de 1\*\*/)
+})
+
+test('compone el cartel en PNG y conserva la fecha y el lugar del encargo', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe delegar el plan del cartel')
+  model.prompt = async () => JSON.stringify({
+    title: 'Mercadillo de Navidad', date: '19 de diciembre a las 16:00', place: 'Centro Cultural La Estación',
+    proposedDate: false, proposedPlace: false, illustration: 'Puestos de madera iluminados.',
+  })
+  const base = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII=', 'base64')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, { async generate(prompt) {
+      assert.match(prompt, /sin letras/i)
+      assert.doesNotMatch(prompt, /19 de diciembre|Centro Cultural/)
+      return { data: base, mimeType: 'image/png', alt: 'Ilustración' }
+    } })
+  const { id } = await engine.create('poster', { goal: 'Diseña un cartel para el mercadillo de Navidad el 19 de diciembre a las 16:00 en el Centro Cultural La Estación.' })
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.match(mission.result!, /\*\*Fecha:\*\* 19 de diciembre a las 16:00/)
+  assert.match(mission.result!, /\*\*Lugar:\*\* Centro Cultural La Estación/)
+  assert.equal(mission.images![0].mimeType, 'image/png')
+  const { data } = await engine.readImage(id, mission.images![0].sha256)
+  assert.equal(data.readUInt32BE(16), 1000)
+  assert.ok(data.readUInt32BE(20) > 700)
 })
 
 test('genera y guarda el MP4 con las fotos que llegan en el seguimiento', async () => {

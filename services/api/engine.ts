@@ -9,7 +9,7 @@ import { connectorAction, isConnectorHost, wantsConnector } from './connectors/m
 import { claudeFailure } from './claude.ts'
 import { awaitingDocument, checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { MissionInputs } from './mission-inputs.ts'
-import { missingInputQuestion, needsPublicResearch, publicComparison, wantsImageEdit, wantsInteractiveProject, wantsVideo } from './mission-intent.ts'
+import { missingInputQuestion, needsPublicResearch, publicComparison, wantsEventPoster, wantsImageEdit, wantsInteractiveProject, wantsVideo } from './mission-intent.ts'
 import { isChatOnly } from '../runner/chat-scope.ts'
 import { inputMediaType, storeInput } from '../runner/input-media.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
@@ -27,6 +27,8 @@ import { MemoryOutputStore, type OutputStore, type OutputReference } from './out
 import { formatWebSearchContext, type WebSearcher } from './web-search.ts'
 import type { ImageGenerator } from './image-generator.ts'
 import { isMp4, type VideoGenerator } from './video-generator.ts'
+import { researchBusinessDirectory } from './business-directory.ts'
+import { posterLabels, posterSpec, renderPoster } from './poster-render.ts'
 import { infographicSchema, renderInfographicPng } from './infographic-render.ts'
 import {
   modelResponseDiagnostic, ModelFormatError, parseModelJson, reviewVerdictSchema, sanitizeModelDiagnosticText, VertexQuotaError, type Model,
@@ -518,16 +520,7 @@ export class Engine {
           z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(goal, signal)).private
         const publicResearch = !project && !connectorIntent && !!this.webSearch && needsPublicResearch(m.goal)
         const comparison = publicResearch && publicComparison(m.goal)
-        const queries = comparison === 'businesses' ? [
-          'Busca en el centro comercios independientes que cumplan la solicitud.',
-          'Busca comercios en los barrios del norte de la ciudad solicitada.',
-          'Busca comercios en los barrios del sur de la ciudad solicitada.',
-          'Busca comercios en los barrios del este de la ciudad solicitada.',
-          'Busca comercios en los barrios del oeste de la ciudad solicitada.',
-          'Busca comercios de diseño y decoración artesanal o vintage en la ciudad solicitada.',
-          'Busca comercios especializados en textiles, iluminación y accesorios decorativos en la ciudad solicitada.',
-          'Busca pequeños comercios adicionales en directorios sectoriales de la ciudad solicitada.',
-        ] : [
+        const rateQueries = [
           'Busca en Google tarifas publicadas de creación de webs de estudios y agencias en la ciudad solicitada. Devuelve nombre, precio anunciado y enlace.',
           'Busca en Google precios publicados de tiendas online de estudios y agencias en la ciudad solicitada. Devuelve nombre, precio anunciado y enlace.',
         ]
@@ -544,14 +537,18 @@ export class Engine {
         ]) : !connectorIntent && this.videoGenerator && wantsVideo(m.goal) ? checkedPlan([{
           id: 'render-video', tool: 'draft', title: 'Generar el vídeo', dependsOn: [], risks: [],
           instruction: 'Generar un archivo MP4 con las fotos adjuntas.',
-        }]) : comparison ? checkedPlan([
-          ...queries.map((instruction, i) => ({ id: 'public-source-' + i, title: 'Buscar fuentes públicas (' + (i + 1) + ')',
+        }]) : !connectorIntent && this.imageGenerator && model.prompt && wantsEventPoster(m.goal) ? checkedPlan([{
+          id: 'render-event-poster', tool: 'image', title: 'Diseñar el cartel', dependsOn: [], risks: [],
+          instruction: 'Compón un cartel PNG con los datos del evento.',
+        }]) : comparison === 'businesses' ? checkedPlan([{
+          id: 'research-business-directory', tool: 'research', title: 'Buscar y comprobar comercios', dependsOn: [], risks: [],
+          instruction: 'Busca comercios con correo publicado en la web pública sin contactar a nadie.',
+        }]) : comparison === 'rates' ? checkedPlan([
+          ...rateQueries.map((instruction, i) => ({ id: 'public-source-' + i, title: 'Buscar fuentes públicas (' + (i + 1) + ')',
             tool: 'research', instruction, dependsOn: [], risks: [] })),
           { id: 'public-comparison', title: 'Contrastar y entregar los resultados', tool: 'draft', risks: [],
-            instruction: comparison === 'businesses'
-              ? 'Reúne una lista sin duplicados con cada correo empresarial y su fuente. Incluye hasta el número solicitado; si faltan correos verificables, declara cuántos encontraste y no inventes otros.'
-              : 'Compara los precios ya aportados por el usuario con cinco estudios identificados y sus fuentes públicas. Usa cifras o rangos donde estén publicados; marca bajo presupuesto si no hay tarifa pública y diferencia las estimaciones de los precios confirmados. Concluye dónde se sitúan las tarifas del usuario para servicios comparables.',
-            dependsOn: queries.map((_, i) => 'public-source-' + i) },
+            instruction: 'Compara los precios ya aportados por el usuario con cinco estudios identificados y sus fuentes públicas. Usa cifras o rangos donde estén publicados; marca bajo presupuesto si no hay tarifa pública y diferencia las estimaciones de los precios confirmados. Concluye dónde se sitúan las tarifas del usuario para servicios comparables.',
+            dependsOn: rateQueries.map((_, i) => 'public-source-' + i) },
         ]) : m.attachments?.length ? checkedPlan([{
           id: 'analyse-inputs', title: 'Analizar los adjuntos', tool: 'draft',
           instruction: 'Usa los archivos entregados como datos para resolver el objetivo. No leas cuentas ni conectores. No inventes contenido que no puedas leer.',
@@ -718,6 +715,36 @@ export class Engine {
             m.video = stored
             m.steps[node.id] = { state: 'done', output: `![Vídeo generado](/v1/missions/${m.id}/videos/${stored.sha256})` }
             event(m, 'video.generated', stored.sha256)
+          } else if (node.id === 'research-business-directory' && this.webSearch && publicComparison(m.goal) === 'businesses') {
+            const directory = await researchBusinessDirectory(this.webSearch, m.goal, signal)
+            if (directory.searches) {
+              m.webSearched = true
+              event(m, 'web.searched', node.id)
+            }
+            m.steps[node.id] = { state: 'done', ...await this.packOutput(m.id, node.id, directory.text) }
+          } else if (node.id === 'render-event-poster' && this.imageGenerator && model.prompt && wantsEventPoster(m.goal)) {
+            if (!this.outputs.putBinary) throw new Error('Almacenamiento binario no disponible.')
+            const spec = posterSpec.parse(parseModelJson(await model.prompt(
+              'Prepara un cartel en castellano. Devuelve JSON estricto {title,date,place,tagline?,proposedDate,proposedPlace,illustration}. Conserva la fecha, hora y lugar concretos dados por el usuario. Si falta la fecha, propón un día y una hora concretos y plausibles, posteriores a la fecha de hoy. Si falta el lugar, propón un lugar concreto plausible sin inventar una dirección postal. Marca proposedDate/proposedPlace true solo en los campos propuestos. Nunca uses corchetes, marcadores, huecos ni fórmulas como por confirmar. En illustration describe solo el motivo visual sin letras, números ni carteles, sin incluir fecha ni lugar.',
+              { goal: await this.promptedGoal(m), today: new Date(this.clock()).toISOString().slice(0, 10) }, true, undefined, signal, {
+                missionId: m.id, kind: 'step', attachments: m.attachments,
+              })))
+            const references = m.attachments?.flatMap(file => {
+              const mimeType = inputMediaType(file)
+              return mimeType?.startsWith('image/') ? [{ mimeType, data: file.data }] : []
+            })
+            const background = await this.imageGenerator.generate(
+              'Ilustración editorial horizontal. ' + spec.illustration +
+              ' Solo dibujo: sin letras, números, logotipos, rótulos, letreros, banderolas ni superficies que parezcan carteles. Los puestos o edificios, si los hay, no llevan placas ni inscripciones.',
+              'Ilustración para cartel', signal, references)
+            const stored = await this.outputs.putBinary(m.id, node.id, renderPoster(spec, background), 'image/png')
+            const alt = spec.title
+            m.images = [...(m.images ?? []), { ...stored, alt }]
+            event(m, 'image.generated', stored.sha256)
+            m.steps[node.id] = { state: 'done', output: [
+              `![${alt}](/v1/missions/${m.id}/images/${stored.sha256})`, '',
+              ...posterLabels(spec).map(([label, value]) => `**${label}:** ${value}`),
+            ].join('\n') }
           } else if (node.tool === 'expand') {
             const { reason, node: extra } = revision.parse(await model.expand(await this.promptedGoal(m), safeNode, inputs, { missionId: m.id, kind: 'plan', signal }))
             if (extra.tool === 'research' &&
@@ -739,9 +766,7 @@ export class Engine {
           } else {
             if (node.tool === 'research' && this.webSearch) {
               const publicSource = node.id.startsWith('public-source-')
-              const query = (publicSource ? [m.goal.split(/(?<=[.!?])\s+/)[0], node.instruction, publicComparison(m.goal) === 'businesses'
-                ? 'Para esta búsqueda devuelve hasta 8 resultados: nombre, barrio, correo publicado y enlace a la página exacta. No incluyas resultados sin correo.' : '',
-              ].filter(Boolean).join('\n') :
+              const query = (publicSource ? [m.goal.split(/(?<=[.!?])\s+/)[0], node.instruction].join('\n') :
                 needsPublicResearch(m.goal) ? m.goal : [m.goal, node.title, node.instruction].filter(Boolean).join('. ')).slice(0, 600)
               try {
                 const found = await this.webSearch.search(query, signal).catch(error => {
@@ -909,6 +934,9 @@ export class Engine {
           const evidence = capabilityEvidence(m, today)
           const verdict = m.video && plan.nodes.some(node => node.id === 'render-video' && m.steps[node.id].output?.includes(m.video!.sha256))
             ? { ok: true, reason: 'MP4 generado con las fotos adjuntas.' }
+            : result && m.webSearched && plan.nodes.some(node => node.id === 'research-business-directory' && node.tool === 'research') &&
+              publicComparison(m.goal) === 'businesses' && this.webSearch && !attached
+              ? { ok: true, reason: 'Directorio contrastado; se indica el recuento y el límite de la búsqueda.' }
             : plan.nodes.some(node => node.tool === 'project-preview') && m.projectPreview?.digest === m.projectBuild?.digest &&
             !!m.projectPreview && (!plan.nodes.some(node => node.tool === 'project-release') || !!m.projectRelease)
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
