@@ -7,8 +7,7 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
-const telemetry = /(?:^|\.)(?:dynatrace\.com|google-analytics\.com|analytics\.google\.com|stats\.g\.doubleclick\.net)\.?$/i
-const cookieConsent = /(?:^|\.)(?:onetrust\.com|cookielaw\.org)\.?$/i
+const interactionWindowMs = 1200
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
 const safeUrl = (value, origin = false) => {
   try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
@@ -102,17 +101,14 @@ export class FullSession {
       const req = route.request()
       let url = publicTarget(req.url(), this.blocked)
       let method = req.method()
-      const background = ['ping', 'beacon'].includes(req.resourceType())
+      const type = req.resourceType()
+      if (['ping', 'beacon'].includes(type) ||
+          (['fetch', 'xhr'].includes(type) || !read.has(method)) && !this.isInteractionRequest(req))
+        return await route.abort()
       const headers = await req.allHeaders()
       let body = req.postDataBuffer()
       if (body && body.length > 24 * 1024 * 1024) return await route.abort()
       for (let hop = 0; hop <= 8; hop++) {
-        const origin = safeUrl(this.page?.url(), true)
-        if (method === 'POST' && !req.isNavigationRequest() && origin && url.origin !== origin && cookieConsent.test(url.hostname)) {
-          return await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': origin,
-            'access-control-allow-credentials': 'true' } })
-        }
-        if (background || telemetry.test(url.hostname) && !req.isNavigationRequest()) return await route.abort()
         if (!read.has(method)) {
           const approved = await this.ask({
             target: safeUrl(url.href), label: method,
@@ -145,6 +141,13 @@ export class FullSession {
       }
       await route.abort()
     } catch { await route.abort().catch(() => {}) }
+  }
+  isInteractionRequest(request) {
+    if (!this.interaction || performance.now() > this.interaction.until) return false
+    try { return request.frame().page() === this.interaction.page } catch { return false }
+  }
+  beginInteraction() {
+    this.interaction = { page: this.page, until: performance.now() + interactionWindowMs }
   }
   formFields(body, contentType) {
     if (!body || !/^application\/x-www-form-urlencoded\b/i.test(contentType ?? '')) return []
@@ -297,13 +300,19 @@ export class FullSession {
       fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) },
     details.navigation)) return
     // A pending page can change while the user is deciding; don't click a different target.
-    if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) await this.page.mouse.click(x, y)
+    if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) {
+      if (!details.editable) this.beginInteraction()
+      await this.page.mouse.click(x, y)
+    }
   }
   async press(key) {
     if (!/^(?:[A-Za-z0-9]|Enter|Tab|Escape|Backspace|Delete|Arrow(Up|Down|Left|Right)|Space|Home|End|PageUp|PageDown|Shift\+Tab)$/.test(key)) {
       throw new Rejected(400, 'Tecla no admitida.')
     }
-    if (['Enter', 'Space'].includes(key) && !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
+    if (['Enter', 'Space'].includes(key)) {
+      if (!await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
+      this.beginInteraction()
+    }
     await this.page.keyboard.press(key)
   }
   async credentialForm(ref) {

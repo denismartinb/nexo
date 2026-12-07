@@ -5,7 +5,7 @@ import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
 import { signRunnerApproval, verifyRunnerApproval, type RunnerApprovalChoice } from './approval-signature.ts'
 import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPolicy } from './runner-action.ts'
-import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
+import { bindExternalApproval, matchesBrowserApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
@@ -302,12 +302,18 @@ export class RunnerService {
     const encoded = JSON.stringify(action)
     const effectId = (...args: (string | number)[]) =>
       'effect-' + createHash('sha256').update(JSON.stringify([launch.missionId, ...args])).digest('hex')
-    const id = action.kind === 'browser' ? effectId(binding.policyId, action.id, action.revision) : effectId(binding.policyId)
+    const id = action.kind === 'browser' ? effectId(binding.policyId, action.id) : effectId(binding.policyId)
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       this.authorize(m, launch.seq, token, 'checkpoint')
       const approvalPath = path + '/externalApprovals/' + id
       const previous = await tx.get<RunnerApproval>(approvalPath)
       if (previous) return { id, state: previous.state, ...(previous.result ? { result: previous.result } : {}) }
+      const currentId = m.externalApprovalId ?? m.pendingAttentionId
+      if (action.kind === 'browser' && currentId && currentId !== id) {
+        const current = await tx.get<RunnerApproval>(path + '/externalApprovals/' + currentId)
+        if (current && matchesBrowserApproval(JSON.parse(current.action) as RunnerAction, action))
+          return { id: currentId, state: current.state, ...(current.result ? { result: current.result } : {}) }
+      }
       const legacyId = effectId(encoded)
       const legacy = await tx.get<RunnerApproval>(path + '/externalApprovals/' + legacyId)
       if (legacy) return { id: legacyId, state: legacy.state, ...(legacy.result ? { result: legacy.result } : {}) }

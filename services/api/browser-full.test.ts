@@ -168,22 +168,32 @@ test('solo una orden de iniciar sesión con un destino público activa el flujo 
   }
 })
 
-for (const choice of ['approve', 'approve_all', 'reject'] as const) test(`el Runner firma ${choice} por ID con otra decisión pendiente`, async t => {
+for (const [choice, observed] of [['approve', false], ['approve_all', false], ['reject', false],
+  ['approve', true], ['reject', true]] as const) test(observed
+  ? `el Runner resuelve ${choice} con una sola aprobación de analítica registrada en una revisión anterior`
+  : `el Runner firma ${choice} por ID con otra decisión pendiente`, async t => {
   const signingKey = 'delegación de prueba para navegador aislado'
   const approvalKey = 'firma F5 de prueba para decisiones y efectos'
   const approvalId = '89e0487a-4c34-417d-ad22-fc1855107ea5'
   const asynchronous = choice !== 'approve'
-  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar', canApproveAll: choice === 'approve_all',
-    fields: [{ name: 'Mensaje', value: 'Confirmo' }] }
+  const approval = observed
+    ? { id: approvalId, target: 'https://metrics.col.movistar.es/g/collect', label: 'POST', canApproveAll: false, fields: [] }
+    : { id: approvalId, target: 'https://example.com/', label: 'Enviar', canApproveAll: choice === 'approve_all',
+      fields: [{ name: 'Mensaje', value: 'Confirmo' }] }
   let applied = 0
   let revision = 2
+  let inputs = 0
   const worker = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     const payload = raw ? JSON.parse(raw) : {}
     const [, , id, endpoint] = (req.url ?? '').split('/')
-    if (endpoint === 'control') {
-      assert.deepEqual(payload.action, { kind: 'decision', id: approvalId, revision: 2, choice })
+    if (payload.action?.kind === 'input') {
+      assert.deepEqual(payload.action, { kind: 'input', revision: 16, event: 'text', text: 'ficticio' })
+      inputs++
+    }
+    if (payload.action?.kind === 'decision') {
+      assert.deepEqual(payload.action, { kind: 'decision', id: approvalId, revision: observed ? 16 : 2, choice })
       assert.deepEqual(payload.delegation, signBrowserDelegation(signingKey, id, 'local-owner', payload.action, payload.delegation.expires - 30_000))
       const path = context.runner!.store.mission('local-owner', id)
       const [record] = await context.runner!.store.list<RunnerApproval>(path + '/externalApprovals')
@@ -208,6 +218,7 @@ for (const choice of ['approve', 'approve_all', 'reject'] as const) test(`el Run
     NEXO_BROWSER_FULL_URL: full, NEXO_BROWSER_HMAC_KEY: signingKey, NEXO_APPROVAL_HMAC_KEY: approvalKey })
   const context = createServices(config)
   const api = createServer(createApp(config, undefined, context))
+  registerBrowserSocket(api, context)
   const base = await start(api)
   t.after(() => { api.closeAllConnections(); api.close() })
   const result = await fetch(base + '/v1/missions', { method: 'POST', headers: {
@@ -227,6 +238,47 @@ for (const choice of ['approve', 'approve_all', 'reject'] as const) test(`el Run
   })
   const decideAgent = () => fetch(base + '/v1/attention/' + decision.id + '/resolve', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice: 'continue' }) })
+  const endpoint = base + '/v1/missions/' + id + '/browser'
+  const decide = (revision: number) => fetch(endpoint + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision, kind: 'decision', id: approvalId, choice }) })
+  if (observed) {
+    const effectId = 'effect-from-previous-approval-key'
+    const path = runner.store.mission('local-owner', id)
+    const expiresAt = Date.now() + 180_000
+    await runner.store.change(async tx => {
+      tx.set(path, { ...stored, state: 'waiting_user', launchSeq: 4, attentionCount: 1, pendingAttentionId: effectId,
+        externalApprovalId: effectId, externalApprovalSweepAt: expiresAt })
+      tx.set(path + '/externalApprovals/' + effectId, {
+        state: 'pending', expiresAt, action: JSON.stringify({ kind: 'browser', ...approval, revision: 15 }),
+      } satisfies RunnerApproval)
+      tx.set(path + '/attention/' + effectId, { id: effectId, missionId: id, kind: 'approval', state: 'open',
+        title: '¿Confirmas esta acción en el navegador?', createdAt: Date.now(), options: [{ id: 'approve' }, { id: 'reject' }] })
+      tx.set(runner.store.user('local-owner') + '/attention/' + effectId, { missionId: id })
+    })
+    revision = 16
+    if (choice === 'reject') {
+      const registration = t.mock.method(context, 'recordBrowserApproval', async () => {
+        throw new Problem(409, 'La misión ya tiene una atención pendiente.')
+      })
+      const socket = new WebSocket(endpoint.replace('http:', 'ws:') + '/socket', { origin: base })
+      t.after(() => socket.terminate())
+      await once(socket, 'open')
+      const received = once(socket, 'message')
+      socket.send(JSON.stringify({ revision, input: { event: 'text', text: 'ficticio' } }))
+      const [message] = await received
+      assert.equal(JSON.parse(message.toString()).frame.approval.id, approvalId)
+      assert.equal(inputs, 1)
+      assert.equal(registration.mock.callCount(), 1)
+      registration.mock.restore()
+      socket.close()
+    }
+    assert.equal((await decide(15)).status, 409)
+    assert.equal((await decide(16)).status, 200)
+    assert.equal(applied, 1)
+    assert.equal((await runner.read('local-owner', id))?.launchSeq, 5)
+    assert.deepEqual(await runner.attention('local-owner'), [])
+    return
+  }
   if (asynchronous) {
     await requestDecision()
     const controller = new AbortController()
@@ -250,9 +302,6 @@ for (const choice of ['approve', 'approve_all', 'reject'] as const) test(`el Run
   assert.deepEqual(items.map(item => item.kind).sort(), ['approval', 'decision'])
   const item = items.find(item => item.kind === 'approval')!
   assert.match(item.preview?.type === 'text' ? item.preview.content : '', /Confirmo/)
-  const endpoint = base + '/v1/missions/' + id + '/browser'
-  const decide = (revision: number) => fetch(endpoint + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision, kind: 'decision', id: approvalId, choice }) })
   assert.equal((await fetch(endpoint)).status, 200)
   assert.equal((await fetch(endpoint)).status, 200)
   assert.equal((await context.runner!.store.events('local-owner', id)).filter(event => event.type === 'browser.frame').length, 1)

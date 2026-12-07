@@ -104,6 +104,10 @@ async function manualInput(context: ApiContext, key: string, data: unknown) {
   const frame = await context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
   if (runner?.jobToken && frame.approval) await context.recordBrowserApproval(
     { userId: runner.userId, missionId: key, seq: runner.launchSeq }, runner.jobToken, frame)
+    .catch(error => {
+      if (!(error instanceof Problem) || ![403, 409].includes(error.status))
+        console.warn(JSON.stringify({ event: 'browser.manual_approval_registration_failed' }))
+    })
   return frame
 }
 

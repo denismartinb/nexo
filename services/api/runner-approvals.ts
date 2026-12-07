@@ -15,6 +15,11 @@ export function bindBrowserApproval(action: Extract<RunnerAction, { kind: 'brows
     ({ verb: 'submit', target: args.target, summary: args.label, risks: ['send', 'personal_data'] }), { target, label, fields })
 }
 
+export function matchesBrowserApproval(a: RunnerAction, b: RunnerAction) {
+  return a.kind === 'browser' && b.kind === 'browser' && a.id === b.id &&
+    bindBrowserApproval(a).binding.policyId === bindBrowserApproval(b).binding.policyId
+}
+
 export function bindConnectorApproval(toolName: string, input: unknown) {
   const manifest = findToolManifest(toolName)?.tool
   if (!manifest || manifest.risk === 'read') throw new Problem(403, 'Herramienta de conector no disponible.')

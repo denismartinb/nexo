@@ -44,7 +44,7 @@ import { StorageQuota } from './storage-quota.ts'
 import { asUser,currentUser,identityUidPrefix,requireUserId } from './user-context.ts'
 import { RunnerService } from './runner-service.ts'
 import type { F1Mission } from './runner-store.ts'
-import { bindBrowserApproval, bindConnectorApproval, type RunnerAction } from './runner-approvals.ts'
+import { bindConnectorApproval, matchesBrowserApproval, type RunnerAction } from './runner-approvals.ts'
 import { UsageStore } from './usage.ts'
 import { SettingsStore } from './user-settings.ts'
 import { Workspace } from './workspace.ts'
@@ -168,10 +168,9 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         if (!(await runner?.read(uid, missionId))?.browserUrl) throw new Problem(409, 'Misión sin navegador.')
         const frame = await browser.operation(missionId, 'status')
         const pending = pendingBrowserAction(frame)
-        if (!pending || pending.id !== action.id || pending.revision !== action.revision ||
-            bindBrowserApproval(pending).binding.policyId !== bindBrowserApproval(action).binding.policyId)
+        if (!pending || !matchesBrowserApproval(pending, action) || choice === 'approve_all' && !pending.canApproveAll)
           throw new Problem(409, 'La aprobación del navegador cambió.')
-        await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
+        await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: pending.revision, choice })
         await audit.write('browser.decision', missionId + '.' + action.id, choice)
         return choice !== 'reject' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
       }
