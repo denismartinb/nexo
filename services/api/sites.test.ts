@@ -5,6 +5,34 @@ import express from 'express'
 import { z } from 'zod'
 import { loadConfig } from './config.ts'
 import { registerSites } from './routes/sites.ts'
+import { siteServer } from '../projects/site-server.mjs'
+
+test('el arranque real conserva captcha IAM sin API key y sirve su configuración sin evaluar tokens', async t => {
+  const config = loadConfig({ NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_LOCAL_OWNER: '1',
+    NEXO_ENTRYPOINT: 'callbacks', NEXO_COLLECTION_PREFIX: 'agente_test_', NEXO_PROJECT_BUILDS_BUCKET: 'test-builds',
+    NEXO_SITES_BUCKET: 'test-sites', NEXO_SITES_ORIGIN: 'https://sites.run.app',
+    NEXO_SITES_CAPTCHA_AUTH: 'iam', NEXO_SITES_CAPTCHA_SITE_KEY: 'public-site-key' })
+  let tokenRequests = 0
+  const app = express()
+  registerSites(app, config, env => siteServer(env, {
+    db: {}, projects: {},
+    publications: { sitesOrigin: env.NEXO_SITES_ORIGIN, async site() { return { prefix: 'test-publication/' } } },
+    getAccessToken: async () => { tokenRequests++; throw new Error('El GET no debe evaluar el captcha') },
+  }))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const address = server.address()
+  assert.ok(address && typeof address === 'object')
+  const response = await fetch(`http://127.0.0.1:${address.port}/internal/sites/serve`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: '/sites/estudio/forms/config', method: 'GET', clientIp: '192.0.2.10', contentType: '', body: '' }),
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { provider: 'recaptcha-enterprise', siteKey: 'public-site-key', action: 'contact' })
+  assert.equal(tokenRequests, 0)
+  assert.throws(() => loadConfig({ NEXO_SITES_CAPTCHA_AUTH: 'invalid' }))
+})
 
 test('el transporte IAM de sitios limita ruta, método, cuerpo y alcance; no admite identidad ni destino arbitrarios', async t => {
   const app = express(), seen: Request[] = []
