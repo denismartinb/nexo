@@ -16,9 +16,10 @@ import type { StorageQuota } from './storage-quota.ts'
 import type { UsageStore } from './usage.ts'
 import { requireUserId } from './user-context.ts'
 import type { SettingsStore } from './user-settings.ts'
+import type { Flags } from './flags.ts'
 
 const collections = ['missions', 'automations', 'automationRuns', 'threads', 'userSettings', 'userMigrations',
-  'betaAdmissions', 'accountQuotas', 'usageEvents'] as const
+  'betaAdmissions', 'accountQuotas', 'usageEvents', 'userFlags'] as const
 type Collection = (typeof collections)[number]
 type Memory = { missions: MemoryStore; routines: MemoryAutomations; outputs: MemoryOutputStore }
 
@@ -27,6 +28,8 @@ function exportMission(mission: Mission) {
 }
 
 export class Accounts {
+  /** Banderas por usuario (P02): se exportan y se borran con la cuenta. */
+  flags?: Flags
   private db?: Firestore
   private config: Config
   private deleted = new Set<string>()
@@ -72,7 +75,8 @@ export class Accounts {
     if (!this.db && this.memory) {
       const missions = await this.memory.missions.list()
       const { routines, occurrences } = this.memory.routines.exportUser(uid)
-      return { profile, preferences, usage, audit, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
+      const flags = await this.flags?.exportUser(uid) ?? {}
+      return { profile, preferences, usage, audit, flags, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
         files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
     }
     const [missions, routines, occurrences, f2] = await Promise.all([
@@ -84,7 +88,8 @@ export class Accounts {
       for (const { name, generation } of await objects.listVersions(prefix))
         files.push({ key: name, generation, text: await objects.read(name, generation) })
     }
-    return { profile, preferences, usage, audit, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
+    const flags = await this.flags?.exportUser(uid) ?? {}
+    return { profile, preferences, usage, audit, flags, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
       routines: routines.map(doc => exposedRule(doc.data() as Rule)), occurrences: occurrences.map(doc => doc.data()), ...f2 }
   }
   async erase(uid: string) {
@@ -128,6 +133,7 @@ export class Accounts {
     this.settings.eraseMemory(uid)
     this.usage.eraseMemory(uid)
     this.storage.eraseMemory(uid)
+    await this.flags?.eraseUser(uid)
   }
   private async eraseClaude(uid: string) {
     const env = this.config.env

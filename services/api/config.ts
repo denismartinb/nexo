@@ -118,6 +118,9 @@ const schema = z.object({
   NEXO_ENABLE_SITE_RELEASE: z.enum(['true', 'false']).default('false'),
   NEXO_WEB_DIR: z.string().default('web'),
   NEXO_MAX_OUTPUT_TOKENS: count('16000', 1),
+  // Banderas v2.2 (flags.ts): «router.shadow=shadow,email.self=on» y apagado inmediato «email.self,team.live» o «*».
+  NEXO_FLAGS: optional,
+  NEXO_FLAGS_KILL: optional,
 })
 
 export function loadConfig(values: NodeJS.ProcessEnv = process.env) {

@@ -53,6 +53,7 @@ import type { F1Mission } from './runner-store.ts'
 import { bindBrowserApproval, bindConnectorApproval, type RunnerAction } from './runner-approvals.ts'
 import { UsageStore } from './usage.ts'
 import { SettingsStore } from './user-settings.ts'
+import { createFlags } from './flags.ts'
 import { Workspace } from './workspace.ts'
 
 export async function routineWatchNotice(model: { prompt: NonNullable<Model['prompt']> }, instruction: string, previous: string, current: string, display?: RoutineDisplay):
@@ -417,6 +418,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     await claude.disconnect()
     modelCatalog.invalidate()
   }, credentials && (uid => credentials.erase(uid)))
+  const flags = createFlags(config)
+  accounts.flags = flags
   const automations: Automations = new Automations(routineStore, { async create(key, input) {
     if (runner && input.routineRun && input.execution?.provider !== 'claude') {
       return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine', {
@@ -543,6 +546,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }
   const artifacts=new ArtifactStore(runner?.store??new RunnerStore(config))
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
-  return { artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { flags, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

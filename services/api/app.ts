@@ -30,6 +30,7 @@ import { registerModels } from './routes/models.ts'
 import { registerNotifications } from './routes/notifications.ts'
 import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
+import { registerFlags } from './routes/flags.ts'
 import { registerThreads } from './routes/threads.ts'
 import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
@@ -86,6 +87,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerModels(app, context)
   registerArtifacts(app, context)
   registerSettings(app, context)
+  registerFlags(app, context)
   registerAudit(app, context.audit)
   registerNotifications(app, context)
   registerMemory(app, context)
