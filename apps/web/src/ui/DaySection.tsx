@@ -10,12 +10,13 @@ import { TopicObservation } from './TopicObservation'
 import { RemindersSection } from './RemindersSection'
 import s from './DaySection.module.css'
 
-export function DaySection({ missions, rules, recent, reminders = [], open, openRoutine, createRoutine, routineSaveCount, canEditRoutine, editRoutine, toggle, busy, actions, pendingMail }: {
+export function DaySection({ missions, rules, recent, reminders = [], remindersUpdating, open, openRoutine, createRoutine, routineSaveCount, canEditRoutine, editRoutine, toggle, busy, actions, pendingMail }: {
   missions: Mission[]; rules: Rule[]; recent: Agenda['recent']; open: (id?: string) => void;
   openRoutine: (id: string) => void; createRoutine?: () => void; toggle: (id: string, active: boolean) => void; busy: boolean;
   routineSaveCount?: number; canEditRoutine?: (id: string) => boolean; editRoutine?: (id: string) => void;
   actions: DayActions; pendingMail: PendingMail[];
   reminders?: Reminder[];
+  remindersUpdating?: boolean;
 }) {
   const [filter, setFilter] = useState('Todo')
   const carousel = useRef<HTMLDivElement>(null)
@@ -83,14 +84,14 @@ export function DaySection({ missions, rules, recent, reminders = [], open, open
       {showTopics && watches.map(rule => routineCard(rule, true))}{showRoutines && routines.map(rule => routineCard(rule))}
       {showRoutines && addRoutine && <article className={s.card}><h3>Rutinas</h3>
         {!routines.length && <p>{copy.emptyRoutines}</p>}{addRoutine}</article>}
-    </div>}{showReminders && <RemindersSection reminders={reminders} open={id => open(id)} openRoutine={openRoutine} />}</div>
+    </div>}{showReminders && <RemindersSection reminders={reminders} updating={remindersUpdating} open={id => open(id)} openRoutine={openRoutine} />}</div>
     <div className={s.mobileDay}><section className={s.mobileCurrent} aria-label={copy.working}><header><h2>{copy.working}</h2><small>{current.length}</small></header>{!current.length ? <p>{copy.emptyDay}</p> : current.map(mission =>
       <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>{copy.working} ↗</small></button>)}</section>
       {!!review.length && <section className={s.mobileCurrent} aria-label="Para revisar"><h2>Para revisar</h2>{review.map(mission =>
         <article className={s.mobileMission} key={mission.id}><h3>{mission.goal}</h3><p>{reviewMessage(mission)}</p>{missionActions(mission)}</article>)}</section>}
       {!!completed.length && <section className={s.mobileCurrent}><h2>Encargos terminados</h2>{completed.map(mission =>
         <button key={mission.id} onClick={() => open(mission.id)}><span>{mission.goal}</span><small>Ver resultado ↗</small></button>)}</section>}
-      {(!!reminders.length || rules.some(isPeriodic)) && <RemindersSection reminders={reminders} open={id => open(id)} openRoutine={openRoutine} />}
+      {(!!reminders.length || rules.some(isPeriodic)) && <RemindersSection reminders={reminders} updating={remindersUpdating} open={id => open(id)} openRoutine={openRoutine} />}
       {!!watches.length && <><h2>Tus temas</h2><div className={s.cards}>{watches.map(rule => routineCard(rule, true, true))}</div></>}
       {(!!routines.length || addRoutine) && <section className={s.mobileRoutines} aria-label={copy.routines}><header><h2>{copy.routines}</h2>{addRoutine}</header>
         {!routines.length && <p>{copy.emptyRoutines}</p>}{routines.map(rule => <article className={s.mobileRoutine} key={rule.id}>

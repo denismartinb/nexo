@@ -200,6 +200,12 @@ test('E2E HTTP scripted: crea una rutina desde texto solo tras aprobar la propue
     assert.ok(run.missionId)
     await until(async () => (await json('/v1/missions/' + run.missionId)).state === 'completed')
     assert.equal((await json('/v1/missions/' + run.missionId)).result, 'Here is the result of your request.')
+    assert.equal((await json('/v1/missions/' + run.missionId)).routineId, rule.id)
+    const agenda = await json('/v1/agenda')
+    const reminder = agenda.reminders.find((item: { ruleId: string }) => item.ruleId === rule.id)
+    assert.equal(reminder.missionId, run.missionId)
+    assert.equal(reminder.preview, 'Here is the result of your request.')
+    assert.equal(agenda.remindersUpdating, false)
 
     const chatMission = await fetch(url + '/v1/missions', { method: 'POST', headers: {
       'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(),
