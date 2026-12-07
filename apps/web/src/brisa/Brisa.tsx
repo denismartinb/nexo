@@ -174,8 +174,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const showChatComposer = !!selected && !activeMission?.readOnly
   const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing}
     placeholder={showFicha ? 'Pide un cambio…' : undefined}
-    {...(!chat && !browser && !design || chat && activeMission?.f1 && !activeMission.browserUrl &&
-      ['completed', 'failed', 'paused'].includes(activeMission.state) ? { files, onFiles: setFiles } : {})}
+    {...(!chat && !browser && !design || chat && activeMission && !activeMission.readOnly && !activeMission.browserUrl && !activeMission.design
+      ? { files, onFiles: setFiles } : {})}
     ready={!sessionExpired && (online || data.runner) && (chat ? !!activeMission && !activeMission.readOnly : data.ready && (data.runner || !!data.models?.models.some(model => model.available)))} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
@@ -210,6 +210,11 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     history={routineForm === true ? undefined : () => { setRoutineForm(undefined); openRoutineHistory(routineForm.id) }}
     save={text => actions.saveRoutine(text, routineForm === true ? undefined : routineForm.id)} /> : null
   if (settings) return <Suspense fallback={<div className="sk" role="status" aria-label="Abriendo perfil" />}><ProfileScreen close={() => navigate('/', { viewTransition: true })} theme={theme} runner={data.runner} ownerAccess={ownerAccess} signOut={signOut} canEraseIapData={canEraseIapData} models={data.models ?? undefined} avatar={avatar} /></Suspense>
+  const activity = !selected && !routineOpen && !routineForm && !hasPanel && !sessionExpired && (location.pathname === '/' || location.pathname === '/misiones') &&
+    <>{!notifyModeOpen && <EdgeTab missions={missions} route={location.pathname} open={openChat} busy={actions.busy}
+      flash={data.flash} openRoutine={id => navigate('/?' + new URLSearchParams({ novedad: id }).toString())}
+      mode={() => setNotifyModeOpen(true)} pause={id => actions.resolveAttention(id, 'pause')} reserve={id => actions.resolveAttention(id, 'approve')} />}
+      <ModePicker open={notifyModeOpen} show={() => setNotifyModeOpen(true)} close={() => setNotifyModeOpen(false)} /></>
   return <><div className={s.app} data-brisa-main>
     {routinePanel}
     <div className="sr-only" role="status" aria-live="polite">{status}</div>
@@ -223,6 +228,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       <div className={s.homeComposer}>{composer}</div>
       <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.filter(preset => preset.id !== 'browser' || !data.runner && browserCapability.data?.available).map(preset => <button key={preset.id} onClick={() => { setDraft(preset.id === 'browser' ? '' : preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); if (preset.id === 'browser' || preset.id === 'design') setFiles([]); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
+      {activity}
       <MissionNotificationPrompt waiting={missions.some(mission => mission.state === 'waiting')} />
       {firstUse && !loading && !working && !missions.length && <div className={s.firstSteps}><button className="button secondary" onClick={() => openChat()}>Ver primeros pasos</button></div>}
       {error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
@@ -269,19 +275,13 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
         {showChatComposer && <div className={s.chatComposer}>
-          {activeMission?.f1?.needsDocument && <button className="button secondary" disabled={actions.busy}
-            onClick={() => document.getElementById('chat-attachments')?.click()}>Adjuntar</button>}
           {currentPlanContext && <button className="button secondary" aria-label="Quitar contexto del plan"
             onClick={() => { setPlanContext(undefined); focusComposer() }}>{currentPlanContext.step ? (ficha ? '' : 'Paso: ') + currentPlanContext.step.title : ficha ? 'Ficha' : 'Plan'} ×</button>}
           {composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
     {!selected && !routineOpen && <Glass as="nav" className={s.bottomNav} aria-label="Navegación principal"><button className={!chat ? 'lens' : undefined} onClick={() => { haptic(); navigate('/', { viewTransition: true }) }} aria-current={!chat ? 'page' : undefined}><House size={16} />{copy.home}</button><button className={chat ? 'lens' : undefined} onClick={() => { haptic(); openChat() }} aria-current={chat ? 'page' : undefined}><Layers2 size={16} />{copy.v21.missions}{pending ? <span>{pending}</span> : null}</button></Glass>}
-    {!selected && !routineOpen && !routineForm && !hasPanel && !sessionExpired && (location.pathname === '/' || location.pathname === '/misiones') &&
-      <>{!notifyModeOpen && <EdgeTab missions={missions} route={location.pathname} open={openChat} busy={actions.busy}
-        flash={data.flash} openRoutine={id => navigate('/?' + new URLSearchParams({ novedad: id }).toString())}
-        mode={() => setNotifyModeOpen(true)} pause={id => actions.resolveAttention(id, 'pause')} reserve={id => actions.resolveAttention(id, 'approve')} />}
-        <ModePicker open={notifyModeOpen} show={() => setNotifyModeOpen(true)} close={() => setNotifyModeOpen(false)} /></>}
+    {chat && activity}
   </div>{!!deletion.pending.length && <div className="nx-toast" role="status">{copy.v21.deleteDone}<button onClick={() => deletion.undo(deletion.pending.at(-1)!)}>{copy.v21.undo}</button></div>}
   {deletion.error && <div className="nx-toast" role="status">{deletion.error}<button onClick={deletion.dismissError}>Cerrar</button></div>}
   {hasPanel && <CanvasPanel anchor={canvasAnchor} design={canvasKind === 'design'}

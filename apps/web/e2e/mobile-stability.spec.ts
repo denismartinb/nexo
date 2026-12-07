@@ -1,7 +1,7 @@
 import { base as test, test as f1, expect } from './f1-fixture'
 import { createMission, openMission, waitForState } from './helpers'
 
-test('las pills admiten gestos horizontales sin desplazar verticalmente el carrusel ni Inicio', async ({ page }, info) => {
+test('las sugerencias completas dejan desplazar Inicio sin desplazamiento lateral', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', 'Gestos táctiles móviles')
   await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
   await page.goto('/')
@@ -9,33 +9,33 @@ test('las pills admiten gestos horizontales sin desplazar verticalmente el carru
   await expect(row).toBeVisible()
   await expect(row.getByRole('button', { name: 'Tarea en una web', exact: true })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
-  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(50)
+  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
   const bounds = (await row.boundingBox())!
   expect((await row.getByRole('button', { name: 'Web', exact: true }).boundingBox())!.y).toBe(bounds.y)
   const main = page.locator('main')
   const before = await main.evaluate(element => element.scrollTop)
   const cdp = await page.context().newCDPSession(page)
   async function swipe(dx: number, dy: number) {
-    const x = bounds.x + bounds.width * .7, y = bounds.y + bounds.height / 2
+    const x = bounds.x + bounds.width * .7, y = bounds.y + bounds.height / 4
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     for (let step = 1; step <= 8; step++) await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove', touchPoints: [{ x: x + dx * step / 8, y: y + dy * step / 8 }],
     })
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
-  await swipe(0, -100)
+  await swipe(-100, 0)
   expect(await main.evaluate(element => element.scrollTop)).toBe(before)
   expect((await row.boundingBox())!.y).toBe(bounds.y)
-  await expect(row).toHaveCSS('touch-action', 'pan-x')
-  expect(await row.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
-  await swipe(-200, -25)
-  await expect.poll(() => row.evaluate(element => element.scrollLeft)).toBeGreaterThan(50)
-  expect(await main.evaluate(element => element.scrollTop)).toBe(before)
-  expect((await row.boundingBox())!.y).toBe(bounds.y)
-  await row.getByRole('button').last().scrollIntoViewIfNeeded()
+  await expect(row.getByRole('button').last()).toBeInViewport()
+  expect(await row.evaluate(element => element.scrollLeft)).toBe(0)
   const last = (await row.getByRole('button').last().boundingBox())!
   expect(last.x + last.width).toBeLessThanOrEqual(bounds.x + bounds.width)
-  expect(await row.evaluate(element => element.scrollLeft <= element.scrollWidth - element.clientWidth)).toBe(true)
+  expect(last.y).toBeGreaterThan(bounds.y)
+  await swipe(0, -100)
+  await expect.poll(() => main.evaluate(element => element.scrollTop)).toBeGreaterThan(before)
+  expect(await main.evaluate(element => element.scrollLeft)).toBe(0)
+  expect(await row.evaluate(element => element.scrollLeft)).toBe(0)
+  await cdp.detach()
 })
 
 test('acompaña altura y desplazamiento del visual viewport sin reservar hueco a la navegación', async ({ page }, info) => {
@@ -148,10 +148,29 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
     events: [...detail.events, { id: detail.events.at(-1).id + 1 }],
   } }))
   const article = await openMission(page, mission)
-  await expect(article).toContainText('El encargo se ha detenido. Conservo el trabajo preparado.')
+  await expect(article).toContainText('No pude validar la entrega después de varios intentos.')
   await expect(article).not.toContainText('VERIFIER_INTERNAL_REASON')
   await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toHaveCount(0)
-  await expect(article.getByRole('button', { name: 'Continuar encargo', exact: true })).toBeVisible()
+  await expect(article.getByRole('button', { name: 'Continuar encargo', exact: true })).toHaveCount(0)
+  await article.getByText('Ver progreso', { exact: true }).click()
+  await expect(article).not.toContainText('Modelo:')
+})
+
+test('el extracto Legacy permite adjuntar y reanuda el mismo hilo', async ({ page, request }) => {
+  const mission = await createMission(request, 'Analiza este extracto y dime en qué gasto más')
+  expect(mission.state).toBe('waiting')
+  expect(mission.events.some(event => event.type === 'mission.completed')).toBe(false)
+  const article = await openMission(page, mission)
+  await expect(article.getByText(/adjuntar el documento o pegar/)).toBeVisible()
+  await expect(article.getByText('Abrir lienzo', { exact: true })).toHaveCount(0)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Adjuntar archivos', exact: true }).click()
+  const buffer = Buffer.from('concepto,importe\nMetro,23\n')
+  await (await chooser).setFiles({ name: 'extracto.csv', mimeType: 'text/csv', buffer })
+  const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/' + mission.id + '/chat'))
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  expect((await sent).postDataJSON()).toEqual({ text: 'Adjunto el documento.', attachments: [{ name: 'extracto.csv', data: buffer.toString('base64') }] })
+  await waitForState(request, mission.id, 'completed')
 })
 
 test('un reintento interno muestra solo actividad pública', async ({ page, request }) => {

@@ -10,6 +10,7 @@ import { asUser } from './user-context.ts'
 import { VertexWebSearch, type WebSearcher } from './web-search.ts'
 import { buildInfographicSvg, infographicSchema, renderInfographicPng } from './infographic-render.ts'
 import { browserTarget } from './browser-intent.ts'
+import { wantsConnector } from './connectors/mission-tools.ts'
 
 const owner = { uid: 'test-owner', email: 'test@example.com' }
 const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
@@ -18,6 +19,41 @@ function makeClock(start = Date.parse('2026-12-07T10:00:00Z')) {
   let now = start
   return { clock: () => now, advance: (ms: number) => { now += ms } }
 }
+
+test('la búsqueda de correos públicos no requiere un conector personal', () => {
+  assert.equal(wantsConnector('Hazme una lista de 30 tiendas de decoración en Valencia con email. Solo correos empresariales publicados; no contactes con nadie.'), false)
+  assert.equal(wantsConnector('Busca el contrato en mi correo'), true)
+  assert.equal(wantsConnector('Envía un correo a Ana'), true)
+})
+
+test('el marcador de una final requiere una búsqueda pública aunque el plan no la incluya', async () => {
+  const store = new MemoryStore()
+  const goal = 'Sigue la final de la ACB y cuéntame el resultado'
+  const queries: string[] = []
+  const model: Model = {
+    async plan() { return [{ id: 'result', title: 'Marcador', instruction: 'Resume el partido.', tool: 'draft', dependsOn: [], risks: [] }] },
+    async run() { return 'Marcador de prueba 80–72 con fuente.' },
+    async expand() { throw new Error('unexpected') },
+    async reply() { return 'ok' },
+    async verify() { return { ok: true } },
+  }
+  const search: WebSearcher = {
+    async search(query) {
+      queries.push(query)
+      return { searchedAt: '2026-12-07', queries: [query], summary: 'Marcador de prueba 80–72.',
+        sources: [{ title: 'Marcador', url: 'https://example.org/acb', domain: 'example.org' }] }
+    },
+  }
+  const engine = new Engine(store, model, makeClock().clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, search)
+  await asUser(owner, async () => {
+    const mission = await engine.create('acb-public-research', { goal })
+    for (let i = 0; i < 5; i++) await engine.work(mission.id)
+    const current = await store.read(mission.id)
+    assert.deepEqual(queries, [goal])
+    assert.equal(current?.state, 'completed')
+    assert(current?.events.some(event => event.type === 'web.searched'))
+  })
+})
 
 test('research ejecuta búsqueda web real e image genera y sirve PNG embebido en el resultado', async () => {
   const store = new MemoryStore()

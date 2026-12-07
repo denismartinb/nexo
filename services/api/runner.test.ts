@@ -294,9 +294,9 @@ test('el extracto y el PDF ausentes no llaman al runner hasta recibir el archivo
   for (const [goal, name] of [['Analiza este extracto y dime en qué gasto más', 'extracto.csv'], ['Resúmeme este PDF de 80 páginas', 'informe.pdf']]) {
     const mission = await runner.create(uid, name, { ...input, goal })
     assert.equal(mission.needsDocument, true)
-    assert.equal(mission.state, 'completed')
+    assert.equal(mission.state, 'waiting_user')
     assert.deepEqual(await runner.inbox(uid), [])
-    assert.deepEqual((await runner.store.events(uid, mission.id)).map(event => event.type), ['message.completed', 'mission.completed'])
+    assert.deepEqual((await runner.store.events(uid, mission.id)).map(event => event.type), ['message.completed'])
     const before = tasks.length
     assert.equal(tasks.some(task => task.missionId === mission.id), false)
     const files = [{ name, data: 'YWJjCg==' }]

@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { richBlocks } from './rich-content.ts'
 
+test('reconoce el vídeo servido por una misión', () => {
+  const url = '/v1/missions/m123/videos/' + 'a'.repeat(64)
+  assert.deepEqual(richBlocks(`![Vídeo](${url})`), [{ kind: 'video', alt: 'Vídeo', url }])
+})
+
 test('distingue cabeceras y tablas de texto ordinario con barras', () => {
   assert.deepEqual(richBlocks('## Resumen\n| Uno | Dos |\n| --- | :---: |\n| A | B |\nA | B | C'), [
     { kind: 'heading', text: 'Resumen' },

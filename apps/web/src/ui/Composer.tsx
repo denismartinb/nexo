@@ -36,9 +36,22 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
   useLayoutEffect(() => {
     const element = input.current
     if (!element) return
-    element.style.height = 'auto'
-    element.style.height = value ? Math.min(element.scrollHeight, parseFloat(getComputedStyle(element).maxHeight) || element.scrollHeight) + 'px' : getComputedStyle(element).lineHeight
-  }, [value])
+    const resize = () => {
+      element.style.height = 'auto'
+      element.style.height = value ? Math.min(element.scrollHeight, parseFloat(getComputedStyle(element).maxHeight) || element.scrollHeight) + 'px' : getComputedStyle(element).lineHeight
+    }
+    resize()
+    if (chat) return
+    let width = element.clientWidth, frame = 0
+    const observer = new ResizeObserver(() => {
+      if (width === element.clientWidth) return
+      width = element.clientWidth
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(resize)
+    })
+    observer.observe(element)
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [value, chat])
   return <><form className={`glass ${s.composer} ${chat ? s.chat : s.home}`} aria-label={chat ? 'Responder a Nexo' : 'Nuevo encargo'}
     onSubmit={event => { event.preventDefault(); if (!busy && ready && (value.trim() || chat && files?.length)) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>

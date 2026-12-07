@@ -27,6 +27,7 @@ export const RichResponse = memo(function RichResponse({ text, interactive = fal
       return <List key={i}>{block.items.map((item, index) => <li key={index}><Inline text={item} links={clickableLinks} /></li>)}</List>
     }
     if (block.kind === 'code') return <pre key={i} className="rich-code"><code>{block.text}</code></pre>
+    if (block.kind === 'video') return <figure className="rich-image" key={i}><video controls playsInline preload="metadata" width="100%" src={block.url} aria-label={block.alt || 'Vídeo generado'} /><figcaption><a href={block.url} download="video-nexo.mp4">Descargar vídeo</a></figcaption></figure>
     if (block.kind === 'image') return missionImagePath.test(block.url) || (interactive && missionId) ? <ResultImage key={i + ':' + block.url} url={block.url} alt={block.alt} missionId={missionId} /> : <p key={i}>{block.alt || 'Imagen incluida en el resultado'}</p>
     return block.kind === 'heading' ? <h3 key={i}><Inline text={block.text} links={clickableLinks} /></h3> : <p key={i}><Inline text={block.text} links={clickableLinks} /></p>
   })}</div>
