@@ -85,7 +85,7 @@ test('cada filtro de Tu día explica qué falta cuando está vacío', async ({ p
   const day = page.getByRole('region', { name: 'Tu día' })
   for (const filter of ['Todas', 'En curso', 'Hechas']) {
     await day.getByRole('group', { name: 'Filtrar misiones' }).getByRole('button', { name: filter, exact: true }).click()
-    await expect(day.getByText('Aquí verás lo que le pidas a Nexo', { exact: true })).toBeVisible()
+    await expect(day.getByText('Cuando me pidas algo, lo verás aquí.', { exact: true })).toBeVisible()
   }
   await expect(day.getByRole('heading', { name: 'Novedades', exact: true })).toBeVisible()
   await expect(day.getByRole('heading', { name: 'Rutinas', exact: true })).toBeVisible()
