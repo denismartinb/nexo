@@ -13,6 +13,7 @@ import { registerBrowserSocket } from './routes/browser.ts'
 import { createServices } from './services.ts'
 import { verifyRunnerApproval } from './approval-signature.ts'
 import type { RunnerApproval } from './runner-approvals.ts'
+import { loginBrowserTarget } from './browser-login-intent.ts'
 
 async function start(server: Server) {
   server.listen(0, '127.0.0.1')
@@ -24,9 +25,16 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
   const requestId = randomUUID(), origin = 'https://example.com', password = 'valor-ficticio-de-prueba'
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
   const credential = { id: requestId, origin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
-  let transmitted: string | undefined, applied = 0
+  let transmitted: string | undefined, applied = 0, requested = false
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
+    if (endpoint === 'open' || endpoint === 'agent') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      assert.deepEqual(JSON.parse(raw), endpoint === 'open' ? { uid: 'local-owner', url: origin + '/' }
+        : { kind: 'request_credential', ref: 7, revision: 1 })
+      if (endpoint === 'agent') requested = true
+    }
     if (endpoint === 'control') {
       let raw = ''
       for await (const chunk of req) raw += chunk
@@ -42,8 +50,10 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
       applied++
     }
     res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ id, revision: 2 + applied, phase: applied ? 'finished' : 'manual', frameSequence: 0,
-      width: 960, height: 600, title: '', url: origin, expiresAt: Date.now() + 60_000, ...(!applied ? { credential } : {}) }))
+    res.end(JSON.stringify({ id, revision: (requested ? 2 : 1) + applied,
+      phase: applied ? 'finished' : requested ? 'manual' : 'agent', frameSequence: 0,
+      width: 960, height: 600, title: '', url: origin, expiresAt: Date.now() + 60_000,
+      ...(requested && !applied ? { credential } : { tree: 'textbox Contraseña [ref=7]' }) }))
   })
   const full = await start(worker)
   t.after(() => { worker.closeAllConnections(); worker.close() })
@@ -62,11 +72,17 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
   assert.deepEqual(Object.keys(entry).sort(), ['id', 'label', 'origin'])
   const other = await context.credentials!.add('local-owner', { label: 'Otro sitio', origin: 'https://other.example.com', password })
   const otherUser = await context.credentials!.add('other-user', { label: 'Otra cuenta', origin, password })
-  const mission = await json('missions', 'POST', { goal: 'Abrir el navegador', browserUrl: origin + '/' })
+  const mission = await json('missions', 'POST', { goal: 'Haz login en example.com' })
   assert.equal(mission.status, 202)
   const { id } = await mission.json()
   const stored = (await context.runner!.read('local-owner', id))!
-  assert.deepEqual(await context.runnerBrowser({ userId: 'local-owner', missionId: id, seq: 1 }, stored.jobToken!, {}), { state: 'pending' })
+  assert.equal(stored.browserUrl, origin + '/')
+  const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  const frame = await context.runnerBrowser(launch, stored.jobToken!, {})
+  assert.ok('tree' in frame)
+  assert.match(frame.tree ?? '', /Contraseña \[ref=7\]/)
+  assert.deepEqual(await context.runnerBrowser(launch, stored.jobToken!,
+    { revision: 1, action: { kind: 'request_credential', ref: 7 } }), { state: 'pending' })
   const [item] = await context.runner!.attention('local-owner')
   assert.equal(item.kind, 'credential')
   assert.equal(item.credentialOrigin, origin)
@@ -81,6 +97,15 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
   assert.ok(transmitted && !transmitted.includes(password))
   assert.ok(!JSON.stringify(await context.runner!.store.events('local-owner', id)).includes(password))
   assert.deepEqual(await context.runner!.attention('local-owner'), [])
+})
+
+test('solo una orden de iniciar sesión con un destino público activa el flujo de credenciales', () => {
+  assert.equal(loginBrowserTarget('Por favor, identifícate en example.com'), 'https://example.com/')
+  assert.equal(loginBrowserTarget('¿Cómo iniciar sesión en example.com?'), undefined)
+  assert.equal(loginBrowserTarget('Dime los precios en example.com'), undefined)
+  for (const goal of ['Inicia sesión en el sitio', 'Haz login en http://example.com', 'Haz login en https://example.com/?token=secret']) {
+    assert.throws(() => loginBrowserTarget(goal), { status: 400 })
+  }
 })
 
 test('el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
