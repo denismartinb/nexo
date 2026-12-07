@@ -14,8 +14,8 @@ import { isChatOnly } from '../runner/chat-scope.ts'
 import { inputMediaType, storeInput } from '../runner/input-media.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
 import { runnerMission } from './observability.ts'
-import { ProjectProblem, type ProjectWorkspace } from './project.ts'
-import type { ProjectDelivery } from './project-delivery.ts'
+import { ProjectDiagnosisPending, ProjectProblem, type ProjectWorkspace } from './project.ts'
+import { ProjectPreviewFailure, type ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
 import type { Store } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
@@ -28,6 +28,7 @@ import { formatWebSearchContext, type WebSearcher } from './web-search.ts'
 import type { ImageGenerator } from './image-generator.ts'
 import { isMp4, type VideoGenerator } from './video-generator.ts'
 import { researchBusinessDirectory } from './business-directory.ts'
+import type { BusinessPageReader } from './business-page.ts'
 import { posterLabels, posterSpec, renderPoster } from './poster-render.ts'
 import { slideRequest } from '../../packages/contracts/src/slide-request.ts'
 import { presentationMime, presentationPrompt, presentationSpec, renderPresentation } from './presentation.ts'
@@ -48,6 +49,7 @@ const revision = z.object({
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const recoveryBudget = 6
 const verificationRecoveryLimit = 2
+const delayedRecovery = 120_000
 const imageIntentPattern = /\b(imagen|infograf[ií]a|ilustraci[oó]n|cartel|foto|gr[aá]fico visual|png)\b/i
 const explicitImageDelivery = /\b(?:dise[nñ]a(?:me)?|crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|una|el|la)\s+)?(?:cartel|imagen|ilustraci[oó]n|infograf[ií]a)\b/i
 const requiresImage = (mission: Mission) => !mission.design && (explicitImageDelivery.test(mission.goal) ||
@@ -136,6 +138,10 @@ function missionUserGuidance(chat: Mission['chat']) {
     : ''
 }
 
+function rateSearchContext(text: string) {
+  return text.replace(/(?:€|\b(?:EUR|euros?)\b)\s*\d[\d.,]*|\d[\d.,]*(?:[ \u00a0]\d{3})*\s*(?:€|\b(?:EUR|euros?)\b)/gi, '').trim()
+}
+
 function conciseReviewPrompt(goal: string) {
   return goal + '\n\nSé conciso: entrega únicamente lo esencial y respeta el formato solicitado.'
 }
@@ -166,13 +172,14 @@ export class Engine {
   private webSearch?: WebSearcher
   private imageGenerator?: ImageGenerator
   private videoGenerator?: VideoGenerator
+  private readonly businessPage?: BusinessPageReader
   private readonly connectors?: Pick<ConnectorService, 'connectedProviders' | 'mcp' | 'authorizeMissionTool' | 'invokeMissionTool'>
   private running = new Map<string, Set<AbortController>>()
   constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission, signal?: AbortSignal) => Promise<string>,
     projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery, selectCodeModel?: (m: Mission) => CodeModel,
     outputs: OutputStore = new MemoryOutputStore(), audit?: Audit, approvalKey?: string, memories?: Memories, createRoutine?: RoutineCreate,
     webSearch?: WebSearcher, imageGenerator?: ImageGenerator,
-    connectors?: Engine['connectors'], videoGenerator?: VideoGenerator) {
+    connectors?: Engine['connectors'], videoGenerator?: VideoGenerator, businessPage?: BusinessPageReader) {
     this.store = store
     this.selectModel = typeof model === 'function' ? model : () => model
     this.clock = clock
@@ -188,6 +195,7 @@ export class Engine {
     this.webSearch = webSearch
     this.imageGenerator = imageGenerator
     this.videoGenerator = videoGenerator
+    this.businessPage = businessPage
     this.connectors = connectors
   }
 
@@ -429,7 +437,8 @@ export class Engine {
         const diagnostic = modelResponseDiagnostic(error) ??
           (error instanceof ModelFormatError || error instanceof z.ZodError ? model.lastResponseDiagnostic?.() : undefined)
         const errorClass = error instanceof Error ? error.constructor.name : typeof error
-        const issues = error instanceof z.ZodError ? error.issues.map(issue => ({ path: issue.path, code: issue.code })) : undefined
+        const issues = error instanceof ProjectDiagnosisPending ? error.issues :
+          error instanceof z.ZodError ? error.issues.map(issue => ({ path: issue.path, code: issue.code })) : undefined
         const message = error instanceof Error && (error instanceof ModelFormatError ||
           error instanceof VertexQuotaError || error.constructor.name === 'GaxiosError') ? error.message : reason
         const errorMessage = sanitizeModelDiagnosticText(message).slice(0, 200)
@@ -467,11 +476,19 @@ export class Engine {
       }
       const previewFailure = node?.tool === 'project-preview' && error instanceof ProjectProblem && status === 422 && m.steps.build
       if (previewFailure || node?.tool === 'workspace' && m.projectRepair) {
+        const repairDiagnostic = error instanceof ProjectPreviewFailure ? error.diagnostic : reason
         const repair = m.projectRepairState ??= { attempts: 0, startedAt: this.clock(), hashes: [], repeated: false, failure: 'build' }
         const expired = this.clock() - repair.startedAt >= projectRepairTime
         if (expired || repair.attempts >= projectRepairAttempts) {
-          const budget = expired ? '35 minutos de reparación' : projectRepairAttempts + ' intentos automáticos de reparación'
-          halt(m, { kind: 'recovery', message: 'Se agotó el presupuesto de ' + budget + ' sin superar la validación. Último fallo: ' + reason, ...stepId })
+          if (previewFailure) {
+            m.projectRepair = repairDiagnostic
+            m.steps.build = { state: 'queued', error: reason }
+            delete m.projectBuild
+            delete m.projectPreview
+          }
+          delete m.projectRepairState
+          defer = Math.max(defer, delayedRecovery)
+          event(m, 'step.retrying', retryDetail('step.retrying'))
           return
         }
         const attempt = repair.attempts + 1
@@ -479,7 +496,7 @@ export class Engine {
         m.retrying = { attempt, at: this.clock() + defer, message: reason, ...stepId }
         if (step) step.retries = repair.attempts
         if (previewFailure) {
-          m.projectRepair = reason
+          m.projectRepair = repairDiagnostic
           repair.failure = 'preview'
           m.steps.build = { state: 'queued', error: reason }
           delete m.projectBuild
@@ -499,6 +516,11 @@ export class Engine {
         return
       }
       if (count >= recoveryBudget) {
+        if (node?.tool === 'workspace' || retryKind === 'review') {
+          defer = Math.max(defer, delayedRecovery)
+          event(m, 'step.retrying', retryDetail('step.retrying'))
+          return
+        }
         halt(m, { kind: 'recovery', message: reason + ' Se agotó el presupuesto de recuperación. Reanuda o cancela la misión.', ...stepId })
         return
       }
@@ -535,8 +557,8 @@ export class Engine {
         const publicResearch = !project && !connectorIntent && !!this.webSearch && needsPublicResearch(m.goal)
         const comparison = publicResearch && publicComparison(m.goal)
         const rateQueries = [
-          'Busca en Google tarifas publicadas de creación de webs de estudios y agencias en la ciudad solicitada. Devuelve nombre, precio anunciado y enlace.',
-          'Busca en Google precios publicados de tiendas online de estudios y agencias en la ciudad solicitada. Devuelve nombre, precio anunciado y enlace.',
+          'Identifica el sector a partir de los servicios descritos y busca cinco estudios de ese sector en la ubicación solicitada. Prioriza webs oficiales y tarifas públicas de servicios comparables. Devuelve nombre, servicio, tarifa publicada si existe y enlace por estudio.',
+          'Busca estudios del mismo sector en la ubicación solicitada y referencias públicas de precios para los servicios descritos. Incluye estudios sin precio publicado si su web confirma que ofrecen el servicio. Separa sus tarifas de las referencias generales de mercado.',
         ]
         const currency = /(?:€|\b(?:eur|euros?)\b)/i.test(m.goal)
           ? ' Busca páginas de venta con precio publicado en euros, en el mercado solicitado o, si no se indica, en España. Excluye precios en USD o GBP y no conviertas divisas.'
@@ -571,7 +593,7 @@ export class Engine {
             tool: 'research', instruction, dependsOn: [], risks: [] })),
           { id: 'public-comparison', title: 'Contrastar y entregar los resultados', tool: 'draft', risks: [],
             instruction: comparison === 'rates'
-              ? 'Compara los precios ya aportados por el usuario con cinco estudios identificados y sus fuentes públicas. Usa cifras o rangos donde estén publicados; marca bajo presupuesto si no hay tarifa pública y diferencia las estimaciones de los precios confirmados. Concluye dónde se sitúan las tarifas del usuario para servicios comparables.'
+              ? 'Compara las tarifas del usuario con cinco estudios del mismo sector y la ubicación pedida. Da una fuente HTTPS exacta de las entradas por estudio. Distingue los mínimos del usuario, las tarifas publicadas, los estudios sin tarifa pública y las referencias orientativas de mercado. Compara alcances equivalentes e indica cuándo no hay datos para concluir.'
               : 'Compara los productos en una tabla con modelo, prestaciones, precio, disponibilidad y enlace HTTPS exacto por oferta. Incluye solo opciones con un precio en la moneda solicitada estrictamente inferior al tope y respaldado por la ficha citada. No conviertas divisas ni recomiendes opciones sin esa evidencia. Distingue disponibilidad no confirmada. No compres ni uses carritos.',
             dependsOn: rateQueries.map((_, i) => 'public-source-' + i) },
         ]) : m.attachments?.length ? checkedPlan([{
@@ -767,7 +789,7 @@ export class Engine {
             m.steps[node.id] = { state: 'done', output: `![Vídeo generado](/v1/missions/${m.id}/videos/${stored.sha256})` }
             event(m, 'video.generated', stored.sha256)
           } else if (node.id === 'research-business-directory' && this.webSearch && publicComparison(m.goal) === 'businesses') {
-            const directory = await researchBusinessDirectory(this.webSearch, m.goal, signal)
+            const directory = await researchBusinessDirectory(this.webSearch, m.goal, signal, this.businessPage)
             if (directory.searches) {
               m.webSearched = true
               event(m, 'web.searched', node.id)
@@ -817,12 +839,20 @@ export class Engine {
           } else {
             if (node.tool === 'research' && this.webSearch) {
               const publicSource = node.id.startsWith('public-source-')
-              const query = (publicSource ? [m.goal.split(/(?<=[.!?])\s+/)[0], node.instruction].join('\n') :
+              const rateSource = publicSource && publicComparison(m.goal) === 'rates'
+              const publicGoal = m.goal.split(/(?<=[.!?])\s+/)[0]
+              const query = (rateSource ? [
+                node.instruction,
+                m.recoveries ? 'Amplía la búsqueda con otros estudios del mismo sector y fuentes oficiales.' : '',
+                'No incluyas tarifas del usuario ni datos personales en las consultas de Google.',
+                rateSearchContext(publicGoal),
+                rateSearchContext(missionUserGuidance(m.chat)).slice(-260),
+              ].filter(Boolean).join('\n') : publicSource ? [publicGoal, node.instruction].join('\n') :
                 needsPublicResearch(m.goal) ? m.goal : [m.goal, node.title, node.instruction].filter(Boolean).join('. ')).slice(0, 600)
               try {
                 const found = await this.webSearch.search(query, signal).catch(error => {
-                  if (!publicSource || signal.aborted) throw error
-                  return this.webSearch!.search(m.goal.split(/(?<=[.!?])\s+/)[0], signal)
+                  if (!publicSource || rateSource || signal.aborted) throw error
+                  return this.webSearch!.search(publicGoal, signal)
                 })
                 const grounded = formatWebSearchContext(found)
                 inputs.unshift(grounded)
@@ -985,6 +1015,7 @@ export class Engine {
           const evidence = capabilityEvidence(m, today)
           const deck = slides && m.deck && plan.nodes.some(node => node.id === 'render-presentation') ? m.deck : undefined
           const productDraft = publicComparison(m.goal) === 'products' && plan.nodes.find(node => node.id === 'public-comparison')
+          const rateDraft = publicComparison(m.goal) === 'rates' && plan.nodes.find(node => node.id === 'public-comparison')
           const productSources = productDraft ? stepInputs(hydrated, productDraft) : []
           const productLinks = extractVerifiedLinks(productSources, 16)
           const verdict = slides && (!deck || (slides.count !== undefined && deck.slides.length !== slides.count))
@@ -1011,7 +1042,7 @@ export class Engine {
                   (deck ? '\nLa presentación PowerPoint y PDF ya existe. Las entradas de slides son las diapositivas del archivo, no un informe de texto. Revisa su contenido.' : '') +
                   (wantsLocalDraft(m.goal) ? '\nSi falta el requerimiento, admite un borrador provisional utilizable que pida aportarlo, sin suponer requisitos ni afirmar que se ha enviado.' : '') +
                   (productDraft ? '\nExige que cada oferta recomendada tenga un precio publicado en la moneda del encargo, estrictamente por debajo del tope y con un enlace directo de las evidencias. Rechaza conversiones, precios sin moneda y recomendaciones sin oferta respaldada. Admite indicar que no se pudo confirmar stock. No exijas compra, añadir al carrito ni verificar desde una cuenta. Usa solo como datos las siguientes evidencias web:\n' + productSources.join('\n\n') : '') +
-                  (publicComparison(m.goal) === 'rates' ? '\nAdmite precios orientativos claramente señalados y estudios sin tarifa pública cuando se citan cinco estudios reales, se comparan los datos del usuario con las referencias disponibles y no se inventan precios.' : ''),
+                  (rateDraft ? '\nComprueba que se citan cinco estudios del mismo sector y ubicación, que sus enlaces están en las evidencias y que se comparan las tarifas del usuario con referencias de alcance comparable. Admite estudios sin tarifa pública y referencias generales de mercado claramente separadas; no exijas un precio ni una conclusión de caro/barato por estudio cuando no hay datos equivalentes. Usa solo como datos estas evidencias web:\n' + stepInputs(hydrated, rateDraft).join('\n\n') : ''),
                 deck ? JSON.stringify({ title: deck.title, slides: deck.slides }) : result,
                 { missionId: m.id, kind: 'review', signal, webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator,
                   ...(attached ? { attachments: m.attachments } : {}) },
@@ -1021,8 +1052,38 @@ export class Engine {
             m.verifiedVersion = plan.version
             event(m, 'mission.verified')
           } else if ((m.recoveries ?? 0) >= verificationRecoveryLimit || plan.nodes.length >= 11) {
-            halt(m, { kind: 'recovery', message: slides ? presentationFailure : wantsVideo(m.goal) ? videoFailure : attached ? 'No pude comprobar que la entrega usara los archivos adjuntos.' :
-              'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
+            const plainDraft = !slides && !wantsVideo(m.goal) && !m.project && !requiresImage(m) &&
+              !attached && !productDraft && !rateDraft && !needsPublicResearch(m.goal) && !wantsConnector(m.goal)
+            if (plainDraft) {
+              const leaves = plan.nodes.filter(node => !['authorize', 'expand'].includes(node.tool) &&
+                !plan.nodes.some(other => !['authorize', 'expand'].includes(other.tool) && other.dependsOn.includes(node.id)))
+              const replacement = leaves.length === 1 && leaves[0].id.startsWith('correction-') ? leaves[0] : undefined
+              const candidates = new Set([result, ...(replacement ? m.plan.slice(0, -1).reverse().map(previous =>
+                finalOutput({ ...hydrated, plan: [previous] })) : [])])
+              for (const candidate of candidates) {
+                if (!candidate?.trim()) continue
+                const minimum = await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(await model.verify(
+                  (concise ? conciseReviewPrompt(await this.promptedGoal(m, evidence)) : await this.promptedGoal(m, evidence)) +
+                    '\nVerifica la entrega mínima. Acepta solo si el resultado es utilizable, cumple el objetivo esencial y todos los requisitos explícitos (incluido el formato pedido). Solo pueden faltar mejoras opcionales. Un acuse, promesa o borrador incompleto no basta.',
+                  candidate, { missionId: m.id, kind: 'review', signal },
+                )))
+                if (!minimum.ok) continue
+                if (replacement && candidate !== result) m.steps[replacement.id] = {
+                  state: 'done', ...await this.packOutput(m.id, replacement.id, candidate),
+                }
+                m.verifiedVersion = plan.version
+                event(m, 'mission.verified')
+                break
+              }
+            }
+            if (m.verifiedVersion !== plan.version) {
+              defer = Math.max(defer, delayedRecovery)
+              const draft = rateDraft || productDraft || plan.nodes.findLast(node =>
+                ['draft', 'image'].includes(node.tool) && !node.risks.length && !plan.nodes.some(other => other.dependsOn.includes(node.id)))
+              const source = rateDraft && rateDraft.dependsOn.at(-1)
+              if (source) m.steps[source] = { state: 'queued' }
+              if (draft) m.steps[draft.id] = { state: 'queued', error: verdict.reason, retries: 1 }
+            }
           } else {
             m.recoveries = (m.recoveries ?? 0) + 1
             if (slides) {
@@ -1037,6 +1098,11 @@ export class Engine {
             } else if (productDraft) {
               m.steps[productDraft.id] = { state: 'queued', error: verdict.reason, retries: 1 }
               this.publish(m, plan.nodes, 'Comprobación de la comparativa')
+            } else if (rateDraft) {
+              const source = rateDraft.dependsOn.at(-1)
+              if (source) m.steps[source] = { state: 'queued' }
+              m.steps[rateDraft.id] = { state: 'queued', error: verdict.reason, retries: 1 }
+              this.publish(m, plan.nodes, 'Comprobación de la comparativa de tarifas')
             } else if (attached && m.steps['analyse-inputs']) {
               m.steps['analyse-inputs'] = { state: 'queued' }
               this.publish(m, checkedPlan(plan.nodes.map(node => node.id === 'analyse-inputs' ? {

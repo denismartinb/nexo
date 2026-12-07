@@ -5,7 +5,7 @@ import { ModelFormatError, parseModelJson, type Model, type ProjectFile, type Pr
 import { projectFileEntry as entry, repairDiagnosis } from './project-repair-schema.ts'
 import { testShape } from './project-test-shape.ts'
 import type { GcsSiteObjects } from './site-release.ts'
-import { workspaceFiles, workspacePath, type Workspace } from './workspace.ts'
+import { workspaceFiles, workspacePath, type Workspace, type WorkspaceFiles } from './workspace.ts'
 
 const snapshot = z.object({ files: workspaceFiles, html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict()
 const manifest = z.array(entry).min(2).max(12).refine(entries => {
@@ -25,8 +25,15 @@ export class ProjectProblem extends Problem {}
 export class ProjectRepairPending extends ProjectProblem {
   constructor(message: string) { super(422, message) }
 }
-export class ProjectDiagnosisPending extends ProjectRepairPending {}
+export class ProjectDiagnosisPending extends ProjectRepairPending {
+  readonly issues?: { path: PropertyKey[]; code: string }[]
+  constructor(message: string, error: unknown) {
+    super(message)
+    if (error instanceof z.ZodError) this.issues = error.issues.map(({ path, code }) => ({ path, code }))
+  }
+}
 class SplitFile extends Error {}
+const compactProject = '\nMantén los requisitos explícitos del usuario y elimina funciones no solicitadas. Para respetar el límite del sandbox de 24 KB para todo el árbol JSON, usa como máximo cuatro archivos, incluida una prueba funcional; evita CSS extenso, librerías y exportaciones auxiliares no pedidas.'
 const testPath = 'test/app.test.js'
 const treeHash = (files: Record<string, string>) => htmlDigest(JSON.stringify(Object.entries(files).sort(([a], [b]) => a.localeCompare(b))))
 
@@ -144,7 +151,7 @@ export class ProjectWorkspace {
   }
   get available() { return this.workspace.available && !!this.objects }
   private path(id: string, digest: string) { return 'workspaces/' + id + '/' + digest + '.json' }
-  private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal: string, cancellation?: AbortSignal) {
+  private async prepare(mission: Mission, model: Model, design: string[], progress: (text: string) => void, goal: string, cancellation?: AbortSignal, compact = false): Promise<WorkspaceFiles> {
     const timeout = AbortSignal.timeout(125_000)
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout
     let previous: z.infer<typeof draft> | undefined
@@ -155,7 +162,7 @@ export class ProjectWorkspace {
       if (!mission.projectRepair && !previous.pending?.length) return workspaceFiles.parse(previous.files)
     }
     progress(previous ? 'Localizando los archivos que hay que corregir.\n' : 'Preparando el manifiesto de archivos.\n')
-    let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(goal, design, signal))
+    let entries = previous?.manifest ?? manifest.parse(await model.projectManifest!(goal + (compact ? compactProject : ''), design, signal))
     const diagnostic = mission.projectRepair
     const state = mission.projectRepairState
     let repair: ProjectFileRequest['repair']
@@ -176,7 +183,7 @@ export class ProjectWorkspace {
         plan = checkedRepair(await model.projectRepair!(request, signal), request)
       } catch (error) {
         if (!(error instanceof z.ZodError || error instanceof ModelFormatError || error instanceof OutputLimit)) throw error
-        throw new ProjectDiagnosisPending(error instanceof ModelFormatError ? error.message : 'La propuesta de reparación no cumple el esquema.')
+        throw new ProjectDiagnosisPending(error instanceof ModelFormatError ? error.message : 'La propuesta de reparación no cumple el esquema.', error)
       }
       const accepted = mission.projectRepairState ??= { attempts: 0, startedAt: Date.now(), hashes: [], repeated: false, failure: request.failure }
       accepted.attempts++
@@ -192,7 +199,7 @@ export class ProjectWorkspace {
       while (pending.length) {
         const group = pending.slice(0, 3)
         const batch = await Promise.allSettled(group.map(async file => file.path === testPath && revisedTest !== undefined ? revisedTest : writeFile(model.projectFile!.bind(model), {
-          goal, manifest: entries, design, file,
+          goal: goal + (compact ? compactProject : ''), manifest: entries, design, file,
           ...(repair ? { repair, diagnostic, previous: previous?.files[file.path] } : {}),
         }, signal)))
         for (const [index, item] of batch.entries()) {
@@ -217,6 +224,16 @@ export class ProjectWorkspace {
     } catch (error) {
       if (!repair) mission.projectDraft = await this.save(mission.id, JSON.stringify(draft.parse({ manifest: entries, files, pending: pending.map(file => file.path) })))
       throw error
+    }
+    if (Buffer.byteLength(JSON.stringify(files)) > 24_000) {
+      if (!repair) {
+        delete mission.projectDraft
+        if (!compact) {
+          progress('Reduciendo el proyecto al tamaño admitido por el sandbox.\n')
+          return this.prepare(mission, model, design, progress, goal, cancellation, true)
+        }
+      }
+      throw new ProjectProblem(422, 'El árbol del proyecto supera el límite de 24 KB del sandbox.')
     }
     const validated = workspaceFiles.parse(files)
     if (repair && previous) {

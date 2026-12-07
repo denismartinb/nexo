@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { richBlocks } from './rich-content.ts'
+import { inlineTokens, plainInline } from './rich-inline-text.ts'
+
+test('interpreta el énfasis del texto final y de las vistas previas sin mostrar asteriscos', () => {
+  assert.deepEqual(inlineTokens('La **sílaba**: *obriGÁdu*.'), [
+    { kind: 'text', text: 'La ' }, { kind: 'strong', text: 'sílaba' }, { kind: 'text', text: ': ' },
+    { kind: 'em', text: 'obriGÁdu' }, { kind: 'text', text: '.' },
+  ])
+  assert.equal(plainInline('**Dacia Spring**. *Datos consultados en diciembre.*'), 'Dacia Spring. Datos consultados en diciembre.')
+})
 
 test('reconoce el vídeo servido por una misión', () => {
   const url = '/v1/missions/m123/videos/' + 'a'.repeat(64)

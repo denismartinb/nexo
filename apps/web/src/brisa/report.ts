@@ -1,4 +1,5 @@
 import { richBlocks } from '../rich-content.ts'
+import { plainInline } from '../rich-inline-text.ts'
 
 export function reportSummary(text: string) {
   const paragraphs = richBlocks(text.replace(/^\s*(?:\*\*|__)?(?:per[ií]odo|fuentes?|metodolog[ií]a)\s*(?:\*\*|__)?\s*:.*$/gim, '')).flatMap(block => block.kind === 'paragraph' &&
@@ -12,7 +13,7 @@ export function readReport(text: string, goal: string) {
   const blocks = richBlocks(text)
   const table = blocks.find(block => block.kind === 'table')
   if (!table?.rows.length) return
-  const title = blocks.flatMap(block => block.kind === 'heading' ? [block.text] : []).at(0) ?? 'Informe comparativo'
+  const title = plainInline(blocks.flatMap(block => block.kind === 'heading' ? [block.text] : []).at(0) ?? 'Informe comparativo')
   const headlineIndex = table.headings.findIndex(heading => /^(?:titular|noticia)$/i.test(heading.trim()))
   const headline = headlineIndex >= 0 ? table.rows[0]?.[headlineIndex] : undefined
   const keyFacts = headline ? table.rows[0].filter((cell, index) => index !== headlineIndex && cell.trim() &&

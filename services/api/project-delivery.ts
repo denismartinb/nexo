@@ -1,10 +1,20 @@
 import { htmlDigest } from './canvas.ts'
-import { projectChecks, type BrowserWorker } from './browser.ts'
+import { projectChecks, type BrowserWorker, type ProjectChecks } from './browser.ts'
 import { Problem, type Mission } from './mission.ts'
 import type { Model } from './model.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import { releaseProject } from './project-release.ts'
 import type { GcsSiteObjects } from './site-release.ts'
+
+export class ProjectPreviewFailure extends ProjectProblem {
+  readonly diagnostic: string
+  constructor(message: string, check?: ProjectChecks[number], index?: number) {
+    super(422, message)
+    this.diagnostic = check
+      ? message + ' Primera comprobación fallida: ' + JSON.stringify({ index, ...check }) + '.'
+      : message
+  }
+}
 
 export class ProjectDelivery {
   private workspace: Pick<ProjectWorkspace, 'read'>
@@ -25,8 +35,9 @@ export class ProjectDelivery {
     const checks = projectChecks.parse(await model.projectChecks(m.goal, files, signal))
     const report = await this.browser.inspectProject(html, checks)
     if (!report.ok || !report.jpeg || report.passed !== checks.length || report.denied || report.errors) {
-      throw new ProjectProblem(422, 'La prueba de navegador no pasó: ' + report.passed + '/' + checks.length +
-        ' comprobaciones, ' + report.errors + ' errores, ' + report.denied + ' solicitudes bloqueadas.')
+      throw new ProjectPreviewFailure('La prueba de navegador no pasó: ' + report.passed + '/' + checks.length +
+        ' comprobaciones, ' + report.errors + ' errores, ' + report.denied + ' solicitudes bloqueadas.',
+        checks[report.passed], report.passed + 1)
     }
     const digest = m.projectBuild.digest
     await this.storage.put(this.prefix(m) + digest + '.jpeg.b64', report.jpeg, 'text/plain', '0').catch(error => {

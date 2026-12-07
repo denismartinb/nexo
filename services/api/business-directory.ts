@@ -1,3 +1,4 @@
+import { readBusinessPage, type BusinessPageReader } from './business-page.ts'
 import type { WebSearcher, WebSearchResult } from './web-search.ts'
 
 const angles = [
@@ -17,22 +18,34 @@ function contacts(result: WebSearchResult) {
     const name = label && cleanText(label)
     const email = address?.match(emailPattern)?.[0]
     if (!name || name.length > 120 || !email || address !== email) return []
-    const source = result.sources.find(item => item.citedText?.some(text =>
+    return result.sources.filter(item => item.citedText?.some(text =>
       text.match(emailPattern)?.some(evidence => evidence.toLowerCase() === email.toLowerCase()) &&
-      key(text).includes(key(name))))
-    if (!source) return []
-    const href = new URL(source.url)
-    if (href.protocol !== 'https:' || href.username || href.password || href.hostname === 'vertexaisearch.cloud.google.com') return []
-    return [{ name, email, url: href.href.replaceAll('(', '%28').replaceAll(')', '%29') }]
-  })
+      key(text).includes(key(name)))).flatMap(source => {
+      const href = new URL(source.url)
+      if (href.protocol !== 'https:' || href.username || href.password || href.hostname === 'vertexaisearch.cloud.google.com') return []
+      return [{ name, email, url: href.href }]
+    })
+  }).slice(0, 16)
 }
 
-export async function researchBusinessDirectory(searcher: WebSearcher, goal: string, signal: AbortSignal) {
+function pageContainsEmail(body: string, email: string) {
+  const matches = (text: string) => text.match(emailPattern)?.some(value => value.toLowerCase() === email.toLowerCase())
+  if (matches(body)) return true
+  for (const [, hex] of body.matchAll(/(?:\bdata-cfemail\s*=\s*["']?|\/cdn-cgi\/l\/email-protection#)([a-f0-9]+)(?![a-f0-9])/gi)) {
+    if (hex.length < 4 || hex.length % 2) continue
+    const bytes = Buffer.from(hex, 'hex')
+    if (Buffer.from(bytes.subarray(1).map(byte => byte ^ bytes[0])).toString('utf8').toLowerCase() === email.toLowerCase()) return true
+  }
+  return false
+}
+
+export async function researchBusinessDirectory(searcher: WebSearcher, goal: string, signal: AbortSignal, readPage = readBusinessPage) {
   const count = wantedCount(goal)
   const task = goal.slice(0, 240)
   const unique = new Map<string, ReturnType<typeof contacts>[number]>()
   const usedEmails = new Set<string>()
   const budget = AbortSignal.any([signal, AbortSignal.timeout(150_000)])
+  const pages = new Map<string, ReturnType<BusinessPageReader>>()
   let searches = 0
   for (const round of angles) {
     for (let start = 0; start < round.length && unique.size < count && !budget.aborted; start += 3) {
@@ -40,12 +53,30 @@ export async function researchBusinessDirectory(searcher: WebSearcher, goal: str
       const results = await Promise.allSettled(round.slice(start, start + 3).map(angle => searcher.search(
         `Busca hasta 8 contactos NUEVOS para: ${task}\nÁmbito: ${angle}. Un comercio por línea: nombre | correo exacto. Cita (grounding) la página pública que acredita nombre y correo en esa misma línea. Sin cabecera ni candidatos sin correo. ${excluded ? 'Excluye ' + excluded + '.' : ''}`, budget)))
       signal.throwIfAborted()
-      for (const result of results) {
-        if (result.status !== 'fulfilled') continue
+      const candidates = results.flatMap(result => {
+        if (result.status !== 'fulfilled') return []
         searches++
-        for (const contact of contacts(result.value)) {
+        return contacts(result.value)
+      })
+      for (let offset = 0; offset < candidates.length && unique.size < count && !budget.aborted; offset += 12) {
+        const checked = await Promise.all(candidates.slice(offset, offset + 12).map(async contact => {
           const name = key(contact.name), email = contact.email.toLowerCase()
-          if (!name || unique.has(name) || usedEmails.has(email)) continue
+          if (!name || unique.has(name) || usedEmails.has(email)) return
+          let page = pages.get(contact.url)
+          if (!page) {
+            page = readPage(contact.url, budget)
+            pages.set(contact.url, page)
+          }
+          const result = await page.catch(() => undefined)
+          if (result && result.status >= 200 && result.status < 300 && pageContainsEmail(result.body, email)) {
+            return { ...contact, url: result.url.replaceAll('(', '%28').replaceAll(')', '%29') }
+          }
+        }))
+        signal.throwIfAborted()
+        for (const contact of checked) {
+          if (!contact || unique.size >= count) continue
+          const name = key(contact.name), email = contact.email.toLowerCase()
+          if (unique.has(name) || usedEmails.has(email)) continue
           unique.set(name, contact)
           usedEmails.add(email)
         }
