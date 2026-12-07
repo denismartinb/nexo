@@ -8,6 +8,14 @@
     ".": {
       "types": "./src/events.ts",
       "import": "./dist/events.js"
+    },
+    "./v2": {
+      "types": "./src/v2.ts",
+      "import": "./dist/v2.js"
+    },
+    "./v21": {
+      "types": "./src/v21.ts",
+      "import": "./dist/v21.js"
     }
   },
   "files": [

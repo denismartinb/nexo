@@ -36,7 +36,7 @@
 .planActions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .planDetail .planActions { justify-content:flex-start; margin-top:8px; }
 .planActions button { min-height:32px; font-size:12px; }
-.planPinned { position:fixed; inset-block-start:72px; inset-inline-start:50%; transform:translateX(-50%); z-index:5; min-height:36px; max-width:calc(100% - 24px); white-space:nowrap; border-radius:999px; padding:4px 14px; border:var(--br-frost-border); background:var(--nx-surface); box-shadow:var(--nx-shadow-frost); backdrop-filter:blur(12px); color:var(--nx-ink); font-size:13px; cursor:pointer; }
+.planPinned { position:fixed; inset-block-start:72px; inset-inline-start:50%; transform:translateX(-50%); z-index:5; min-height:36px; max-width:calc(100% - 24px); white-space:nowrap; border-radius:999px; padding:4px 14px; border:var(--br-frost-border); background:var(--nx-surface); box-shadow:var(--nx-shadow-frost); color:var(--nx-ink); font-size:13px; cursor:pointer; }
 .planDone { color:var(--nx-muted); font-size:13px; }
 .planDone>span:first-child { color:var(--nx-ok-ink); }
 @keyframes work { to { transform:rotate(360deg); } }

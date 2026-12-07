@@ -39,7 +39,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     element.style.height = 'auto'
     element.style.height = value ? Math.min(element.scrollHeight, parseFloat(getComputedStyle(element).maxHeight) || element.scrollHeight) + 'px' : getComputedStyle(element).lineHeight
   }, [value])
-  return <><form className={`${s.composer} ${chat ? s.chat : s.home}`} aria-label={chat ? 'Responder a Nexo' : 'Nuevo encargo'}
+  return <><form className={`glass ${s.composer} ${chat ? s.chat : s.home}`} aria-label={chat ? 'Responder a Nexo' : 'Nuevo encargo'}
     onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}

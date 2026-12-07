@@ -1,0 +1,202 @@
+/* Nexo v2 · tokens de color: 3 paletas × 2 modos.
+ * Se aplica con dos atributos en <html>: data-palette="brisa|grafito|musgo" y data-theme="light|dark".
+ * Los tokens que no son de color (tipografía, radios, duraciones, keyframes) siguen en diseno-brisa/tokens.css del paquete nexo-plan.
+ * Estos valores sustituyen a los de color de tokens.css y a tokens-noche.css (Brisa oscuro = Noche).
+ * Los nombres cortos del prototipo (.dc.html) van entre corchetes: --g, --s, --h…
+*/
+
+/* Brisa claro */
+:root, :root[data-palette="brisa"][data-theme="light"] {
+  --nx-ground: #FAF7F2; /* [--g] fondo de la app */
+  --nx-surface: #FFFFFF; /* [--s] tarjetas .frost, compositor, hojas, perilla de interruptor */
+  --nx-halftone-base: #EAE5DD; /* [--h] base del semitono y miniaturas de artefacto */
+  --nx-inset: #F6F2EA; /* [--i] chips, filas hundidas, botones de icono secundarios */
+  --nx-ink: #141414; /* [--ink] texto principal, botón primario, burbuja del usuario, tarjeta de misión destacada */
+  --nx-muted: #5E5A52; /* [--mu] texto secundario, eyebrows, metadatos */
+  --nx-accent: #FF4A1C; /* [--ac] Z de partículas, puntos de estado, «Necesita tu OK», sparkline */
+  --nx-accent-bg: #FFE2D8; /* [--acbg] fondo de chips y glifos de espera */
+  --nx-accent-ink: #8A2A0E; /* [--acink] texto sobre --nx-accent-bg */
+  --nx-on-accent: #FFFFFF; /* [--onac] texto sobre --nx-accent */
+  --nx-gate-bg: #FFF0EA; /* [--gate] tarjeta de aprobación */
+  --nx-gate-border: #FFC2AE; /* [--gateb] borde de la tarjeta de aprobación */
+  --nx-halftone-vignette: rgba(110,90,70,.30); /* [--vig] viñeta del semitono */
+  --nx-halftone-dot: rgba(20,20,20,.22); /* [--dot] punto de la trama del semitono (7 px) */
+  --nx-line-rgb: 20,20,20; /* [--line] canal RGB de bordes y separadores: rgba(var(--nx-line-rgb), α) */
+  --nx-shadow-rgb: 20,20,20; /* [--sh] canal RGB de sombras: rgba(var(--nx-shadow-rgb), α) */
+  --nx-ok: #15803D; /* [--ok] texto y trazo positivos */
+  --nx-ok-bg: rgba(22,163,74,.14); /* [--okbg] fondo de chip positivo */
+  --nx-danger: #B42318; /* [--bad] acciones destructivas */
+  --nx-on-ink-rgb: 255,255,255; /* [--onink] canal RGB para velos sobre --nx-ink */
+  color-scheme: light;
+}
+
+/* Brisa oscuro */
+:root[data-palette="brisa"][data-theme="dark"] {
+  --nx-ground: #161A20; /* [--g] fondo de la app */
+  --nx-surface: #232934; /* [--s] tarjetas .frost, compositor, hojas, perilla de interruptor */
+  --nx-halftone-base: #1C2129; /* [--h] base del semitono y miniaturas de artefacto */
+  --nx-inset: #161A20; /* [--i] chips, filas hundidas, botones de icono secundarios */
+  --nx-ink: #E6EAF0; /* [--ink] texto principal, botón primario, burbuja del usuario, tarjeta de misión destacada */
+  --nx-muted: #98A2B0; /* [--mu] texto secundario, eyebrows, metadatos */
+  --nx-accent: #FF6A3D; /* [--ac] Z de partículas, puntos de estado, «Necesita tu OK», sparkline */
+  --nx-accent-bg: #3A2420; /* [--acbg] fondo de chips y glifos de espera */
+  --nx-accent-ink: #FFB49A; /* [--acink] texto sobre --nx-accent-bg */
+  --nx-on-accent: #111111; /* [--onac] texto sobre --nx-accent */
+  --nx-gate-bg: #3A2420; /* [--gate] tarjeta de aprobación */
+  --nx-gate-border: #FFB49A; /* [--gateb] borde de la tarjeta de aprobación */
+  --nx-halftone-vignette: rgba(0,0,0,.38); /* [--vig] viñeta del semitono */
+  --nx-halftone-dot: rgba(230,234,240,.10); /* [--dot] punto de la trama del semitono (7 px) */
+  --nx-line-rgb: 230,234,240; /* [--line] canal RGB de bordes y separadores: rgba(var(--nx-line-rgb), α) */
+  --nx-shadow-rgb: 0,0,0; /* [--sh] canal RGB de sombras: rgba(var(--nx-shadow-rgb), α) */
+  --nx-ok: #4ADE80; /* [--ok] texto y trazo positivos */
+  --nx-ok-bg: rgba(74,222,128,.14); /* [--okbg] fondo de chip positivo */
+  --nx-danger: #F97066; /* [--bad] acciones destructivas */
+  --nx-on-ink-rgb: 0,0,0; /* [--onink] canal RGB para velos sobre --nx-ink */
+  color-scheme: dark;
+}
+
+/* Grafito claro */
+:root[data-palette="grafito"][data-theme="light"] {
+  --nx-ground: #F3F3F1; /* [--g] fondo de la app */
+  --nx-surface: #FFFFFF; /* [--s] tarjetas .frost, compositor, hojas, perilla de interruptor */
+  --nx-halftone-base: #E2E2E0; /* [--h] base del semitono y miniaturas de artefacto */
+  --nx-inset: #ECECEA; /* [--i] chips, filas hundidas, botones de icono secundarios */
+  --nx-ink: #17181B; /* [--ink] texto principal, botón primario, burbuja del usuario, tarjeta de misión destacada */
+  --nx-muted: #585B62; /* [--mu] texto secundario, eyebrows, metadatos */
+  --nx-accent: #46536A; /* [--ac] Z de partículas, puntos de estado, «Necesita tu OK», sparkline */
+  --nx-accent-bg: #E2E6EC; /* [--acbg] fondo de chips y glifos de espera */
+  --nx-accent-ink: #28303D; /* [--acink] texto sobre --nx-accent-bg */
+  --nx-on-accent: #FFFFFF; /* [--onac] texto sobre --nx-accent */
+  --nx-gate-bg: #EEF0F3; /* [--gate] tarjeta de aprobación */
+  --nx-gate-border: #C6CCD6; /* [--gateb] borde de la tarjeta de aprobación */
+  --nx-halftone-vignette: rgba(40,44,52,.32); /* [--vig] viñeta del semitono */
+  --nx-halftone-dot: rgba(20,20,20,.22); /* [--dot] punto de la trama del semitono (7 px) */
+  --nx-line-rgb: 20,20,20; /* [--line] canal RGB de bordes y separadores: rgba(var(--nx-line-rgb), α) */
+  --nx-shadow-rgb: 20,20,20; /* [--sh] canal RGB de sombras: rgba(var(--nx-shadow-rgb), α) */
+  --nx-ok: #15803D; /* [--ok] texto y trazo positivos */
+  --nx-ok-bg: rgba(22,163,74,.14); /* [--okbg] fondo de chip positivo */
+  --nx-danger: #B42318; /* [--bad] acciones destructivas */
+  --nx-on-ink-rgb: 255,255,255; /* [--onink] canal RGB para velos sobre --nx-ink */
+  color-scheme: light;
+}
+
+/* Grafito oscuro */
+:root[data-palette="grafito"][data-theme="dark"] {
+  --nx-ground: #141518; /* [--g] fondo de la app */
+  --nx-surface: #212328; /* [--s] tarjetas .frost, compositor, hojas, perilla de interruptor */
+  --nx-halftone-base: #1A1C20; /* [--h] base del semitono y miniaturas de artefacto */
+  --nx-inset: #141518; /* [--i] chips, filas hundidas, botones de icono secundarios */
+  --nx-ink: #E8E9EC; /* [--ink] texto principal, botón primario, burbuja del usuario, tarjeta de misión destacada */
+  --nx-muted: #9A9EA6; /* [--mu] texto secundario, eyebrows, metadatos */
+  --nx-accent: #9AA8C2; /* [--ac] Z de partículas, puntos de estado, «Necesita tu OK», sparkline */
+  --nx-accent-bg: #2A303B; /* [--acbg] fondo de chips y glifos de espera */
+  --nx-accent-ink: #C8D2E4; /* [--acink] texto sobre --nx-accent-bg */
+  --nx-on-accent: #111111; /* [--onac] texto sobre --nx-accent */
+  --nx-gate-bg: #2A303B; /* [--gate] tarjeta de aprobación */
+  --nx-gate-border: #8D99AF; /* [--gateb] borde de la tarjeta de aprobación */
+  --nx-halftone-vignette: rgba(0,0,0,.40); /* [--vig] viñeta del semitono */
+  --nx-halftone-dot: rgba(232,233,236,.09); /* [--dot] punto de la trama del semitono (7 px) */
+  --nx-line-rgb: 230,234,240; /* [--line] canal RGB de bordes y separadores: rgba(var(--nx-line-rgb), α) */
+  --nx-shadow-rgb: 0,0,0; /* [--sh] canal RGB de sombras: rgba(var(--nx-shadow-rgb), α) */
+  --nx-ok: #4ADE80; /* [--ok] texto y trazo positivos */
+  --nx-ok-bg: rgba(74,222,128,.14); /* [--okbg] fondo de chip positivo */
+  --nx-danger: #F97066; /* [--bad] acciones destructivas */
+  --nx-on-ink-rgb: 0,0,0; /* [--onink] canal RGB para velos sobre --nx-ink */
+  color-scheme: dark;
+}
+
+/* Musgo claro */
+:root[data-palette="musgo"][data-theme="light"] {
+  --nx-ground: #F4F5EE; /* [--g] fondo de la app */
+  --nx-surface: #FFFFFF; /* [--s] tarjetas .frost, compositor, hojas, perilla de interruptor */
+  --nx-halftone-base: #DFE3D2; /* [--h] base del semitono y miniaturas de artefacto */
+  --nx-inset: #ECEFE3; /* [--i] chips, filas hundidas, botones de icono secundarios */
+  --nx-ink: #151913; /* [--ink] texto principal, botón primario, burbuja del usuario, tarjeta de misión destacada */
+  --nx-muted: #535A4B; /* [--mu] texto secundario, eyebrows, metadatos */
+  --nx-accent: #5A7A2E; /* [--ac] Z de partículas, puntos de estado, «Necesita tu OK», sparkline */
+  --nx-accent-bg: #E3EBD3; /* [--acbg] fondo de chips y glifos de espera */
+  --nx-accent-ink: #34481A; /* [--acink] texto sobre --nx-accent-bg */
+  --nx-on-accent: #FFFFFF; /* [--onac] texto sobre --nx-accent */
+  --nx-gate-bg: #EEF3E4; /* [--gate] tarjeta de aprobación */
+  --nx-gate-border: #C4D3A8; /* [--gateb] borde de la tarjeta de aprobación */
+  --nx-halftone-vignette: rgba(60,80,40,.30); /* [--vig] viñeta del semitono */
+  --nx-halftone-dot: rgba(20,20,20,.22); /* [--dot] punto de la trama del semitono (7 px) */
+  --nx-line-rgb: 20,20,20; /* [--line] canal RGB de bordes y separadores: rgba(var(--nx-line-rgb), α) */
+  --nx-shadow-rgb: 20,20,20; /* [--sh] canal RGB de sombras: rgba(var(--nx-shadow-rgb), α) */
+  --nx-ok: #15803D; /* [--ok] texto y trazo positivos */
+  --nx-ok-bg: rgba(22,163,74,.14); /* [--okbg] fondo de chip positivo */
+  --nx-danger: #B42318; /* [--bad] acciones destructivas */
+  --nx-on-ink-rgb: 255,255,255; /* [--onink] canal RGB para velos sobre --nx-ink */
+  color-scheme: light;
+}
+
+/* Musgo oscuro */
+:root[data-palette="musgo"][data-theme="dark"] {
+  --nx-ground: #12160F; /* [--g] fondo de la app */
+  --nx-surface: #1F261B; /* [--s] tarjetas .frost, compositor, hojas, perilla de interruptor */
+  --nx-halftone-base: #181E14; /* [--h] base del semitono y miniaturas de artefacto */
+  --nx-inset: #12160F; /* [--i] chips, filas hundidas, botones de icono secundarios */
+  --nx-ink: #E4EADC; /* [--ink] texto principal, botón primario, burbuja del usuario, tarjeta de misión destacada */
+  --nx-muted: #9BA58E; /* [--mu] texto secundario, eyebrows, metadatos */
+  --nx-accent: #9CC45C; /* [--ac] Z de partículas, puntos de estado, «Necesita tu OK», sparkline */
+  --nx-accent-bg: #2B3620; /* [--acbg] fondo de chips y glifos de espera */
+  --nx-accent-ink: #CFE3AE; /* [--acink] texto sobre --nx-accent-bg */
+  --nx-on-accent: #111111; /* [--onac] texto sobre --nx-accent */
+  --nx-gate-bg: #2B3620; /* [--gate] tarjeta de aprobación */
+  --nx-gate-border: #9CB878; /* [--gateb] borde de la tarjeta de aprobación */
+  --nx-halftone-vignette: rgba(0,0,0,.40); /* [--vig] viñeta del semitono */
+  --nx-halftone-dot: rgba(228,234,220,.09); /* [--dot] punto de la trama del semitono (7 px) */
+  --nx-line-rgb: 230,234,240; /* [--line] canal RGB de bordes y separadores: rgba(var(--nx-line-rgb), α) */
+  --nx-shadow-rgb: 0,0,0; /* [--sh] canal RGB de sombras: rgba(var(--nx-shadow-rgb), α) */
+  --nx-ok: #4ADE80; /* [--ok] texto y trazo positivos */
+  --nx-ok-bg: rgba(74,222,128,.14); /* [--okbg] fondo de chip positivo */
+  --nx-danger: #F97066; /* [--bad] acciones destructivas */
+  --nx-on-ink-rgb: 0,0,0; /* [--onink] canal RGB para velos sobre --nx-ink */
+  color-scheme: dark;
+}
+
+/* Derivados: úsalos siempre en lugar de literales */
+:root {
+  --nx-line-06: rgba(var(--nx-line-rgb), .06); /* borde .frost */
+  --nx-line-07: rgba(var(--nx-line-rgb), .07); /* separador de filas */
+  --nx-line-10: rgba(var(--nx-line-rgb), .10); /* borde de campos y chips */
+  --nx-line-12: rgba(var(--nx-line-rgb), .12); /* borde de chip de frecuencia inactivo */
+  --nx-line-14: rgba(var(--nx-line-rgb), .14); /* línea de árbol de subagentes */
+  --nx-line-15: rgba(var(--nx-line-rgb), .15); /* botón secundario con borde */
+  --nx-line-18: rgba(var(--nx-line-rgb), .18); /* pista de interruptor apagado, asa de hoja */
+  --nx-line-25: rgba(var(--nx-line-rgb), .25); /* radio sin marcar */
+  --nx-line-28: rgba(var(--nx-line-rgb), .28); /* casilla de recordatorio sin marcar */
+  --nx-shadow-frost: 0 14px 30px -24px rgba(var(--nx-shadow-rgb), .30);
+  --nx-shadow-composer: 0 20px 40px -20px rgba(var(--nx-shadow-rgb), .35);
+  --nx-shadow-composer-chat: 0 20px 50px -26px rgba(var(--nx-shadow-rgb), .35);
+  --nx-shadow-nav: 0 18px 40px -20px rgba(var(--nx-shadow-rgb), .45);
+  --nx-shadow-sheet: 0 -20px 50px -20px rgba(var(--nx-shadow-rgb), .45);
+  --nx-shadow-toast: 0 18px 40px -20px rgba(var(--nx-shadow-rgb), .60);
+  --nx-shadow-doc: 0 30px 60px -40px rgba(20,20,20,.45); /* documento de artefacto: siempre claro */
+  --nx-shadow-knob: 0 1px 3px rgba(0,0,0,.2);
+  --nx-halftone-image: radial-gradient(circle at 50% 40%, rgba(255,255,255,0) 0, var(--nx-halftone-vignette) 78%), radial-gradient(var(--nx-halftone-dot) 1.3px, transparent 1.7px);
+  --nx-halftone-size: 100% 100%, 7px 7px;
+}
+
+/* El contenido generado (documentos de artefacto, maquetas web) es SIEMPRE claro, en cualquier tema */
+.nx-artifact-doc { color-scheme: light; --nx-line-rgb: 20,20,20; --nx-shadow-rgb: 20,20,20; --nx-ok: #15803D; --nx-ok-bg: rgba(22,163,74,.14); background: #FFFFFF; color: #141414; }
+
+/* Miniaturas de paleta: permanecen estables al cambiar el tema. */
+[data-palette="brisa"] { --nx-preview-ground:#DDECEB; --nx-preview-ink:#263F3E; --nx-preview-accent:#4D8E83; }
+[data-palette="grafito"] { --nx-preview-ground:#242426; --nx-preview-ink:#DBDBDF; --nx-preview-accent:#8E8E93; }
+[data-palette="musgo"] { --nx-preview-ground:#E5EBDD; --nx-preview-ink:#3B5038; --nx-preview-accent:#668E51; }
+/* ── v2.1 · Liquid Glass (ficha 01) ─────────────────────────────────────── */
+:root, [data-theme="light"] { --nx-glass-bg: 62%; --nx-glass-edge: .70; --nx-glass-blur: 18px; --nx-glass-sat: 1.8; }
+[data-theme="dark"]          { --nx-glass-bg: 58%; --nx-glass-edge: .13; }
+:root {
+  --nx-glass-border:rgba(var(--nx-glass-white),var(--nx-glass-edge));
+  --nx-glass-shadow:inset 0 1px 0 rgba(var(--nx-glass-white),calc(var(--nx-glass-edge) + .12)),inset 0 -1px 1px rgba(var(--nx-glass-white),calc(var(--nx-glass-edge) * .35)),0 12px 32px -14px rgba(var(--nx-shadow-rgb),.38);
+  --nx-glass-sheen:linear-gradient(155deg,rgba(var(--nx-glass-white),calc(var(--nx-glass-edge) * .9)),transparent 40%,transparent 72%,rgba(var(--nx-glass-white),calc(var(--nx-glass-edge) * .3)));
+  --nx-lens-shadow:inset 0 1px 0 rgba(var(--nx-glass-white),calc(var(--nx-glass-edge) * .8)),inset 0 0 0 1px var(--nx-line-06);
+}
+/* En el prototipo: --gb = --nx-glass-bg, --ge = --nx-glass-edge */
+
+/* ── v2.1 · Borde vivo (ficha 06): igual en todos los temas ─────────────── */
+:root { --nx-edge-bg: #0B0B0C; --nx-edge-fg: #FFFFFF; --nx-edge-radius: 26px; --nx-edge-fillet: 26px; --nx-edge-ring: 3px; }
+
+:root { --nx-glass-white: 255,255,255; --nx-overlay: rgba(0,0,0,.28); --br-halftone:var(--nx-halftone-image); --br-halftone-mobile:var(--nx-halftone-image); --br-halftone-size:var(--nx-halftone-size); --nx-ink-inverse:var(--nx-surface); --nx-ink-inverse-soft:var(--nx-surface); --nx-placeholder:var(--nx-muted); --nx-ok-ink:var(--nx-ok); --nx-line-20:rgba(var(--nx-line-rgb),.2); --nx-line-08:rgba(var(--nx-line-rgb),.08); --nx-line-16:rgba(var(--nx-line-rgb),.16); --nx-subtle:var(--nx-inset); --nx-sheet:var(--nx-ground); --nx-sheet-btn:var(--nx-inset); --nx-orb-halo-default:var(--nx-accent); }

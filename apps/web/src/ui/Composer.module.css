@@ -1,4 +1,4 @@
-.composer { display:flex; align-items:center; gap:var(--br-10); border-radius:var(--nx-radius-pill); background:var(--nx-surface); position:relative; }
+.composer { display:flex; align-items:center; gap:var(--br-10); border-radius:var(--nx-radius-pill); position:relative; }
 .home { padding:var(--br-composer-home-pad); box-shadow:var(--nx-shadow-composer-home); }
 .chat { padding:var(--br-composer-chat-pad); box-shadow:var(--nx-shadow-composer-chat); }
 .composer:focus-within { box-shadow:var(--nx-shadow-composer-focus); outline:var(--br-focus); outline-offset:var(--br-2); }

@@ -1,4 +1,15 @@
 export type ThemeChoice = 'system' | 'light' | 'dark'
+export type Palette = 'brisa' | 'grafito' | 'musgo'
+export function savedPalette(): Palette {
+  try { const value = localStorage.getItem('nexo.palette'); if (value === 'grafito' || value === 'musgo') return value } catch {}
+  return 'brisa'
+}
+export function applyPalette(palette: Palette) {
+  document.documentElement.dataset.palette = palette
+  try { localStorage.setItem('nexo.palette', palette) } catch {}
+  applyTheme(savedTheme())
+  window.dispatchEvent(new Event('nexo:theme'))
+}
 const choices: readonly string[] = ['system', 'light', 'dark']
 export function savedTheme(): ThemeChoice {
   try { const value = localStorage.getItem('nexo.theme'); if (value && choices.includes(value)) return value as ThemeChoice } catch {}
@@ -13,7 +24,8 @@ export function applyTheme(choice: ThemeChoice) {
   try { localStorage.setItem('nexo.theme', choice) } catch {}
 }
 export function startTheme() {
+  document.documentElement.dataset.palette = savedPalette()
   applyTheme(savedTheme())
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => { if (savedTheme() === 'system') applyTheme('system') })
-  window.addEventListener('storage', event => { if (event.key === 'nexo.theme') applyTheme(savedTheme()) })
+  window.addEventListener('storage', event => { if (event.key === 'nexo.theme') applyTheme(savedTheme()); if (event.key === 'nexo.palette') applyPalette(savedPalette()) })
 }

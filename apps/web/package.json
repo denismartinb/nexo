@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
-    "build-storybook": "STORYBOOK_DISABLE_TELEMETRY=1 storybook build --quiet",
+    "storybook": "NEXO_STORYBOOK=1 STORYBOOK_DISABLE_TELEMETRY=1 storybook dev -p 6006",
+    "build-storybook": "NEXO_STORYBOOK=1 STORYBOOK_DISABLE_TELEMETRY=1 storybook build --quiet",
     "check:structure": "node scripts/check-structure.mjs && node scripts/check-colors.mjs",
     "build": "npm run check:structure && tsc --noEmit && vite build",
     "test": "node --test src/*.test.ts",
@@ -29,6 +29,7 @@
     "@tiptap/extension-task-list": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "idb-keyval": "^6.2.2",
     "lucide-react": "^0.468.0",
     "maplibre-gl": "5.24.1",
     "motion": "^15.0.1",
@@ -38,6 +39,7 @@
     "react-konva": "19.0.7",
     "react-router-dom": "^7.18.7",
     "recharts": "^3.11.3",
+    "vaul": "^1.1.2",
     "y-indexeddb": "^9.0.12",
     "yjs": "^13.6.33"
   },
@@ -54,10 +56,12 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.5.0",
+    "fake-indexeddb": "^6.0.0",
     "storybook": "10.6.10",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
+    "vite-plugin-pwa": "^0.21.2",
     "vite-plugin-singlefile": "^2.3.0"
   },
   "engines": {

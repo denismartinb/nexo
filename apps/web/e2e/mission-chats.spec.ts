@@ -32,7 +32,7 @@ test('los chats conservan borradores distintos y no aceptan el lienzo de otra mi
   const input = page.getByLabel('Pide lo que quieras', { exact: true })
   await input.fill('Borrador de lectura sin enviar')
   await page.getByRole('button', { name: 'Ver todos los chats', exact: true }).click()
-  const list = page.getByRole('region', { name: 'Chats de tus misiones', exact: true })
+  const list = page.getByRole('region', { name: 'Misiones', exact: true })
   await expect(list).toBeVisible()
   await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveCount(0)
   await list.getByRole('button').filter({ hasText: b.goal }).click()

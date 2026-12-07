@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { post, request, RequestError } from '../client'
+import { post, request, RequestError, sessionUserKey } from '../client'
+import { queueMessage } from './offline-store'
 import type { Mission } from '../mission-types'
 import type { OutputAction } from '../outputs/types'
 import type { EditableRoutine, RoutineInput } from '../ui/RoutineForm'
@@ -60,6 +61,15 @@ export function useBrisaActions(options: Options) {
     void perform(async () => {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
       if (active?.readOnly) throw new Error('Esta misión anterior es de solo lectura.')
+      if (!navigator.onLine) {
+        if (!options.runner || options.routine || active && !active.f1) throw new Error('Tu mensaje está guardado aquí. Envíalo al recuperar la conexión.')
+        const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
+        await queueMessage(sessionUserKey(), { clientId: crypto.randomUUID(), at: Date.now(),
+          path: active ? 'missions/' + active.id + '/messages' : 'missions',
+          body: active ? { text } : { goal: text, ...(attachments ? { attachments } : {}), ...(options.runnerQuality ? { quality: options.runnerQuality } : {}) } })
+        options.setDraft(''); options.onSent()
+        return
+      }
       if (options.routine) await saveRoutine({ text })
       else if (active) {
         await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), {

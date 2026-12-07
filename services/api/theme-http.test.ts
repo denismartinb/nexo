@@ -24,9 +24,9 @@ test('PATCH de apariencia valida identidad/origen/JSON; perfiles y previews HTTP
     assert.equal((await call('me/settings', 'alice', patch('dark', { Origin: 'https://attacker.invalid' }))).status, 403)
     assert.equal((await call('me/settings', 'alice', patch('dark', { 'Content-Type': 'text/plain' }))).status, 415)
     assert.equal((await call('me/settings', 'alice', patch('sepia'))).status, 400)
-    assert.deepEqual(await (await call('me/settings', 'alice', patch('dark'))).json(), { theme: 'dark' })
-    assert.deepEqual(await (await call('me/settings', 'bob')).json(), { theme: 'system' })
-    assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark' })
+    assert.deepEqual(await (await call('me/settings', 'alice', patch('dark'))).json(), { theme: 'dark', palette: 'brisa' })
+    assert.deepEqual(await (await call('me/settings', 'bob')).json(), { theme: 'system', palette: 'brisa' })
+    assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark', palette: 'brisa' })
     const photo = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/wAALCAEAAQABAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/ALM' +
       'A'.repeat(341) + '/9k='
     const avatar = (value: string | null) => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: value }) })
@@ -41,7 +41,7 @@ test('PATCH de apariencia valida identidad/origen/JSON; perfiles y previews HTTP
     assert.deepEqual(await (await call('me/avatar', 'alice')).json(), { initials: 'A', photo })
     assert.deepEqual(await (await call('me/avatar', 'alice', avatar(null))).json(), { initials: 'A', photo: null })
     assert.deepEqual(await (await call('me/avatar', 'alice')).json(), { initials: 'A', photo: null })
-    assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark' })
+    assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark', palette: 'brisa' })
     assert.equal((await call('me/preferences')).status, 403)
     const saveMemory = (memory: string) => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memory }) })
     assert.deepEqual(await (await call('me/preferences', 'alice', saveMemory('Prefiero respuestas breves.'))).json(), { memory: 'Prefiero respuestas breves.' })

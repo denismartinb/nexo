@@ -1,3 +1,4 @@
+import { openSettings } from './v21-helpers'
 import { expect, test } from '@playwright/test'
 import { createMission } from './helpers'
 
@@ -10,8 +11,7 @@ test('Brisa muestra en Ajustes la decisión registrada con su autor', async ({ p
     data: { choice: 'approve', version: decision.version },
   })).status()).toBe(200)
 
-  await page.goto('/chat?ajustes=1')
-  await page.locator('summary').getByText('Registro de auditoría', { exact: true }).click()
+  await openSettings(page)
   const audit = page.getByRole('region', { name: 'Registro de auditoría' })
   const entry = audit.getByRole('listitem').filter({ has: page.getByTitle(decision.id) })
   await expect(entry).toContainText('Decisión de misión')

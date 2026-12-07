@@ -1,3 +1,4 @@
+import { assertHomeLayout, expandSettings, openSettings } from './v21-helpers'
 import { base as test, test as f1, expect } from './f1-fixture'
 import { openMission, accessible } from './helpers'
 
@@ -123,7 +124,7 @@ test('Ajustes cambia los avisos con interruptores accesibles', async ({ page }) 
     preferences.completed = false
     return route.fulfill({ json: { preferences, publicKey: null } })
   })
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   const toggle = page.getByRole('switch', { name: 'Misiones completadas' })
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
   await toggle.press('Space')
@@ -132,7 +133,7 @@ test('Ajustes cambia los avisos con interruptores accesibles', async ({ page }) 
 
 test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page }, info) => {
   await page.goto('/')
-  const settings = page.getByRole('region', { name: 'Tu equipo, en marcha' }).getByRole('button', { name: 'Ajustes', exact: true })
+  const settings = page.getByRole('region', { name: 'Nexo, todo en marcha' }).getByRole('button', { name: 'Ajustes', exact: true })
   const avatarResponse = await page.request.get('/v1/me/avatar')
   expect(avatarResponse.ok()).toBe(true)
   const { initials } = await avatarResponse.json()
@@ -147,12 +148,13 @@ test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page
     expect(button!.y + button!.height).toBeLessThanOrEqual(greeting!.y)
   }
   await settings.click()
-  const heading = page.getByRole('heading', { name: 'Ajustes', exact: true })
+  await expandSettings(page)
+  const heading = page.getByRole('heading', { name: 'Perfil', exact: true })
   await expect(heading).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Avisos', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Tus chats' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Misiones' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Tu día' })).toHaveCount(0)
-  const theme = page.getByRole('group', { name: 'Tema' })
+  const theme = page.getByRole('group', { name: 'Modo de apariencia' })
   await expect(theme.getByRole('button')).toHaveText(['Sistema', 'Claro', 'Oscuro'])
   const provider = page.getByRole('group', { name: 'Conexión para tareas nuevas' })
   await expect(provider.getByRole('button', { name: 'Vertex', exact: true })).toBeVisible()
@@ -164,7 +166,7 @@ test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page
     await theme.getByRole('button', { name: 'Sistema' }).click()
   }
   await accessible(page)
-  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
   await expect(heading).not.toBeVisible()
   await expect(page).toHaveURL('/')
   await settings.focus()
@@ -221,8 +223,8 @@ test('guarda, recarga y elimina la foto real del avatar', async ({ page }) => {
     return canvas.toDataURL().split(',')[1]
   })
   await input.setInputFiles({ name: 'perfil.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') })
-  await expect(page.getByText('Foto guardada.')).toBeVisible()
-  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Tu perfil' }).locator('img')).toBeVisible()
+  await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
   await page.reload()
   await expect(avatar.locator('img')).toBeVisible()
   const pixels = await avatar.locator('img').evaluate(async (img: HTMLImageElement) => {
@@ -235,9 +237,10 @@ test('guarda, recarga y elimina la foto real del avatar', async ({ page }) => {
   expect(pixels[2]).toBeGreaterThan(240)
   expect(pixels[4]).toBeLessThan(15)
   await avatar.click()
+  await page.getByRole('button', { name: 'Cambiar foto de perfil', exact: true }).click()
   await page.getByRole('button', { name: 'Quitar foto' }).click()
-  await expect(page.getByText('Foto eliminada.')).toBeVisible()
-  await page.getByRole('button', { name: 'Inicio', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Tu perfil' }).locator('img')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Volver a Inicio', exact: true }).click()
   await page.reload()
   await expect(avatar).toHaveText('LP')
   await expect(avatar.locator('img')).toHaveCount(0)
@@ -247,7 +250,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test(`el héroe sigue visible después de pulsarlo (${reducedMotion})`, async ({ page }, info) => {
     await page.emulateMedia({ reducedMotion })
     await page.goto('/')
-    const hero = page.getByRole('region', { name: 'Tu equipo, en marcha', exact: true })
+    const hero = page.getByRole('region', { name: 'Nexo, todo en marcha', exact: true })
     const position = { x: 200, y: 180 }
     if (info.project.name === 'mobile') await hero.tap({ position })
     else await hero.click({ position })
@@ -273,33 +276,8 @@ test('sin conexión mantiene el borrador y desactiva el envío', async ({ page, 
   await expect(page.getByRole('button', { name: 'Pedir', exact: true })).toBeEnabled()
 })
 
-test('el héroe y el compositor conservan las cajas Brisa', async ({ page }, info) => {
+test('el héroe y el compositor mantienen la composición v2.1', async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
-  const hero = await page.getByRole('region', { name: 'Tu equipo, en marcha', exact: true }).boundingBox()
-  const form = await page.getByRole('form', { name: 'Nuevo encargo', exact: true }).boundingBox()
-  const mobile = info.project.name === 'mobile'
-  expect(hero!.x).toBe(mobile ? 10 : 12)
-  expect(hero!.y).toBe(mobile ? 10 : 12)
-  expect(hero!.width).toBe(mobile ? 370 : 1416)
-  expect(hero!.height).toBe(mobile ? 350 : 420)
-  expect(form!.height).toBe(mobile ? 58 : 68)
-  expect(form!.y).toBe(mobile ? 330 : 400)
-  expect(form!.width).toBe(mobile ? 354 : 760)
-  const type = await page.getByRole('heading', { level: 1 }).evaluate(element => {
-    const style = getComputedStyle(element)
-    return { size: style.fontSize, weight: style.fontWeight, family: style.fontFamily }
-  })
-  expect(type.size).toBe(mobile ? '24px' : '17px')
-  expect(type.weight).toBe(mobile ? '600' : '500')
-  expect(type.family.startsWith(mobile ? '"Inter Tight"' : 'Inter')).toBe(true)
-  if (mobile) {
-    const navigation = page.getByRole('navigation', { name: 'Navegación principal' })
-    await expect(navigation.getByRole('button', { name: /^Chat(?: \d+)?$/ })).toBeVisible()
-    const nav = await navigation.boundingBox()
-    expect(nav!.width).toBe(232)
-    expect(nav!.height).toBe(56)
-    expect(nav!.y).toBe(766)
-  }
-  expect(await page.locator('body').evaluate(element => element.scrollWidth)).toBe(mobile ? 390 : 1440)
+  await assertHomeLayout(page, info.project.name === 'mobile')
 })

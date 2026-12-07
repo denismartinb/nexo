@@ -27,7 +27,7 @@ export function PlanCard({ plan, proposal, actions, readOnly }: {
   const proposed = plan.status === 'proposed'
   const complete = plan.status === 'done'
   return <section ref={card} className={s.plan} tabIndex={-1} aria-label={proposed ? 'Plan propuesto' : 'Plan'}>
-    {pinned && !complete && <button type="button" className={s.planPinned} onClick={() => {
+    {pinned && !complete && <button type="button" className={s.planPinned + ' nx-plan-glass'} onClick={() => {
       card.current?.scrollIntoView({ block: 'start' })
       card.current?.focus({ preventScroll: true })
     }}>Plan · {done} de {total}{waiting ? ' · ' + waiting + ' espera tu OK' : ''} <span aria-hidden="true">›</span></button>}

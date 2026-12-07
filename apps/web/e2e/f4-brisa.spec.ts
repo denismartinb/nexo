@@ -1,3 +1,4 @@
+import { assertHomeLayout } from './v21-helpers'
 import { expect, test, type Locator } from '@playwright/test'
 import { createMission, openMission, waitForState } from './helpers'
 
@@ -135,35 +136,10 @@ async function geometry(element: Locator, expected: [number, number, number, num
   if (radius) await expect(element).toHaveCSS('border-radius', radius)
 }
 
-test('geometría Brisa del héroe y compositor, con movimiento reducido', async ({ page }, info) => {
+test('geometría v2.1 del héroe y compositor, con movimiento reducido', async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' })
-  await page.clock.setFixedTime(new Date('2026-10-01T10:00:00Z'))
   await page.goto('/')
-  const mobile = info.project.name === 'mobile'
-  const hero = page.getByRole('region', { name: 'Tu equipo, en marcha' })
-  await geometry(hero, mobile ? [10, 10, 370, 350] : [12, 12, 1416, 420], mobile ? '30px' : '28px')
-  await expect(hero).toHaveCSS('background-color', 'rgb(234, 229, 221)')
-  await expect(hero).toHaveCSS('background-size', '100% 100%, 7px 7px')
-  const word = hero.locator('[class*="_word_"]')
-  await expect(word).toHaveCSS('top', mobile ? '150px' : '90px')
-  await expect(word).toHaveCSS('font-size', mobile ? '118px' : '244.8px')
-  await expect(word).toHaveCSS('line-height', mobile ? '94.4px' : '195.84px')
-  await expect(word).toHaveCSS('letter-spacing', mobile ? '-7.67px' : '-15.912px')
-  const canvas = hero.locator('canvas[class*="_particles_"]')
-  await expect(canvas).toHaveAttribute('width', mobile ? '370' : '1416')
-  await expect(canvas).toHaveAttribute('height', mobile ? '350' : '420')
-  const composer = page.getByRole('form', { name: 'Nuevo encargo' })
-  await geometry(composer, mobile ? [18, 330, 354, 58] : [340, 400, 760, 68], '999px')
-  await expect.poll(() => composer.getByRole('textbox').evaluate(input => getComputedStyle(input, '::placeholder').color)).toBe('rgb(117, 117, 117)')
-  await expect(composer.locator('button[type=submit]')).toHaveCSS('height', mobile ? '44px' : '48px')
-  const send = composer.getByRole('button', { name: 'Pedir' })
-  await expect(send).toBeDisabled()
-  await expect(send).toHaveCSS('opacity', '1')
-  if (mobile) {
-    await expect(composer.getByPlaceholder('Pide lo que quieras…', { exact: true })).toHaveValue('')
-    await geometry(page.locator('[class*="_bottomNav_"]'), [79, 766, 232, 56], '999px')
-  }
-  await expect(page.getByRole('navigation', { name: 'Navegación principal' }).filter({ visible: true })).not.toContainText('Atención')
+  await assertHomeLayout(page, info.project.name === 'mobile')
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
 })
 
@@ -179,7 +155,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
     await geometry(header, [12, 12, 1416, 64], '20px')
     await expect(header.getByRole('button', { name: /^Nexo .* Inicio$/ })).toBeVisible()
     await expect(header.getByRole('button', { name: 'Ajustes', exact: true })).toHaveCount(0)
-    await expect(header.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+    await expect(header.getByRole('button', { name: 'Volver a Inicio' })).toBeVisible()
     await expect(page.getByRole('form', { name: 'Responder a Nexo' }).getByRole('textbox')).toHaveCSS('padding-inline-start', '2px')
     const send = page.getByRole('button', { name: 'Pedir', exact: true })
     await expect(send).toBeDisabled()
@@ -192,7 +168,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
     await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Trabajando en 12 tareas')
     await expect(page.getByRole('banner')).toHaveCSS('height', '68px')
     await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Volver a Inicio' })).toBeVisible()
     await expect(page.getByPlaceholder('Pide otra cosa…', { exact: true })).toHaveValue('')
   }
   await article.getByRole('button', { name: 'Abrir documento' }).click()
@@ -218,9 +194,9 @@ test('la rutina abre configuración y conserva su historial separado del tema', 
   await expect(page.getByText('Cambio detectado en la portada', { exact: true })).toBeVisible()
   await page.goto('/')
   const toggle = page.getByRole('switch', { name: rule.title, exact: true })
-  await expect(toggle).toHaveCSS('width', '46px')
-  await expect(toggle).toHaveCSS('height', '28px')
-  await expect(toggle.locator('span')).toHaveCSS('width', '22px')
+  await expect(toggle).toHaveCSS('width', '36px')
+  await expect(toggle).toHaveCSS('height', '21px')
+  await expect(toggle.locator('span')).toHaveCSS('width', '15px')
   await page.getByRole('button', { name: rule.title, exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Editar rutina' })).toBeVisible()
   await page.getByRole('button', { name: 'Ver historial', exact: true }).click()
@@ -238,7 +214,7 @@ test('la rutina abre configuración y conserva su historial separado del tema', 
   await page.getByRole('button', { name: 'Ver historial', exact: true }).click()
   await history.getByRole('button', { name: 'Abrir en el chat' }).click()
   await expect(page).toHaveURL(new RegExp('m=' + mission.id))
-  await expect(page.getByRole('button', { name: 'Volver a Inicio', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Volver a Inicio', exact: true })).toBeVisible()
   await page.goBack()
   await expect(history).toBeVisible()
 })
