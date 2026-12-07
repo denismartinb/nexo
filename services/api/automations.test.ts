@@ -15,6 +15,7 @@ function fixture() {
     list: async () => [...rules.values()],
     upcoming: async at => [...rules.values()].filter(rule => rule.nextAt !== null && rule.nextAt <= at),
     history: async () => [...runs.values()],
+    async *reminderCandidates(ruleId) { yield* [...runs.values()].filter(run => run.ruleId === ruleId && run.state === 'fired').sort((a, b) => b.at - a.at) },
     pendingEmail: async () => [...runs.values()].filter(run => run.delivery?.state === 'pending'),
     read: async id => rules.get(id),
     async change(id, key, update) {
