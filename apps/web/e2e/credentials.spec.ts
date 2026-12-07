@@ -37,11 +37,12 @@ test('Ajustes crea, edita y borra sin volver a mostrar la contraseña', async ({
   await expect(page.getByText('Todavía no has guardado ninguna credencial.')).toBeVisible()
 })
 
-test('la tarjeta envía solo la referencia guardada, nunca un mensaje al agente', async ({ page }) => {
+for (const otp of [false, true]) test(otp ? 'la tarjeta de verificación envía el código solo al canal seguro'
+  : 'la tarjeta envía solo la referencia guardada, nunca un mensaje al agente', async ({ page }) => {
   const id = 'a'.repeat(64), request = crypto.randomUUID(), entry = crypto.randomUUID()
   const mission: MissionSummary = { id, title: 'Iniciar sesión', state: 'waiting_user', attentionCount: 1, origin: 'user', createdAt: 1, updatedAt: 2 }
   const item: AttentionItem = { id: request, missionId: id, kind: 'credential', title: 'Necesito que autorices el inicio de sesión',
-    credentialOrigin: origin, state: 'open', createdAt: 2, options: [] }
+    credentialOrigin: origin, state: 'open', createdAt: 2, options: [], ...(otp ? { credentialField: 'otp' as const } : {}) }
   await page.route('**/v1/attention?state=open', route => route.fulfill({ json: [item] }))
   await page.route('**/v1/missions', route => route.fulfill({ json: { missions: [mission], nextCursor: null } }))
   await page.route('**/v1/missions/' + id, route => route.fulfill({ json: { ...mission, events: [
@@ -55,9 +56,13 @@ test('la tarjeta envía solo la referencia guardada, nunca un mensaje al agente'
   await page.goto('/chat?m=' + id)
   const card = page.getByRole('region', { name: 'Solicitud segura de credencial' })
   await expect(card.getByText(origin)).toBeVisible()
-  await card.getByRole('combobox', { name: 'Credencial', exact: true }).selectOption(entry)
+  if (otp) {
+    await expect(card.getByRole('combobox')).toHaveCount(0)
+    await expect(card.getByText('Guardar en mi llavero')).toHaveCount(0)
+    await card.getByLabel('Código de verificación').fill('654321')
+  } else await card.getByRole('combobox', { name: 'Credencial', exact: true }).selectOption(entry)
   await expect(card.getByLabel('Contraseña', { exact: true })).toHaveCount(0)
   await card.getByRole('button', { name: 'Autorizar y enviar' }).click()
   await expect(card.getByText('Respuesta recibida.')).toBeVisible()
-  expect(posts).toEqual([{ url: path, body: { kind: 'saved', id: entry } }])
+  expect(posts).toEqual([{ url: path, body: otp ? { kind: 'otp', otp: '654321' } : { kind: 'saved', id: entry } }])
 })

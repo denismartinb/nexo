@@ -145,6 +145,106 @@ test('el formulario autorizado envía la credencial solo al origen y no renderiz
   assert.ok(!JSON.stringify(authenticated).includes(password))
 })
 
+test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-otp-')
+  const otp = '654321', posted = [], captured = []
+  let profile
+  const session = new FullSession({ id: 'session', user: 'owner', work, sandbox: false,
+    artifacts: { load: async () => undefined, frame: async () => captured.push(true),
+      save: async (_uid, state) => { profile = state } },
+    fetcher: async (url, { method, body, headers }) => {
+      if (url.pathname === '/login') return { ...redirect('/challenge'), status: 303, headers: {
+        location: '/challenge', 'set-cookie': 'challenge=fixture; Secure; Path=/',
+      } }
+      if (url.pathname === '/challenge') {
+        assert.equal(headers.cookie, 'challenge=fixture')
+        return html('<form action="/verify" method="post"><input type="hidden" name="csrf" value="fixture">' +
+          '<input name="code" autocomplete="one-time-code"><button>Verificar</button></form>')
+      }
+      if (url.pathname === '/verify') {
+        assert.equal(method, 'POST')
+        posted.push(body.toString())
+        const response = redirect('/account?code=' + otp)
+        response.headers['set-cookie'] = [
+          'signed-in=yes; Secure; HttpOnly; Path=/',
+          'literal-percent=100%; Secure; Path=/',
+          'non-utf8=%FF; Secure; Path=/',
+          'reflected=' + otp + '; Secure; Path=/',
+          'path-reflection=yes; Secure; Path=/' + otp,
+          'encoded-reflection=yes; Secure; Path=/%36' + otp.slice(1),
+          'mixed-attributes-reflection=%FF; Secure; Path=/%36' + otp.slice(1),
+          'mixed-path-reflection=yes; Secure; Path=/%FF/%36' + otp.slice(1),
+        ].join('\n')
+        return { ...response, body: '<h1>' + otp + '</h1>' }
+      }
+      if (url.pathname === '/account') {
+        assert.equal(url.search, '')
+        if (!headers.cookie?.includes('signed-in=yes')) return { ...html('Sin acceso'), status: 401 }
+        assert.doesNotMatch(headers.cookie, /reflected=/)
+        return html('<title>Cuenta protegida</title><h1>Cuenta protegida</h1>')
+      }
+      return html('<form action="/login" method="post"><input name="password" type="password" aria-label="Clave"></form>')
+    } })
+  t.after(async () => { await session.close({ save: false }); await rm(work, { recursive: true, force: true }) })
+  const box = (publicKey, payload, aad) => {
+    const sender = generateKeyPairSync('x25519')
+    const key = diffieHellman({ privateKey: sender.privateKey,
+      publicKey: createPublicKey({ key: Buffer.from(publicKey, 'base64url'), type: 'spki', format: 'der' }) })
+    const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+    cipher.setAAD(Buffer.from(JSON.stringify(aad)))
+    return { publicKey: sender.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), nonce: nonce.toString('base64'),
+      ciphertext: Buffer.concat([cipher.update(JSON.stringify(payload)), cipher.final()]).toString('base64'), tag: cipher.getAuthTag().toString('base64') }
+  }
+  await session.open(site)
+  const live = session.page
+  await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'account' }), { status: 502 })
+  await action(session, 'agent', 'navigate', { url: site })
+  const login = await action(session, 'agent', 'request_credential', { ref: ref((await session.observe()).tree, 'Clave') })
+  const password = login.credential
+  const trial = await action(session, 'user', 'submit_credential', { id: password.id, origin: password.origin,
+    box: box(password.publicKey, { password: 'ficticia' }, [password.id, password.origin]) })
+  const { id, origin, publicKey, fieldRef, expiresAt } = trial.credential
+  assert.equal(session.page, live)
+  assert.equal(session.page.url(), site + 'challenge')
+  assert.equal(trial.phase, 'manual')
+  const savedFrames = captured.length
+  const screenshot = t.mock.method(live, 'screenshot', async () => assert.fail('No se debe capturar el reto'))
+  await session.capture(true)
+  const masked = await session.observe()
+  for (const key of ['jpeg', 'reference', 'tree']) assert.equal(masked[key], undefined)
+  const aad = [id, origin, 'owner', 'session', trial.revision, fieldRef, expiresAt, 'otp']
+  const args = { id, origin, field: 'otp', fieldRef, box: box(publicKey, { otp }, aad) }
+  await assert.rejects(action(session, 'agent', 'fillCredential', args), { status: 409 })
+  for (const invalid of [{ origin: 'https://wrong.example' }, { fieldRef: 'wrong' }, { revision: trial.revision - 1 }])
+    await assert.rejects(action(session, 'user', 'fillCredential', { ...args, ...invalid }), { status: 409 })
+  for (const index of [2, 3]) {
+    const wrong = [...aad]; wrong[index] = 'wrong'
+    await assert.rejects(action(session, 'user', 'fillCredential', { ...args, box: box(publicKey, { otp }, wrong) }), { status: 422 })
+  }
+  const clock = t.mock.method(Date, 'now', () => expiresAt)
+  await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  clock.mock.restore()
+  assert.deepEqual(posted, [])
+  assert.equal(captured.length, savedFrames)
+  const result = await action(session, 'user', 'fillCredential', args)
+  assert.equal(result.phase, 'agent')
+  assert.equal(live.isClosed(), true)
+  assert.notEqual(session.page, live)
+  assert.equal(result.credential, undefined)
+  assert.ok(!JSON.stringify(result).includes(otp))
+  assert.deepEqual(posted, ['csrf=fixture&code=' + otp])
+  assert.equal(screenshot.mock.callCount(), 0)
+  await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  await action(session, 'agent', 'navigate', { url: site + 'account' })
+  assert.match((await session.observe()).tree, /Cuenta protegida/)
+  await session.close()
+  assert.ok(profile.cookies.some(cookie => cookie.name === 'signed-in' && cookie.value === 'yes'))
+  assert.equal(profile.cookies.find(cookie => cookie.name === 'literal-percent')?.value, '100%')
+  assert.equal(profile.cookies.find(cookie => cookie.name === 'non-utf8')?.value, '%FF')
+  assert.ok(!profile.cookies.some(cookie => cookie.name.endsWith('-reflection')))
+  assert.ok(!JSON.stringify(profile).includes(otp))
+})
+
 test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
   const work = await mkdtemp('/tmp/nexo-test-work-')
   const requests = []

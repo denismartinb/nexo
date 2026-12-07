@@ -29,10 +29,10 @@ async function pendingCredential(context: ApiContext, key: string, request: stri
   const mission = await browserMission(context, key, true)
   if (!mission || mission.state !== 'waiting_user' || mission.pendingAttentionId !== request || !context.runner)
     throw new Problem(409, 'La solicitud ya no está pendiente.')
-  const item = await context.runner.store.get<{ kind: string; state: string; credentialOrigin?: string }>(
+  const item = await context.runner.store.get<{ kind: string; state: string; credentialOrigin?: string; credentialField?: 'otp' }>(
     context.runner.store.mission(mission.userId, key) + '/attention/' + request)
   if (item?.kind !== 'credential' || item.state !== 'open') throw new Problem(409, 'La solicitud ya no está pendiente.')
-  return credentialOrigin.parse(item.credentialOrigin)
+  return { origin: credentialOrigin.parse(item.credentialOrigin), field: item.credentialField }
 }
 
 function registerBrowserCredentials(app: Express, context: ApiContext) {
@@ -41,13 +41,15 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
   const path = '/v1/missions/:id/browser/credentials/:request'
   app.get(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request)
-    const origin = await pendingCredential(context, key, request)
-    res.json({ entries: await credentials.list(requireUserId(), origin) })
+    const { origin, field } = await pendingCredential(context, key, request)
+    res.json({ entries: field === 'otp' ? [] : await credentials.list(requireUserId(), origin) })
   })
   app.post(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request), uid = requireUserId()
     const input = credentialResponse.parse(req.body)
-    const origin = await pendingCredential(context, key, request)
+    const { origin, field } = await pendingCredential(context, key, request)
+    if (input.kind !== 'skip' && (input.kind === 'otp') !== (field === 'otp'))
+      throw new Problem(400, 'Usa el formulario de esta solicitud.')
     const frame = await browser.operation(key, 'status').catch(error => {
       if (input.kind === 'skip' && error instanceof Problem && error.status === 404) return undefined
       throw error
@@ -58,8 +60,18 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       await runner.resolve(uid, request, { choice: 'skip' }, true)
       res.status(204).end(); return
     }
-    if (!frame || !pending || pending.id !== request || pending.origin !== origin)
+    if (!frame || frame.id !== key || !pending || pending.id !== request || pending.origin !== origin)
       throw new Problem(409, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
+    if (input.kind === 'otp') {
+      const { fieldRef, expiresAt } = pending
+      if (!fieldRef || !expiresAt || expiresAt <= Date.now()) throw new Problem(409, 'El reto ya no está vigente.')
+      const { revision } = frame
+      const box = sealBrowserCredential({ otp: input.otp }, pending, [request, origin, uid, key, revision, fieldRef, expiresAt, 'otp'])
+      const result = await browser.operation(key, 'control', { kind: 'fillCredential', field: 'otp', id: request, origin, revision, fieldRef, box })
+      await runner.resolve(uid, request, { choice: 'submitted' }, true)
+      res.json({ summary: result.summary }); return
+    }
+    if (pending.fieldRef) throw new Problem(409, 'El formulario cambió.')
     const secret = input.kind === 'saved' ? await credentials.use(uid, input.id, origin)
       : { password: input.password, ...(input.username ? { username: input.username } : {}) }
     const box = sealBrowserCredential(secret, pending)
@@ -69,7 +81,10 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       try { await credentials.add(uid, { ...secret, origin, label: input.label }) }
       catch { saved = false }
     }
-    await runner.resolve(uid, request, { choice: saved ? 'submitted' : 'submitted-unsaved' }, true)
+    const next = result.credential
+    await runner.resolve(uid, request, { choice: saved ? 'submitted' : 'submitted-unsaved' }, true,
+      next?.fieldRef && next.expiresAt && next.origin === origin && next.id !== request && result.id === key
+        ? { id: next.id, origin } : undefined)
     res.json({ summary: result.summary })
   })
 }

@@ -21,10 +21,13 @@ async function start(server: Server) {
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port
 }
 
-test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y el origen y envía solo un sobre al broker', async t => {
+for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
+  : 'la tarjeta del Runner autoriza exclusivamente una referencia del titular y el origen y envía solo un sobre al broker', async t => {
   const requestId = randomUUID(), origin = 'https://example.com', password = 'valor-ficticio-de-prueba'
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
   const credential = { id: requestId, origin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  const challenge = { ...credential, id: randomUUID(), fieldRef: randomUUID(), expiresAt: Date.now() + 120_000 }
+  const otp = 'test1234'
   let transmitted: string | undefined, applied = 0, requested = false
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
@@ -43,17 +46,26 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
       const { box } = action
       const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(box.publicKey, 'base64url'), format: 'der', type: 'spki' }) })
       const cipher = createDecipheriv('aes-256-gcm', key, Buffer.from(box.nonce, 'base64'))
-      cipher.setAAD(Buffer.from(JSON.stringify([requestId, origin])))
+      const second = mfa && applied === 1
+      if (second) {
+        assert.equal(action.kind, 'fillCredential')
+        assert.equal(action.field, 'otp')
+        assert.equal(action.fieldRef, challenge.fieldRef)
+      }
+      cipher.setAAD(Buffer.from(JSON.stringify(second
+        ? [challenge.id, origin, 'local-owner', id, 3, challenge.fieldRef, challenge.expiresAt, 'otp'] : [requestId, origin])))
       cipher.setAuthTag(Buffer.from(box.tag, 'base64'))
-      assert.deepEqual(JSON.parse(Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()]).toString()), { password })
+      assert.deepEqual(JSON.parse(Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()]).toString()),
+        second ? { otp } : { password })
       assert.equal(action.origin, origin)
       applied++
     }
     res.setHeader('Content-Type', 'application/json')
+    const waitingOtp = mfa && applied === 1
     res.end(JSON.stringify({ id, revision: (requested ? 2 : 1) + applied,
-      phase: applied ? 'finished' : requested ? 'manual' : 'agent', frameSequence: 0,
+      phase: waitingOtp || requested && !applied ? 'manual' : applied ? 'finished' : 'agent', frameSequence: 0,
       width: 960, height: 600, title: '', url: origin, expiresAt: Date.now() + 60_000,
-      ...(requested && !applied ? { credential } : { tree: 'textbox Contraseña [ref=7]' }) }))
+      ...(waitingOtp ? { credential: challenge } : requested && !applied ? { credential } : { tree: 'textbox Contraseña [ref=7]' }) }))
   })
   const full = await start(worker)
   t.after(() => { worker.closeAllConnections(); worker.close() })
@@ -96,6 +108,21 @@ test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y
   assert.equal(applied, 1)
   assert.ok(transmitted && !transmitted.includes(password))
   assert.ok(!JSON.stringify(await context.runner!.store.events('local-owner', id)).includes(password))
+  if (mfa) {
+    const [otpItem] = await context.runner!.attention('local-owner')
+    assert.equal(otpItem?.credentialField, 'otp')
+    assert.equal(otpItem?.id, challenge.id)
+    assert.equal((await context.runner!.read('local-owner', id))?.state, 'waiting_user')
+    const otpPath = 'missions/' + id + '/browser/credentials/' + challenge.id
+    assert.equal((await json(otpPath, 'POST', { kind: 'saved', id: entry.id })).status, 400)
+    const response = await json(otpPath, 'POST', { kind: 'otp', otp })
+    assert.equal(response.status, 200)
+    assert.ok(!(await response.text()).includes(otp))
+    assert.equal((await json(otpPath, 'POST', { kind: 'otp', otp })).status, 409)
+    assert.equal(applied, 2)
+    assert.ok(transmitted && !transmitted.includes(otp))
+    assert.ok(!JSON.stringify(await context.runner!.store.events('local-owner', id)).includes(otp))
+  }
   assert.deepEqual(await context.runner!.attention('local-owner'), [])
 
   const withAttachment = await fetch(base + '/v1/missions', { method: 'POST', headers: {
