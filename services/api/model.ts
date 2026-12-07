@@ -122,12 +122,7 @@ export function normalizeModelPlan(value: unknown): unknown {
     ids.set(node.id, id)
   }
   if (value.some(node => !Array.isArray(node.dependsOn) || node.dependsOn.some((id: unknown) => typeof id !== 'string' || !ids.has(id)))) return value
-  return value.map(node => ({
-    ...node,
-    id: ids.get(node.id),
-    dependsOn: node.dependsOn.map((id: string) => ids.get(id)),
-    ...(typeof node.instruction === 'string' && node.instruction.length > 650 ? { instruction: node.instruction.slice(0, 650) } : {}),
-  }))
+  return value.map(node => ({ ...node, id: ids.get(node.id), dependsOn: node.dependsOn.map((id: string) => ids.get(id)) }))
 }
 
 export abstract class PromptModel implements Model {
