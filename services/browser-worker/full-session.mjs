@@ -164,7 +164,7 @@ export class FullSession {
     this.interaction = { frame: this.page.mainFrame(), until: performance.now() + interactionWindowMs }
   }
   ask(details, sessionEligible = false) {
-    if (this.pending || this.closing || !['agent', 'manual'].includes(this.phase)) return Promise.resolve(false)
+    if (this.pending || this.closing || this.phase !== 'agent') return Promise.resolve(false)
     const origin = safeUrl(this.page?.url(), true)
     const scope = origin && origin === safeUrl(details.target, true) ? origin : undefined
     if (sessionEligible && scope && this.approvedOrigin === scope) return Promise.resolve(true)
@@ -177,7 +177,7 @@ export class FullSession {
         }
       }, 180_000).unref()
       const done = approved => { clearTimeout(timer); resolve(approved) }
-      this.pending = { ...details, scope, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done }
+      this.pending = { ...details, scope, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done, operation: this.operation }
       this.revision++
       this.notifyPending?.()
     })
@@ -302,7 +302,7 @@ export class FullSession {
   }
   view(agent = false) {
     const { jpeg, reference, title, url, manual } = this.frame ?? {}
-    const { resolve: _resolve, scope, ...approval } = this.pending ?? {}
+    const { resolve: _resolve, operation: _operation, scope, ...approval } = this.pending ?? {}
     const phase = this.pending ? 'approval' : this.phase
     const credential = this.credentialRequest
     return { id: this.id, revision: this.revision, frameSequence: this.frameSequence, phase, expiresAt: this.expiresAt,
@@ -383,24 +383,26 @@ export class FullSession {
   }
   async click(x, y) {
     delete this.interaction
+    const page = this.page, source = page.url()
     const details = await this.describeAt(x, y)
     const approval = details.editable ? undefined : await this.ask({ label: this.externalText(details.label), target: this.externalUrl(details.target),
-      fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: this.externalText(field.name, 80), value: this.externalText(field.value, 160) })) },
+      fields: details.fields.map(field => ({ name: this.externalText(field.name, 80), value: this.externalText(field.value, 160) })) },
     details.navigation)
     if (!details.editable && !approval) return
     // A pending page can change while the user is deciding; don't click a different target.
-    if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) {
-      if (approval) this.beginInteraction()
-      await this.page.mouse.click(x, y)
-    }
+    const current = await this.describeAt(x, y)
+    if (page !== this.page || source !== page.url() || JSON.stringify(details) !== JSON.stringify(current))
+      throw new Rejected(409, 'La página cambió antes de ejecutar el clic.')
+    if (approval) this.beginInteraction()
+    await page.mouse.click(x, y)
   }
-  async press(key) {
+  async press(key, actor) {
     delete this.interaction
     if (!/^(?:[A-Za-z0-9]|Enter|Tab|Escape|Backspace|Delete|Arrow(Up|Down|Left|Right)|Space|Home|End|PageUp|PageDown|Shift\+Tab)$/.test(key)) {
       throw new Rejected(400, 'Tecla no admitida.')
     }
     if (['Enter', 'Space'].includes(key)) {
-      if (!await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
+      if (actor === 'agent' && !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
       this.beginInteraction()
     }
     await this.page.keyboard.press(key)
@@ -642,9 +644,13 @@ export class FullSession {
           this.approvedOrigin = pending.scope
         }
         delete this.pending
-        const operation = this.operation
         pending.resolve(action.choice !== 'reject')
-        await this.run(() => Promise.race([operation?.catch(() => {}), delay(400)]))
+        try { await pending.operation }
+        catch (error) {
+          this.revision++
+          reportBrowserFailure('apply_approval', error)
+          throw error
+        }
       } else if (this.pending) {
         if (actor === 'user' && action.kind === 'take' && this.phase === 'agent') this.phase = 'manual'
         else if (actor === 'user' && this.phase === 'manual' && action.kind === 'resume') await this.resume()
@@ -660,7 +666,7 @@ export class FullSession {
         await this.run(() => this.execute(actor, action))
       }
       this.revision++
-      if (this.phase !== 'finished') await this.capture(action.kind === 'submit_credential').catch(() => {})
+      if (this.phase !== 'finished') await this.capture(['submit_credential', 'decision'].includes(action.kind)).catch(() => {})
       return this.view(actor === 'agent')
     } finally { this.busy = false }
   }
@@ -675,7 +681,7 @@ export class FullSession {
       case 'navigate': return this.goto(action.url)
       case 'snapshot': case 'download': return
       case 'scroll': return this.page.mouse.wheel(0, action.delta)
-      case 'press': return this.press(action.key)
+      case 'press': return this.press(action.key, actor)
       case 'wait': {
         if (action.text) await this.page.getByText(action.text, { exact: true }).first().waitFor()
         else await delay(action.ms)
@@ -727,8 +733,11 @@ export class FullSession {
       })
       case 'input':
         if (actor !== 'user') break
-        if (action.event === 'click') return this.click(action.x, action.y)
-        if (action.event === 'key') return this.press(action.key)
+        if (action.event === 'click') {
+          this.beginInteraction()
+          return this.page.mouse.click(action.x, action.y)
+        }
+        if (action.event === 'key') return this.press(action.key, actor)
         if (action.event === 'text') return this.page.keyboard.insertText(action.text)
         break
       case 'request_user':

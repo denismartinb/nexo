@@ -39,10 +39,11 @@ async function start(server: Server) {
 }
 
 test('al completar el Runner, solo el titular puede seguir operando o cerrar FULL', async t => {
-  const url = 'https://example.com/', approvalId = randomUUID()
+  const url = 'https://example.com/secure', destination = 'https://example.com/login', approvalId = randomUUID()
   let revision = 1, phase = 'agent'
+  let pending = true, currentUrl = url
   const actions: string[] = []
-  const phases: Record<string, string> = { take: 'manual', input: 'approval', decision: 'manual', close: 'finished' }
+  const phases: Record<string, string> = { take: 'approval', input: 'manual', decision: 'manual', close: 'finished' }
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
     if (endpoint === 'agent') assert.fail('El cierre del agente no debe llegar a FULL.')
@@ -52,11 +53,16 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
       const { action } = JSON.parse(Buffer.concat(chunks).toString())
       assert.equal(action.revision, revision++)
       actions.push(action.kind)
+      if (action.kind === 'decision') {
+        assert.deepEqual(action, { revision: 2, kind: 'decision', id: approvalId, choice: 'approve' })
+        pending = false
+        currentUrl = destination
+      }
       phase = phases[action.kind]!
     }
     res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ id, revision, phase, frameSequence: 1, width: 960, height: 600, url, title: '',
-      expiresAt: Date.now() + 60_000, ...(phase === 'approval' ? {
+    res.end(JSON.stringify({ id, revision, phase, frameSequence: 1, width: 960, height: 600, url: currentUrl, title: '',
+      expiresAt: Date.now() + 60_000, ...(pending && phase === 'approval' ? {
         manualControl: true, approval: { id: approvalId, target: url, label: 'Abrir enlace', fields: [] },
       } : {}) }))
   })
@@ -90,20 +96,25 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
   const path = '/v1/missions/' + id + '/browser'
   const takeover = await post(path + '/takeover', { revision: 1 })
   assert.equal(takeover.status, 200)
-  assert.equal((await takeover.json()).phase, 'manual')
+  assert.equal((await takeover.json()).phase, 'approval')
+  const approved = await post(path + '/control', { revision: 2, kind: 'decision', id: approvalId, choice: 'approve' })
+  assert.equal(approved.status, 200)
+  const frame = await approved.json()
+  assert.equal(frame.phase, 'manual')
+  assert.equal(frame.url, destination)
+  const duplicate = await post(path + '/control', { revision: 2, kind: 'decision', id: approvalId, choice: 'approve' })
+  assert.equal(duplicate.status, 409)
   const socket = new WebSocket(base.replace('http:', 'ws:') + path + '/socket', { origin: base })
   t.after(() => socket.terminate())
   await once(socket, 'open')
-  socket.send(JSON.stringify({ revision: 2, input: { event: 'click', x: 10, y: 10 } }))
+  socket.send(JSON.stringify({ revision: 3, input: { event: 'click', x: 10, y: 10 } }))
   const [message] = await once(socket, 'message')
-  assert.equal(JSON.parse(message.toString()).frame.approval.id, approvalId)
-  const approved = await post(path + '/control', { revision: 3, kind: 'decision', id: approvalId, choice: 'approve' })
-  assert.equal(approved.status, 200)
-  assert.equal((await approved.json()).phase, 'manual')
+  assert.equal(JSON.parse(message.toString()).frame.phase, 'manual')
+  assert.equal(JSON.parse(message.toString()).frame.approval, undefined)
   const closed = await post(path + '/control', { revision: 4, kind: 'close' })
   assert.equal(closed.status, 200)
   assert.equal((await closed.json()).phase, 'finished')
-  assert.deepEqual(actions, ['take', 'input', 'decision', 'close'])
+  assert.deepEqual(actions, ['take', 'decision', 'input', 'close'])
   assert.equal((await runner.read(launch.userId, id))?.state, 'completed')
 })
 

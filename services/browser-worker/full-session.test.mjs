@@ -320,7 +320,56 @@ test('Chromium ejecuta JS y autoriza el envío del formulario una sola vez', asy
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
-test('la autorización de sesión cubre enlaces del origen, no formularios ni otros orígenes, y se puede revocar', async () => {
+test('Chromium espera el logout retenido del agente y el clic manual no crea una aprobación', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-logout-')
+  let logouts = 0
+  const session = new FullSession({ id: 'logout', user: 'owner', work, sandbox: false,
+    fetcher: async url => {
+      if (url.pathname === '/logout') {
+        logouts++
+        return redirect('/login')
+      }
+      if (url.pathname === '/secure') return html('<title>Zona segura</title><a href="/logout">Logout</a>')
+      return html('<title>Login</title>')
+    } })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site + 'secure')
+  const page = session.page
+  const mouseClick = page.mouse.click.bind(page.mouse)
+  const slowClick = t.mock.method(page.mouse, 'click', async (x, y) => {
+    await delay(550)
+    await mouseClick(x, y)
+    await page.waitForURL(site + 'login')
+  })
+  await action(session, 'agent', 'click', { ref: ref((await session.observe()).tree, 'Logout') })
+  const request = session.view()
+  assert.equal(request.phase, 'approval')
+  assert.equal(logouts, 0)
+  await action(session, 'user', 'take')
+  const approved = await action(session, 'user', 'decision', { id: request.approval.id, choice: 'approve' })
+  assert.equal(approved.phase, 'manual')
+  assert.equal(approved.approval, undefined)
+  assert.equal(approved.url, site + 'login')
+  assert.equal(logouts, 1)
+  slowClick.mock.restore()
+  await action(session, 'user', 'navigate', { url: site + 'secure' })
+  const box = await page.getByRole('link', { name: 'Logout' }).boundingBox()
+  const manual = await action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+  assert.equal(manual.phase, 'manual')
+  assert.equal(manual.approval, undefined)
+  await page.waitForURL(site + 'login')
+  assert.equal(logouts, 2)
+
+  await action(session, 'user', 'navigate', { url: site + 'secure' })
+  await action(session, 'user', 'resume')
+  await action(session, 'agent', 'click', { ref: ref((await session.observe()).tree, 'Logout') })
+  const changed = session.view()
+  await page.getByRole('link', { name: 'Logout' }).evaluate(link => { link.href = '/login' })
+  await assert.rejects(action(session, 'user', 'decision', { id: changed.approval.id, choice: 'approve' }), { status: 409 })
+  assert.equal(logouts, 2)
+})
+
+test('la autorización de sesión cubre enlaces del agente en el origen, no formularios ni otros orígenes, y se puede revocar', async () => {
   const work = await mkdtemp('/tmp/nexo-test-session-approval-')
   const calls = []
   const session = new FullSession({ id: 'session-policy', user: 'owner', work, sandbox: false,
@@ -331,21 +380,17 @@ test('la autorización de sesión cubre enlaces del origen, no formularios ni ot
         'onsubmit="event.preventDefault(); fetch(this.action, { method: this.method }).catch(() => {})"><button>Acceder</button></form>'),
         headers: { 'content-type': 'text/html; charset=utf-8' } }
     } })
-  const click = async locator => {
-    const box = await locator.boundingBox()
-    return action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
-  }
+  const click = async name => action(session, 'agent', 'click', { ref: ref((await session.observe()).tree, name) })
   try {
     await session.open(site)
-    await action(session, 'user', 'take')
-    await click(session.page.getByText('Siguiente'))
+    await click('Siguiente')
     const first = session.view()
     assert.equal(first.approval.canApproveAll, true)
-    assert.equal(first.manualControl, true)
-    await click(session.page.locator('input'))
+    assert.equal((await action(session, 'user', 'take')).manualControl, true)
+    const box = await session.page.locator('input').boundingBox()
+    await action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
     await action(session, 'user', 'input', { event: 'text', text: 'usuario-sintetico' })
     assert.equal(await session.page.locator('input').inputValue(), 'usuario-sintetico')
-    await click(session.page.getByText('Otro origen'))
     assert.equal(calls.some(([url]) => url === 'https://login.example/'), false)
     await action(session, 'user', 'resume')
     assert.equal(session.view().manualControl, false)
@@ -356,21 +401,22 @@ test('la autorización de sesión cubre enlaces del origen, no formularios ni ot
     await assert.rejects(action(session, 'agent', 'decision', { id: first.approval.id, choice: 'approve_all' }), { status: 409 })
     await action(session, 'user', 'decision', { id: first.approval.id, choice: 'approve_all' })
     await until(() => session.page.url(), url => url === site + 'next')
-    await click(session.page.getByText('Siguiente'))
+    await action(session, 'user', 'resume')
+    await click('Siguiente')
     assert.equal(session.view().approval, undefined)
-    await click(session.page.getByText('Otro origen'))
+    await click('Otro origen')
     const foreign = session.view().approval
     assert.equal(foreign.canApproveAll, false)
     await assert.rejects(action(session, 'user', 'decision', { id: foreign.id, choice: 'approve_all' }), { status: 409 })
     await action(session, 'user', 'decision', { id: foreign.id, choice: 'reject' })
-    await click(session.page.getByText('Acceder'))
+    await click('Acceder')
     assert.equal(session.view().approval.label, 'Acceder')
     await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve' })
     await until(() => calls, requests => requests.some(([url, method]) => url === site + 'login' && method === 'POST'))
     assert.equal(session.view().approval, undefined)
     await action(session, 'user', 'revoke_approval')
     assert.equal(session.view().sessionApproval, undefined)
-    await click(session.page.getByText('Siguiente'))
+    await click('Siguiente')
     assert.equal(session.view().approval.canApproveAll, true)
     await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve_all' })
     await session.close()
@@ -455,12 +501,10 @@ test('el perfil conserva el login entre misiones y el agente no observa el contr
     await assert.rejects(action(first, 'agent', 'navigate', { url: site }), { status: 409 })
     await action(first, 'user', 'input', { event: 'click', x: 90, y: 16 })
     await action(first, 'user', 'input', { event: 'text', text: 'ficticia' })
-    let frame = await action(first, 'user', 'input', { event: 'key', key: 'Enter' })
-    if (frame.phase !== 'approval') frame = await until(() => first.view(), next => next.phase === 'approval')
-    assert.equal(frame.phase, 'approval')
-    assert.deepEqual(frame.approval.fields, [])
+    const frame = await action(first, 'user', 'input', { event: 'key', key: 'Enter' })
+    assert.equal(frame.phase, 'manual')
+    assert.equal(frame.approval, undefined)
     assert.equal(JSON.stringify(frame).includes('ficticia'), false)
-    await action(first, 'user', 'decision', { id: frame.approval.id, choice: 'approve' })
     await until(() => first.page.url(), url => url === site + 'login')
     assert.equal(first.view().approval, undefined)
     await action(first, 'user', 'resume')

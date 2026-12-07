@@ -121,7 +121,11 @@ async function browserControl(context: ApiContext, key: string, body: unknown) {
     const frame = await context.browser.operation(key, 'status')
     if (frame.approval?.id !== action.id || frame.revision !== action.revision ||
         action.choice === 'approve_all' && !frame.approval.canApproveAll) throw new Problem(409, 'La aprobación ya no está pendiente.')
-    if (runner?.state === 'completed') return context.browser.operation(key, 'control', action)
+    if (runner?.state === 'completed') {
+      const result = await context.browser.operation(key, 'control', action)
+      await context.audit.write('browser.decision', key + '.' + action.id, action.choice)
+      return result
+    }
     if (runner) {
       if (!runner.jobToken || !context.runner) throw new Problem(409, 'Misión de navegador no activa.')
       const pending = await context.recordBrowserApproval(
