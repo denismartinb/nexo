@@ -574,6 +574,78 @@ test('atención recuerda a las 24 h y 3 días, pausa a los 14 días y no rechaza
   assert.ok(events.some(event => event.type === 'mission.paused' && event.reason === 'no_response'))
 })
 
+test('una respuesta por chat cierra la decisión antes de relanzar y entrega el mensaje al nuevo Runner', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const jobCalls: string[] = []
+  const runner = new RunnerService(config, {
+    enqueue: async task => { tasks.push(task) },
+    create: async mission => { jobCalls.push('create:' + mission.launchSeq) },
+    delete: async (_id, seq) => { jobCalls.push('delete:' + seq); return true },
+  })
+  const uid = 'owner'
+  const m = await runner.create(uid, 'chat-decision', input)
+  await runner.start(tasks[0])
+  await runner.checkpoint(tasks[0], m.jobToken!, { checkpointId: 'pedir-decision', events: [{
+    type: 'attention.requested', item: {
+      id: 'access', missionId: m.id, kind: 'decision', title: '¿Cómo quieres continuar?', state: 'open', createdAt: 0,
+      options: [{ id: '1', label: 'Abrir el acceso', style: 'primary' }],
+    },
+  }] })
+  await runner.change(uid, m.id, async (_tx, mission) => { mission.state = 'running' })
+  const reply = { text: 'Pulsa el acceso de la cabecera.', attachments: [] }
+  const message = await runner.message(uid, m.id, reply, 'respuesta')
+  assert.equal((await runner.read(uid, m.id))?.attentionCount, 0)
+  assert.deepEqual(await runner.attention(uid), [])
+  assert.deepEqual(tasks.map(task => task.seq), [1, 2])
+  const restarted = (await runner.read(uid, m.id))!
+  await runner.start(tasks[1])
+  assert.deepEqual(jobCalls, ['create:1', 'delete:1', 'create:2'])
+  const snapshot = await runner.runnerSnapshot(tasks[1], restarted.jobToken!)
+  assert.equal(snapshot.mission.state, 'running')
+  assert.equal(snapshot.mission.pendingAttentionId, 'access')
+  assert.equal(snapshot.attention[0].state, 'resolved')
+  assert.deepEqual(snapshot.attention[0].resolution, { choice: 'chat', by: 'user' })
+  assert.deepEqual(snapshot.messages, [message])
+  assert.deepEqual(await runner.message(uid, m.id, reply, 'respuesta'), message)
+  assert.deepEqual(tasks.map(task => task.seq), [1, 2])
+  const events = await runner.store.events(uid, m.id)
+  assert.equal(events.filter(event => event.type === 'attention.resolved' && event.itemId === 'access').length, 1)
+
+  await runner.checkpoint(tasks[1], restarted.jobToken!, { checkpointId: 'elegir-portada', events: [{
+    type: 'attention.requested', item: {
+      id: 'home', missionId: m.id, kind: 'decision', title: '¿Dónde?', state: 'open', createdAt: 0,
+      options: [{ id: '1', label: 'Portada', style: 'primary' }, { id: '2', label: 'Ayuda', style: 'secondary' }],
+    },
+  }] })
+  await runner.message(uid, m.id, { text: 'PORTADA', attachments: [] })
+  assert.deepEqual(tasks.map(task => task.seq), [1, 2, 3])
+  const resolved = (await runner.store.events(uid, m.id)).find(event => event.type === 'attention.resolved' && event.itemId === 'home')
+  assert.deepEqual(resolved?.type === 'attention.resolved' && resolved.resolution, { choice: '1', by: 'user' })
+})
+
+test('responder en el chat no aprueba una acción ni resuelve una solicitud de credencial', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, {
+    enqueue: async task => { tasks.push(task) }, create: async () => {}, delete: async () => true,
+  })
+  const uid = 'owner'
+  for (const kind of ['approval', 'credential'] as const) {
+    const m = await runner.create(uid, 'chat-' + kind, input)
+    const launch = tasks.at(-1)!
+    await runner.start(launch)
+    await runner.checkpoint(launch, m.jobToken!, { checkpointId: 'atencion', events: [{
+      type: 'attention.requested', item: {
+        id: kind, missionId: m.id, kind, title: 'Autoriza el paso', state: 'open', createdAt: 0,
+        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }],
+      },
+    }] })
+    await runner.message(uid, m.id, { text: 'Sí, continúa', attachments: [] })
+    assert.equal((await runner.read(uid, m.id))?.state, 'waiting_user')
+    assert.equal((await runner.attention(uid)).find(item => item.id === kind)?.state, 'open')
+    assert.equal(tasks.filter(task => task.missionId === m.id).length, 1)
+  }
+})
+
 test('el presupuesto diario suma misiones del mismo usuario sin cobrar dos veces un turno', async () => {
   const settings = loadConfig({ ...config.env, NEXO_RUNNER_DAILY_BUDGET_CENTS: '100' })
   const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []

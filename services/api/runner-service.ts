@@ -16,6 +16,7 @@ import { credentialSafeEvents, credentialSafeText } from './runner-credential-re
 const day = 86_400_000
 const stale = 180_000
 const active = (mission: F1Mission) => mission.state === 'queued' || mission.state === 'running'
+const decisionText = (value: string) => value.normalize('NFKC').trim().toLocaleLowerCase('es')
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
 type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string; browserDiscovery?: true }
@@ -237,12 +238,26 @@ export class RunnerService {
         return { m, message: existing }
       }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
-      if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
+      const pending = await tx.children<StoredAttention>(path + '/attention', 'state', 'open')
+      if (pending.some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
-      if (!active(m) && m.externalApprovalSweepAt === undefined) { m.restartCount = 0; this.nextLaunch(m, at) }
+      const decision = pending.find(item => item.id === m.pendingAttentionId && item.kind === 'decision')
+      if (decision) {
+        const matches = decision.options.filter(option => decisionText(option.label) === decisionText(input.text))
+        const resolution = { choice: matches.length === 1 ? matches[0].id : 'chat', by: 'user' as const }
+        tx.set(path + '/attention/' + decision.id, { ...decision, state: 'resolved', resolvedAt: at, resolution } satisfies StoredAttention)
+        m.attentionCount = Math.max(0, m.attentionCount - 1)
+        if (!m.attentionCount) delete m.attentionSweepAt
+        this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: decision.id, resolution })
+      }
+      if (pending.length === Number(Boolean(decision)) && m.externalApprovalSweepAt === undefined && (!active(m) || decision)) {
+        if (m.state === 'running') m.deleteSeq ??= m.launchSeq
+        m.restartCount = 0
+        this.nextLaunch(m, at)
+      }
       return { m, message }
     })
     await this.f2.remember?.(uid, input.text)
