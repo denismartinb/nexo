@@ -11,7 +11,13 @@ test('la tarjeta legacy reserva las instrucciones completas para la revisión', 
   const pending = page.getByRole('region', { name: 'Necesita tu OK', exact: true })
   await expect(pending.getByRole('heading', { name: 'Preparar el vídeo del viaje' })).toBeVisible()
   await expect(pending.getByText(instruction, { exact: true })).not.toBeVisible()
-  expect((await pending.getByRole('article').boundingBox())!.height).toBeLessThan(280)
+  const box = (await pending.getByRole('article').boundingBox())!
+  expect(box.height).toBeLessThan(280)
+  for (const button of await pending.getByRole('article').getByRole('button').all()) {
+    const action = (await button.boundingBox())!
+    expect(action.x).toBeGreaterThanOrEqual(box.x)
+    expect(action.x + action.width).toBeLessThanOrEqual(box.x + box.width)
+  }
   await pending.getByRole('button', { name: 'Ver', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Revisar encargo' }).getByText(instruction, { exact: true })).toBeVisible()
 })
