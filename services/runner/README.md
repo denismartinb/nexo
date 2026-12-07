@@ -64,3 +64,14 @@ el módulo de F3 está presente. Una misión de proyecto pasa esta configuració
 proporcionar un workspace aislado y las callbacks de revisión y corrección.
 El Job de proyecto debe limitarse a 4 GiB y permitir salida solo hacia el proxy
 npm aprobado y los brokers autorizados, no al navegador compartido.
+
+El arranque remoto materializa una plantilla en `project/` y habilita únicamente
+la herramienta `shell` del workspace aislado, sin heredar credenciales en sus
+subprocesos. Los runs locales con ADC no la habilitan. Para editar, el RPC
+`/internal/runner/project` comprueba el token y la secuencia del lanzamiento y
+restaura las fuentes verificadas del proyecto del mismo usuario, no una plantilla
+nueva. Un proyecto indicado explícitamente que no exista o esté dañado falla
+cerrado. La restauración admite hasta 8 MB de fuentes y no admite rutas de escape,
+enlaces ni archivos de credenciales. `artifact_save` recibe `path: "project"` y
+`template: "web"`; el verificador sigue ejecutando todos sus controles antes de
+guardar una nueva versión.

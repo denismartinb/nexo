@@ -8,6 +8,7 @@ import { formats } from '../runner/artifacts/convert.ts'
 import { parseDeliverable } from '../runner/artifacts/model.ts'
 import { ArtifactError, FirestoreDeliverables } from '../runner/artifacts/storage.ts'
 import { artifactChunkSize, artifactDigest, maxArtifactArchive } from '../runner/transfer.ts'
+import { maxCheckoutBytes, type ProjectCheckout } from '../runner/project-workspace.ts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { Problem } from './mission.ts'
@@ -61,6 +62,21 @@ export function runnerDelivery(config: Config) {
     `users/${launch.userId}/missions/${launch.missionId}/delivery-parts/${launch.seq}/${id}/${part}`
   const maxParts = Math.ceil(maxArtifactArchive / artifactChunkSize)
   return {
+    async checkout(launch: RunnerLaunch, projectId?: string): Promise<ProjectCheckout> {
+      const files: NonNullable<ProjectCheckout>['files'] = []
+      let bytes = 0
+      const version = await storage.checkout(launch.userId, projectId ?? launch.missionId, undefined,
+        async (path: string, body: Buffer) => {
+          bytes += body.length
+          if (bytes > maxCheckoutBytes || files.length >= 1000) throw new Problem(413, 'Las fuentes del proyecto superan el límite de edición.')
+          files.push({ path, data: body.toString('base64') })
+        })
+      if (version === undefined) {
+        if (projectId) throw new Problem(404, 'Proyecto no encontrado.')
+        return null
+      }
+      return { version, files }
+    },
     async part(launch: RunnerLaunch, id: string, part: number, bytes: Buffer) {
       if (!Number.isInteger(part) || part < 0 || part >= maxParts) throw invalid()
       const raw = (() => { try { return gunzipSync(bytes, { maxOutputLength: artifactChunkSize }) } catch { throw invalid() } })()

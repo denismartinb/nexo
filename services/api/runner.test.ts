@@ -210,6 +210,27 @@ test('adjuntos del compositor: el API solo los entrega al lanzamiento autorizado
   assert.doesNotMatch(await (await fetch(base + '/v1/missions/' + id)).text(), new RegExp(attachments[0].data))
 })
 
+test('el checkout de proyecto solo acepta el token y el lanzamiento de su propietario', async t => {
+  const settings = loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local' })
+  const context = createServices(settings)
+  const runner = context.runner!
+  const mission = await runner.create('local-owner', 'project-checkout', input)
+  const editing = await runner.create('local-owner', 'existing-checkout', { ...input, projectId: 'existing-project' })
+  const server = createApp(settings, undefined, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const call = (userId: string, seq = 1, token = mission.jobToken!, missionId = mission.id) => fetch(base + '/internal/runner/project', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'X-Nexo-Runner-Token': token },
+    body: JSON.stringify({ userId, missionId, seq }),
+  })
+  assert.equal(await (await call('local-owner')).json(), null)
+  assert.equal((await call('other-owner')).status, 403)
+  assert.equal((await call('local-owner', 1, '0'.repeat(64))).status, 403)
+  assert.equal((await call('local-owner', 2)).status, 409)
+  assert.equal((await call('local-owner', 1, editing.jobToken!, editing.id)).status, 503)
+})
+
 test('el conector de Runner no ejecuta una escritura antes de la decisión autenticada ni repite el efecto', async t => {
   const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_AUTH_MODE: 'local',
     NEXO_APPROVAL_HMAC_KEY: 'test-approval-key-'.repeat(3) }))

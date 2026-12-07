@@ -176,6 +176,16 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
       ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
     const delivery = runnerDelivery(config)
+    app.post('/internal/runner/project', express.json({ limit: '4kb' }), async (req, res) => {
+      const launch = launchInput.parse(req.body)
+      const mission = await runner.read(launch.userId, launch.missionId)
+      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      if (!delivery) {
+        if (mission!.projectId) throw new Problem(503, 'La entrega de proyectos no está configurada.')
+        res.json(null); return
+      }
+      res.json(await deliveryResult(delivery.checkout(launch, mission!.projectId)))
+    })
     app.post('/internal/runner/delivery', express.json({ limit: '4kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
       const artifact = z.string().regex(/^[\w-]{1,128}$/).parse(payload)

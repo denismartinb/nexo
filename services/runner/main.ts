@@ -17,6 +17,7 @@ import { SdkSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
+import { prepareProjectWorkspace, type ProjectCheckout } from './project-workspace.ts'
 
 function required(name: string, fallback?: string) {
   const value = process.env[name] ?? fallback
@@ -79,10 +80,15 @@ async function main() {
     const search = auth ? new VertexSearch(project, auth) : undefined
     const workspace = new LocalRunnerWorkspace({ root: work, caFile, uploader: objects.upload })
     if (remote) await workspace.installInputs(await remote.command('inputs'))
-    const delivery = remote && objects instanceof HttpRunnerObjects && store instanceof HttpRunnerStore
+    const delivery: Partial<Awaited<ReturnType<typeof deliveryTools>>> = remote && objects instanceof HttpRunnerObjects && store instanceof HttpRunnerStore
       ? await deliveryTools({ root: work, caFile, objects, remote, store }) : {}
+    if (remote && delivery.project) {
+      const context = await prepareProjectWorkspace(workspace, await remote.command<ProjectCheckout>('project'))
+      delivery.project.instructions += '\n\n' + context
+    }
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL,
+      allowShell: !!remote,
       proxy: proxy = remote ? await startModelRelay(remote) : await startVertex(auth!, project),
     })
     await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, ...delivery,
