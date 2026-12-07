@@ -16,7 +16,7 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
   await expect(chart).toBeVisible()
   await expect(chart).toHaveCSS('height', '46px')
   const topic = news.getByRole('button', { name: 'Ventas', exact: true })
-  const card = news.getByRole('article').filter({ has: topic })
+  const card = news.getByRole('article').filter({ has: page.getByRole('button', { name: 'Ventas', exact: true }) })
   await expect(card).toContainText('14')
   await expect(card.getByRole('switch')).toHaveCount(0)
   await topic.click()
