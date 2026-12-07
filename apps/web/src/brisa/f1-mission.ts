@@ -52,13 +52,19 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         attentionAt[event.item.id] = chat.size
         if (!attention.has(event.item.id)) attention.set(event.item.id, event.item)
         break
-      case 'attention.resolved':
+      case 'attention.resolved': {
+        const credential = attention.get(event.itemId)?.kind === 'credential'
         attention.delete(event.itemId)
-        if (event.resolution.choice === 'approve' || event.resolution.choice === 'reject') {
+        if (credential) {
+          const choice = event.resolution.choice
+          chat.set('attention:' + event.itemId, { role: 'assistant', text: choice === 'skip' ? 'No se enviará la credencial.'
+            : choice === 'submitted-unsaved' ? 'Recibí tu autorización, pero no pude guardar la credencial en el llavero.' : 'Recibí tu autorización para usar la credencial.' })
+        } else if (event.resolution.choice === 'approve' || event.resolution.choice === 'reject') {
           chat.set('attention:' + event.itemId, { role: 'assistant', text: event.resolution.choice === 'approve'
             ? 'Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.' })
         }
         break
+      }
       case 'message.delta':
         chat.set(event.messageId, { role: 'assistant', text: (chat.get(event.messageId)?.text ?? '') + event.text })
         break

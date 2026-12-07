@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -18,6 +19,69 @@ async function start(server: Server) {
   await once(server, 'listening')
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port
 }
+
+test('la tarjeta del Runner autoriza exclusivamente una referencia del titular y el origen y envía solo un sobre al broker', async t => {
+  const requestId = randomUUID(), origin = 'https://example.com', password = 'valor-ficticio-de-prueba'
+  const { privateKey, publicKey } = generateKeyPairSync('x25519')
+  const credential = { id: requestId, origin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  let transmitted: string | undefined, applied = 0
+  const worker = createServer(async (req, res) => {
+    const [, , id, endpoint] = req.url!.split('/')
+    if (endpoint === 'control') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      transmitted = raw
+      const { action } = JSON.parse(raw)
+      const { box } = action
+      const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(box.publicKey, 'base64url'), format: 'der', type: 'spki' }) })
+      const cipher = createDecipheriv('aes-256-gcm', key, Buffer.from(box.nonce, 'base64'))
+      cipher.setAAD(Buffer.from(JSON.stringify([requestId, origin])))
+      cipher.setAuthTag(Buffer.from(box.tag, 'base64'))
+      assert.deepEqual(JSON.parse(Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()]).toString()), { password })
+      assert.equal(action.origin, origin)
+      applied++
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision: 2 + applied, phase: applied ? 'finished' : 'manual', frameSequence: 0,
+      width: 960, height: 600, title: '', url: origin, expiresAt: Date.now() + 60_000, ...(!applied ? { credential } : {}) }))
+  })
+  const full = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = { ...loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
+    NEXO_LOCAL_OWNER: '1', NEXO_BROWSER_FULL_URL: full }), localMode: false }
+  const context = createServices(config)
+  const api = createServer(createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const json = (path: string, method: string, body?: object) => fetch(base + '/v1/' + path, { method, headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'runner-credential-integration',
+  }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const entryResponse = await json('me/credentials', 'POST', { label: 'Prueba', origin, password })
+  assert.equal(entryResponse.status, 201)
+  const entry = await entryResponse.json()
+  assert.deepEqual(Object.keys(entry).sort(), ['id', 'label', 'origin'])
+  const other = await context.credentials!.add('local-owner', { label: 'Otro sitio', origin: 'https://other.example.com', password })
+  const otherUser = await context.credentials!.add('other-user', { label: 'Otra cuenta', origin, password })
+  const mission = await json('missions', 'POST', { goal: 'Abrir el navegador', browserUrl: origin + '/' })
+  assert.equal(mission.status, 202)
+  const { id } = await mission.json()
+  const stored = (await context.runner!.read('local-owner', id))!
+  assert.deepEqual(await context.runnerBrowser({ userId: 'local-owner', missionId: id, seq: 1 }, stored.jobToken!, {}), { state: 'pending' })
+  const [item] = await context.runner!.attention('local-owner')
+  assert.equal(item.kind, 'credential')
+  assert.equal(item.credentialOrigin, origin)
+  assert.equal((await json('attention/' + requestId + '/resolve', 'POST', { choice: 'submitted' })).status, 403)
+  const path = 'missions/' + id + '/browser/credentials/' + requestId
+  assert.deepEqual(await (await json(path, 'GET')).json(), { entries: [entry] })
+  for (const denied of [other, otherUser]) assert.equal((await json(path, 'POST', { kind: 'saved', id: denied.id })).status, 404)
+  assert.equal(applied, 0)
+  assert.equal((await json(path, 'POST', { kind: 'saved', id: entry.id })).status, 200)
+  assert.equal((await json(path, 'POST', { kind: 'saved', id: entry.id })).status, 409)
+  assert.equal(applied, 1)
+  assert.ok(transmitted && !transmitted.includes(password))
+  assert.ok(!JSON.stringify(await context.runner!.store.events('local-owner', id)).includes(password))
+  assert.deepEqual(await context.runner!.attention('local-owner'), [])
+})
 
 test('el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
   const signingKey = 'delegación de prueba para navegador aislado'

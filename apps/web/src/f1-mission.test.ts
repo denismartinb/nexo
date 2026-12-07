@@ -42,3 +42,14 @@ test('conserva el acuse de aprobación y respeta un fallo no reintentable', () =
   assert.equal(view.f1?.retryable, false)
   assert.equal(view.f1?.error, failure.message)
 })
+
+test('una credencial pendiente aparece como atención y deja un acuse sin datos sensibles', () => {
+  const credential = { ...item, kind: 'credential' as const, credentialOrigin: 'https://example.com' }
+  const requested = { ...attention, item: credential } as MissionEvent
+  const pending = missionFromEvents({ ...mission, events: [requested] })
+  assert.deepEqual(pending.f1?.attention, [credential])
+  const resolved: MissionEvent = { type: 'attention.resolved', missionId: 'm', at: 10, seq: 4, itemId: 'a', resolution: { choice: 'submitted', by: 'user' } }
+  const view = missionFromEvents({ ...mission, events: [requested, resolved] })
+  assert.deepEqual(view.f1?.attention, [])
+  assert.equal(view.chat.at(-1)?.text, 'Recibí tu autorización para usar la credencial.')
+})

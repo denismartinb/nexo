@@ -24,7 +24,7 @@ export type Artifact = {
   publicUrl?: string
 }
 
-export type AttentionKind = 'approval' | 'decision' | 'blocker'
+export type AttentionKind = 'approval' | 'decision' | 'blocker' | 'credential'
 
 export type AttentionItem = {
   id: string
@@ -32,6 +32,7 @@ export type AttentionItem = {
   kind: AttentionKind
   /** Una frase, en segunda persona, que se entiende sin contexto. «¿Envío este correo a Ana?» */
   title: string
+  credentialOrigin?: string
   /** Solo en approval: la acción exacta que se ejecutará. */
   action?: { verb: string; target: string; summary: string; risks: Risk[] }
   /** Lo que el usuario debe poder leer antes de decidir. */

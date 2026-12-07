@@ -53,6 +53,7 @@ const schema = z.object({
   NEXO_BROWSER_CAPTURE_BUCKET: optional,
   NEXO_BROWSER_BUCKET: optional,
   NEXO_BROWSER_KMS_RING: optional,
+  NEXO_CREDENTIAL_KMS_RING: optional,
   NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
   NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
   NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),

@@ -16,8 +16,8 @@ const identities = { web: env.NEXO_BROWSER_CALLER, callbacks: env.NEXO_BROWSER_C
 if (mode === 'broker' && (!identities.web || !identities.callbacks || identities.web === identities.callbacks ||
     (env.NEXO_BROWSER_HMAC_KEY?.length ?? 0) < 32)) throw Error('Identidades y delegación del navegador obligatorias.')
 const blocked = new Set((env.NEXO_BROWSER_BLOCKED ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean))
-const agent = new Set(['navigate', 'snapshot', 'click', 'type', 'press', 'select', 'scroll', 'wait', 'tabs', 'download', 'upload', 'request_user', 'close'])
-const user = new Set(['take', 'resume', 'input', 'decision', 'navigate', 'scroll', 'close'])
+const agent = new Set(['navigate', 'snapshot', 'click', 'type', 'press', 'select', 'scroll', 'wait', 'tabs', 'download', 'upload', 'request_user', 'request_credential', 'close'])
+const user = new Set(['take', 'resume', 'input', 'decision', 'navigate', 'scroll', 'close', 'submit_credential', 'skip_credential'])
 
 function send(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
@@ -40,7 +40,10 @@ function checkAction(action, endpoint) {
   switch (action.kind) {
     case 'snapshot': case 'download': case 'take': case 'resume': return true
     case 'navigate': return str(action.url, 4096)
-    case 'click': return num(action.ref, 1, Number.MAX_SAFE_INTEGER)
+    case 'click': case 'request_credential': return num(action.ref, 1, Number.MAX_SAFE_INTEGER)
+    case 'skip_credential': return str(action.id, 36)
+    case 'submit_credential': return str(action.id, 36) && str(action.origin, 300) && str(action.box?.ciphertext, 6400) &&
+      str(action.box?.publicKey, 100) && str(action.box?.nonce, 16) && str(action.box?.tag, 24)
     case 'type': return num(action.ref, 1, Number.MAX_SAFE_INTEGER) && str(action.text, 1000)
     case 'select': return num(action.ref, 1, Number.MAX_SAFE_INTEGER) && str(action.value, 250)
     case 'press': return str(action.key, 15)

@@ -141,6 +141,7 @@ const fullView = z.object({
   id: z.string(), revision, frameSequence: z.number(), phase: z.enum(['agent', 'manual', 'approval', 'finished']), expiresAt: z.number(),
   width: z.number(), height: z.number(), url: z.string(), title: z.string(), jpeg: z.string().max(600_000).optional(),
   reference: z.string().max(500).optional(), reason: z.string().max(250).optional(), summary: z.string().max(1200).optional(),
+  credential: z.object({ id: z.uuid(), origin: z.string().max(300), publicKey: z.base64url().max(100) }).optional(),
   tree: z.string().max(10_000).optional(), tabs: z.array(z.object({ id: z.uuid(), url: z.string(), title: z.string() })).optional(),
   downloads: z.array(z.object({ id: z.uuid(), name: z.string(), path: z.string() })).optional(),
   approval: z.object({ id: z.uuid(), target: z.string(), label: z.string(), expiresAt: z.number().optional(),
@@ -162,6 +163,7 @@ export const fullAgentAction = z.discriminatedUnion('kind', [
   z.object({ ...kind('tabs'), operation: z.enum(['list', 'new', 'switch', 'close']), url: address.optional(), tab: z.uuid().optional() }),
   z.object({ ...kind('upload'), ref: modelRef, path: z.string().min(1).max(300) }),
   z.object({ ...kind('request_user'), reason: z.string().min(1).max(250) }),
+  z.strictObject({ ...kind('request_credential'), ref: modelRef }),
   z.object({ ...kind('close'), summary: z.string().min(1).max(1200) }),
 ])
 export const browserInput = z.discriminatedUnion('event', [
