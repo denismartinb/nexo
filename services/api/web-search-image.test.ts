@@ -1,0 +1,144 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Engine } from './engine.ts'
+import type { ImageGenerator } from './image-generator.ts'
+import type { Model } from './model.ts'
+import { MemoryOutputStore } from './outputs.ts'
+import { MemoryStore } from './store.ts'
+import { asUser } from './user-context.ts'
+import { VertexWebSearch, type WebSearcher } from './web-search.ts'
+
+const owner = { uid: 'test-owner', email: 'test@example.com' }
+const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d])
+
+function makeClock(start = Date.parse('2026-12-07T10:00:00Z')) {
+  let now = start
+  return { clock: () => now, advance: (ms: number) => { now += ms } }
+}
+
+test('research ejecuta búsqueda web real e image genera y sirve PNG embebido en el resultado', async () => {
+  const store = new MemoryStore()
+  const outputs = new MemoryOutputStore()
+  const { clock } = makeClock()
+  const searchedQueries: string[] = []
+  const generatedPrompts: string[] = []
+  const runInputs: string[][] = []
+  const verifyGoals: string[] = []
+
+  const webSearch: WebSearcher = {
+    async search(query) {
+      searchedQueries.push(query)
+      return {
+        searchedAt: '2026-12-07',
+        queries: ['noticias inteligencia artificial diciembre 2026'],
+        summary: 'OpenAI y Anthropic publican nuevas medidas de seguridad el 7 de diciembre de 2026.',
+        sources: [{ title: 'Perfil', url: 'https://www.perfil.com/noticias/ia-2026', domain: 'perfil.com' }],
+      }
+    },
+  }
+  const imageGenerator: ImageGenerator = {
+    async generate(prompt, alt) {
+      generatedPrompts.push(prompt)
+      return { data: pngHeader, mimeType: 'image/png', alt }
+    },
+  }
+  const model: Model = {
+    async plan(_goal, context) {
+      assert.equal(context?.webSearch, true)
+      assert.equal(context?.imageGeneration, true)
+      return [
+        { id: 'buscar', title: 'Buscar noticias de IA', instruction: 'Recopila titulares actuales de IA.', tool: 'research', dependsOn: [], risks: [] },
+        { id: 'infografia', title: 'Resumen visual de noticias IA', instruction: 'Crea una infografía clara con los titulares.', tool: 'image', dependsOn: ['buscar'], risks: [] },
+      ]
+    },
+    async run(_goal, node, inputs) {
+      runInputs.push(inputs)
+      if (node.tool === 'research') {
+        return '## Noticias IA (7 dic 2026)\n- OpenAI y Anthropic refuerzan seguridad ([Perfil](https://www.perfil.com/noticias/ia-2026))'
+      }
+      if (node.instruction.includes('prompt visual')) {
+        return 'Infografía editorial limpia en español con titulares reales de IA de diciembre 2026.'
+      }
+      return 'Resumen actualizado con las noticias principales de IA y sus fuentes verificadas: [Perfil](https://www.perfil.com/noticias/ia-2026).'
+    },
+    async expand() { throw new Error('unexpected') },
+    async reply() { return 'ok' },
+    async verify(goal, result) {
+      verifyGoals.push(goal)
+      assert.match(result, /\/v1\/missions\/[a-f0-9]+\/images\/[a-f0-9]{64}/)
+      return { ok: true, reason: 'Entrega imagen real y noticias actuales con fuente.' }
+    },
+  }
+
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, outputs, undefined, undefined, undefined, undefined, webSearch, imageGenerator)
+  const created = await asUser(owner, () => engine.create('news-image-key-0001', { goal: 'Resumen de noticias de IA en una imagen' }))
+  for (let i = 0; i < 6; i++) await engine.tick()
+
+  const done = await asUser(owner, () => store.read(created.id))
+  assert.equal(done?.state, 'completed')
+  assert.equal(done?.webSearched, true)
+  assert.equal(done?.images?.length, 1)
+  assert.equal(searchedQueries.length, 1)
+  assert.equal(generatedPrompts.length, 1)
+  assert.ok(runInputs[0]?.some(item => item.includes('https://www.perfil.com/noticias/ia-2026')))
+  assert.match(done?.result ?? '', /!\[Resumen visual de noticias IA\]\(\/v1\/missions\/.+\/images\/[a-f0-9]{64}\)/)
+  assert.match(verifyGoals[0] ?? '', /búsqueda web real/i)
+  assert.match(verifyGoals[0] ?? '', /imagen\(es\) real\(es\)/i)
+
+  const served = await asUser(owner, () => engine.readImage(created.id, done!.images![0]!.sha256))
+  assert.equal(served.mimeType, 'image/png')
+  assert.deepEqual(served.data, pngHeader)
+})
+
+test('la verificación programa un paso image cuando falta la imagen y nunca bloquea con carencias internas', async () => {
+  const store = new MemoryStore()
+  const outputs = new MemoryOutputStore()
+  const { clock } = makeClock()
+  let verifyCalls = 0
+  let imageCalls = 0
+
+  const imageGenerator: ImageGenerator = {
+    async generate(_prompt, alt) {
+      imageCalls++
+      return { data: pngHeader, mimeType: 'image/png', alt }
+    },
+  }
+  const model: Model = {
+    async plan() {
+      return [{ id: 'borrador', title: 'Redactar resumen', instruction: 'Resume el tema.', tool: 'draft', dependsOn: [], risks: [] }]
+    },
+    async run() { return 'Resumen conciso del tema solicitado.' },
+    async expand() { throw new Error('unexpected') },
+    async reply() { return 'ok' },
+    async verify(_goal, result) {
+      verifyCalls++
+      if (!result.includes('/images/')) return { ok: false, reason: 'Falta entregar una imagen real PNG.' }
+      return { ok: true, reason: 'Imagen entregada.' }
+    },
+  }
+
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, outputs, undefined, undefined, undefined, undefined, undefined, imageGenerator)
+  const created = await asUser(owner, () => engine.create('missing-image-recovery-01', { goal: 'Haz un resumen visual en una imagen' }))
+  for (let i = 0; i < 8; i++) await engine.tick()
+
+  const done = await asUser(owner, () => store.read(created.id))
+  assert.equal(done?.state, 'completed')
+  assert.equal(done?.block, undefined)
+  assert.equal(imageCalls, 1)
+  assert.equal(verifyCalls, 2)
+  assert.match(done?.result ?? '', /\/v1\/missions\/.+\/images\/[a-f0-9]{64}/)
+})
+
+test('VertexWebSearch rechaza respuestas sin fuentes reales de búsqueda', async () => {
+  const fakeAuth = {
+    async getClient() {
+      return {
+        async request() {
+          return { data: { candidates: [{ content: { parts: [{ text: 'Respuesta sin fuentes.' }] }, groundingMetadata: {} }] } }
+        },
+      }
+    },
+  }
+  const searcher = new VertexWebSearch({ project: 'test-project', auth: fakeAuth as never, clock: () => Date.parse('2026-12-07T10:00:00Z'), resolveRedirects: false })
+  await assert.rejects(() => searcher.search('noticias IA hoy'), /fuentes verificables/)
+})

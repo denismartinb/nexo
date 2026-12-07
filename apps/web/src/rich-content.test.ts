@@ -22,3 +22,11 @@ test('separa listas, imágenes y código sin interpretar tablas dentro de códig
     { kind: 'code', language: 'js', text: '| código | no tabla |' },
   ])
 })
+
+test('admite imágenes generadas de misión y descarta rutas arbitrarias', () => {
+  const sha = 'a'.repeat(64)
+  assert.deepEqual(richBlocks(`![Infografía IA](/v1/missions/m123/images/${sha})\n![Mala](/etc/passwd)`), [
+    { kind: 'image', alt: 'Infografía IA', url: `/v1/missions/m123/images/${sha}` },
+    { kind: 'paragraph', text: '![Mala](/etc/passwd)' },
+  ])
+})

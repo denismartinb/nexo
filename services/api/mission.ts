@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import type { Canvas } from './canvas.ts'
-import type { OutputReference } from './outputs.ts'
+import type { BinaryOutputReference, OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
 import { routineInput } from './routine-schedule.ts'
 import type { DesignRevision } from './design.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -30,6 +30,7 @@ export type Activity = {
   phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;
   stepIds: string[]; previews?: Record<string, string>;
 }
+export type MissionImage = BinaryOutputReference & { alt: string }
 export type Mission = {
   userId: string
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
@@ -48,6 +49,8 @@ export type Mission = {
   design?: true;
   preferences?: string;
   designs?: DesignRevision[];
+  images?: MissionImage[];
+  webSearched?: boolean;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
   projectRepair?: string;
@@ -115,8 +118,9 @@ export function needsDecision(node: Node) { return node.tool === 'routine.create
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, ...visible } = m
+    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
   return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision),
+    ...(images?.length ? { images: images.map(({ sha256, mimeType, bytes, alt }) => ({ sha256, mimeType, bytes, alt })) } : {}),
     ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
 }
 
