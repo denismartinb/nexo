@@ -4,16 +4,9 @@ import AxeBuilder from '@axe-core/playwright'
 import { themeProfile } from './theme-helpers'
 import { createMission, openMission, waitForState } from './helpers'
 
-test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la Z al alternar', async ({ page }, info) => {
+test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve el Inicio al alternar', async ({ page }, info) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await themeProfile(page, 'dark', 'Denis')
-  await page.addInitScript(() => {
-    const original = CanvasRenderingContext2D.prototype.fill
-    CanvasRenderingContext2D.prototype.fill = function (...args: Parameters<typeof original>) {
-      if (this.canvas.parentElement?.getAttribute('aria-label') === 'Nexo, todo en marcha') (window as any).__zColor = this.fillStyle
-      return original.apply(this, args)
-    }
-  })
   const response = await page.goto('/', { waitUntil: 'domcontentloaded' })
   expect(response?.headers()['content-security-policy']).toContain("'sha256-")
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -21,14 +14,12 @@ test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la
   await info.attach('arranque-oscuro-DOMContentLoaded', { body: await page.screenshot(), contentType: 'image/png' })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hola, Denis ¿Qué necesitas?')
   await page.evaluate(() => document.fonts.ready)
-  await expect.poll(() => page.evaluate(() => (window as any).__zColor)).toBe('#e6eaf0')
   const hero = page.getByRole('region', { name: 'Nexo, todo en marcha' })
   const snapshot = () => hero.evaluate(element => {
     const rect = (node: Element) => { const box = node.getBoundingClientRect(); return [box.x, box.y, box.width, box.height] }
-    return { hero: rect(element), word: rect(element.querySelector('[aria-hidden="true"]:has(span)')!), canvas: rect(element.querySelector('canvas')!) }
+    return { hero: rect(element), title: rect(element.querySelector('h1')!) }
   })
   const dark = await snapshot()
-  const canvas = await hero.locator('canvas').last().elementHandle()
   const palette = await hero.evaluate(element => {
     const css = getComputedStyle(element), root = getComputedStyle(document.documentElement)
     return { background: css.backgroundColor, texture: css.backgroundImage, size: css.backgroundSize,
@@ -53,18 +44,17 @@ test('Noche arranca oscura bajo CSP, respeta la paleta y no mueve ni reinicia la
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hola, Denis ¿Qué necesitas?')
   await page.evaluate(() => document.fonts.ready)
   expect(await snapshot()).toEqual(dark)
-  // A second check toggles the attribute on the same mounted canvas, without navigation.
-  const mounted = await hero.locator('canvas').last().elementHandle()
+  // Also check a live theme change without remounting the hero.
+  const mounted = await hero.elementHandle()
   const boxes = () => page.locator('body').evaluate(body => Array.from(body.querySelectorAll('*')).filter(node => node.getClientRects().length).map(node => {
     const box = node.getBoundingClientRect(); return [node.tagName, box.x, box.y, box.width, box.height]
   }))
   const lightBoxes = await boxes()
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-  await expect.poll(() => page.evaluate(() => (window as any).__zColor)).toBe('#e6eaf0')
-  expect(await hero.locator('canvas').last().evaluate((node, old) => node === old, mounted)).toBe(true)
+  expect(await hero.evaluate((node, old) => node === old, mounted)).toBe(true)
   expect(await snapshot()).toEqual(dark)
   expect(await boxes()).toEqual(lightBoxes)
-  await canvas?.dispose(); await mounted?.dispose()
+  await mounted?.dispose()
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
 })
 
