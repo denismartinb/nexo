@@ -270,7 +270,7 @@ export class FullSession {
       const mask = [page.locator(input), page.locator(opaque),
         ...secrets.map(secret => page.getByText(secret.trim().replace(/\s+/g, ' ')))]
       return await page.screenshot({ ...options, mask, animations: 'disabled',
-        style: '* { background-image: none !important; list-style-image: none !important } *::before, *::after { content: none !important } *::marker { content: normal !important }' })
+        style: '* { background-image: none !important; list-style-image: none !important } *::before, *::after { visibility: hidden !important } *::marker { content: normal !important }' })
     } catch {
       const safe = await this.browser.newPage({ viewport: { width: 960, height: 600 } })
       try {

@@ -269,6 +269,53 @@ for (const xhr of [false, true]) test('SSO de Endesa con fixture aislado: ' + (x
   assert.equal(await session.page.evaluate(url => fetch(url).then(() => false, () => true), origin + '/redirect'), true)
 })
 
+test('la captura protegida oculta pseudoelementos sin desplazar el enlace que pulsa el usuario', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-screenshot-pointer-')
+  const session = new FullSession({ id: 'screenshot-pointer', user: 'test', work, sandbox: false, fetcher: async url =>
+    url.pathname === '/logout' ? html('<h1>Sesión cerrada</h1>') : html(`<style>
+      main::before { content: 'valor-ficticio'; display: block; height: 75px; background: magenta }
+      a { display: block; width: 80px; height: 30px; background: lime; color: black }
+    </style><main><a href="/logout">Logout</a></main>`) })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site + 'secure')
+  session.rememberCredential('valor-ficticio')
+  await action(session, 'user', 'take')
+  await session.capture(true)
+  const view = session.view()
+  assert.ok(view.jpeg)
+  const reader = await session.browser.newPage()
+  const { x, y, pseudoVisible } = await reader.evaluate(async jpeg => {
+    const img = new Image()
+    img.src = 'data:image/jpeg;base64,' + jpeg
+    await img.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = img.width
+    canvas.height = img.height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    let left = Infinity, right = -1, top = Infinity, bottom = -1, pseudoVisible = false
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b] = data.subarray(i, i + 3)
+      if (r > 200 && g < 50 && b > 200) pseudoVisible = true
+      if (g <= 200 || r >= 50 || b >= 50) continue
+      const x = (i / 4) % canvas.width, y = Math.floor(i / 4 / canvas.width)
+      left = Math.min(left, x); right = Math.max(right, x)
+      top = Math.min(top, y); bottom = Math.max(bottom, y)
+    }
+    return { x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2), pseudoVisible }
+  }, view.jpeg)
+  await reader.close()
+  assert.equal(pseudoVisible, false)
+  assert.ok(Number.isInteger(x) && Number.isInteger(y))
+  const live = await session.page.getByRole('link', { name: 'Logout' }).boundingBox()
+  assert.ok(x >= live.x && x < live.x + live.width && y >= live.y && y < live.y + live.height,
+    'El centro visible debe corresponder al enlace en el DOM')
+  const frame = await action(session, 'user', 'input', { event: 'click', x, y })
+  assert.equal(frame.approval, undefined)
+  await session.page.waitForURL(site + 'logout')
+})
+
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
   const work = await mkdtemp('/tmp/nexo-test-otp-')
   const otp = '654321', posted = [], captured = []
