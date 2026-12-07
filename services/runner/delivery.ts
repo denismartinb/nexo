@@ -13,6 +13,7 @@ import { designPrompt, verifyProject } from './verify-project.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { visionTiles } from './vision.ts'
 import { modelRequestTimeoutMs, sdkOutputTokens } from './model-limits.ts'
+import { parseModelJson } from './model-json.ts'
 
 type Block = { type: 'text'; text: string } |
   { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }
@@ -43,12 +44,14 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
     const done = Promise.withResolvers<void>()
     pending.set(key, done.promise)
     await previous
+    let stage = 'checks'
     try {
     signal?.throwIfAborted()
     const used = rounds.get(key) ?? 0
     if (used >= 3) throw new Error('No quedan rondas de verificación para este proyecto.')
     let committed
     const workspace = new LocalRunnerWorkspace({ root, caFile, uploader: async (path, meta) => {
+      stage = 'upload'
       signal?.throwIfAborted()
       const delivery = await objects.delivery(path, meta, signal)
       committed = delivery.artifact
@@ -73,10 +76,16 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
       startRound: used + 1,
       onRound: round => { rounds.set(key, round) },
       async review({ round, screenshots: paths, checklist }) {
-        return problems.parse(JSON.parse((await ask('/internal/runner/review', 'Revisa las capturas web. Devuelve solo un array JSON de problemas accionables.',
-          [{ type: 'text', text: `Ronda ${round}; comprueba ${checklist.join(', ')}. No inventes problemas.` }, ...await screenshots(paths)], signal)).trim()))
+        stage = 'review_model'
+        const response = await ask('/internal/runner/review', 'Revisa las capturas web. Devuelve solo un array JSON de problemas accionables.',
+          [{ type: 'text', text: `Ronda ${round}; comprueba ${checklist.join(', ')}. No inventes problemas.` }, ...await screenshots(paths)], signal)
+        stage = 'review_parse'
+        const result = problems.parse(parseModelJson(response))
+        stage = 'stage'
+        return result
       },
       async revise({ round, problems, screenshots: paths }) {
+        stage = 'revision_sources'
         const inventory = await workspace.exec('find . -maxdepth 4 -type f -not -path "./node_modules/*" -not -path "./dist/*" -not -path "./.nexo-audit/*" | head -100',
           { cwd: input.cwd })
         const sources: Record<string, string> = {}
@@ -88,15 +97,24 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
           sources[file.slice(2)] = content.toString('utf8')
           remaining -= content.length
         }
-        const patch = changes.parse(JSON.parse(await ask('/internal/runner/revise',
+        stage = 'revision_model'
+        const response = await ask('/internal/runner/revise',
           'Corrige estos problemas sin eliminar pruebas ni cambiar el verificador. Devuelve solo JSON [{"path":"ruta de un archivo existente","text":"contenido completo"}].',
-          [{ type: 'text', text: JSON.stringify({ round, problems, sources }) }, ...await screenshots(paths)], signal)))
+          [{ type: 'text', text: JSON.stringify({ round, problems, sources }) }, ...await screenshots(paths)], signal)
+        stage = 'revision_parse'
+        const patch = changes.parse(parseModelJson(response))
+        stage = 'revision_paths'
         for (const file of patch) if (!Object.hasOwn(sources, file.path) || /(?:\.test\.|\.spec\.|^vite\.config\.)/.test(file.path))
           throw new Error('La corrección incluye una ruta no autorizada.')
         for (const file of patch) await workspace.writeFile(input.cwd + '/' + file.path, file.text)
+        stage = 'checks'
       },
     })
     return result.ok ? { ...result, committed } : result
+    } catch (error) {
+      // Operator-only diagnostics: no model content, source, URLs, exception text or capabilities.
+      if (!signal?.aborted) console.error(JSON.stringify({ event: 'runner.delivery_failed', stage }))
+      throw error
     } finally {
       done.resolve()
       if (pending.get(key) === done.promise) pending.delete(key)
