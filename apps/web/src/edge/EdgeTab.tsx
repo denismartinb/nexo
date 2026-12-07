@@ -3,6 +3,7 @@ import { Layers2 } from 'lucide-react'
 import { edgeNow, type EdgeItem } from '@nexo/contracts/v21'
 import { needsYou } from '../brisa/mission-list'
 import type { Mission } from '../mission-types'
+import { edgeReservation } from '../brisa/approval'
 import s from './EdgeTab.module.css'
 
 function progress(mission: Mission) {
@@ -10,8 +11,9 @@ function progress(mission: Mission) {
   return { total: steps.filter(state => state !== 'skipped').length, done: steps.filter(state => state === 'done').length }
 }
 
-export function EdgeTab({ missions, route, open, pause, busy, mode }: {
-  missions: Mission[]; route: string; open: (id: string) => void; pause: (id: string) => void; busy: boolean; mode: () => void;
+export function EdgeTab({ missions, route, open, pause, reserve, busy, mode }: {
+  missions: Mission[]; route: string; open: (id: string) => void; pause: (id: string) => void;
+  reserve: (id: string) => void; busy: boolean; mode: () => void;
 }) {
   const [selected, setSelected] = useState<string>()
   const [hidden, setHidden] = useState(false)
@@ -82,6 +84,7 @@ export function EdgeTab({ missions, route, open, pause, busy, mode }: {
       const pending = ring.waiting ? mission.f1?.attention.filter(item => item.state === 'open') ?? [] : []
       const attention = pending[0]
       const canPause = !!attention && pending.length === 1 && attention.kind !== 'credential' && !mission.readOnly
+      const reservation = canPause ? edgeReservation(attention) : undefined
       return <div className={s.entry} key={mission.id}>
         <button type="button" className={s.ring} aria-label={[ring.label, label, status].filter(Boolean).join(', ')}
           aria-expanded={selected === mission.id} onClick={() => setSelected(selected === mission.id ? undefined : mission.id)}>
@@ -98,9 +101,14 @@ export function EdgeTab({ missions, route, open, pause, busy, mode }: {
           <p>{status}</p>
           {ring.waiting && <div className={s.attention}>
             <p>{attention?.title ?? mission.decisions.find(item => !item.choice)?.question ?? 'Necesito tu respuesta'}</p>
+            {reservation && <dl className={s.reservation}><dt>Acción</dt><dd>{reservation.action}</dd>
+              <dt>Destino</dt><dd>{reservation.target}</dd>
+              {reservation.fields.map((field, index) => <div key={index}><dt>{field.name}</dt><dd>{field.value}</dd></div>)}
+            </dl>}
             <div className={s.actions}>
               {canPause && <button type="button" disabled={busy} onClick={() => pause(attention.id)}>Ahora no</button>}
-              <button type="button" aria-label="Revisar en la misión" onClick={() => open(mission.id)}>Revisar ›</button>
+              {reservation ? <button type="button" disabled={busy} onClick={() => reserve(attention.id)}>Reservar</button>
+                : <button type="button" aria-label="Revisar en la misión" onClick={() => open(mission.id)}>Revisar ›</button>}
             </div>
           </div>}
           {ring.waiting ? visible.filter(entry => entry.missionId !== mission.id).map(entry =>

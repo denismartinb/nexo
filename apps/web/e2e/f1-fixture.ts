@@ -51,13 +51,14 @@ async function scriptedApi(origin: string) {
     emit(mission, { type: 'mission.completed', summary: text, artifactIds: [] })
     change(mission, 'completed')
   }
-  function ask(mission: Document) {
+  function ask(mission: Document, details?: Partial<AttentionItem>) {
     const item: AttentionItem = {
       id: randomUUID(), missionId: mission.id, kind: 'approval', state: 'open', createdAt: Date.now(),
       title: 'Preparar la entrega',
       action: { verb: 'Preparar', target: mission.goal, summary: 'Redactar un resultado útil para el objetivo.', risks: [] },
       preview: { type: 'text', content: 'No envía ni publica nada.', editable: false },
       options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Todavía no', style: 'secondary' }],
+      ...details,
     }
     items.set(item.id, item)
     mission.attentionCount = 1

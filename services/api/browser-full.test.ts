@@ -168,14 +168,17 @@ test('solo una orden de iniciar sesión con un destino público activa el flujo 
   }
 })
 
-for (const asynchronous of [false, true]) test(asynchronous
-  ? 'el feed registra una aprobación asíncrona y el Runner firma Aprobar todo'
-  : 'el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
+for (const origin of ['runner', 'feed', 'edge'] as const) test({
+  runner: 'el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada',
+  feed: 'el feed registra una aprobación asíncrona y el Runner firma Aprobar todo',
+  edge: 'resolver la aprobación del borde dos veces solo ejecuta una reserva',
+}[origin], async t => {
+  const asynchronous = origin === 'feed'
   const signingKey = 'delegación de prueba para navegador aislado'
   const approvalKey = 'firma F5 de prueba para decisiones y efectos'
   const approvalId = '89e0487a-4c34-417d-ad22-fc1855107ea5'
   const choice = asynchronous ? 'approve_all' : 'approve'
-  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar', canApproveAll: asynchronous,
+  const approval = { id: approvalId, target: 'https://example.com/', label: origin === 'edge' ? 'Reservar' : 'Enviar', canApproveAll: asynchronous,
     fields: [{ name: 'Mensaje', value: 'Confirmo' }] }
   let applied = 0
   let revision = 2
@@ -259,7 +262,15 @@ for (const asynchronous of [false, true]) test(asynchronous
   assert.equal((await context.runner!.store.events('local-owner', id)).filter(event => event.type === 'browser.frame').length, 1)
   assert.equal((await decide(1)).status, 409)
   assert.equal(applied, 0)
-  assert.equal((await decide(2)).status, 200)
+  if (origin === 'edge') {
+    const approveFromEdge = () => fetch(base + '/v1/attention/' + item.id + '/resolve', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice }),
+    })
+    assert.equal((await approveFromEdge()).status, 200)
+    assert.equal((await approveFromEdge()).status, 200)
+  } else {
+    assert.equal((await decide(2)).status, 200)
+  }
   assert.equal((await decide(2)).status, 409)
   assert.equal(applied, 1)
 })

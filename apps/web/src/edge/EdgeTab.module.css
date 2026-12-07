@@ -23,6 +23,9 @@
 .handle button::after { content:''; width:4px; height:100%; border-radius:4px 0 0 4px; background:var(--nx-edge-bg); }
 .attention { border-top:1px solid color-mix(in srgb, var(--nx-edge-fg) 25%, transparent); padding-top:8px; }
 .attention p { opacity:1; margin-bottom:6px; }
+.reservation { max-height:24dvh; margin:0 0 8px; overflow:auto; }
+.reservation dt { font-weight:600; }
+.reservation dd { margin:0 0 4px; }
 .actions { display:flex; flex-wrap:wrap; gap:6px; }
 .actions button { padding:4px 8px; border-radius:12px; border:1px solid color-mix(in srgb, var(--nx-edge-fg) 25%, transparent); }
 .actions button:last-child { background:var(--nx-edge-fg); color:var(--nx-edge-bg); }

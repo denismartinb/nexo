@@ -256,7 +256,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     {!selected && !routineOpen && <Glass as="nav" className={s.bottomNav} aria-label="Navegación principal"><button className={!chat ? 'lens' : undefined} onClick={() => { haptic(); navigate('/', { viewTransition: true }) }} aria-current={!chat ? 'page' : undefined}><House size={16} />{copy.home}</button><button className={chat ? 'lens' : undefined} onClick={() => { haptic(); openChat() }} aria-current={chat ? 'page' : undefined}><Layers2 size={16} />{copy.v21.missions}{pending ? <span>{pending}</span> : null}</button></Glass>}
     {!selected && !routineOpen && !routineForm && !hasPanel && !sessionExpired && (location.pathname === '/' || location.pathname === '/misiones') &&
       <>{!notifyModeOpen && <EdgeTab missions={missions} route={location.pathname} open={openChat} busy={actions.busy}
-        mode={() => setNotifyModeOpen(true)} pause={id => actions.resolveAttention(id, 'pause')} />}
+        mode={() => setNotifyModeOpen(true)} pause={id => actions.resolveAttention(id, 'pause')} reserve={id => actions.resolveAttention(id, 'approve')} />}
         <ModePicker open={notifyModeOpen} show={() => setNotifyModeOpen(true)} close={() => setNotifyModeOpen(false)} /></>}
   </div>{!!deletion.pending.length && <div className="nx-toast" role="status">{copy.v21.deleteDone}<button onClick={() => deletion.undo(deletion.pending.at(-1)!)}>{copy.v21.undo}</button></div>}
   {deletion.error && <div className="nx-toast" role="status">{deletion.error}<button onClick={deletion.dismissError}>Cerrar</button></div>}

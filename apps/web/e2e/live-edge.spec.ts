@@ -88,3 +88,26 @@ test('el avatar abre el modo de avisos y conserva Silencio al volver', async ({ 
   await expect(dialog.getByRole('radio', { name: 'Silencio' })).toBeChecked()
   if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('borde-modo.png') })
 })
+
+test('Reservar muestra la acción exacta y solo aprueba esa solicitud', async ({ api, page }, testInfo) => {
+  const mission = api.seed('Preparar el viaje a Lisboa', 'running')
+  const target = 'https://example.org/reservas'
+  const attention = api.ask(mission, {
+    id: 'effect-' + 'a'.repeat(64), title: '¿Confirmas esta acción en el navegador?',
+    action: { verb: 'submit', target, summary: 'Reservar', risks: ['send'] },
+    preview: { type: 'text', editable: false, content: JSON.stringify({
+      destino: target, acción: 'Reservar', campos: [{ name: 'Importe', value: '412 €' }],
+    }) },
+  })
+  await page.goto('/')
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  await edge.getByRole('button', { name: /Preparar el viaje a Lisboa.*Necesita tu OK/ }).click()
+  const bubble = edge.getByRole('dialog', { name: mission.goal })
+  await expect(bubble.getByText(target, { exact: true })).toBeVisible()
+  await expect(bubble.getByText('412 €', { exact: true })).toBeVisible()
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('borde-reservar.png') })
+  await bubble.getByRole('button', { name: 'Reservar', exact: true }).click()
+  await expect(edge).toHaveCount(0)
+  expect(api.requests.filter(request => request.path.endsWith('/resolve')).map(({ path, body }) => ({ path, body })))
+    .toEqual([{ path: '/v1/attention/' + attention.id + '/resolve', body: { choice: 'approve' } }])
+})
