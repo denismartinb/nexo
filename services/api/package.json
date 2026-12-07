@@ -10,7 +10,7 @@
     "start": "node server.ts",
     "local": "NEXO_MODEL=scripted node local.ts",
     "local:vertex": "NEXO_MODEL= node local.ts",
-    "test": "node --test *.test.ts",
+    "test": "node --test *.test.ts artifacts/*.test.ts ../../packages/sheet/src/*.test.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
@@ -19,6 +19,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "cron-parser": "^5.10.7",
     "cronstrue": "^3.64.0",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "google-auth-library": "^10.0.0",
     "image-size": "^2.0.4",
