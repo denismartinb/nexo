@@ -418,7 +418,7 @@ export class FullSession {
     if (typeof otp !== 'string' || !/^[a-z0-9]{4,32}$/i.test(otp)) throw new Rejected(422, 'Código no válido.')
     delete this.credentialRequest
     clearTimeout(this.otpExpiry)
-    let body
+    let body, keepSession = false
     try {
       const filled = await this.page.evaluate(({ name, otp }) => {
         const field = [...document.querySelectorAll('input[autocomplete="one-time-code"]')]
@@ -436,11 +436,24 @@ export class FullSession {
         'content-type': 'application/x-www-form-urlencoded', origin: request.origin,
         cookie: cookies.map(cookie => cookie.name + '=' + cookie.value).join('; '),
       }, body, budget: this.budget })
-      this.summary = result.status >= 200 && result.status < 400
-        ? 'He enviado el código al sitio autorizado. No he comprobado que el acceso se completara.'
-        : 'No he podido confirmar el envío del código.'
+      if (result.status < 200 || result.status >= 400) throw new Error('El sitio no aceptó el envío.')
+      const setCookie = result.headers['set-cookie']?.split('\n').filter(header => {
+        const pair = header.split(';', 1)[0]
+        try { return !pair.includes(otp) && !decodeURIComponent(pair).includes(otp) }
+        catch { return false }
+      }).join('\n')
+      if (setCookie) await this.showCredentialPage(target, { body: '', headers: { 'set-cookie': setCookie } })
+      const challenge = this.page
+      this.page = await this.context.newPage()
+      await challenge.close()
+      delete this.frame
+      this.refs.clear()
+      this.phase = 'agent'
+      this.protectedPage = false
+      keepSession = true
+      this.summary = 'He enviado el código al sitio autorizado. No he comprobado que el acceso se completara.'
     } catch { this.summary = 'No he podido confirmar el envío del código.' }
-    finally { body?.fill(0); await this.close({ save: false }) }
+    finally { body?.fill(0); if (!keepSession) await this.close({ save: false }) }
   }
   async submitCredential(action, request) {
     const { form, target, source } = await this.credentialForm(request.ref)

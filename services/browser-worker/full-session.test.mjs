@@ -148,9 +148,10 @@ test('el formulario autorizado envía la credencial solo al origen y no renderiz
 test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
   const work = await mkdtemp('/tmp/nexo-test-otp-')
   const otp = '654321', posted = [], captured = []
+  let profile
   const session = new FullSession({ id: 'session', user: 'owner', work, sandbox: false,
     artifacts: { load: async () => undefined, frame: async () => captured.push(true),
-      save: async () => assert.fail('No se guarda el perfil del reto') },
+      save: async (_uid, state) => { profile = state } },
     fetcher: async (url, { method, body, headers }) => {
       if (url.pathname === '/login') return { ...redirect('/challenge'), status: 303, headers: {
         location: '/challenge', 'set-cookie': 'challenge=fixture; Secure; Path=/',
@@ -163,7 +164,15 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
       if (url.pathname === '/verify') {
         assert.equal(method, 'POST')
         posted.push(body.toString())
-        return html('<h1>' + otp + '</h1>')
+        const response = redirect('/account?code=' + otp)
+        response.headers['set-cookie'] = 'signed-in=yes; Secure; HttpOnly; Path=/\nreflected=' + otp + '; Secure; Path=/'
+        return { ...response, body: '<h1>' + otp + '</h1>' }
+      }
+      if (url.pathname === '/account') {
+        assert.equal(url.search, '')
+        if (!headers.cookie?.includes('signed-in=yes')) return { ...html('Sin acceso'), status: 401 }
+        assert.doesNotMatch(headers.cookie, /reflected=/)
+        return html('<title>Cuenta protegida</title><h1>Cuenta protegida</h1>')
       }
       return html('<form action="/login" method="post"><input name="password" type="password" aria-label="Clave"></form>')
     } })
@@ -179,6 +188,8 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
   }
   await session.open(site)
   const live = session.page
+  await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'account' }), { status: 502 })
+  await action(session, 'agent', 'navigate', { url: site })
   const login = await action(session, 'agent', 'request_credential', { ref: ref((await session.observe()).tree, 'Clave') })
   const password = login.credential
   const trial = await action(session, 'user', 'submit_credential', { id: password.id, origin: password.origin,
@@ -205,14 +216,21 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
   await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
   clock.mock.restore()
   assert.deepEqual(posted, [])
+  assert.equal(captured.length, savedFrames)
   const result = await action(session, 'user', 'fillCredential', args)
-  assert.equal(result.phase, 'finished')
+  assert.equal(result.phase, 'agent')
+  assert.equal(live.isClosed(), true)
+  assert.notEqual(session.page, live)
   assert.equal(result.credential, undefined)
   assert.ok(!JSON.stringify(result).includes(otp))
   assert.deepEqual(posted, ['csrf=fixture&code=' + otp])
-  assert.equal(captured.length, savedFrames)
   assert.equal(screenshot.mock.callCount(), 0)
   await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  await action(session, 'agent', 'navigate', { url: site + 'account' })
+  assert.match((await session.observe()).tree, /Cuenta protegida/)
+  await session.close()
+  assert.ok(profile.cookies.some(cookie => cookie.name === 'signed-in' && cookie.value === 'yes'))
+  assert.ok(!JSON.stringify(profile).includes(otp))
 })
 
 test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
