@@ -400,6 +400,25 @@ test('el árbol conserva una referencia accionable al acceso de cuenta tras cont
   await until(() => session.page.url(), url => url === site + 'login')
 })
 
+test('la reserva del árbol conserva un acceso que empieza con letra acentuada', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-accented-account-link-')
+  const session = new FullSession({ id: 'accented-account-link', user: 'test', work, sandbox: false,
+    fetcher: async url => html(url.pathname === '/login' ? '<h1>Acceso</h1>' :
+      '<main>' + ('<a href="/producto">Producto ' + 'x'.repeat(150) + '</a>').repeat(110) + '</main>' +
+      '<header style="position:fixed;top:0">' + '<div role="group">'.repeat(10) +
+      '<a href="/login" aria-label="Área de clientes">👤</a>' + '</div>'.repeat(10) + '</header>') })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  const { tree } = await session.observe()
+  assert.ok(tree.length > 8000)
+  assert.match(tree, /\nlink Área de clientes \[ref=\d+\]$/)
+  await action(session, 'agent', 'click', { ref: ref(tree, 'Área de clientes') })
+  const { approval } = session.view()
+  assert.equal(approval.target, site + 'login')
+  await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
+  await until(() => session.page.url(), url => url === site + 'login')
+})
+
 test('la captura protegida oculta pseudoelementos sin desplazar el enlace que pulsa el usuario', async t => {
   const work = await mkdtemp('/tmp/nexo-test-screenshot-pointer-')
   const session = new FullSession({ id: 'screenshot-pointer', user: 'test', work, sandbox: false, fetcher: async url =>

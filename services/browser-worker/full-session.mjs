@@ -8,7 +8,7 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
-const accountControl = /\b(?:[aá]rea (?:de )?clientes?|mi cuenta|mis cuentas|inici[ao]r? sesi[oó]n|acceso (?:a la cuenta|clientes)|my account|sign in|log in|login|connexion|mon compte)\b/iu
+const accountControl = /(?<![\p{L}\p{N}])(?:[aá]rea (?:de )?clientes?|mi cuenta|mis cuentas|inici[ao]r? sesi[oó]n|acceso (?:a la cuenta|clientes)|my account|sign in|log in|login|connexion|mon compte)(?![\p{L}\p{N}])/iu
 const safeUrl = (value, origin = false) => {
   try {
     const url = new URL(value)
@@ -416,14 +416,15 @@ export class FullSession {
         if (node.ignored || node.role?.value === 'InlineTextBox') continue
         const ref = node.backendDOMNodeId
         const filled = ['textbox', 'searchbox'].includes(node.role?.value) && node.value?.value
-        const line = ' '.repeat(Math.min(depth, 10)) + node.role?.value + ' ' + this.externalText(node.name?.value, 180) +
+        const name = this.externalText(node.name?.value, 180)
+        const line = ' '.repeat(Math.min(depth, 10)) + node.role?.value + ' ' + name +
           (ref ? ' [ref=' + ref + ']' : '') + (filled ? ' [campo relleno; valor oculto]' : '')
         if (size + line.length + 1 <= 8500) {
           size += line.length + 1
           if (ref) this.refs.add(ref)
           tree.push(line)
         } else if (ref && !this.refs.has(ref) && ['link', 'button'].includes(node.role?.value) &&
-            accountControl.test(node.name?.value ?? '') && controlSize + line.length + 1 <= 900) {
+            accountControl.test(name) && controlSize + line.length + 1 <= 900) {
           controlSize += line.length + 1
           this.refs.add(ref)
           controls.push(line.trimStart())
