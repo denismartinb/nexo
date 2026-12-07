@@ -17,6 +17,8 @@ import { signCollab } from './collab-token.ts'
 import { registerSharing } from './sharing.ts'
 import { requestGoogleExport,approveGoogleExport } from './google-export.ts'
 import { registerArtifactComments } from './comments.ts'
+import { registerEditorRoutes } from './editor-routes.ts'
+import { sheetContent,canvasContent } from './editing-schema.ts'
 
 const id=z.string().regex(/^[\w-]{1,128}$/),version=z.number().int().positive()
 export function registerArtifacts(app:Express,context:ApiContext){
@@ -24,12 +26,15 @@ export function registerArtifacts(app:Express,context:ApiContext){
   const key=(value:unknown)=>id.parse(value)
   registerSharing(app,artifacts,context,exports)
   registerArtifactComments(app,artifacts)
+  registerEditorRoutes(app,artifacts)
   app.get('/v1/artifacts',async(req,res)=>res.json(await artifacts.listArtifacts(id.optional().parse(req.query.missionId))))
   app.post('/v1/artifacts',async(req,res)=>{
     const input=z.object({kind:z.enum(['pdf','report','doc','sheet','canvas','site','image']),title:z.string().trim().min(1).max(300),palette:z.enum(['brisa','grafito','musgo']).optional(),missionId:id.optional(),content:z.record(z.string(),z.unknown())}).parse(req.body)
     if(input.missionId){const uid=requireUserId();if(!await context.runner?.read(uid,input.missionId)&&!await context.store.read(input.missionId))throw new Problem(404,'Misión inexistente.')}
     if(input.kind==='pdf'||input.kind==='report')pdfSpec.parse(input.content.spec)
     if(input.kind==='doc')validateDocument(input.content.document as DocNode)
+    if(input.kind==='sheet')sheetContent.parse(input.content)
+    if(input.kind==='canvas')canvasContent.parse(input.content)
     if(Buffer.byteLength(JSON.stringify(input))>700_000)throw new Problem(413,'El archivo es demasiado grande.')
     res.status(201).json(await artifacts.createArtifact(input))
   })

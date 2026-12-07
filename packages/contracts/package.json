@@ -10,7 +10,10 @@
       "import": "./dist/events.js"
     }
   },
-  "files": ["dist", "src"],
+  "files": [
+    "dist",
+    "src"
+  ],
   "scripts": {
     "build": "tsc",
     "check": "tsc --noEmit",
@@ -19,5 +22,8 @@
   },
   "devDependencies": {
     "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }

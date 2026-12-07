@@ -1,6 +1,9 @@
 FROM mirror.gcr.io/library/node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web
 WORKDIR /app/apps/web
 COPY packages/contracts/ /app/packages/contracts/
+COPY packages/sheet/ /app/packages/sheet/
+RUN npm --prefix /app/packages/sheet ci --omit=dev
+RUN npm --prefix /app/packages/contracts ci
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 COPY apps/web/ ./
@@ -11,6 +14,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberatio
 WORKDIR /app/services/api
 ENV NODE_ENV=production
 COPY --chown=node:node packages/contracts/ /app/packages/contracts/
+COPY --chown=node:node packages/sheet/ /app/packages/sheet/
+RUN npm --prefix /app/packages/sheet ci --omit=dev
+RUN npm --prefix /app/packages/contracts ci --omit=dev --ignore-scripts
 COPY --chown=node:node packages/pdf/ /app/packages/pdf/
 RUN npm ci --omit=dev --prefix /app/packages/pdf
 COPY --chown=node:node services/api/package.json services/api/package-lock.json ./

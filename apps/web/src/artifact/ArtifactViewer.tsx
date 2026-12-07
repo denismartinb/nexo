@@ -20,15 +20,15 @@ export function ArtifactViewer({artifact:initial,onClose,children,toolbar,onRequ
     return()=>{ document.body.style.overflow=overflow; previous?.focus() } },[])
   useEffect(()=>{ if(!change)return;const timer=setTimeout(()=>setChange(undefined),6000);return()=>clearTimeout(timer) },[change])
   function selected(value?:ArtifactSelection){setSelection(value);if(value)input.current?.focus()}
-  async function ask(value=text) {
+  async function ask(value=text,contextSelection=selection) {
     if(!value.trim()||busy||readOnly)return
     setBusy(true);setError('')
     try {
       let oldVersion=artifact.version
-      if(onRequest) await onRequest(value,selection)
+      if(onRequest) await onRequest(value,contextSelection)
       else { const fresh=artifact.kind==='doc'?await request<ArtifactRecord>('artifacts/'+artifact.id):artifact
         oldVersion=fresh.version
-        const result=await post<{artifact:ArtifactRecord;summary:string}>('artifacts/'+artifact.id+'/requests',{text:value,selection,clientId:crypto.randomUUID(),version:fresh.version})
+        const result=await post<{artifact:ArtifactRecord;summary:string}>('artifacts/'+artifact.id+'/requests',{text:value,selection:contextSelection,clientId:crypto.randomUUID(),version:fresh.version})
         setArtifact(result.artifact);setChange({summary:result.summary,version:oldVersion}) }
       setText('');setSelection(undefined)
     } catch {setError(c.requestError)} finally{setBusy(false)}
@@ -43,7 +43,7 @@ export function ArtifactViewer({artifact:initial,onClose,children,toolbar,onRequ
       <button className={s.icon} aria-label={artifact.kind==='pdf'||artifact.kind==='report'?c.download:c.more} onClick={()=>setShare(true)}>{artifact.kind==='pdf'||artifact.kind==='report'?<Download size={19}/>:<MoreHorizontal size={20}/>}</button>
     </header>
     <div className={s.body} data-kind={artifact.kind} aria-busy={busy}>
-      {children??<ArtifactBody artifact={artifact} historical={historical} readOnly={readOnly} onChange={setArtifact}/>}
+      {children??<ArtifactBody artifact={artifact} historical={historical} readOnly={readOnly} onChange={setArtifact} onRequest={(value,context)=>ask(value,context)}/>}
       {change&&<div className={s.change} role="status"><span>✦ {c.done} {change.summary}</span><button disabled={busy} onClick={()=>void undo()}>{c.undo}</button></div>}
     </div>
     {readOnly?<div className={s.footer}>{historical?<button className={s.pill} onClick={()=>{void request<ArtifactRecord>('artifacts/'+initial.id).then(setArtifact);setHistorical(false)}}>{c.current}</button>:c.readOnly}</div>:<footer className={s.footer}>

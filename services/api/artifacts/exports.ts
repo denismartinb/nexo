@@ -9,6 +9,7 @@ import { pdfToDocument } from '../../../packages/pdf/render.ts'
 import { documentMarkdown, documentPdf, documentWord } from './document.ts'
 import { PdfRenderer } from './pdf-client.ts'
 import type { ArtifactStore } from './store.ts'
+import { exportSheet } from './sheet-export.ts'
 
 type StoredExport={job:ExportJob;expiresAt:number;tokenHash:string;output:BinaryOutputReference}
 export class ArtifactExports {
@@ -24,7 +25,8 @@ export class ArtifactExports {
       const spec=artifact.kind==='doc'&&doc?documentPdf(doc,artifact.palette):artifact.content.spec as PdfSpec
       if(!spec)throw new Problem(409,'Este archivo todavía no tiene páginas para exportar.')
       data=await this.renderer.call('render',spec,artifact.title);mimeType='application/pdf'
-    }else if(format==='docx'&&doc){data=await documentWord(doc,artifact.title);mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
+    }else if(artifact.kind==='sheet'&&(format==='xlsx'||format==='csv')){data=await exportSheet(artifact.content,format);mimeType=format==='xlsx'?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'text/csv; charset=utf-8'}
+    else if(format==='docx'&&doc){data=await documentWord(doc,artifact.title);mimeType='application/vnd.openxmlformats-officedocument.wordprocessingml.document'}
     else if(format==='md'&&doc){data=Buffer.from(documentMarkdown(doc));mimeType='text/markdown; charset=utf-8'}
     else throw new Problem(409,format==='gdocs'||format==='gsheets'?'Conecta Google Drive para exportar a Google.':'Usa la exportación de este editor.')
     const id=randomUUID(),token=randomBytes(32).toString('base64url'),output=await this.outputs.putBinary(requireUserId()+'/'+artifact.id,id,data,mimeType)
