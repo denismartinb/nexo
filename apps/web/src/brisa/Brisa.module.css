@@ -1,3 +1,6 @@
+.browserPage { display:grid; align-content:start; gap:var(--br-12); width:min(100%, 960px); margin:auto; padding:var(--br-16); }
+.browserPage > header { display:flex; flex-wrap:wrap; align-items:center; gap:var(--br-12); }
+.browserPage h1 { font-size:var(--br-18); margin:0; overflow-wrap:anywhere; }
 .settingsScreen { width:min(100%, calc(2 * var(--br-350))); min-height:100dvh; margin-inline:auto; display:grid; align-content:start; justify-items:start; gap:var(--br-16); padding:var(--br-24); }
 .settingsScreen > :last-child { width:100%; }
 .settingsOptions { display:flex; flex-wrap:wrap; gap:var(--br-8); }

@@ -3,6 +3,20 @@ import { isFullFrame, publishBrowserFrame, useBrowserFrame, type BrowserFrame, t
 import { BrowserApproval } from './ui/BrowserCard'
 
 type Post = <T>(path: string, data: unknown) => Promise<T>
+const domain = (address: string) => { try { return new URL(address).hostname } catch { return '' } }
+
+function StepStrip({ frame }: { frame: FullFrame }) {
+  const [steps, setSteps] = useState<string[]>([])
+  const description = frame.phase === 'manual' || frame.manualControl ? '' : frame.effect
+  useEffect(() => {
+    if (description) setSteps(steps => steps.at(-1) === description ? steps : [...steps.slice(-4), description])
+  }, [description])
+  return steps.length > 0 && <section aria-label="Actividad del navegador">
+    {description && <p role="status">{description}</p>}
+    {steps.length > 1 && <details><summary>Pasos recientes</summary>
+      <ol>{steps.map((step, index) => <li key={index}>{step}</li>)}</ol></details>}
+  </section>
+}
 
 function FullControls({ id, frame, active, post, update }: {
   id: string; frame: FullFrame; active: boolean; post: Post; update: (frame: FullFrame) => void
@@ -65,7 +79,7 @@ function FullControls({ id, frame, active, post, update }: {
   const image = frame.jpeg && <img src={'data:image/jpeg;base64,' + frame.jpeg}
     alt="Captura del navegador con los campos ocultos" style={{ display: 'block', width: '100%' }} />
   return <>
-    <p>{frame.title} · {frame.url}</p>
+    <p>{[frame.title, domain(frame.url)].filter(Boolean).join(' · ')}</p>
     {active && frame.reason && <article className="panel stack"><h3>Necesito que inicies sesión</h3><p>{frame.reason}</p></article>}
     {manual && image ? <button type="button" className="button secondary" aria-label="Controlar navegador con ratón y teclado"
       disabled={!connected} style={{ padding: 0, width: '100%', display: 'block' }}
@@ -102,6 +116,7 @@ function FullControls({ id, frame, active, post, update }: {
           }
         }} />
       <button className="button secondary" disabled={busy || !!frame.approval} onClick={() => void control('release')}>Devolver el control</button></>}
+    <StepStrip frame={frame} />
     {active && <BrowserApproval id={id} frame={frame} />}
     {error && <p role="alert">{error}</p>}
   </>
@@ -128,7 +143,7 @@ export function LiveBrowser({ id, post, active }: { id: string; active: boolean;
   return <section className="surface stack" aria-label="Navegador de la misión">
     <h2>Navegador de la misión</h2>
     {!frame && <p>Esperando la primera captura…</p>}
-    {frame && (isFullFrame(frame) ? <FullControls id={id} frame={frame} active={active} post={post} update={update} /> : <><p>{frame.title} · {frame.url}</p>
+    {frame && (isFullFrame(frame) ? <FullControls key={id} id={id} frame={frame} active={active} post={post} update={update} /> : <><p>{[frame.title, domain(frame.url)].filter(Boolean).join(' · ')}</p>
       {frame.jpeg && <img src={'data:image/jpeg;base64,' + frame.jpeg} alt="Última captura del navegador (campos ocultos)" style={{ width: '100%' }} />}
       {frame.effect && <p role="status">Resultado: {frame.effect}</p>}
       {active && frame.phase === 'agent' && <button className="button secondary" disabled={busy} onClick={() => void act('take')}>Tomar el control</button>}

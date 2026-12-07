@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { RoutineForm, type EditableRoutine } from '../ui/RoutineForm'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { optionalRequest, post, RequestError, sessionUserKey } from '../client'
 import type { Mission } from '../mission-types'
@@ -38,6 +38,7 @@ import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
 const ProfileScreen = lazy(() => import('./ProfileScreen').then(module => ({ default: module.ProfileScreen })))
+const LiveBrowser = lazy(() => import('../live-browser').then(module => ({ default: module.LiveBrowser })))
 const validId = (value?: string | null) => value && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : undefined
 
 export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }: { ownerAccess?: boolean; signOut?: () => Promise<void>; sessionExpired?: boolean; canEraseIapData?: boolean }) {
@@ -46,14 +47,15 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   useNativeNavigation()
   const location = useLocation(), navigate = useNavigate()
   const [params] = useSearchParams()
-  const chat = location.pathname === '/chat' || location.pathname === '/misiones'
+  const browserMission = validId(useMatch('/m/:id/navegador')?.params.id)
+  const chat = location.pathname === '/chat' || location.pathname === '/misiones' || !!browserMission
   useEffect(() => {
     if (location.pathname === '/chats' || location.pathname === '/chat' && !location.search)
       navigate('/misiones', { replace: true })
   }, [location.pathname, location.search, navigate])
   const canvasParts = params.get('lienzo')?.split(':')
   const requestedCanvas = validId(canvasParts?.[1] ?? canvasParts?.[0])
-  const selected = validId(params.get('m')) ?? requestedCanvas
+  const selected = browserMission ?? validId(params.get('m')) ?? requestedCanvas
   const canvasId = requestedCanvas === selected ? requestedCanvas : undefined
   const selection = canvasParts?.[0]
   const canvasKind: ResultKind = selection === 'web' || selection === 'browser' || selection === 'design' ? selection
@@ -172,6 +174,15 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     ready={!sessionExpired && (online || data.runner) && (chat ? !!activeMission && !activeMission.readOnly : data.ready && (data.runner || !!data.models?.models.some(model => model.available)))} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
+  if (browserMission) return <main className={s.browserPage}>
+    <header><button className="button secondary" onClick={() => openChat(browserMission)}>Volver a la conversación</button>
+      {activeMission && <h1>{activeMission.goal}</h1>}</header>
+    {notice}
+    {activeMission?.browserUrl ? <Suspense fallback={<p role="status">Abriendo el navegador…</p>}>
+      <LiveBrowser key={browserMission} id={browserMission} post={post}
+        active={!sessionExpired && !activeMission.readOnly && ['running', 'waiting'].includes(activeMission.state)} />
+    </Suspense> : <p role="status">{data.detailLoading ? 'Abriendo la misión…' : 'No hay un navegador disponible para esta misión.'}</p>}
+  </main>
   function editRoutine(rule: EditableRoutine | true) { actions.setError(''); setRoutineForm(rule) }
   const createRoutine = Array.isArray(routineCapability.data) && !actions.routineMissing ? () => editRoutine(true) : undefined
   const findEditableRoutine = (id?: string): EditableRoutine | undefined => {

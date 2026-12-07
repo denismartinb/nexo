@@ -1,6 +1,29 @@
 import { test, expect } from '@playwright/test'
 import { createMission, waitForState } from './helpers'
 
+test('Ver en grande abre el navegador de esa misión y permite volver al hilo', async ({ page, request }) => {
+  const mission = await createMission(request, 'Visor dedicado con bloqueo ' + crypto.randomUUID())
+  await waitForState(request, mission.id, 'waiting')
+  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
+  const url = 'https://example.com/private/path?fixture=preview'
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...detail, browserUrl: url } }))
+  await page.route('**/v1/browser/' + mission.id + '/frames', route => route.fulfill({
+    contentType: 'text/event-stream', body: 'event: frame\ndata: ' + JSON.stringify({
+      revision: 7, frameSequence: 2, width: 960, height: 600, title: 'Tienda de prueba', url,
+      phase: 'agent', effect: 'Comparando las tarifas',
+    }) + '\n\n',
+  }))
+  await page.goto('/chat?m=' + mission.id)
+  await page.getByRole('link', { name: 'Ver en grande' }).click()
+  await expect(page).toHaveURL('/m/' + mission.id + '/navegador')
+  const viewer = page.getByRole('region', { name: 'Navegador de la misión' })
+  await expect(viewer.getByText('Tienda de prueba · example.com')).toBeVisible()
+  await expect(viewer.getByRole('status')).toHaveText('Comparando las tarifas')
+  await expect(viewer.getByText('private/path', { exact: false })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Volver a la conversación' }).click()
+  await expect(page).toHaveURL('/chat?m=' + mission.id)
+})
+
 test('el visor abre el canal manual y muestra la aprobación sin reenviar texto después', async ({ page, request }) => {
   const mission = await createMission(request, 'Control manual del navegador con bloqueo ' + crypto.randomUUID())
   await waitForState(request, mission.id, 'waiting')
