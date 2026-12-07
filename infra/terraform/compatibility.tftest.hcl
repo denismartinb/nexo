@@ -115,7 +115,13 @@ run "existing_workspace_cluster" {
       local.workspace_env.NEXO_WORKSPACE_BUCKET == "nexo-artifacts-test-nexo" &&
       local.vpc_access.subnetwork == "existing-subnet" &&
       length(google_project_iam_member.workspace_connect) == 2 &&
-      length(google_storage_bucket_iam_member.workspace_outputs) == 4
+      length(google_storage_bucket_iam_member.workspace_outputs) == 2 &&
+      alltrue([for binding in google_storage_bucket_iam_member.workspace_outputs :
+        binding.role == "roles/storage.objectUser" &&
+        binding.condition[0].expression == "resource.name.startsWith('projects/_/buckets/nexo-artifacts-test-nexo/objects/workspaces/') || resource.name.startsWith('projects/_/buckets/nexo-artifacts-test-nexo/objects/sites/')"
+      ]) &&
+      length(google_storage_bucket_iam_member.workspace_cleanup_list) == 1 &&
+      google_storage_bucket_iam_member.workspace_cleanup_list["api"].condition[0].expression == "resource.name == 'projects/_/buckets/nexo-artifacts-test-nexo'"
     )
     error_message = "Usa el plano privado existente y conserva el bucket histórico para ambas identidades."
   }

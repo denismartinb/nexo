@@ -45,7 +45,7 @@ spec:
         variables.pod.containers.size() == 1 &&
         !has(variables.pod.initContainers) && !has(variables.pod.ephemeralContainers) &&
         !has(variables.pod.imagePullSecrets) &&
-        variables.browser.image == 'europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:a08c927d2992dfe74ab99e778995f4f2ad043acb8d883e0609f3bca5a56f446b' &&
+        variables.browser.image == 'europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:6d0518ff3ddb547ddf309462dc4eb8c2a2a175c59f71143802c6e2fe30217887' &&
         variables.browser.command == ['node', 'full-server.mjs'] &&
         !has(variables.browser.args) && !has(variables.browser.lifecycle) &&
         !has(variables.browser.startupProbe) && !has(variables.browser.livenessProbe) &&

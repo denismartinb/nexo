@@ -365,7 +365,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
 
   const routineStore = memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project)
   const accounts = new Accounts(config, settings, usage, storageQuota, audit, store instanceof MemoryStore && routineStore instanceof MemoryAutomations &&
-    outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined)
+    outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined, async () => {
+    await claude.disconnect()
+    modelCatalog.invalidate()
+  })
   const automations: Automations = new Automations(routineStore, { async create(key, input) {
     if (runner && input.routineRun && input.execution?.provider !== 'claude') {
       return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine', {

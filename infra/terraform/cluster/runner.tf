@@ -14,10 +14,10 @@ variable "callbacks_service_account_unique_id" {
 
 locals {
   runner_labels = { app = "nexo-agente-runner" }
-  runner_api_principals = compact(concat(local.workspace_api_principals, [
+  runner_callbacks_principals = compact([
     "nexo-agente-callbacks@${var.project}.iam.gserviceaccount.com",
     var.callbacks_service_account_unique_id,
-  ]))
+  ])
 }
 
 resource "kubernetes_service_account_v1" "runner" {
@@ -141,7 +141,17 @@ resource "kubernetes_resource_quota_v1" "runner" {
   }
 }
 
-resource "kubernetes_role_v1" "runner_api" {
+moved {
+  from = kubernetes_role_v1.runner_api
+  to   = kubernetes_role_v1.runner_callbacks
+}
+
+moved {
+  from = kubernetes_role_binding_v1.runner_api
+  to   = kubernetes_role_binding_v1.runner_callbacks
+}
+
+resource "kubernetes_role_v1" "runner_callbacks" {
   count = var.nexo_runner_image == null ? 0 : 1
   metadata {
     name      = "nexo-agente-runner-api"
@@ -154,7 +164,7 @@ resource "kubernetes_role_v1" "runner_api" {
   }
 }
 
-resource "kubernetes_role_binding_v1" "runner_api" {
+resource "kubernetes_role_binding_v1" "runner_callbacks" {
   count = var.nexo_runner_image == null ? 0 : 1
   metadata {
     name      = "nexo-agente-runner-api"
@@ -163,10 +173,10 @@ resource "kubernetes_role_binding_v1" "runner_api" {
   role_ref {
     api_group = "rbac.authorization.k8s.io"
     kind      = "Role"
-    name      = kubernetes_role_v1.runner_api[0].metadata[0].name
+    name      = kubernetes_role_v1.runner_callbacks[0].metadata[0].name
   }
   dynamic "subject" {
-    for_each = toset(local.runner_api_principals)
+    for_each = toset(local.runner_callbacks_principals)
     content {
       api_group = "rbac.authorization.k8s.io"
       kind      = "User"
@@ -174,4 +184,38 @@ resource "kubernetes_role_binding_v1" "runner_api" {
     }
   }
   depends_on = [kubernetes_manifest.runner_job_policy_binding, kubernetes_network_policy_v1.runner_egress]
+}
+
+resource "kubernetes_role_v1" "runner_cleanup" {
+  count = var.nexo_runner_image == null ? 0 : 1
+  metadata {
+    name      = "nexo-agente-runner-cleanup"
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
+  }
+  rule {
+    api_groups = ["batch"]
+    resources  = ["jobs"]
+    verbs      = ["get", "delete"]
+  }
+}
+
+resource "kubernetes_role_binding_v1" "runner_cleanup" {
+  count = var.nexo_runner_image == null ? 0 : 1
+  metadata {
+    name      = kubernetes_role_v1.runner_cleanup[0].metadata[0].name
+    namespace = kubernetes_namespace_v1.agente.metadata[0].name
+  }
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.runner_cleanup[0].metadata[0].name
+  }
+  dynamic "subject" {
+    for_each = toset(local.workspace_api_principals)
+    content {
+      api_group = "rbac.authorization.k8s.io"
+      kind      = "User"
+      name      = subject.value
+    }
+  }
 }

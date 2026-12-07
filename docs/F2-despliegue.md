@@ -48,6 +48,7 @@ numérica, no texto de credenciales ni `latest` (salvo donde el código lo lee).
 | `NEXO_BROWSER_HMAC_KEY` | Solo web y los dos frontales de GKE | `nexo-agente-browser-hmac:<misma-versión-numérica>`; nunca en callbacks, preview ni Jobs |
 | `NEXO_WORKSPACE_IMAGE`, `NEXO_WORKSPACE_ENDPOINT`, `NEXO_WORKSPACE_BUCKET`, `NEXO_OUTPUT_BUCKET` | Ambos | Digest de workspace, `gke-7351d5ae4ba94fa98411dade8b55f977dba5-70678129241.europe-west1.gke.goog` (sin esquema), bucket de workspace existente `nexo-artifacts-mov-dev19` solo si hay acceso aislado aprobado, outputs `nexo-agente-artifacts-mov-dev19` |
 | `NEXO_CLAUDE_URL`, `NEXO_CLAUDE_CA_PEM`, `NEXO_CLAUDE_AUDIENCE`, `NEXO_ENABLE_CLAUDE_CODES`, `NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS` | Ambos, tras validar el worker dedicado | `https://claude.nexo-agente.internal:8443`, contenido de [la CA propia de Claude](../infra/k8s/nexo-agente-claude/ca.pem), audiencia `nexo-agente-claude-worker`; conservar flags y límite. Las SA nuevas no deben usar el worker compartido. Reautorizar Claude sin copiar su perfil. Vertex es independiente. |
+| `NEXO_CLAUDE_OWNER_UID` | Web IAP con el worker dedicado | Mismo UID verificado que en el worker, configurado en privado. El borrado IAP lo usa para limpiar las credenciales locales solo del titular; si falta, el borrado con el worker dedicado devuelve 503. No revoca la cuenta de Anthropic ni borra la cuenta de Google. |
 | `NEXO_WORKSPACE_NAMESPACE` | Ambos | `nexo-agente-workspace`; sin esta variable el código conserva el namespace legacy `nexo-workspace`. |
 | `NEXO_BROWSER_URL`, `NEXO_BROWSER_CA_PEM`, `NEXO_BROWSER_AUDIENCE` | Ambos | `https://browser-legacy.nexo-agente.internal:8443`, contenido PEM de [la misma CA pública de browser](../infra/k8s/nexo-agente-browser/ca.pem), `nexo-agente-browser-worker`. No usar `10.20.0.91` con las SA nuevas. |
 | `NEXO_WEB_DIR`, `NEXO_PROJECT_DELIVERY`, `NEXO_ENABLE_SITE_RELEASE` | Ambos | `web`; conservar flags existentes, no activar publicación con F2. |
@@ -204,14 +205,19 @@ Bucket privado `gs://nexo-agente-browser-mov-dev19`
 (`europe-west1`, acceso uniforme, prevención pública, solo `.jpg` expira
 tras un día). Llavero
 `projects/mov-dev19/locations/europe-west1/keyRings/nexo-agente-browser`.
-No crear una CryptoKey común: el Job crea cada
-`cryptoKeys/browser-<sha256(uid)>`, propósito `ENCRYPT_DECRYPT`, al primer
-perfil y guarda `users/<sha256(uid)>/browser/profile-v1.enc` en el bucket.
+No crear una CryptoKey común: al guardar el primer perfil, el Job crea
+`cryptoKeys/browser-<base64url(sha256(uid))>`, propósito `ENCRYPT_DECRYPT`.
+El SHA-256 completo en base64url sin relleno deja el ID KMS en 51 caracteres.
+No hay claves antiguas que migrar: KMS rechaza el formato hexadecimal de
+72 caracteres.
+En GCS se conserva el SHA-256 hexadecimal:
+`users/<sha256(uid)>/browser/profile-v1.enc`.
 
 El borrado IAP conserva el UID, programa la destrucción de las versiones
 existentes y elimina el objeto. Cloud KMS [requiere una primaria habilitada
 para cifrar](https://docs.cloud.google.com/kms/docs/key-states#primary_key_version).
-Si un Job nuevo no encuentra el perfil y `encrypt` devuelve HTTP 400, el
+Solo HTTP 404 significa que el recurso no existe. Si un Job nuevo no
+encuentra el perfil y `encrypt` devuelve HTTP 400, el
 Job comprueba el estado de la primaria. Solo si es `DESTROY_SCHEDULED` o
 `DESTROYED` crea una versión nueva, la promueve a primaria y reintenta.
 No restaura ni habilita versiones viejas: los sobres antiguos siguen sin
@@ -352,12 +358,38 @@ admiten solo la subred dedicada.
 
 Cloud Build `c2374c20-9e88-4e70-9abe-95a47a61fbde`, fuente `157e20f`:
 
-- Browser (broker, legacy, preview y Jobs):
+- Browser legacy y preview (sin cambios):
   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:a08c927d2992dfe74ab99e778995f4f2ad043acb8d883e0609f3bca5a56f446b`.
 - Claude (StatefulSet de F5, no modificado en este delta):
   `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-claude-worker@sha256:5677fb3e23e074511acf38a5aa49e1c29e218f46f6af16feb7fee8af8ee777e2`.
 
+El broker y los Jobs de **browser full** usan el build oficial
+`2536307f-dec0-4a30-bfe2-9ef3527bba54`, fuente `5af9c78`, que incorpora
+la rotación de versiones KMS tras borrar un perfil:
+`europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-browser-worker@sha256:6d0518ff3ddb547ddf309462dc4eb8c2a2a175c59f71143802c6e2fe30217887`.
+La admisión y los dos pins del broker coinciden; el binding conserva `Deny`.
+No actualizar legacy ni preview para este cambio.
+
 ## Plan de imágenes y conmutación
+
+### Compatibilidad de IAM antes del canary
+
+Las identidades nuevas de web y callbacks necesitan `storage.objectUser`
+solo en los prefijos históricos `workspaces/` y `sites/` de
+`nexo-artifacts-mov-dev19`, para escribir revisiones y eliminar sus generaciones.
+Solo la API necesita listar ese bucket para borrar los objetos del UID:
+el grant adicional de `storage.objectViewer` está condicionado al recurso
+**bucket**, no autoriza leer objetos fuera de aquellos prefijos. El Terraform
+de workspace describe ese alcance; revisar el plan antes de reconciliarlo.
+
+Si se conserva `NEXO_EMAIL_SECRET` del servicio anterior, la nueva SA web
+necesita `secretAccessor` únicamente sobre ese secreto existente
+(`nexo-email-sender` en dev19). No copiar su valor ni crear otra versión.
+Callbacks no hereda ese permiso cuando no tiene configurado ese proveedor.
+La configuración Terraform para instalaciones nuevas conserva el secreto
+dedicado `nexo-agente-email-sender`.
+
+### Construcción
 
 Construir desde la raíz, con credenciales de publicación existentes, en
 `europe-west1-docker.pkg.dev/mov-dev19/nexo`. Publicar por digest; no tocar

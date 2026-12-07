@@ -29,6 +29,25 @@ else
 fi
 gcloud kms keyrings add-iam-policy-binding "$ring" --project="$project" --location="$region" \
   --member="serviceAccount:$web_sa" --role="projects/$project/roles/$eraser_role" --condition=None
-gcloud storage buckets add-iam-policy-binding "gs://nexo-agente-browser-${project}" \
-  --member="serviceAccount:$web_sa" --role="projects/$project/roles/$eraser_role" --condition=None
+# GCS puede tardar en reconocer un rol IAM recién creado, aunque KMS ya lo acepte.
+# Solo se reintenta ese error transitorio concreto; nunca otros fallos de IAM.
+bucket_applied=false
+for delay in 0 2 4 8 16 32 64; do
+  if (( delay )); then sleep "$delay"; fi
+  if result=$(gcloud storage buckets add-iam-policy-binding "gs://nexo-agente-browser-${project}" \
+    --member="serviceAccount:$web_sa" --role="projects/$project/roles/$eraser_role" --condition=None 2>&1); then
+    printf '%s\n' "$result"
+    bucket_applied=true
+    break
+  fi
+  if [[ "$result" != *'does not exist in the resource'*'hierarchy'* ]]; then
+    printf '%s\n' "$result" >&2
+    exit 1
+  fi
+  echo 'Esperando a que GCS reconozca el nuevo rol IAM…' >&2
+done
+if [[ "$bucket_applied" != true ]]; then
+  printf '%s\n' "$result" >&2
+  exit 1
+fi
 echo 'Permisos de perfil aplicados. No se han creado Jobs, sesiones ni claves de usuario.'

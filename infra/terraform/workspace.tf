@@ -45,7 +45,7 @@ resource "google_project_iam_member" "workspace_connect" {
 
 resource "google_storage_bucket_iam_member" "workspace_outputs" {
   for_each = {
-    for pair in setproduct(keys(local.workspace_callers), ["objectViewer", "objectCreator"]) :
+    for pair in setproduct(keys(local.workspace_callers), ["objectUser"]) :
     join("-", pair) => { member = local.workspace_callers[pair[0]], role = pair[1] }
   }
   bucket = local.workspace_bucket
@@ -53,7 +53,20 @@ resource "google_storage_bucket_iam_member" "workspace_outputs" {
   member = each.value.member
   condition {
     title      = "nexo_workspace_artifacts_only"
-    expression = "resource.name.startsWith('projects/_/buckets/${local.workspace_bucket}/objects/workspaces/')"
+    expression = "resource.name.startsWith('projects/_/buckets/${local.workspace_bucket}/objects/workspaces/') || resource.name.startsWith('projects/_/buckets/${local.workspace_bucket}/objects/sites/')"
+  }
+}
+
+resource "google_storage_bucket_iam_member" "workspace_cleanup_list" {
+  for_each = var.nexo_workspace_image == null ? {} : {
+    api = google_service_account.nexo["api"].member
+  }
+  bucket = local.workspace_bucket
+  role   = "roles/storage.objectViewer"
+  member = each.value
+  condition {
+    title      = "nexo_workspace_cleanup_list"
+    expression = "resource.name == 'projects/_/buckets/${local.workspace_bucket}'"
   }
 }
 
