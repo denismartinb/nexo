@@ -165,7 +165,12 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
         assert.equal(method, 'POST')
         posted.push(body.toString())
         const response = redirect('/account?code=' + otp)
-        response.headers['set-cookie'] = 'signed-in=yes; Secure; HttpOnly; Path=/\nreflected=' + otp + '; Secure; Path=/'
+        response.headers['set-cookie'] = [
+          'signed-in=yes; Secure; HttpOnly; Path=/',
+          'reflected=' + otp + '; Secure; Path=/',
+          'path-reflection=yes; Secure; Path=/' + otp,
+          'encoded-reflection=yes; Secure; Path=/%36' + otp.slice(1),
+        ].join('\n')
         return { ...response, body: '<h1>' + otp + '</h1>' }
       }
       if (url.pathname === '/account') {
@@ -230,6 +235,7 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
   assert.match((await session.observe()).tree, /Cuenta protegida/)
   await session.close()
   assert.ok(profile.cookies.some(cookie => cookie.name === 'signed-in' && cookie.value === 'yes'))
+  assert.ok(!profile.cookies.some(cookie => cookie.name.endsWith('-reflection')))
   assert.ok(!JSON.stringify(profile).includes(otp))
 })
 
