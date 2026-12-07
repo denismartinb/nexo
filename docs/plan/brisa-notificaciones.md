@@ -1,0 +1,11 @@
+# Avisos de Brisa: integración F2 y F5
+
+F2 (#20) es el único productor de Web Push: conserva `notifications.ts`, sus rutas, persistencia, deduplicación, correo de respaldo y la biblioteca `web-push`. F4 no instala otro worker ni envía otro aviso desde la pestaña. Sin el API de F2, la UI no ofrece activar Web Push; los avisos del hilo siguen funcionando.
+
+- `GET /v1/notifications` devuelve `{ preferences: { attention, completed, failed, budget }, publicKey }`. `POST /v1/notifications/preferences` actualiza `{ kind, enabled }`. Se solicita permiso al pulsar «Activar avisos del navegador», en Ajustes o cuando el usuario tiene una misión que requiere atención.
+- El único service worker es `/nexo-sw.js`, con ámbito raíz e icono `/nexo-z.svg`. Reutiliza una suscripción con la misma clave VAPID; registra `POST /v1/notifications/subscriptions` con `{ endpoint, keys: { p256dh, auth } }`.
+- F2 envía `{ mission, id, title, body?, decision?: { id, version, safeToApprove? } }`. `mission` es hexadecimal de 64 caracteres e `id` es el ordinal del aviso en decimal (hasta diez dígitos). Abrir registra `POST /v1/notifications/:mission/:id/open` y «Ver» lleva a `/chat?m=<mission>`.
+- F2 (#20, `b12973c`) marca `decision.safeToApprove: true` solo para preparación privada. El worker envía `{ choice: "approve", version, fromNotification: true }` a `POST /v1/decisions/:id/resolve`. El backend vuelve a comprobar la titularidad, versión, vigencia y seguridad de la decisión. Sin la marca **solo se ofrece Ver**. Ante un 409, el chat explica que no se pudo aprobar desde el aviso y ofrece revisar la decisión allí.
+- En nexo-agente y nexo-agente-callbacks, usar las variables F2 `NEXO_NOTIFICATION_ORIGIN`, `NEXO_VAPID_PUBLIC_KEY`, `NEXO_VAPID_PRIVATE_KEY` y `NEXO_VAPID_SUBJECT`. Las variables JWK/contacto de F4 ya no se usan. Las suscripciones antiguas no se migran: se activan de nuevo con F2.
+
+Ajustes usa Memoria y Repaso de F2 (`/v1/me/memory`, `/v1/me/suggestions`, `/v1/me/review`) y Uso y Datos de F5 (`/v1/me/usage`, `/v1/me/account-status`, `/v1/me/export`, `/v1/me/delete`). En el checkout sin esas fases se mantienen la memoria y la exportación de encargos de F4; no hay borrado ni uso simulados. Las rutas y el envío de las otras fases se incorporan en la rama integradora.

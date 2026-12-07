@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { sandboxedDocument } from './web-preview'
+import { copy } from './copy/es'
+import s from './WebPreview.module.css'
 
 export function HtmlPreview({ html, src, title = 'Vista previa web' }: { html: string; src?: string; title?: string }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview')
   const [fullscreen, setFullscreen] = useState(false)
+  const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop')
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const srcDoc = sandboxedDocument(html)
@@ -30,7 +33,11 @@ export function HtmlPreview({ html, src, title = 'Vista previa web' }: { html: s
     </div>
     {tab === 'preview'
       ? <div id={`${id}-panel-preview`} role="tabpanel" aria-labelledby={`${id}-tab-preview`} tabIndex={0}>
-        <iframe className="nx-web-frame" style={{ colorScheme: 'light' }} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />
+        <div className={s.views} role="group" aria-label={copy.webViewport}>
+          <button className="button" type="button" aria-pressed={viewport === 'desktop'} onClick={() => setViewport('desktop')}>{copy.webDesktop}</button>
+          <button className="button" type="button" aria-pressed={viewport === 'mobile'} onClick={() => setViewport('mobile')}>{copy.webMobile}</button>
+        </div>
+        <iframe className={`nx-web-frame ${s.preview} ${viewport === 'mobile' ? s.mobile : ''}`} style={{ colorScheme: 'light' }} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />
       </div>
       : <pre id={`${id}-panel-code`} className="nx-web-code" role="tabpanel" aria-labelledby={`${id}-tab-code`} tabIndex={0}><code>{html}</code></pre>}
     <dialog ref={dialog} className="nx-preview-overlay" aria-label={title} onClose={() => setFullscreen(false)}>

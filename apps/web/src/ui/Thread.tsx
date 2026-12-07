@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
-import type { Mission } from '../mission-types'
+import type { Mission, ModelCatalog } from '../mission-types'
 import type { ParticleZState } from './ParticleZ'
 import { MissionBlock, resultText, type MissionActions } from './MissionBlock'
 import s from './Thread.module.css'
 
-export function Thread({ mission, state, actions, loading }: {
-  mission?: Mission; state: ParticleZState; actions: MissionActions; loading: boolean;
+export function Thread({ mission, models, state, actions, loading }: {
+  mission?: Mission; models?: ModelCatalog; state: ParticleZState; actions: MissionActions; loading: boolean;
 }) {
   const scroll = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
@@ -42,6 +42,6 @@ export function Thread({ mission, state, actions, loading }: {
     if (atEnd || layout.current.height === element.clientHeight && layout.current.content === element.scrollHeight) follow.current = atEnd
   }}><div className={s.threadInner}>
     <h2 className="sr-only">Conversación</h2>
-    {loading ? <p role="status">Abriendo tu conversación…</p> : mission && <MissionBlock mission={mission} last state={state} actions={actions} />}
+    {loading ? <p role="status">Abriendo tu conversación…</p> : mission && <MissionBlock mission={mission} models={models} last state={state} actions={actions} />}
   </div></div>
 }

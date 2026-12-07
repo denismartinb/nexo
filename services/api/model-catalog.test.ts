@@ -15,7 +15,7 @@ test('el catálogo cachea probes, marca modelos sin texto como no disponibles y 
     async probe(candidate) { probes++; return candidate.id === 'gemini-2.5-flash' ? { available: true } : { available: false, reason: 'HTTP 404' } },
   })
   const result = await catalog.list()
-  assert.equal(result.default, 'gemini-2.5-flash')
+  assert.equal(result.default, 'claude-opus-5-5')
   assert.equal(result.models.find(model => model.id === 'gemini-2.5-flash')?.label, 'Gemini 2.5 Flash')
   assert.equal(result.models.find(model => model.id === 'gemini-2.5-flash')?.available, true)
   assert.equal(result.models.find(model => model.id === 'gemini-2.5-pro')?.reason, 'HTTP 404')
@@ -25,13 +25,13 @@ test('el catálogo cachea probes, marca modelos sin texto como no disponibles y 
   await assert.rejects(catalog.resolve('unknown'), { status: 400 })
 })
 
-test('Claude conectado queda disponible y es el modelo predeterminado', async () => {
+test('Claude conectado queda disponible sin sustituir Opus 5.5 en Vertex como predeterminado', async () => {
   const catalog = new ModelCatalog({
     project: 'test', candidates: [], claudeStatus: async () => ({ state: 'connected', canSubmit: true }),
     async probe() { return { available: false } },
   })
   const result = await catalog.list()
-  assert.equal(result.default, 'claude')
+  assert.equal(result.default, 'claude-opus-5-5')
   assert.equal(result.models.find(model => model.id === 'claude')?.label, 'Claude (tu cuenta)')
   assert.equal((await catalog.resolve('claude')).available, true)
 })

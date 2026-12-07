@@ -21,9 +21,11 @@ export const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('notice'), text: z.string().trim().min(1).max(900), email: z.email().max(254).optional() }).strict(),
 ])
 export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
+export type Observation = { at: number; value: number | string | boolean }
 export type Rule = z.infer<typeof ruleInput> & {
   userId: string;
   id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
+  observations?: Observation[];
 }
 export type Occurrence = {
   userId: string;

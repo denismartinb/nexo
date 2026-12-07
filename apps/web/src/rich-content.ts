@@ -8,7 +8,7 @@ export function richBlocks(text: string): Block[] {
   const blocks: Block[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim()
-    if (!line) continue
+    if (!line || line === '<!-- nexo:chart -->') continue
     const fence = /^```([\w-]*)\s*$/.exec(line)
     if (fence) {
       const code: string[] = []

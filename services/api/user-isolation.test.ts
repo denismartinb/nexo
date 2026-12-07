@@ -14,6 +14,38 @@ import { backfillUser, legacyOwnerMigration } from './user-backfill.ts'
 const alice = { uid: 'google:alice', email: 'alice@example.org' }
 const bob = { uid: 'google:bob', email: 'bob@example.org' }
 
+test('borrar una misión la retira de inmediato y espera la última escritura antes de purgar artefactos', async () => {
+  const store = new MemoryStore()
+  const model = new ScriptedModel()
+  const engine = new Engine(store, model)
+  const key = 'delete-this-mission'
+  const mission = await asUser(alice, () => engine.create(key, { goal: 'Privada' }))
+  await assert.rejects(asUser(bob, () => engine.erase(mission.id)), { status: 404 })
+  assert.ok(await store.read(mission.id))
+  const write = Promise.withResolvers<string>()
+  const started = Promise.withResolvers<AbortSignal | undefined>()
+  model.reply = async (_goal, _question, _context, call) => {
+    started.resolve(call?.signal)
+    return write.promise
+  }
+  const writer = assert.rejects(asUser(alice, () => engine.chat(mission.id, '¿Sigues ahí?')), { name: 'AbortError' })
+  const signal = await started.promise
+  await asUser(alice, () => engine.erase(mission.id))
+  assert.equal(signal?.aborted, true)
+  assert.equal(await store.read(mission.id), undefined)
+  assert.deepEqual(await store.active(), [])
+  assert.deepEqual(await store.due(Date.now()), [])
+  await assert.rejects(asUser(alice, () => engine.create(key, { goal: 'Privada' })), { status: 404 })
+  let purged = false
+  const purge = store.purge(mission.id, async () => { purged = true })
+  assert.equal(purged, false)
+  write.resolve('Respuesta tardía')
+  await writer
+  await purge
+  assert.equal(purged, true)
+  assert.deepEqual(await store.pendingPurges(), [])
+})
+
 test('dos sesiones HTTP no comparten datos ni claves; toda /v1 exige la aserción, también en mayúsculas', async () => {
   assert.throws(() => requireUserId(), { status: 401 })
   const store = new MemoryStore()

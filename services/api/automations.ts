@@ -31,11 +31,6 @@ export class MemoryAutomations implements AutomationStore {
     const rules: Rule[] = [
       { id: randomUUID(), userId: currentUser()?.uid ?? 'local-owner', title: 'Resumen de la mañana', revision: 1, createdAt: now, active: true, nextAt: now + 3_600_000,
         trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara un resumen diario de novedades.' } },
-      { id: randomUUID(), userId: currentUser()?.uid ?? 'local-owner', title: 'Vigilar cambios importantes', revision: 1, createdAt: now - 60_000, active: true, nextAt: now + 900_000,
-        trigger: { kind: 'monitor', everyMinutes: 15, url: 'https://example.com', format: 'html', path: '', expected: 'example' },
-        action: { kind: 'notice', text: 'Se ha detectado un cambio en la página.' } },
-      { id: randomUUID(), userId: currentUser()?.uid ?? 'local-owner', title: 'Aviso de despliegue', revision: 1, createdAt: now - 120_000, active: false, nextAt: null,
-        trigger: { kind: 'webhook' }, action: { kind: 'mission', goal: 'Revisa el último despliegue.' } },
     ]
     for (const rule of rules) this.rules.set(rule.id, rule)
     const first = rules[0]!
@@ -133,11 +128,11 @@ export class Automations {
   private engine: Pick<Engine, 'create'>
   private triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>
   private email: EmailProvider
-  private monitor: typeof evaluate
+  private monitor: (trigger: Parameters<typeof evaluate>[0]) => Promise<Awaited<ReturnType<typeof evaluate>> | boolean>
   private now: typeof Date.now
   constructor(
     store: AutomationStore, engine: Pick<Engine, 'create'>, triggers: Pick<GoogleTriggers, 'enqueue' | 'publish'>,
-    email: EmailProvider, monitor = evaluate, now = Date.now,
+    email: EmailProvider, monitor: Automations['monitor'] = evaluate, now = Date.now,
   ) {
     this.store = store
     this.engine = engine
@@ -149,17 +144,21 @@ export class Automations {
   list() { return this.store.list() }
   history() { return this.store.history() }
   pendingEmail() { return this.store.pendingEmail() }
-  async save(input: z.infer<typeof ruleInput>, id: string = randomUUID(), replace = false) {
+  async save(input: z.infer<typeof ruleInput>, id: string = randomUUID(), replace = false, firstRun?: number) {
     if (input.trigger.kind === 'monitor') {
       try { monitorUrl(input.trigger.url) } catch { throw new Problem(400, 'Usa una URL HTTPS pública sin credenciales ni puerto.') }
     }
     const result = await this.store.change(id, id, current => {
       if (replace && !current) throw new Problem(404, 'Automatización inexistente.')
+      if (!replace && current) {
+        if (current.title !== input.title || JSON.stringify(current.action) !== JSON.stringify(input.action)) throw new Problem(409, 'Ya se usó esa clave para otra rutina.')
+        return { value: { rule: current, newKey: undefined } }
+      }
       const now = this.now()
       const rule: Rule = { ...input, id, userId: current?.userId ?? requireUserId(), revision: (current?.revision ?? 0) + 1, createdAt: current?.createdAt ?? now,
         active: current?.active ?? true, nextAt: null }
       if (input.trigger.kind === 'webhook') rule.signingKey = current?.signingKey ?? randomBytes(32).toString('hex')
-      rule.nextAt = scheduledAt(rule, now)
+      rule.nextAt = rule.active && rule.trigger.kind === 'schedule' && firstRun && firstRun > now ? firstRun : scheduledAt(rule, now)
       return { value: { rule, newKey: current?.signingKey ? undefined : rule.signingKey }, rule }
     })
     return result
@@ -200,15 +199,23 @@ export class Automations {
     if (!rule?.active || !rule.userId || rule.revision !== job.revision) return
     let matched = false
     let failed = false
+    let value: NonNullable<Rule['observations']>[number]['value'] | undefined
     if (rule.trigger.kind === 'monitor' && eligible(rule)) {
-      try { matched = await this.monitor(rule.trigger) } catch { failed = true }
+      try {
+        const observed = await this.monitor(rule.trigger)
+        matched = typeof observed === 'boolean' ? observed : observed.matched
+        value = typeof observed === 'boolean' ? observed : observed.value
+      } catch { failed = true }
     }
     const pending = await this.store.change(rule.id, id, (current, run) => {
       if (run) return { value: run.state === 'dispatching' && current?.revision === job.revision && current.active }
       if (!current || !eligible(current)) return { value: false }
       const now = this.now()
       const updated = { ...current, nextAt: scheduledAt(current, now) }
-      if (current.trigger.kind === 'monitor' && !failed) updated.matched = matched
+      if (current.trigger.kind === 'monitor' && !failed) {
+        updated.matched = matched
+        if (value !== undefined) updated.observations = [...(current.observations ?? []), { at: now, value }].slice(-12)
+      }
       const shouldFire = !failed && (current.trigger.kind !== 'monitor' || (matched && !current.matched))
       return { value: shouldFire, rule: updated, run: {
         id, userId: current.userId, ruleId: current.id, title: current.title, kind: current.trigger.kind, at: now,

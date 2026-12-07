@@ -1,32 +1,21 @@
 import assert from 'node:assert/strict'
 import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
-import { checkedPlan, OutputLimit, Problem } from './mission.ts'
-import type { Mission, Node } from './mission.ts'
+import { checkedPlan, finalOutput, OutputLimit, Problem } from './mission.ts'
+import type { Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, ModelFormatError, normalizeModelPlan, VertexQuotaError } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
-import type { Store } from './store.ts'
+import { MemoryStore } from './store.ts'
 
 const node = (id: string, dependsOn: string[] = []): Node => ({
   id, title: id, instruction: 'Revisar objetivo', tool: 'draft', dependsOn, risks: [],
 })
 
 function fixture() {
-  const items = new Map<string, Mission>()
-  const store: Store = {
-    async read(id) { return structuredClone(items.get(id)) },
-    async list() { return structuredClone([...items.values()]) },
-    async active() { return (await this.list()).filter(mission => ['queued', 'running', 'waiting'].includes(mission.state)) },
-    async due(at) { return [...items.values()].filter(m => m.nextRunAt !== null && m.nextRunAt <= at).map(m => m.id) },
-    async change(id, update) {
-      const { value, mission } = update(structuredClone(items.get(id)))
-      if (mission) items.set(id, structuredClone(mission))
-      return value
-    },
-  }
+  const store = new MemoryStore()
   const model: Model = {
     async plan() { return [node('one'), node('two'), node('final', ['one', 'two'])] },
     async run(_, step) { return 'Resultado ' + step.id },
@@ -57,6 +46,67 @@ test('las preguntas posteriores conservan la posición de una aprobación antigu
   assert.equal(updated.decisions[0].chatIndex, before.chat.length)
   assert.equal(updated.decisions[0].choice, undefined)
   assert.equal(updated.state, 'waiting')
+})
+
+for (const found of [true, false]) test(found ? 'una tabla sin precios se completa tras consultar la fuente oficial'
+  : 'si faltan precios tras la consulta, pide una aclaración sin bloquear en silencio', async () => {
+  const { store, model, clock } = fixture()
+  const incomplete = '| Paquete | Precio |\n| --- | --- |\n| Fútbol | Sin dato |'
+  const source = 'https://www.movistar.es/tv/futbol/'
+  let lookups = 0
+  model.plan = async () => [node('draft')]
+  model.run = async (_goal, step, inputs) => {
+    if (step.id === 'draft') return incomplete
+    assert.ok(inputs.includes(incomplete))
+    assert.ok(inputs.some(input => input.includes(found ? source : 'no encontró precios')))
+    return found ? incomplete.replace('Sin dato', '42 €/mes') + '\n\nFuentes: [Movistar](' + source + ')' : incomplete
+  }
+  model.verify = async (_goal, output) => ({ ok: output.includes('42 €/mes'), reason: 'Comprueba las cifras.' })
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, async () => {
+    lookups++
+    return found ? 'Fuente consultada: ' + source : undefined
+  })
+  const { id } = await engine.create('football-price-research', { goal: 'Comprueba los precios del fútbol de Movistar' })
+  for (let i = 0; i < 8; i++) {
+    const mission = (await store.read(id))!
+    if (mission.state === 'waiting' || mission.state === 'completed') break
+    await engine.work(id)
+  }
+  const mission = (await store.read(id))!
+  assert.equal(lookups, 1)
+  assert.equal(mission.state, found ? 'completed' : 'waiting')
+  assert.equal(mission.block, undefined)
+  if (found) assert.match(finalOutput(mission)!, /42 €.*\n\nFuentes:.*movistar\.es/)
+  else assert.match(mission.decisions[0].question!, /¿Qué paquete de fútbol quieres comparar\?/)
+})
+
+test('el chat responde una aclaración versionada y reanuda el trabajo sin aprobar acciones', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [{ ...node('ask'), tool: 'ask', instruction: '¿Qué presupuesto tienes?' }, node('result', ['ask'])]
+  model.run = async (_, step, inputs) => {
+    assert.equal(step.id, 'result')
+    assert.deepEqual(inputs, ['Hasta 50 euros'])
+    return 'Opciones de hasta 50 euros'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('answer-from-chat', { goal: 'Compara alternativas' })
+  await engine.work(id)
+  await engine.work(id)
+  const waiting = (await store.read(id))!
+  const { id: decisionId, version, question } = waiting.decisions[0]
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(question, '¿Qué presupuesto tienes?')
+  await assert.rejects(engine.resolve(id, 'ask', version, 'approve'), { status: 409 })
+  await assert.rejects(engine.chat(id, 'No guardar', { id: decisionId, version: version + 1 }), { status: 409 })
+  assert.deepEqual((await store.read(id))!.chat, waiting.chat)
+  const answered = await engine.chat(id, 'Hasta 50 euros', { id: decisionId, version })
+  assert.equal(answered.state, 'running')
+  assert.equal(answered.decisions[0].choice, 'answer')
+  assert.deepEqual(answered.chat.at(-1), { role: 'user', text: 'Hasta 50 euros' })
+  await assert.rejects(engine.chat(id, 'Duplicado', { id: decisionId, version }), { status: 409 })
+  await engine.work(id)
+  await engine.work(id)
+  assert.equal((await store.read(id))!.result, 'Opciones de hasta 50 euros')
 })
 
 test('Vertex quota errors retry with backoff and a visible quota message', async () => {

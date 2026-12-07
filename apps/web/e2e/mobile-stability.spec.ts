@@ -3,11 +3,14 @@ import { createMission, openMission, waitForState } from './helpers'
 
 test('las pills admiten gestos horizontales sin desplazar verticalmente el carrusel ni Inicio', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', 'Gestos táctiles móviles')
+  await page.route('**/v1/browser', route => route.fulfill({ json: { available: true } }))
   await page.goto('/')
   const row = page.getByRole('group', { name: 'Sugerencias de encargo' })
   await expect(row).toBeVisible()
+  await expect(row.getByRole('button', { name: 'Tarea en una web' })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   const bounds = (await row.boundingBox())!
+  expect((await row.getByRole('button', { name: 'Web', exact: true }).boundingBox())!.y).toBe(bounds.y)
   const main = page.locator('main')
   const before = await main.evaluate(element => element.scrollTop)
   const cdp = await page.context().newCDPSession(page)
@@ -148,6 +151,19 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
   await expect(article).toContainText('No he podido completar este encargo.')
   await expect(article).not.toContainText('VERIFIER_INTERNAL_REASON')
   await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toBeVisible()
+})
+
+test('un reintento interno muestra solo actividad pública', async ({ page, request }) => {
+  const mission = await createMission(request, 'Resultado con recuperación en curso ' + crypto.randomUUID().slice(0, 8))
+  await waitForState(request, mission.id, 'completed')
+  const detail = await (await request.get('/v1/missions/' + mission.id)).json()
+  const diagnostic = 'RETRY_INTERNAL_REASON: prueba interna del verificador'
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: {
+    ...detail, state: 'running', retrying: { attempt: 2, at: Date.now(), message: diagnostic },
+  } }))
+  const article = await openMission(page, mission)
+  await expect(article.getByRole('status')).toHaveText('Tu equipo está trabajando')
+  await expect(page.locator('body')).not.toContainText('RETRY_INTERNAL_REASON')
 })
 
 test('enviar desde una posición anterior muestra el turno nuevo al final', async ({ page, request }) => {

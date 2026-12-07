@@ -18,6 +18,18 @@ Para una misión terminada, **Lienzo y entregables** crea una página estática 
 
 En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.
 
+### Tareas web y acceso a cuentas
+
+Las peticiones de acción web con un destino HTTPS explícito se envían al operador incluso sin pulsar «Tarea en una web». Las consultas informativas y las guías no se convierten en acciones. Si el operador observa un formulario de acceso, la misión queda en pausa con una captura enmascarada y no admite credenciales por chat ni por la ruta de acciones. No se envían formularios de autenticación. El resto de escrituras mantiene la aprobación existente.
+
+En `mov-dev19`, `browser-legacy.nexo-agente.internal` apunta a `nexo-agente-browser/nexo-agente-browser-legacy`; `browser.nexo-agente.internal` apunta al broker FULL del mismo namespace dedicado. `nexo-api` usa el ILB de `nexo/nexo-browser-private`, que no se modifica. Para conectar el API legacy al operador dedicado, la integradora debe conservar la CA dedicada y configurar `NEXO_BROWSER_AUDIENCE=nexo-agente-browser-worker`; las acciones manuales existentes requieren `NEXO_BROWSER_HMAC_KEY` desde el secreto de delegación del operador. No se deben reutilizar las credenciales ni la política del operador compartido.
+
+Antes de abrir una dirección, el API resuelve hasta cinco redirecciones HTTP dentro del mismo dominio registrable. Solo consulta HTTPS sin parámetros ni credenciales, valida las respuestas DNS IPv4 y fija la conexión de cada salto a una IP pública validada. El operador recibe la URL final y aplica su propia lista de destinos. El resolver del API no ejecuta JavaScript ni reenvía cookies.
+
+Para pedir acceso a una cuenta, configura `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` y la clave de delegación del operador dedicado. El API comprueba la salud del broker antes de elegir FULL; si no está disponible, conserva el operador legacy. En FULL, Chromium puede ejecutar JavaScript. Si la página ofrece un enlace o botón de acceso inequívoco, Nexo solicita autorización para pulsarlo y muestra la tarjeta de credenciales cuando observa un campo de contraseña. El flujo de #26 no pide ni envía contraseñas ni códigos.
+
+En Movistar, el 301 de `movistar.es` termina en `www.movistar.es`. El botón «Identifícate» ejecuta JavaScript para abrir `/auth/login`, que redirige a la aplicación de acceso de `t3.movistar.es`. El operador legacy no ejecuta JavaScript, por lo que la portada no equivale a un formulario de acceso. Para continuar tras la tarjeta de acceso se necesita la integración de credenciales con el broker FULL exclusivo. Este bloque no cambia infraestructura.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).
@@ -42,6 +54,7 @@ Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `pr
 | Chat | `POST /v1/missions/{id}/chat` con `text` |
 | Aprobar o rechazar | `POST /v1/decisions/{id}/resolve` con `choice` (`approve` / `reject`) y `version` |
 | Cancelar | `POST /v1/missions/{id}/cancel` con `{}` |
+| Borrar el chat | `DELETE /v1/missions/{id}` |
 | Gestionar automatizaciones | `GET /v1/automations`, `POST /v1/automations`, `POST /v1/automations/{id}/edit`, `POST /v1/automations/{id}/state` con `active` |
 | Agenda real | `GET /v1/agenda` (próximas ejecuciones, actividad y correos pendientes) |
 | Aprobar o rechazar correo | `POST /v1/agenda/{id}/email` con `choice` (`approve` / `reject`) |
@@ -51,6 +64,14 @@ Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `pr
 | Solicitar o resolver la activación privada | `POST /v1/canvas/{id}/request`, `POST /v1/canvas/{id}/resolve` |
 
 Gemini 2.5 Flash genera el plan JSON y ejecuta herramientas textuales acotadas; Nexo valida dependencias y herramientas antes de ejecutarlas. Una receta YAML incluida, `review-brief` (parámetro `topic`), permite comprobar el replanteo y la aprobación de principio a fin. El historial de versiones y los resultados se confirman en Firestore (`NEXO_FIRESTORE_DATABASE`, predeterminada a `nexo`) con transacciones; `NEXO_COLLECTION_PREFIX` permite aislar las colecciones sin cambiar sus nombres predeterminados. Un job autenticado de Cloud Scheduler revisa la cola cada minuto; los leases vencidos se recuperan después de un reinicio, sin volver a ejecutar pasos ya confirmados. Una llamada al modelo que no llegó a confirmarse puede repetirse.
+
+### Purga de chats (motor legacy)
+
+`DELETE /v1/missions/:id` retira de forma transaccional el documento de misión (incluidos chat, revisiones y decisiones) y guarda un recibo mínimo en `<colección de misiones>_purges`. No borra la rutina ni otros chats. El tick interno existente limpia los objetos una vez cerradas las escrituras en curso. El recibo evita que un reintento de una creación con la misma clave resucite el chat.
+
+El API y el callback del tick usan la cuenta de servicio `google_service_account.nexo["api"]`. Esta cuenta necesita `storage.objects.list` a nivel de cada bucket objetivo y `storage.objects.delete` en `outputs/` del bucket `NEXO_OUTPUT_BUCKET` (por defecto `nexo-agente-artifacts-${project}`) y en `workspaces/` del bucket `NEXO_WORKSPACE_BUCKET`, si está configurado. La política existente de `agente_outputs` concede ambos permisos; el permiso de creación de workspace no concede borrado. Para el workspace, el permiso de borrado debe limitarse a objetos cuyo nombre de recurso empiece por `projects/_/buckets/<bucket>/objects/workspaces/`. No conceder permisos en el bucket del navegador. No se requiere migrar documentos existentes.
+
+Si falla la limpieza de GCS el tick la reintenta sin volver a mostrar el chat. Si un proceso muere con una escritura registrada, el recibo se mantiene pendiente: antes de retirar manualmente el marcador `writers`, comprueba que ese proceso ya no puede terminar la escritura. Los datos de conversaciones independientes de `/v1/threads` no se borran por este endpoint.
 
 ## Automatizaciones
 

@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import { BlockList, isIP } from 'node:net'
-import type { Rule } from './automation-types.ts'
+import type { Observation, Rule } from './automation-types.ts'
 
 const denied = new BlockList()
 for (const [subnet, mask] of [
@@ -50,15 +50,26 @@ async function safeFetch(value: string) {
   })
 }
 
-export function condition(trigger: Extract<Rule['trigger'], { kind: 'monitor' }>, text: string) {
-  if (trigger.format === 'html') return text.includes(trigger.expected)
+type Monitor = Extract<Rule['trigger'], { kind: 'monitor' }>
+
+export function observe(trigger: Monitor, text: string): { matched: boolean; value?: Observation['value'] } {
+  if (trigger.format === 'html') {
+    const matched = text.includes(trigger.expected)
+    return { matched, value: matched }
+  }
   let value: unknown = JSON.parse(text)
   for (const key of trigger.path ? trigger.path.split('.') : []) {
     value = value !== null && typeof value === 'object' && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : undefined
   }
-  return ['string', 'number', 'boolean'].includes(typeof value) && String(value) === trigger.expected
+  if (typeof value === 'number' && Number.isFinite(value) || typeof value === 'boolean') {
+    return { matched: String(value) === trigger.expected, value }
+  }
+  if (typeof value === 'string') return { matched: value === trigger.expected, value: value.slice(0, 240) }
+  return { matched: false }
 }
 
-export async function evaluate(trigger: Extract<Rule['trigger'], { kind: 'monitor' }>) {
-  return condition(trigger, await safeFetch(trigger.url))
+export function condition(trigger: Monitor, text: string) { return observe(trigger, text).matched }
+
+export async function evaluate(trigger: Monitor) {
+  return observe(trigger, await safeFetch(trigger.url))
 }

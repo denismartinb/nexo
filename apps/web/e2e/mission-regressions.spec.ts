@@ -44,7 +44,7 @@ test('no inventa progreso al planificar y cuenta solo pasos terminados', async (
   planning = false
   await article.getByText('Ver progreso', { exact: true }).click()
   await expect(article).toContainText('50%')
-  expect(await article.getByRole('progressbar').evaluateAll(elements => elements.filter(element => (element as HTMLProgressElement).value === 1).length)).toBe(1)
+  await expect(article.getByRole('progressbar')).toHaveAttribute('value', '50')
   const detail = await (await request.get('/v1/missions/' + initial.id)).json()
   const decision = detail.decisions.find((value: { choice?: string }) => !value.choice)
   await request.post('/v1/decisions/' + decision.id + '/resolve', { data: { version: decision.version, choice: 'approve' } })
@@ -67,6 +67,7 @@ test('el compositor crece sin tapar la entrega y el documento se descarga desde 
   await expect(page).toHaveURL(/lienzo=document/)
   const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar documento', exact: true }).click()])
   expect(file.suggestedFilename()).toBe('nexo-' + mission.id.slice(0, 8) + '.md')
-  await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
+  await page.getByRole('button', { name: 'Cerrar resultado', exact: true }).click()
   await expect(download).toBeFocused()
+  await expect(form.locator('textarea')).toHaveValue('Una pregunta\n'.repeat(7))
 })

@@ -6,6 +6,7 @@ export type VertexPublisher = 'google' | 'anthropic' | 'openai'
 export type VertexModelConfig = { id: string; label: string; publisher: VertexPublisher; location: string; model: string }
 export type PublicModel = { id: string; label: string; provider: 'claude' | 'vertex'; available: boolean; reason?: string }
 export type ModelCatalogResponse = { default: string; models: PublicModel[] }
+export const defaultVertexModel = 'claude-opus-5-5'
 
 export const vertexModels: VertexModelConfig[] = [
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', publisher: 'google', location: 'europe-west1', model: 'gemini-2.5-flash' },
@@ -87,6 +88,7 @@ export class ModelCatalog {
   private expiresAt = 0
   private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
   constructor(options: CatalogOptions) { this.options = options }
+  get defaultModel() { return this.options.scripted ? 'scripted' : defaultVertexModel }
   invalidate() { this.snapshot = undefined; this.expiresAt = 0 }
   list() {
     const now = (this.options.clock ?? Date.now)()
@@ -133,6 +135,6 @@ export class ModelCatalog {
       })),
       ...(this.options.scripted ? [{ id: 'scripted', label: 'Proveedor de pruebas', provider: 'vertex' as const, available: true }] : []),
     ]
-    return { default: this.options.scripted ? 'scripted' : claudeConnected ? 'claude' : 'gemini-2.5-flash', models }
+    return { default: this.defaultModel, models }
   }
 }

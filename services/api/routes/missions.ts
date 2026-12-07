@@ -1,13 +1,16 @@
 import type { Express } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { Problem,summary } from '../mission.ts'
+import { event,Problem,summary } from '../mission.ts'
+import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
+import { externalEffect } from '../external-effect.ts'
+import { browserTarget, wantsLogin } from '../browser-intent.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
-  const { config, store, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit } = context
+  const { config, store, settings, claude, browser, fullLogin, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
@@ -39,17 +42,22 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions', async (req, res) => {
     const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
     const config = input.parse(req.body)
-    const defaultModel = (await modelCatalog.list()).default
-    const modelId = config.model ?? (config.execution?.provider === 'claude' ? 'claude' : defaultModel)
+    const browserUrl = config.browserUrl ?? (config.project || config.design || config.recipe ? undefined : browserTarget(config.goal))
+    if (!browserUrl && !config.project && !config.design && !config.recipe && wantsLogin(config.goal)) {
+      throw new Problem(400, 'Indica la dirección HTTPS del sitio donde quieres iniciar sesión.')
+    }
+    const preference = await settings.readModel(modelCatalog.defaultModel)
+    const modelId = config.model ?? (config.execution?.provider === 'claude' || !config.execution && preference.provider === 'claude'
+      ? 'claude' : preference.vertexModel)
     const selected = await modelCatalog.resolve(modelId)
     if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {
       throw new Problem(400, 'El modelo seleccionado no coincide con el proveedor de ejecución.')
     }
-    if (config.browserUrl && selected.provider === 'claude') throw new Problem(400, 'El operador de navegador no admite Claude.')
-    if (config.browserUrl) {
+    if (browserUrl && selected.provider === 'claude') throw new Problem(400, 'Para operar en una web, selecciona Vertex en Ajustes.')
+    if (browserUrl) {
       await requireOwner(req, res)
-      if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')
-      const target = new URL(config.browserUrl)
+      if (!browser.available && !(wantsLogin(config.goal) && fullLogin.configured)) throw new Problem(503, 'Operador de navegador no configurado.')
+      const target = new URL(browserUrl)
       if (target.username || target.password || target.search || target.port) throw new Problem(400, 'URL no válida para el navegador.')
     }
     if (selected.provider === 'claude') {
@@ -59,6 +67,8 @@ export function registerMissions(app: Express, context: ApiContext) {
     }
     const mission = await engine.create(key, {
       ...config,
+      ...(browserUrl ? { browserUrl } : {}),
+      preferences: (await settings.readAccount()).memory,
       model: modelId,
       execution: selected.provider === 'claude'
         ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
@@ -72,6 +82,13 @@ export function registerMissions(app: Express, context: ApiContext) {
     const mission = await store.read(id.parse(req.params.id))
     if (!mission) throw new Problem(404, 'Misión inexistente.')
     res.set('Cache-Control', 'private, no-store').json(summary(mission))
+  })
+
+  app.delete('/v1/missions/:id', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    await engine.erase(missionId)
+    if (context.memoryMode) await context.purgeMission(missionId)
+    res.json({ deleted: true })
   })
 
   app.get('/v1/missions/:id/preview', async (req, res) => {
@@ -115,15 +132,38 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/missions/:id/chat', async (req, res) => {
     const key = id.parse(req.params.id)
-    if ((await store.read(key))?.execution?.provider === 'claude') await requireOwner(req, res)
-    const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
-    res.json(summary(await engine.chat(key, text)))
+    const mission = await store.read(key)
+    if (mission?.browserUrl && (wantsLogin(mission.goal) || mission.block?.kind === 'browser-login')) {
+      throw new Problem(409, 'No envíes credenciales en el chat. El acceso seguro desde Nexo no está habilitado.')
+    }
+    if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
+    const { text, answer } = z.object({ text: z.string().trim().min(1).max(2000),
+      answer: z.object({ id: decisionId, version: z.number().int().positive() }).strict().optional() }).strict().parse(req.body)
+    if (!answer && mission?.design && mission.state === 'completed' && !externalEffect(text, mission.goal)) {
+      const previous = mission.designs?.at(-1)
+      const next = await composeDesign(selectModel(mission), mission, text, previous)
+      const updated = await store.change(key, current => {
+        if (!current?.design) throw new Problem(404, 'Diseño inexistente.')
+        if (current.chat.filter(item => item.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+        const revision = saveDesign(current, previous?.version ?? 0, next)
+        current.chat.push({ role: 'user', text }, { role: 'assistant', text: 'He guardado la versión ' + revision.version + ' del cartel.' })
+        event(current, 'chat.updated')
+        return { value: current, mission: current }
+      })
+      res.json(summary(updated))
+      return
+    }
+    const updated = await engine.chat(key, text, answer)
+    if (updated.state === 'waiting' || updated.state === 'running') await schedule(updated)
+    res.json(summary(updated))
   })
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {
     const [missionId, step] = decisionId.parse(req.params.id).split('.')
-    const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
-    const mission = await engine.resolve(missionId, step, version, choice)
+    const { choice, version, fromNotification } = z.object({
+      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
+    }).strict().parse(req.body)
+    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
     res.json(summary(mission))
   })

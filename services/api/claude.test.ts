@@ -11,7 +11,7 @@ test('solo activa el respaldo Claude→Gemini si la misión lo autoriza y el pre
   const api = { ask: async () => { throw new Problem(status, 'Claude no disponible') } }
   const vertex = { ask: async () => { calls++; return 'Respuesta de Gemini' } }
   const budget = { reserve: async (_id: string, cap: number) => { budgetRequests++; assert.equal(cap, 30); return available } }
-  const mission = { id: 'mission', execution: { provider: 'claude' } } as Mission
+  const mission = { id: 'mission', execution: { provider: 'claude' }, events: [] } as unknown as Mission
   await assert.rejects(new SubscriptionModel(api, vertex, budget, mission).reply('objetivo', 'pregunta', []))
   assert.equal(budgetRequests, 0)
   mission.execution = { provider: 'claude', fallbackCents: 30 }
@@ -22,6 +22,7 @@ test('solo activa el respaldo Claude→Gemini si la misión lo autoriza y el pre
   await assert.rejects(new SubscriptionModel(api, vertex, budget, mission).reply('objetivo', 'pregunta', []))
   assert.equal(calls, 1)
   assert.equal(budgetRequests, 2)
+  assert.deepEqual(mission.events.map(({ type, detail }) => [type, detail]), [['model.used', 'gemini-2.5-flash']])
 })
 
 test('código usa Claude Pro y solo cambia a Gemini 2.5 Pro ante cuota, registrando el modelo', async () => {

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
-import { MemoryStore, type Store } from './store.ts'
+import { MemoryStore } from './store.ts'
 import type { Model } from './model.ts'
-import type { Node } from './mission.ts'
+import type { Mission, Node } from './mission.ts'
 
 const node = (id: string): Node => ({ id, title: id, instruction: 'Preparar el resultado', tool: 'draft', dependsOn: [], risks: [] })
 function model(run: Model['run'], ids = ['first', 'second', 'third']): Model {
@@ -12,16 +12,17 @@ function model(run: Model['run'], ids = ['first', 'second', 'third']): Model {
 }
 
 test('los pasos terminados sobreviven a una pérdida de proceso antes de finish', async () => {
-  const memory = new MemoryStore()
-  const store: Store = {
-    read: id => memory.read(id), list: () => memory.list(), active: () => memory.active(), due: at => memory.due(at),
-    change: (id, update) => memory.change(id, current => {
-      const result = update(current)
-      // Simulate process death at the third step checkpoint: finish never runs.
-      if (result.mission?.steps.third?.error) throw new Error('Simulated process death')
-      return result
-    }),
+  class InterruptedStore extends MemoryStore {
+    override change<T>(id: string, update: (current: Mission | undefined) => { value: T; mission?: Mission }) {
+      return super.change(id, current => {
+        const result = update(current)
+        // Simulate process death at the third step checkpoint: finish never runs.
+        if (result.mission?.steps.third?.error) throw new Error('Simulated process death')
+        return result
+      })
+    }
   }
+  const store = new InterruptedStore()
   const engine = new Engine(store, model(async (_, step) => {
     if (step.id === 'third') {
       await new Promise(resolve => setTimeout(resolve, 200))
@@ -32,7 +33,7 @@ test('los pasos terminados sobreviven a una pérdida de proceso antes de finish'
   const { id } = await engine.create('checkpoint-crash', { goal: 'Tres trabajos paralelos' })
   await engine.work(id) // plan
   await assert.rejects(engine.work(id), /Simulated process death/)
-  const saved = (await memory.read(id))!
+  const saved = (await store.read(id))!
   for (const id of ['first', 'second']) {
     assert.equal(saved.steps[id].state, 'done')
     assert.equal(saved.steps[id].output, 'Resultado ' + id)

@@ -60,7 +60,9 @@ test('el catálogo vence en sesenta segundos, deduplica y se invalida al cambiar
   assert.equal(probes, 2)
   connected = true
   catalog.invalidate()
-  assert.equal((await catalog.list()).default, 'claude')
+  const attached = await catalog.list()
+  assert.equal(attached.default, 'claude-opus-5-5')
+  assert.equal(attached.models[0].available, true)
   connected = false
   catalog.invalidate()
   assert.equal((await catalog.list()).models[0].available, false)

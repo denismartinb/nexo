@@ -38,13 +38,13 @@ export function LiveClaude({ status, setStatus, post, compact = false }: {
   }
   const controls = <>
     {error && <p role="alert">{error}</p>}
-    {!status.available && <p>{status.restricted ? 'Claude requiere acceso de propietario.' : 'El worker oficial de Claude no está habilitado en esta instalación.'}</p>}
+    {!status.available && <p>{status.restricted ? 'Solo el titular puede conectar Claude.' : 'No puedes conectar Claude en esta instalación.'}</p>}
     {status.available && !status.canSubmit && <p>Vista previa: puedes generar el enlace oficial, pero no se aceptan códigos reales.</p>}
     {status.available && ['disconnected', 'expired'].includes(status.state) && <button className="button primary" disabled={busy}
       onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/start', {})))}>Iniciar sesión con Claude</button>}
     {connecting && status.url && <a className="button secondary" href={status.url} target="_blank" rel="noreferrer"
       onClick={() => setOpened(status.attempt ?? '')}>Abrir claude.ai</a>}
-    {connecting && !status.url && <p role="status">Esperando al CLI de Claude…</p>}
+    {connecting && !status.url && <p role="status">Preparando el enlace para iniciar sesión…</p>}
     {connecting && status.canSubmit && opened === status.attempt && submitted !== status.attempt && <form className="form-stack inner" onSubmit={submit}>
       <label>Pega el código<input type="password" name="code" autoComplete="off" spellCheck={false} maxLength={2048} required /></label>
       <button className="button primary" disabled={busy}>Conectar</button>
@@ -54,8 +54,8 @@ export function LiveClaude({ status, setStatus, post, compact = false }: {
       onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/disconnect', {})))}>{connecting ? 'Cancelar intento' : 'Desconectar Claude'}</button>}
   </>
   return compact ? <div className="nx-claude-actions">{controls}</div> : <section className="surface stack">
-    <div className="card-top"><h2>Cuenta de Claude</h2><span className="badge" role="status">{states[status.state]}</span></div>
-    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini 2.5 Flash es el modelo predeterminado mientras no haya una cuenta conectada.</p>
+    <div className="card-top"><h2>Mi cuenta personal</h2><span className="badge" role="status">{states[status.state]}</span></div>
+    <p>Inicia sesión con tu cuenta de Claude para conectarla. Si no la conectas, Nexo seguirá atendiendo tus tareas.</p>
     {controls}
   </section>
 }

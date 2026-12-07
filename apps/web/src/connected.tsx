@@ -7,12 +7,14 @@ export function Connected() {
   const client = useQueryClient()
   const [ownerAccess, setOwnerAccess] = useState<boolean>()
   const [mode, setMode] = useState<'loading' | 'unavailable' | 'live'>('loading')
+  const [sessionExpired, setSessionExpired] = useState(false)
   useEffect(() => {
-    const reconnect = () => { client.clear(); setMode('loading') }
-    window.addEventListener(ownerAccessEvent, reconnect)
+    const reconnect = () => { client.clear(); setSessionExpired(false); setMode('loading') }
+    const expire = () => setSessionExpired(true)
+    window.addEventListener(ownerAccessEvent, expire)
     window.addEventListener(userChangedEvent, reconnect)
     return () => {
-      window.removeEventListener(ownerAccessEvent, reconnect)
+      window.removeEventListener(ownerAccessEvent, expire)
       window.removeEventListener(userChangedEvent, reconnect)
     }
   }, [client])
@@ -29,5 +31,5 @@ export function Connected() {
     <h1>No podemos conectar con Nexo</h1><p>Comprueba tu conexión y vuelve a intentarlo. No se ha enviado ningún encargo.</p>
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
   </section></main>
-  return <Brisa ownerAccess={ownerAccess} />
+  return <Brisa ownerAccess={ownerAccess} sessionExpired={sessionExpired} />
 }
