@@ -24,7 +24,7 @@ Abre http://localhost:8080. El servidor sirve la API y la web, con memoria, una 
 
 En el modo guionizado, las compras, los envíos y las publicaciones solo se preparan: no producen efectos externos. Puedes probar recordatorios diarios en memoria desde Inicio o el chat, por ejemplo «Recuérdame todos los días a las 9 revisar las ventas». La hora se interpreta en la zona del servidor local. En la rama integradora, el contrato completo de rutinas lo aporta F2.
 
-Para Vertex, con acceso autorizado y Application Default Credentials ya configuradas para un proyecto con Opus 5.5 habilitado, sustituye el último comando por `GOOGLE_CLOUD_PROJECT=tu-proyecto NEXO_ANTHROPIC_VERTEX_LOCATION=global npm run local:vertex --prefix services/api`. En Ajustes selecciona «Conexión de Nexo» y calidad «Máxima» para elegir Opus si está disponible en el catálogo. No distribuyas credenciales con el repositorio.
+Para Vertex, con acceso autorizado y Application Default Credentials ya configuradas para un proyecto con Opus 5.5 habilitado, sustituye el último comando por `GOOGLE_CLOUD_PROJECT=tu-proyecto npm run local:vertex --prefix services/api`. Las tareas nuevas usan Opus 5.5 vía Vertex global de forma predeterminada. En Ajustes puedes cambiar el modelo o usar tu Suscripción Claude si está conectada. La elección se guarda por cuenta. No distribuyas credenciales con el repositorio.
 
 `npm run build` comprueba TypeScript y genera `dist/index.html`, que sirve la API. El Dockerfile de la API construye esta web desde el código fuente. El bundle no contiene ni carga la simulación; si no hay API, muestra un error recuperable, nunca resultados ficticios. `?demo` no activa una demo en producción.
 

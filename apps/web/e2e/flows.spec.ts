@@ -211,6 +211,42 @@ test('Ajustes abre una pantalla propia y permite volver a Inicio', async ({ page
   await expect(heading).toBeVisible()
 })
 
+test('Ajustes conserva la selección de modelo y Ver progreso muestra el modelo de la misión', async ({ page }) => {
+  const opus = { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 · Vertex', provider: 'vertex', available: true }
+  const gemini = { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', provider: 'vertex', available: true }
+  let preference = { provider: 'vertex', vertexModel: opus.id }
+  await page.route('**/v1/models', route => route.fulfill({ json: { default: opus.id, models: [
+    opus, gemini, { id: 'claude', label: 'Claude (tu cuenta)', provider: 'claude', available: true },
+    { id: 'test-hidden', label: 'Modelo no disponible', provider: 'vertex', available: false },
+  ] } }))
+  await page.route('**/v1/me/model', route => {
+    if (route.request().method() === 'PATCH') preference = route.request().postDataJSON()
+    return route.fulfill({ json: preference })
+  })
+  await page.goto('/chat?ajustes=1')
+  const group = page.getByRole('group', { name: 'Conexión para tareas nuevas' })
+  await expect(group.getByRole('button', { name: 'Vertex', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByText('Modelo Vertex · ' + opus.label, { exact: true }).click()
+  await expect(page.getByRole('radio', { name: opus.label })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Modelo no disponible' })).toHaveCount(0)
+  await page.getByRole('radio', { name: gemini.label }).click()
+  await expect(page.getByText('Modelo Vertex · ' + gemini.label, { exact: true })).toBeVisible()
+  await group.getByRole('button', { name: 'Suscripción Claude' }).click()
+  await expect(group.getByRole('button', { name: 'Suscripción Claude' })).toHaveAttribute('aria-pressed', 'true')
+  await page.reload()
+  await expect(group.getByRole('button', { name: 'Suscripción Claude' })).toHaveAttribute('aria-pressed', 'true')
+  await group.getByRole('button', { name: 'Vertex', exact: true }).click()
+  await expect(page.getByText('Modelo Vertex · ' + gemini.label, { exact: true })).toBeVisible()
+
+  const id = '8'.repeat(64)
+  const mission = { id, goal: 'Compara dos alternativas', model: opus.id, state: 'completed',
+    plan: [], steps: {}, decisions: [], chat: [], events: [] }
+  await page.route('**/v1/missions/' + id, route => route.fulfill({ json: mission }))
+  await page.goto('/chat?m=' + id)
+  await page.getByText('Ver progreso', { exact: true }).click()
+  await expect(page.getByText('Modelo: ' + opus.label, { exact: true })).toBeVisible()
+})
+
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test(`el héroe sigue visible después de pulsarlo (${reducedMotion})`, async ({ page }, info) => {
     await page.emulateMedia({ reducedMotion })

@@ -1,31 +1,56 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { post, request, sessionUserKey } from '../client'
 import { LiveClaude, type ClaudeStatus } from '../live-claude'
 import type { useThemeSettings } from './use-theme-settings'
+import type { ModelCatalog } from '../mission-types'
 import s from './Brisa.module.css'
 import { AccountSections } from './AccountSections'
 import { GoogleConnections } from './GoogleConnections'
 import { NotificationSettings } from './MissionNotifications'
 
-export function Settings({ ownerAccess, quality, onQuality, provider, onProvider, hasPersonal, theme }: {
-  ownerAccess?: boolean; quality: string; onQuality: (value: string) => void;
-  provider: string; onProvider: (value: string) => void; hasPersonal: boolean;
+type ModelPreference = { provider: 'vertex' | 'claude'; vertexModel: string }
+
+export function Settings({ ownerAccess, models, theme }: {
+  ownerAccess?: boolean; models?: ModelCatalog;
   theme: ReturnType<typeof useThemeSettings>;
 }) {
   const cache = useQueryClient()
   const key = ['brisa', sessionUserKey(), 'claude']
   const claude = useQuery({ queryKey: key, queryFn: ({ signal }) => request<ClaudeStatus>('claude', { signal }), refetchInterval: 5000, gcTime: 0 })
+  const modelKey = ['brisa', sessionUserKey(), 'model-preference']
+  const model = useQuery({ queryKey: modelKey, queryFn: ({ signal }) => request<ModelPreference>('me/model', { signal }), gcTime: 0 })
+  const saveModel = useMutation({
+    mutationFn: (value: ModelPreference) => request<ModelPreference>('me/model', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+    }),
+    onSuccess: result => { cache.setQueryData(modelKey, result) },
+  })
+  const preference = model.data
+  const vertex = models?.models.filter(model => model.provider === 'vertex' && model.available) ?? []
+  const current = models?.models.find(model => model.id === preference?.vertexModel)
+  const suggested = vertex.find(model => model.id === models?.default) ?? vertex[0]
+  const hasPersonal = ownerAccess !== false && !!models?.models.some(model => model.provider === 'claude' && model.available)
   return <div className={s.settingsCards}>
     <section className="surface stack"><h3>Modelo y proveedor</h3><div className="field"><span>Conexión para tareas nuevas</span>
       <div className={s.settingsOptions} role="group" aria-label="Conexión para tareas nuevas">
-        {([['automatic', 'Automática'], ['project', 'Vertex'], ['claude', 'Suscripción Claude']] as const).map(([value, label]) => <button
-          className="button secondary" type="button" key={value} aria-pressed={provider === value} disabled={value === 'claude' && !hasPersonal}
-          onClick={() => onProvider(value)}>{label}</button>)}
+        {([['vertex', 'Vertex'], ['claude', 'Suscripción Claude']] as const).map(([value, label]) => <button
+          className="button secondary" type="button" key={value} aria-pressed={preference?.provider === value}
+          disabled={!preference || saveModel.isPending || (value === 'claude' ? !hasPersonal : !suggested)}
+          onClick={() => preference && preference.provider !== value && saveModel.mutate({ provider: value,
+            vertexModel: value === 'vertex' && !current?.available ? suggested!.id : preference.vertexModel })}>{label}</button>)}
       </div></div>
-      {provider === 'project' && <div className="field"><span>Calidad</span><div className={s.settingsOptions} role="group" aria-label="Calidad">
-        {([['fast', 'Rápida'], ['balanced', 'Equilibrada'], ['maximum', 'Máxima']] as const).map(([value, label]) => <button
-          className="button secondary" type="button" key={value} aria-pressed={quality === value} onClick={() => onQuality(value)}>{label}</button>)}
-      </div></div>}
+      {preference?.provider === 'vertex' && <details className={s.modelOptions}>
+        <summary>Modelo Vertex · {current?.label ?? preference.vertexModel}</summary>
+        <fieldset disabled={saveModel.isPending}><legend>Modelos Vertex disponibles</legend>
+          {vertex.map(option => <label key={option.id}><input type="radio" name="vertex-model" value={option.id}
+            checked={option.id === preference.vertexModel} onChange={() => saveModel.mutate({ ...preference, vertexModel: option.id })} />{option.label}</label>)}
+          {!vertex.length && <p>No hay modelos disponibles ahora mismo.</p>}
+        </fieldset>
+      </details>}
+      {preference?.provider === 'vertex' && current && !current.available && <p className="muted">El modelo guardado no está disponible. Elige otro para continuar.</p>}
+      {!hasPersonal && <p className="muted">Conecta tu cuenta de Claude para usar la suscripción.</p>}
+      {model.isError && <p role="alert">No he podido leer tu modelo. <button className="button secondary" onClick={() => void model.refetch()}>Reintentar</button></p>}
+      {saveModel.isError && <p role="alert">No he podido guardar tu elección. Inténtalo de nuevo.</p>}
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section>
     <section className="surface stack"><h3>Apariencia</h3><div className="field"><span>Tema</span>
       <div className={s.settingsOptions} role="group" aria-label="Tema">

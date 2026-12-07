@@ -24,8 +24,7 @@ import { createServices } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
 
-export function createApp(config: Config = loadConfig()) {
-  const context = createServices(config)
+export function createApp(config: Config = loadConfig(), context = createServices(config)) {
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 

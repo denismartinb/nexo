@@ -41,13 +41,14 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions', async (req, res) => {
     const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
     const config = input.parse(req.body)
-    const defaultModel = (await modelCatalog.list()).default
-    const modelId = config.model ?? (config.execution?.provider === 'claude' ? 'claude' : defaultModel)
+    const preference = await settings.readModel(modelCatalog.defaultModel)
+    const modelId = config.model ?? (config.execution?.provider === 'claude' || !config.execution && preference.provider === 'claude'
+      ? 'claude' : preference.vertexModel)
     const selected = await modelCatalog.resolve(modelId)
     if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {
       throw new Problem(400, 'El modelo seleccionado no coincide con el proveedor de ejecución.')
     }
-    if (config.browserUrl && selected.provider === 'claude') throw new Problem(400, 'El operador de navegador no admite Claude.')
+    if (config.browserUrl && selected.provider === 'claude') throw new Problem(400, 'Para operar en una web, selecciona Vertex en Ajustes.')
     if (config.browserUrl) {
       await requireOwner(req, res)
       if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')

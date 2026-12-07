@@ -5,6 +5,11 @@
 .deletionToast button { min-height:var(--br-44); color:inherit; border:0; background:none; text-decoration:underline; cursor:pointer; }
 .settingsOptions { display:flex; flex-wrap:wrap; gap:var(--br-8); }
 .settingsOptions [aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
+.modelOptions { border:var(--br-line); border-radius:var(--nx-radius-24); padding:var(--br-12); }
+.modelOptions summary { cursor:pointer; font-weight:600; }
+.modelOptions fieldset { display:grid; gap:var(--br-8); margin:var(--br-12) 0 0; padding:0; border:0; }
+.modelOptions label { display:flex; align-items:center; gap:var(--br-8); cursor:pointer; }
+.modelOptions input { accent-color:var(--nx-accent); }
 .settingsCards { width:100%; display:grid; gap:var(--br-16); }
 .settingsCards > :global(.surface) { border-radius:var(--nx-radius-24); padding:var(--br-20); background:var(--nx-surface); }
 .settingsCards details > summary { cursor:pointer; font-weight:600; }

@@ -146,21 +146,29 @@ export class SubscriptionModel extends PromptModel {
   private askClaude
   private askVertex
   private reserve
+  private mission: Mission
   constructor(claude: Pick<ClaudeWorker, 'ask'>, vertex: Pick<Vertex, 'ask'>, budget: Pick<FallbackBudget, 'reserve'>, mission: Mission) {
     super()
     this.askClaude = claude.ask.bind(claude)
     this.askVertex = vertex.ask.bind(vertex)
+    this.mission = mission
     this.reserve = () => {
       const limit = mission.execution?.provider === 'claude' && mission.execution.fallbackCents
       return limit ? budget.reserve(mission.id, limit) : Promise.resolve(false)
     }
   }
   protected async ask(instruction: string, input: unknown, json = false, progress?: (text: string) => void, signal?: AbortSignal, responseSchema?: Record<string, unknown>) {
-    try { return await this.askClaude(instruction, responseSchema ? { input, responseSchema } : input, json, progress, false, signal) }
+    try {
+      const text = await this.askClaude(instruction, responseSchema ? { input, responseSchema } : input, json, progress, false, signal)
+      event(this.mission, 'model.used', 'claude')
+      return text
+    }
     catch (error) {
       if (!(error instanceof Problem) || ![409, 429, 503].includes(error.status)) throw error
       if (Buffer.byteLength(JSON.stringify({ instruction, input })) <= 48_000 && await this.reserve()) {
-        return this.askVertex(instruction, input, json, undefined, signal, responseSchema)
+        const text = await this.askVertex(instruction, input, json, undefined, signal, responseSchema)
+        event(this.mission, 'model.used', 'gemini-2.5-flash')
+        return text
       }
       throw error
     }

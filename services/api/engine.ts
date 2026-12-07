@@ -662,6 +662,7 @@ export class Engine {
     })
     if (followUp && saved.decisions.at(-1)?.stepId === followUp.id) return saved
     const cancellation = this.controller(id)
+    const eventCount = saved.events.length
     try {
     const response = needsOutlookConnection(question) ? 'No he enviado nada. Outlook no está conectado a Nexo; abre Outlook y envía el borrador desde tu cuenta.'
       : await this.selectModel(saved).reply(saved.goal, question, context, { missionId: id, kind: 'step', signal: cancellation.signal })
@@ -671,6 +672,7 @@ export class Engine {
       if (!current) throw new Problem(404, 'Misión inexistente.')
       cancellation.signal.throwIfAborted()
       current.chat.push({ role: 'assistant', text: packed.output, ...(packed.outputRef ? { outputRef: packed.outputRef } : {}) })
+      for (const item of saved.events.slice(eventCount)) if (item.type === 'model.used') event(current, item.type, item.detail)
       event(current, 'chat.updated')
       return { value: current, mission: current }
     })

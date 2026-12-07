@@ -55,8 +55,6 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const [missingControl, setMissingControl] = useState<string>()
   const [firstUse, setFirstUse] = useState(() => preference('first-use', ['show', 'done'], 'show') === 'show')
   function dismissFirstUse() { setFirstUse(false); savePreference('first-use', 'done') }
-  const [quality, setQuality] = useState(() => preference('quality', ['fast', 'balanced', 'maximum'], 'balanced'))
-  const [provider, setProvider] = useState(() => preference('provider', ['automatic', 'claude', 'project'], 'automatic'))
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))
   const [online, setOnline] = useState(navigator.onLine), [listening, setListening] = useState(false)
   const [typingSignal, setTypingSignal] = useState(0), [burstSignal, setBurstSignal] = useState(0)
@@ -79,7 +77,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
     queryFn: ({ signal }) => optionalRequest<{ available: boolean }>('browser', { signal }) })
   const openRoutine = (id: string) => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString())
   const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
-  const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser, design,
+  const actions = useBrisaActions({ missions, draft, setDraft, project, browser, design,
     routine: Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
     onRoutine: rule => {
       if (rule) setRoutineSaveCount(count => count + 1)
@@ -150,7 +148,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   if (settings) return <main className={s.settingsScreen}>
     <button className="button secondary" onClick={() => navigate('/')}><span aria-hidden="true">‹ </span>{copy.home}</button>
     <h1>{copy.settings}</h1>
-    <Suspense fallback={<p role="status">Abriendo ajustes…</p>}><Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} /></Suspense>
+    <Suspense fallback={<p role="status">Abriendo ajustes…</p>}><Settings theme={theme} ownerAccess={ownerAccess} models={data.models} /></Suspense>
   </main>
   return <><div className={s.app} data-brisa-main>
     {routinePanel}
@@ -187,7 +185,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
         {selected && params.get('aviso') === 'aprobacion-cambio' && <p className={s.notice} role="status">No se pudo aprobar desde el aviso. Revisa en este chat si todavía hace falta tu aprobación.</p>}
         {!selected && !routine && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} settings={() => navigate('/chat?ajustes=1')} dismiss={dismissFirstUse} />}
         <MissionNotificationPrompt waiting={!sessionExpired && (selected ? activeMission?.state === 'waiting' : missions.some(mission => mission.state === 'waiting'))} />
-        {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
+        {selected ? <Thread key={selected} mission={activeMission} models={data.models} state={missionState} actions={{ openResult, resolve: actions.resolve, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined }} loading={!activeMission && targeted.isPending} />
           : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
             : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} loadMore={data.loadMore} remove={deletion.remove} />}

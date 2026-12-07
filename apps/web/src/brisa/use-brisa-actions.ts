@@ -1,15 +1,15 @@
 import { useRef, useState } from 'react'
 import { post, request, RequestError } from '../client'
-import type { Mission, ModelCatalog } from '../mission-types'
+import type { Mission } from '../mission-types'
 import type { Rule } from '../live-automations'
 
 export type SavedRoutine = Rule & { editable?: boolean }
 
 type Options = {
-  missions: Mission[]; models?: ModelCatalog; quality: string; draft: string;
+  missions: Mission[]; draft: string;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
   refresh: () => Promise<unknown>; openChat: (id?: string) => void;
-  activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; provider: string; routine: boolean;
+  activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; routine: boolean;
   onRoutine: (rule?: SavedRoutine | { id: string }) => void;
 }
 
@@ -55,21 +55,12 @@ export function useBrisaActions(options: Options) {
         if (question) await sendAnswer(active.id, question, text)
         else await post<Mission>('missions/' + active.id + '/chat', { text })
       } else {
-        const available = options.models?.models.filter(model => model.available) ?? []
-        if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
-        const connected = options.browser ? undefined : available.find(model => model.provider === 'claude')
-        const projectModels = available.filter(model => model.provider !== 'claude')
-        const projectDefault = projectModels.find(model => model.id === options.models?.default)?.id ?? projectModels[0]?.id
-        const projectModel = options.quality === 'fast' ? projectModels.find(model => model.id.includes('flash'))?.id ?? projectDefault
-          : (options.quality === 'maximum' ? projectModels.find(model => model.id.includes('opus'))?.id : undefined) ?? projectDefault
-        const model = options.provider === 'claude' ? connected?.id : options.provider === 'project' ? projectModel : connected?.id ?? projectModel
-        if (!model) throw new Error('Todavía estoy preparando la conexión. Vuelve a intentarlo en un momento.')
         let browserUrl: string | undefined
         if (options.browser) {
           browserUrl = text.match(/https:\/\/[^\s<>]+/)?.[0].replace(/[.,;]+$/, '')
           if (!browserUrl) throw new Error('Pega la dirección de la página que quieres que abra, por ejemplo https://ejemplo.com.')
         }
-        const payload = { goal: text, model, ...(options.project ? { project: 'web' } : {}), ...(options.design ? { design: true } : {}), ...(browserUrl ? { browserUrl } : {}) }
+        const payload = { goal: text, ...(options.project ? { project: 'web' } : {}), ...(options.design ? { design: true } : {}), ...(browserUrl ? { browserUrl } : {}) }
         const serialized = JSON.stringify(payload)
         if (requestKey.current?.payload !== serialized) requestKey.current = { payload: serialized, key: crypto.randomUUID() }
         const next = await post<Mission>('missions', payload, { 'Idempotency-Key': requestKey.current!.key })

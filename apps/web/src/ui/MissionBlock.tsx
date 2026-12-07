@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react'
-import type { Mission } from '../mission-types'
+import type { Mission, ModelCatalog } from '../mission-types'
 import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
 import { richBlocks } from '../rich-content'
@@ -62,10 +62,15 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
   </article>
 }
 
-export function MissionBlock({ mission, last, state, actions }: { mission: Mission; last: boolean; state: ParticleZState; actions: MissionActions }) {
+export function MissionBlock({ mission, models, last, state, actions }: { mission: Mission; models?: ModelCatalog; last: boolean; state: ParticleZState; actions: MissionActions }) {
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
+  const used = mission.events.filter(event => event.type === 'model.used' || event.type === 'step.model').at(-1)
+  const modelId = used?.type === 'step.model'
+    ? (used.detail === 'build: Gemini 2.5 Pro' ? 'gemini-2.5-pro' : 'claude')
+    : used?.detail ?? mission.model
+  const modelName = modelId === 'claude' ? 'Suscripción Claude' : models?.models.find(model => model.id === modelId)?.label ?? modelId
   const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
     : mission.activity?.phase === 'verifying' ? copy.checkingActivity : copy.thinking
   const steps = Object.values(mission.steps)
@@ -80,7 +85,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   messages.splice(boundary, 0, <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary><AgentsPanel mission={mission} /></details>}
+      {mission.design && <AgentsPanel mission={mission} />}
+      {(!mission.design || modelName) && <details className={s.progressDetails}><summary>Ver progreso</summary>
+        {modelName && <p>{mission.state === 'queued' && !used ? 'Modelo seleccionado' : 'Modelo'}: {modelName}</p>}
+        {!mission.design && <AgentsPanel mission={mission} />}</details>}
       {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>

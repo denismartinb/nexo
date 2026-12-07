@@ -6,8 +6,44 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
+import { createServices } from './services.ts'
+import { ModelCatalog, vertexModels } from './model-catalog.ts'
 
 const local = { NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_AUTH_MODE: 'local' }
+test('Ajustes valida y aplica el modelo guardado; una cuenta nueva usa Opus global', async () => {
+  const config = loadConfig({ ...local, NEXO_ANTHROPIC_VERTEX_LOCATION: 'europe-west1' })
+  const context = createServices(config)
+  const opus = context.vertexConfigs.find(model => model.id === 'claude-opus-5-5')!
+  assert.equal(opus.location, 'global')
+  const flash = vertexModels.find(model => model.id === 'gemini-2.5-flash')!
+  context.modelCatalog = new ModelCatalog({ project: 'test', candidates: [opus, flash],
+    claudeStatus: async () => ({ state: 'connected', canSubmit: true }), probe: async () => ({ available: true }) })
+  context.modelInstances.set(opus.id, context.scripted!)
+  context.modelInstances.set(flash.id, context.scripted!)
+  const server = createApp(config, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const root = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/'
+  const write = (path: string, method: string, body: object) => fetch(root + path, { method, body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() } })
+  try {
+    assert.deepEqual(await (await fetch(root + 'me/model')).json(), { provider: 'vertex', vertexModel: opus.id })
+    const first = await write('missions', 'POST', { goal: 'Prepara un resumen inicial' })
+    assert.equal(first.status, 202)
+    assert.equal((await first.json()).model, opus.id)
+    assert.equal((await write('me/model', 'PATCH', { provider: 'vertex', vertexModel: 'desconocido' })).status, 400)
+    const preference = { provider: 'vertex', vertexModel: flash.id }
+    assert.deepEqual(await (await write('me/model', 'PATCH', preference)).json(), preference)
+    const second = await write('missions', 'POST', { goal: 'Prepara otro resumen' })
+    assert.equal(second.status, 202)
+    assert.equal((await second.json()).model, flash.id)
+    const subscription = { provider: 'claude', vertexModel: flash.id }
+    assert.deepEqual(await (await write('me/model', 'PATCH', subscription)).json(), subscription)
+    assert.deepEqual(await (await fetch(root + 'me/model')).json(), subscription)
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
 test('config valida el modo de arranque y los límites antes de crear servicios', () => {
   assert.throws(() => loadConfig({}), /autenticación|Configura/)
   assert.throws(() => loadConfig({ ...local, PORT: '-1' }))

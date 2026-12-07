@@ -46,7 +46,7 @@ export function createServices(config: Config) {
 
   const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
 
-  const vertexConfigs = vertexModels.map(candidate => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
+  const vertexConfigs = vertexModels.map(candidate => candidate.model === 'claude-haiku-5-5'
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
     : candidate)
 
@@ -96,7 +96,9 @@ export function createServices(config: Config) {
     Date.now, (mission, signal) => {
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
-    }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),
+    }, projectWorkspace, projectDelivery, mission => mission.execution?.provider === 'claude'
+      ? { model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }
+      : { model: selectModel(mission), provider: 'gemini' },
     outputs)
 
   const missionTasks = new MissionTasks()
@@ -136,8 +138,10 @@ export function createServices(config: Config) {
   }
 
   const automations = new Automations(memoryMode ? new MemoryAutomations(scriptedMode) : new FirestoreAutomations(project), { async create(key, input) {
-    const model = input.execution?.provider === 'claude' ? 'claude' : (await modelCatalog.list()).default
-    const mission = await engine.create(key, { ...input, model })
+    const preference = await settings.readModel(modelCatalog.defaultModel)
+    const provider = input.execution?.provider ?? (preference.provider === 'claude' ? 'claude' : 'gemini')
+    const model = provider === 'claude' ? 'claude' : preference.vertexModel
+    const mission = await engine.create(key, { ...input, model, execution: input.execution ?? { provider } })
     await schedule(mission)
     return mission
   } }, memoryMode ? localTriggers : new GoogleTriggers(), new ProjectEmail(config.env.NEXO_EMAIL_SECRET))
@@ -184,6 +188,7 @@ export function createServices(config: Config) {
   async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {
     const mission = await engine.create(`thread:${thread}:${turn}`, { goal, threadId: thread,
       ...(project ? { project } : {}),
+      model: provider === 'claude' ? 'claude' : (await settings.readModel(modelCatalog.defaultModel)).vertexModel,
       execution: provider === 'claude' ? { provider, ...(fallbackCents ? { fallbackCents } : {}) } : { provider } })
     await schedule(mission)
     return mission
