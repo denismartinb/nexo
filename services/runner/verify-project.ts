@@ -70,6 +70,12 @@ export async function verifyProject(
   const reports: BrowserAudit[] = []
   const firstRound = options.startRound ?? 1
   if (!Number.isSafeInteger(firstRound) || firstRound < 1 || firstRound > 3) throw new Error('No quedan rondas de verificación.')
+  // A resumed SDK profile does not restore node_modules in a fresh Job. Restore
+  // locked tools before asking a model to correct any application-level defects.
+  if (template === 'web') {
+    const dependencies = await workspace.exec('npm ci --ignore-scripts --no-audit --no-fund', { cwd, timeoutMs: projectSandboxLimits.buildTimeoutMs })
+    if (dependencies.code !== 0 || dependencies.timedOut) throw new Error('No se pudieron preparar las dependencias verificadas del proyecto.')
+  }
   for (let round = firstRound; round <= 3; round++) {
     options.onRound?.(round)
     const deadline = Date.now() + projectSandboxLimits.buildTimeoutMs

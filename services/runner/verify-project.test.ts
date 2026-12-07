@@ -40,10 +40,22 @@ test('ejecuta todos los controles antes de subir el build y carga la guía de di
     revise: async () => assert.fail('No hay problemas que corregir'),
   })
   assert.equal(result.ok, true)
-  assert.deepEqual(commands.slice(1, 5), ['npm run typecheck', 'npm run lint', 'npm test -- --test-reporter=tap', 'npm run build'])
-  assert.match(commands[0], /50000000/)
+  assert.equal(commands[0], 'npm ci --ignore-scripts --no-audit --no-fund')
+  assert.match(commands[1], /50000000/)
+  assert.deepEqual(commands.slice(2, 6), ['npm run typecheck', 'npm run lint', 'npm test -- --test-reporter=tap', 'npm run build'])
   assert.deepEqual(uploads, [['project/dist', { kind: 'web', title: 'Arquitectura' }]])
   assert.match(await designPrompt(), /1440.*390/)
+})
+
+test('un fallo al restaurar dependencias no pide al modelo debilitar scripts ni controles', async () => {
+  const { runner, commands, uploads } = workspace(cmd => cmd.startsWith('npm ci ') ? { code: 1, stderr: 'registro temporalmente no disponible' } : {})
+  await assert.rejects(verifyProject(runner, {
+    cwd: 'project', template: 'web', title: 'Recuperación',
+    review: async () => assert.fail('No hay captura que revisar'),
+    revise: async () => assert.fail('Las dependencias ausentes no son un defecto que el modelo deba corregir'),
+  }), /dependencias verificadas/)
+  assert.deepEqual(commands, ['npm ci --ignore-scripts --no-audit --no-fund'])
+  assert.equal(uploads.length, 0)
 })
 
 test('no reinicia las rondas consumidas al reintentar una verificación', async () => {
