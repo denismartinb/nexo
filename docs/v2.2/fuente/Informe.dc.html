@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Artefacto: informe de rendimiento</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.ib{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:980px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <header style="display:flex;align-items:center;gap:10px;padding:22px 16px 0">
+    <a href="Main.dc.html" aria-label="Cerrar artefacto" class="glass ib" style="flex:0 0 44px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+    <div style="flex:1;min-width:0">
+      <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Informe de rendimiento</div>
+      <div style="font-size:12px;color:var(--mu)">Artefacto · versión 6 de 6</div>
+    </div>
+    <button type="button" aria-label="Compartir" class="glass ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/></svg></button>
+    <button type="button" aria-label="Descargar PDF" class="glass ib"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 20h14"/></svg></button>
+  </header>
+
+  <div style="margin:16px 14px 0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mu)">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>
+    Generado por la rutina «Informe de rendimiento de tu web» · hoy, 9:00
+  </div>
+
+  <article style="--line:20,20,20;--sh:20,20,20;--okc:#15803D;--okbg:rgba(22,163,74,.14);color-scheme:light;margin:12px 10px 0;background:#fff;color:#141414;border-radius:24px;border:1px solid rgba(var(--line),.08);box-shadow:0 30px 60px -40px rgba(var(--sh),.45);padding:24px 20px;display:flex;flex-direction:column;gap:22px">
+    <div>
+      <div style="font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#5E5A52">Semana del 1 al 7 de diciembre</div>
+      <h1 class="disp" style="margin:6px 0 0;font-size:28px;line-height:1.05;letter-spacing:-.03em">Tu web carga más rápido que la semana pasada</h1>
+      <p style="margin:10px 0 0;font-size:14px;line-height:1.55;color:#3D3A35">El rendimiento en móvil sube 4 puntos tras comprimir las imágenes de la portada. Quedan dos mejoras sencillas.</p>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">
+      <sc-for list="{{scores}}" as="s" hint-placeholder-count="4">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center">
+          <span style="width:62px;height:62px;border-radius:50%;background:conic-gradient({{s.c}} {{s.deg}}deg, #EEE9E1 0);display:flex;align-items:center;justify-content:center">
+            <span class="disp" style="width:50px;height:50px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;color:{{s.ink}}">{{s.v}}</span>
+          </span>
+          <span style="font-size:11px;line-height:1.25;color:#5E5A52">{{s.n}}</span>
+        </div>
+      </sc-for>
+    </div>
+
+    <section>
+      <h2 style="margin:0 0 8px;font-size:15px;font-weight:600">Experiencia real en móvil</h2>
+      <div style="border:1px solid rgba(var(--line),.08);border-radius:16px;overflow:hidden">
+        <sc-for list="{{vitals}}" as="v" hint-placeholder-count="3">
+          <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-top:{{v.border}};font-size:13px">
+            <span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">{{v.n}}</span><span style="font-size:12px;color:#5E5A52">{{v.d}}</span></span>
+            <span style="font-weight:600">{{v.v}}</span>
+            <span style="font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;background:var(--okbg);color:var(--okc)">{{v.st}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <section>
+      <h2 style="margin:0 0 8px;font-size:15px;font-weight:600">Qué mejoraría</h2>
+      <ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.5">
+        <li><strong>Cargar el vídeo de la portada solo al tocarlo.</strong> Ahorra 1,2 MB en la primera visita.</li>
+        <li><strong>Precargar la tipografía principal.</strong> Evita que el texto salte al cargar.</li>
+      </ol>
+    </section>
+    <div style="font-size:11px;color:#5E5A52">Datos de muestra · medido con 5 visitas simuladas desde un móvil 4G</div>
+  </article>
+
+  <div style="position:absolute;left:12px;right:12px;bottom:22px;display:flex;gap:8px">
+    <a href="Mision.dc.html" style="flex:1;min-height:52px;border-radius:999px;background:var(--ink);color:var(--s);display:flex;align-items:center;justify-content:center;font-weight:600">Pedir a Nexo que lo arregle</a>
+    <a href="Rutina.dc.html" aria-label="Editar la rutina" class="glass" style="width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":980}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  renderVals(){
+    const p = this.nxp(this.props.tema, this.props.modo);
+    const sc = v => ({ c: v >= 90 ? 'var(--okc)' : '#F59E0B', ink: v >= 90 ? 'var(--okc)' : '#92400E' });
+    const scores = [['Rendimiento',92],['Accesibilidad',98],['Buenas prácticas',100],['SEO',91]].map(([n,v]) => ({ n, v, deg: Math.round(v * 3.6), ...sc(v) }));
+    const vitals = [
+      { n:'Carga del contenido principal', d:'LCP · antes 2,4 s', v:'1,9 s', st:'Bien' },
+      { n:'Respuesta al tocar', d:'INP · antes 160 ms', v:'140 ms', st:'Bien' },
+      { n:'Estabilidad visual', d:'CLS · sin cambios', v:'0,03', st:'Bien' }
+    ].map((v, i) => ({ ...v, border: i ? '1px solid rgba(var(--line),.07)' : '0' }));
+    return { p, scores, vitals };
+  }
+}
+</script>
+</body>
+</html>

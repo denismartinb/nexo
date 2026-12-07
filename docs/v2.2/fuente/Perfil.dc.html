@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Perfil y ajustes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.ht{background-color:var(--h);background-image:radial-gradient(circle at 50% 40%,rgba(255,255,255,0) 0,var(--vig) 78%),radial-gradient(var(--dot) 1.3px,transparent 1.7px);background-size:100% 100%,7px 7px}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.li{display:flex;align-items:center;gap:12px;min-height:52px;border-top:1px solid rgba(var(--line),.07)}
+.li:first-child{border-top:0}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:1180px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <header style="display:flex;align-items:center;justify-content:space-between;padding:22px 16px 0">
+    <a href="Main.dc.html" aria-label="Volver al inicio" class="glass" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <h1 class="disp" style="margin:0;font-size:17px">Perfil</h1>
+    <span style="width:44px"></span>
+  </header>
+
+  <section class="ht" style="margin:18px 10px 0;border-radius:30px;padding:26px 20px 22px;display:flex;flex-direction:column;align-items:center;gap:10px">
+    <div style="position:relative">
+      <div style="width:104px;height:104px;border-radius:50%;background:var(--ink);color:var(--s);display:flex;align-items:center;justify-content:center;font:600 38px 'Inter Tight',Inter,sans-serif;letter-spacing:-.03em;box-shadow:0 0 0 4px var(--g)">DM</div>
+      <button type="button" onClick="{{openSheet}}" aria-label="Cambiar foto" style="position:absolute;right:-4px;bottom:-4px;width:44px;height:44px;border-radius:50%;border:3px solid var(--h);background:var(--s);display:flex;align-items:center;justify-content:center;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    </div>
+    <div class="disp" style="font-size:24px;letter-spacing:-.03em;margin-top:6px">Denis Martín</div>
+    <button type="button" onClick="{{openSheet}}" style="border:0;background:var(--s);border-radius:999px;padding:0 16px;min-height:36px;font-size:13px;font-weight:600">Cambiar foto</button>
+  </section>
+
+  <main style="padding:22px 14px 40px;display:flex;flex-direction:column;gap:22px">
+    <section aria-labelledby="s-ap">
+      <h2 id="s-ap" style="margin:0 0 10px 6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)">Apariencia</h2>
+      <div class="frost" style="border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:16px">
+        <div>
+          <div style="font-weight:600;margin-bottom:10px">Color de la interfaz</div>
+          <div role="radiogroup" aria-label="Color de la interfaz" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+            <sc-for list="{{temas}}" as="t" hint-placeholder-count="3">
+              <button type="button" role="radio" aria-checked="{{t.sel}}" onClick="{{t.pick}}" style="border:0;padding:0;background:transparent;display:flex;flex-direction:column;gap:8px;align-items:stretch;text-align:left">
+                <span style="height:84px;border-radius:16px;background:{{t.g}};box-shadow:{{t.ring}};position:relative;overflow:hidden;display:block">
+                  <span style="position:absolute;left:8px;right:8px;top:8px;height:36px;border-radius:10px;background-color:{{t.h}};background-image:radial-gradient(var(--dot) 1px,transparent 1.4px);background-size:5px 5px"></span>
+                  <span style="position:absolute;left:8px;bottom:10px;width:40px;height:8px;border-radius:4px;background:{{t.ink}}"></span>
+                  <span style="position:absolute;right:8px;bottom:8px;width:14px;height:14px;border-radius:50%;background:{{t.ac}}"></span>
+                </span>
+                <span style="font-size:13px;font-weight:{{t.fw}};padding-left:2px">{{t.name}}</span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+        <div>
+          <div style="font-weight:600;margin-bottom:10px">Modo</div>
+          <div role="radiogroup" aria-label="Modo" style="display:flex;padding:4px;border-radius:999px;background:var(--i)">
+            <sc-for list="{{modos}}" as="m" hint-placeholder-count="3">
+              <button type="button" role="radio" aria-checked="{{m.sel}}" onClick="{{m.pick}}" style="flex:1;min-height:40px;border:0;border-radius:999px;background:{{m.bg}};box-shadow:{{m.sh}};font-size:13px;font-weight:500">{{m.n}}</button>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="s-aj">
+      <h2 id="s-aj" style="margin:0 0 10px 6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)">Ajustes</h2>
+      <div class="frost" style="border-radius:24px;padding:4px 16px">
+        <sc-for list="{{ajustes}}" as="a" hint-placeholder-count="5">
+          <a href="#" class="li">
+            <span style="width:32px;height:32px;border-radius:10px;background:var(--i);display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{a.icon}}"/></svg></span>
+            <span style="flex:1;font-weight:500">{{a.t}}</span>
+            <span style="font-size:13px;color:var(--mu)">{{a.v}}</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="opacity:.45"><path d="M9 5l7 7-7 7"/></svg>
+          </a>
+        </sc-for>
+      </div>
+    </section>
+
+    <button type="button" style="min-height:48px;border-radius:999px;border:1px solid rgba(var(--line),.15);background:transparent;font-weight:600">Cerrar sesión</button>
+  </main>
+
+  <sc-if value="{{sheet}}" hint-placeholder-val="{{false}}">
+    <div style="position:absolute;inset:0;background:rgba(var(--line),.35);z-index:8"></div>
+    <div role="dialog" aria-label="Cambiar foto" class="glass" style="position:absolute;z-index:9;left:0;right:0;top:820px;border-radius:30px 30px 0 0;padding:10px 16px 28px;display:flex;flex-direction:column;gap:8px">
+      <span style="align-self:center;width:40px;height:5px;border-radius:3px;background:rgba(var(--line),.18);margin-bottom:6px"></span>
+      <div class="disp" style="font-size:17px;padding:0 4px 4px">Foto de perfil</div>
+      <button type="button" onClick="{{closeSheet}}" class="frost" style="min-height:52px;border-radius:18px;text-align:left;padding:0 16px;font-weight:500">Hacer una foto</button>
+      <button type="button" onClick="{{closeSheet}}" class="frost" style="min-height:52px;border-radius:18px;text-align:left;padding:0 16px;font-weight:500">Elegir de la galería</button>
+      <button type="button" onClick="{{closeSheet}}" class="frost" style="min-height:52px;border-radius:18px;text-align:left;padding:0 16px;font-weight:500;color:var(--bad)">Quitar foto y usar iniciales</button>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":1180}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  constructor(p){ super(p); this.state = { tema:null, modo:'sistema', sheet:false }; }
+  renderVals(){
+    const cur = this.state.tema || this.props.tema || 'brisa';
+    const modoEf = this.state.modo === 'sistema' ? (this.props.modo || 'claro') : this.state.modo;
+    const p = this.nxp(cur, modoEf);
+    const names = { brisa:'Brisa', grafito:'Grafito', musgo:'Musgo' };
+    const temas = ['brisa','grafito','musgo'].map(k => ({ ...this.nxp(k, modoEf), name: names[k] + (k === 'brisa' ? ' · actual' : ''),
+      sel: k === cur ? 'true' : 'false', fw: k === cur ? 600 : 400,
+      ring: k === cur ? '0 0 0 2px ' + p.s + ',0 0 0 4px ' + p.ink : 'inset 0 0 0 1px rgba(var(--line),.1)',
+      pick: () => this.setState({ tema: k }) }));
+    const modos = [['sistema','Sistema'],['claro','Claro'],['oscuro','Oscuro']].map(([k,n]) => ({ n,
+      sel: k === this.state.modo ? 'true' : 'false',
+      bg: k === this.state.modo ? p.s : 'transparent',
+      sh: k === this.state.modo ? '0 1px 3px rgba(0,0,0,.12)' : 'none',
+      pick: () => this.setState({ modo: k }) }));
+    const ajustes = [
+      { t:'Notificaciones', v:'Solo lo importante', icon:'M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0' },
+      { t:'Conexiones', v:'Gmail, Calendar', icon:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1' },
+      { t:'Permisos de Nexo', v:'Pedir OK al pagar', icon:'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z' },
+      { t:'Gasto mensual', v:'Límite 50 €', icon:'M12 3v18M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6' },
+      { t:'Idioma', v:'Español', icon:'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' },
+      { t:'Privacidad y datos', v:'', icon:'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4' }
+    ];
+    return { p, temas, modos, ajustes, sheet: this.state.sheet,
+      openSheet: () => this.setState({ sheet: true }), closeSheet: () => this.setState({ sheet: false }) };
+  }
+}
+</script>
+</body>
+</html>

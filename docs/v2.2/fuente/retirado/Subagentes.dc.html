@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Subagentes de la misión</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.ht{background-color:var(--h);background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:6px 6px}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:1120px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <header style="display:flex;align-items:center;justify-content:space-between;padding:22px 16px 0">
+    <a href="Mision.dc.html" aria-label="Volver a la conversación principal" class="glass" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <span style="width:44px"></span>
+  </header>
+
+  <div style="padding:16px 22px 0">
+    <div style="font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)">Planificar el viaje a Lisboa</div>
+    <h1 class="disp" style="margin:6px 0 0;font-size:28px;line-height:1.05;letter-spacing:-.03em">Subagentes</h1>
+    <p style="margin:8px 0 0;font-size:13px;line-height:1.45;color:var(--mu)">Nexo los reparte y los coordina por ti. Aquí ves qué hace cada uno; para pedir algo, escribe en la conversación principal.</p>
+    <div style="margin-top:12px;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--mu)"><span style="flex:1;height:4px;border-radius:4px;background:rgba(var(--line),.08);overflow:hidden"><span style="display:block;width:60%;height:100%;background:var(--ink)"></span></span>2 de 5 terminados · 1,84 €</div>
+  </div>
+
+  <section aria-labelledby="h-art" style="margin-top:22px">
+    <h2 id="h-art" style="margin:0 0 10px 22px;font-size:13px;font-weight:500;color:var(--mu)">Lo que han generado · 3</h2>
+    <div style="display:flex;gap:10px;overflow-x:auto;scrollbar-width:none;padding:0 14px 6px;scroll-snap-type:x mandatory">
+      <sc-for list="{{arts}}" as="a" hint-placeholder-count="3">
+        <a href="Hilo.dc.html" class="frost" style="flex:0 0 180px;scroll-snap-align:start;border-radius:20px;overflow:hidden;display:flex;flex-direction:column">
+          <span class="ht" style="height:96px;display:flex;align-items:flex-end;padding:10px;box-sizing:border-box">
+            <span style="width:100%;height:62px;border-radius:10px;background:var(--s);box-shadow:0 8px 20px -14px rgba(var(--sh),.5);display:flex;flex-direction:column;gap:5px;padding:9px;box-sizing:border-box">
+              <span style="width:60%;height:6px;border-radius:3px;background:var(--ink)"></span>
+              <span style="width:90%;height:4px;border-radius:2px;background:rgba(var(--line),.14)"></span>
+              <span style="width:75%;height:4px;border-radius:2px;background:rgba(var(--line),.14)"></span>
+              <span style="width:30%;height:4px;border-radius:2px;background:{{a.tint}}"></span>
+            </span>
+          </span>
+          <span style="padding:10px 12px 12px;display:flex;flex-direction:column;gap:2px">
+            <span style="font-weight:600;font-size:13px">{{a.t}}</span>
+            <span style="font-size:12px;color:var(--mu)">{{a.k}}</span>
+          </span>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+
+  <main style="padding:18px 14px 110px;display:flex;flex-direction:column;gap:6px">
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+      <section>
+        <button type="button" onClick="{{g.toggle}}" aria-expanded="{{g.open}}" style="border:0;background:transparent;padding:0 8px;min-height:44px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--mu)">{{g.label}} · {{g.n}}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="transform:rotate({{g.rot}}deg);transition:transform .25s"><path d="M6 9l6 6 6-6"/></svg></button>
+        <sc-if value="{{g.isOpen}}" hint-placeholder-val="{{true}}">
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <sc-for list="{{g.items}}" as="h" hint-placeholder-count="2">
+              <a href="Hilo.dc.html" style="display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:12px;padding:8px 8px 10px;border-radius:18px">
+                <span style="grid-row:span 3;display:flex;flex-direction:column;align-items:center;padding-top:1px">
+                  <span style="width:22px;height:22px;border-radius:50%;box-sizing:border-box;border:{{h.ring}};background:{{h.fill}};animation:{{h.anim}};display:flex;align-items:center;justify-content:center;color:var(--s)"><sc-if value="{{h.check}}" hint-placeholder-val="{{false}}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></sc-if></span>
+                  <sc-if value="{{h.hasChips}}" hint-placeholder-val="{{false}}"><span style="flex:1;width:1.5px;margin-top:6px;background:rgba(var(--line),.14)"></span></sc-if>
+                </span>
+                <span style="display:flex;gap:8px;align-items:baseline"><span style="flex:1;min-width:0;font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{h.t}}</span><span style="font-size:13px;color:var(--mu)">{{h.when}}</span></span>
+                <span style="font-size:13px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{h.sum}}</span>
+                <sc-if value="{{h.hasChips}}" hint-placeholder-val="{{false}}">
+                  <span style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+                    <sc-for list="{{h.chips}}" as="c" hint-placeholder-count="1">
+                      <span style="font-size:12px;font-weight:500;padding:5px 10px;border-radius:999px;background:{{c.bg}};color:{{c.ink}}">{{c.t}}</span>
+                    </sc-for>
+                  </span>
+                </sc-if>
+              </a>
+            </sc-for>
+          </div>
+        </sc-if>
+      </section>
+    </sc-for>
+  </main>
+
+  <a href="Mision.dc.html" style="position:absolute;left:12px;right:12px;bottom:22px;min-height:56px;border-radius:999px;background:var(--ink);color:var(--s);display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600;box-shadow:0 18px 40px -20px rgba(var(--sh),.5)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Volver a la conversación principal</a>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":1120}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  constructor(p){ super(p); this.state = { closed:{} }; }
+  renderVals(){
+    const p = this.nxp(this.props.tema, this.props.modo);
+    const ok = 'var(--okc)';
+    const st = {
+      wait: { ring:'2px solid ' + p.ac, fill:p.acbg, anim:'none', check:false },
+      run:  { ring:'2px dashed ' + p.mu, fill:'transparent', anim:'spin 6s linear infinite', check:false },
+      rev:  { ring:'2px solid ' + ok, fill:'conic-gradient(' + ok + ' 0 75%, transparent 0)', anim:'none', check:false },
+      done: { ring:'0', fill:p.mu, anim:'none', check:true }
+    };
+    const chip = (t, kind) => ({ t, bg: kind === 'ac' ? p.acbg : kind === 'ok' ? 'var(--okbg)' : p.i, ink: kind === 'ac' ? p.acink : kind === 'ok' ? ok : p.ink });
+    const data = [
+      { k:'wait', label:'Esperando tu OK', items:[
+        { t:'Reservar hotel en Alfama', when:'12 min', sum:'4 noches, desayuno incluido · 412 € · cancelación gratis', chips:[chip('Apruébalo en la conversación','ac'), chip('1 artefacto')] } ] },
+      { k:'run', label:'En curso', items:[
+        { t:'Buscar vuelos Madrid–Lisboa', when:'ahora', sum:'Comparando 3 aerolíneas para el 19–23 de diciembre', chips:[] },
+        { t:'Reservar mesa para la cena del sábado', when:'5 min', sum:'Navegando en la web del restaurante', chips:[] } ] },
+      { k:'rev', label:'Listo para revisar', items:[
+        { t:'Itinerario de 4 días', when:'1 h', sum:'Por barrios, con tiempos a pie y plan B si llueve', chips:[chip('2 artefactos')] } ] },
+      { k:'done', label:'Resuelto', items:[
+        { t:'Comprobar el DNI para viajar', when:'2 h', sum:'Válido hasta 2029, no hace falta pasaporte', chips:[] } ] }
+    ];
+    const groups = data.map(g => { const open = !this.state.closed[g.k]; return { label:g.label, n:g.items.length,
+      isOpen: open, open: open ? 'true' : 'false', rot: open ? 0 : -90,
+      toggle: () => this.setState({ closed: { ...this.state.closed, [g.k]: open } }),
+      items: g.items.map(h => ({ ...h, ...st[g.k], hasChips: h.chips.length > 0 })) }; });
+    const arts = [
+      { t:'Itinerario', k:'Documento · 4 páginas', tint:p.ac },
+      { t:'Comparativa de vuelos', k:'Tabla · 9 opciones', tint:ok },
+      { t:'Mapa de Lisboa', k:'Mapa · 14 sitios', tint:p.mu }
+    ];
+    return { p, groups, arts };
+  }
+}
+</script>
+</body>
+</html>

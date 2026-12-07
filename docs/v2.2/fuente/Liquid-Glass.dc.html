@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Liquid Glass</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.ph{position:relative;width:390px;height:780px;border-radius:34px;overflow:hidden;background:var(--g);border:1px solid rgba(var(--line),.1);box-shadow:0 30px 60px -40px rgba(var(--sh),.45);flex:0 0 390px}
+.fr{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.ib{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:0 0 40px}
+.u{align-self:flex-end;max-width:84%;background:var(--ink);color:var(--s);border-radius:20px 20px 6px 20px;padding:11px 15px;line-height:1.45}
+.n{font-size:15px;line-height:1.55}
+.gate{border-radius:22px;padding:14px 16px;background:var(--gate);border:1px solid var(--gateb);display:flex;flex-direction:column;gap:10px}
+.b2{flex:1;min-height:42px;border-radius:999px;border:1px solid rgba(var(--line),.15);background:var(--s);font-weight:500;display:flex;align-items:center;justify-content:center}
+.b1{flex:1.3;min-height:42px;border-radius:999px;border:0;background:var(--ink);color:var(--s);font-weight:600;display:flex;align-items:center;justify-content:center}
+.eb{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}
+.sk{border-radius:6px;background:linear-gradient(90deg,rgba(var(--line),.06),rgba(var(--line),.12),rgba(var(--line),.06));background-size:200% 100%;animation:sh 1.6s linear infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};width:1300px;box-sizing:border-box;padding:56px;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:32px">
+  <div style="display:flex;gap:56px;align-items:flex-start">
+    <div style="flex:0 0 420px">
+      <h1 class="disp" style="margin:0;font-size:44px;line-height:1.02;letter-spacing:-.035em">Liquid Glass</h1>
+      <p style="margin:12px 0 0;font-size:17px;line-height:1.5;color:var(--mu)">Un material de vidrio para lo que flota sobre el contenido, como en iOS 26. El contenido sigue sólido y legible; la navegación se vuelve ligera y deja ver lo que pasa por debajo.</p>
+    </div>
+    <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.55;display:flex;flex-direction:column;gap:6px"><li><b>Solo en la capa que flota</b> sobre el contenido: barra de pestañas, botones de cabecera, compositor, píldora de misión, hojas y menús. Nunca en tarjetas de contenido ni vidrio sobre vidrio.</li><li><b>Receta</b>: superficie al 62 % (claro) o 58 % (oscuro), desenfoque 18 px con saturación ×1,8, borde de 1 px blanco a .70 / .13, brillo interior arriba y reflejo diagonal, sombra 0 12 32 −14.</li><li><b>Pestaña activa</b>: una «lente» tintada (tinta al 9 %) en vez de la píldora negra.</li><li><b>Estados</b>: la píldora de misión se tiñe con el acento al 86 % cuando necesita tu OK y de verde al terminar.</li><li><b>Al tocar</b>: escala .94 con muelle (cubic-bezier .34, 1.56, .64, 1). Al hacer scroll, el contenido pasa por debajo y se difumina bajo la cabecera.</li><li><b>Accesibilidad</b>: con «Reducir transparencia» o sin backdrop-filter se vuelve sólido. Texto sobre vidrio solo en tinta o gris, nunca en acento.</li><li><b>Rendimiento</b>: como mucho 4 superficies de vidrio por pantalla y nunca dentro de listas largas.</li></ul>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:28px"><div style="display:flex;flex-direction:column;gap:10px">
+<div class="eb">Brisa · claro</div>
+<div style="--g:#FAF7F2;--s:#FFFFFF;--ink:#141414;--mu:#5E5A52;--ac:#FF4A1C;--dot:rgba(20,20,20,.22);--line:20,20,20;--sh:20,20,20;--okc:#15803D;--ge:.7;--gb:62%;color-scheme:light;position:relative;height:330px;border-radius:30px;overflow:hidden;background:var(--g);color:var(--ink);border:1px solid rgba(var(--line),.1)">
+ <div style="position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:7px 7px"></div>
+ <div style="position:absolute;width:220px;height:220px;right:-50px;top:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--ac),transparent 68%);opacity:.85"></div>
+ <div style="position:absolute;left:16px;right:16px;top:96px;border-radius:22px;padding:16px;background:var(--s);border:1px solid rgba(var(--line),.06)">
+  <div class="eb">Bitcoin · cada 10 min</div>
+  <div class="disp" style="font-size:34px;letter-spacing:-.03em;margin-top:6px">94.210 €</div>
+  <div style="font-size:12px;font-weight:600;color:var(--okc);margin-top:4px">+1,8 % en 24 h</div>
+  <svg width="100%" height="46" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true" style="margin-top:6px"><polyline points="0,38 30,34 60,36 90,26 120,30 150,20 180,24 210,14 240,18 270,8 300,10" fill="none" style="stroke:var(--ac)" stroke-width="2.5"/></svg>
+ </div>
+ <a href="#" aria-label="Volver" class="glass" style="position:absolute;left:16px;top:18px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <div class="glass" style="position:absolute;left:72px;top:21px;border-radius:999px;padding:9px 14px 9px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:50%;border:2px dashed currentColor;box-sizing:border-box;animation:spin 6s linear infinite"></span>Trabajando en 3 cosas</div>
+ <nav aria-label="Ejemplo" class="glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px">
+  <a href="#" class="lens" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+  <a href="#" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+ </nav>
+</div></div><div style="display:flex;flex-direction:column;gap:10px">
+<div class="eb">Grafito · claro</div>
+<div style="--g:#F3F3F1;--s:#FFFFFF;--ink:#17181B;--mu:#585B62;--ac:#46536A;--dot:rgba(20,20,20,.22);--line:20,20,20;--sh:20,20,20;--okc:#15803D;--ge:.7;--gb:62%;color-scheme:light;position:relative;height:330px;border-radius:30px;overflow:hidden;background:var(--g);color:var(--ink);border:1px solid rgba(var(--line),.1)">
+ <div style="position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:7px 7px"></div>
+ <div style="position:absolute;width:220px;height:220px;right:-50px;top:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--ac),transparent 68%);opacity:.85"></div>
+ <div style="position:absolute;left:16px;right:16px;top:96px;border-radius:22px;padding:16px;background:var(--s);border:1px solid rgba(var(--line),.06)">
+  <div class="eb">Bitcoin · cada 10 min</div>
+  <div class="disp" style="font-size:34px;letter-spacing:-.03em;margin-top:6px">94.210 €</div>
+  <div style="font-size:12px;font-weight:600;color:var(--okc);margin-top:4px">+1,8 % en 24 h</div>
+  <svg width="100%" height="46" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true" style="margin-top:6px"><polyline points="0,38 30,34 60,36 90,26 120,30 150,20 180,24 210,14 240,18 270,8 300,10" fill="none" style="stroke:var(--ac)" stroke-width="2.5"/></svg>
+ </div>
+ <a href="#" aria-label="Volver" class="glass" style="position:absolute;left:16px;top:18px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <div class="glass" style="position:absolute;left:72px;top:21px;border-radius:999px;padding:9px 14px 9px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:50%;border:2px dashed currentColor;box-sizing:border-box;animation:spin 6s linear infinite"></span>Trabajando en 3 cosas</div>
+ <nav aria-label="Ejemplo" class="glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px">
+  <a href="#" class="lens" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+  <a href="#" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+ </nav>
+</div></div><div style="display:flex;flex-direction:column;gap:10px">
+<div class="eb">Musgo · claro</div>
+<div style="--g:#F4F5EE;--s:#FFFFFF;--ink:#151913;--mu:#535A4B;--ac:#5A7A2E;--dot:rgba(20,20,20,.22);--line:20,20,20;--sh:20,20,20;--okc:#15803D;--ge:.7;--gb:62%;color-scheme:light;position:relative;height:330px;border-radius:30px;overflow:hidden;background:var(--g);color:var(--ink);border:1px solid rgba(var(--line),.1)">
+ <div style="position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:7px 7px"></div>
+ <div style="position:absolute;width:220px;height:220px;right:-50px;top:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--ac),transparent 68%);opacity:.85"></div>
+ <div style="position:absolute;left:16px;right:16px;top:96px;border-radius:22px;padding:16px;background:var(--s);border:1px solid rgba(var(--line),.06)">
+  <div class="eb">Bitcoin · cada 10 min</div>
+  <div class="disp" style="font-size:34px;letter-spacing:-.03em;margin-top:6px">94.210 €</div>
+  <div style="font-size:12px;font-weight:600;color:var(--okc);margin-top:4px">+1,8 % en 24 h</div>
+  <svg width="100%" height="46" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true" style="margin-top:6px"><polyline points="0,38 30,34 60,36 90,26 120,30 150,20 180,24 210,14 240,18 270,8 300,10" fill="none" style="stroke:var(--ac)" stroke-width="2.5"/></svg>
+ </div>
+ <a href="#" aria-label="Volver" class="glass" style="position:absolute;left:16px;top:18px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <div class="glass" style="position:absolute;left:72px;top:21px;border-radius:999px;padding:9px 14px 9px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:50%;border:2px dashed currentColor;box-sizing:border-box;animation:spin 6s linear infinite"></span>Trabajando en 3 cosas</div>
+ <nav aria-label="Ejemplo" class="glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px">
+  <a href="#" class="lens" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+  <a href="#" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+ </nav>
+</div></div><div style="display:flex;flex-direction:column;gap:10px">
+<div class="eb">Brisa · oscuro</div>
+<div style="--g:#161A20;--s:#232934;--ink:#E6EAF0;--mu:#98A2B0;--ac:#FF6A3D;--dot:rgba(230,234,240,.10);--line:230,234,240;--sh:0,0,0;--okc:#4ADE80;--ge:.13;--gb:58%;color-scheme:dark;position:relative;height:330px;border-radius:30px;overflow:hidden;background:var(--g);color:var(--ink);border:1px solid rgba(var(--line),.1)">
+ <div style="position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:7px 7px"></div>
+ <div style="position:absolute;width:220px;height:220px;right:-50px;top:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--ac),transparent 68%);opacity:.85"></div>
+ <div style="position:absolute;left:16px;right:16px;top:96px;border-radius:22px;padding:16px;background:var(--s);border:1px solid rgba(var(--line),.06)">
+  <div class="eb">Bitcoin · cada 10 min</div>
+  <div class="disp" style="font-size:34px;letter-spacing:-.03em;margin-top:6px">94.210 €</div>
+  <div style="font-size:12px;font-weight:600;color:var(--okc);margin-top:4px">+1,8 % en 24 h</div>
+  <svg width="100%" height="46" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true" style="margin-top:6px"><polyline points="0,38 30,34 60,36 90,26 120,30 150,20 180,24 210,14 240,18 270,8 300,10" fill="none" style="stroke:var(--ac)" stroke-width="2.5"/></svg>
+ </div>
+ <a href="#" aria-label="Volver" class="glass" style="position:absolute;left:16px;top:18px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <div class="glass" style="position:absolute;left:72px;top:21px;border-radius:999px;padding:9px 14px 9px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:50%;border:2px dashed currentColor;box-sizing:border-box;animation:spin 6s linear infinite"></span>Trabajando en 3 cosas</div>
+ <nav aria-label="Ejemplo" class="glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px">
+  <a href="#" class="lens" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+  <a href="#" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+ </nav>
+</div></div><div style="display:flex;flex-direction:column;gap:10px">
+<div class="eb">Grafito · oscuro</div>
+<div style="--g:#141518;--s:#212328;--ink:#E8E9EC;--mu:#9A9EA6;--ac:#9AA8C2;--dot:rgba(230,234,240,.10);--line:230,234,240;--sh:0,0,0;--okc:#4ADE80;--ge:.13;--gb:58%;color-scheme:dark;position:relative;height:330px;border-radius:30px;overflow:hidden;background:var(--g);color:var(--ink);border:1px solid rgba(var(--line),.1)">
+ <div style="position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:7px 7px"></div>
+ <div style="position:absolute;width:220px;height:220px;right:-50px;top:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--ac),transparent 68%);opacity:.85"></div>
+ <div style="position:absolute;left:16px;right:16px;top:96px;border-radius:22px;padding:16px;background:var(--s);border:1px solid rgba(var(--line),.06)">
+  <div class="eb">Bitcoin · cada 10 min</div>
+  <div class="disp" style="font-size:34px;letter-spacing:-.03em;margin-top:6px">94.210 €</div>
+  <div style="font-size:12px;font-weight:600;color:var(--okc);margin-top:4px">+1,8 % en 24 h</div>
+  <svg width="100%" height="46" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true" style="margin-top:6px"><polyline points="0,38 30,34 60,36 90,26 120,30 150,20 180,24 210,14 240,18 270,8 300,10" fill="none" style="stroke:var(--ac)" stroke-width="2.5"/></svg>
+ </div>
+ <a href="#" aria-label="Volver" class="glass" style="position:absolute;left:16px;top:18px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <div class="glass" style="position:absolute;left:72px;top:21px;border-radius:999px;padding:9px 14px 9px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:50%;border:2px dashed currentColor;box-sizing:border-box;animation:spin 6s linear infinite"></span>Trabajando en 3 cosas</div>
+ <nav aria-label="Ejemplo" class="glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px">
+  <a href="#" class="lens" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+  <a href="#" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+ </nav>
+</div></div><div style="display:flex;flex-direction:column;gap:10px">
+<div class="eb">Musgo · oscuro</div>
+<div style="--g:#12160F;--s:#1F261B;--ink:#E4EADC;--mu:#9BA58E;--ac:#9CC45C;--dot:rgba(230,234,240,.10);--line:230,234,240;--sh:0,0,0;--okc:#4ADE80;--ge:.13;--gb:58%;color-scheme:dark;position:relative;height:330px;border-radius:30px;overflow:hidden;background:var(--g);color:var(--ink);border:1px solid rgba(var(--line),.1)">
+ <div style="position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.6px);background-size:7px 7px"></div>
+ <div style="position:absolute;width:220px;height:220px;right:-50px;top:30px;border-radius:50%;background:radial-gradient(circle at 35% 35%,var(--ac),transparent 68%);opacity:.85"></div>
+ <div style="position:absolute;left:16px;right:16px;top:96px;border-radius:22px;padding:16px;background:var(--s);border:1px solid rgba(var(--line),.06)">
+  <div class="eb">Bitcoin · cada 10 min</div>
+  <div class="disp" style="font-size:34px;letter-spacing:-.03em;margin-top:6px">94.210 €</div>
+  <div style="font-size:12px;font-weight:600;color:var(--okc);margin-top:4px">+1,8 % en 24 h</div>
+  <svg width="100%" height="46" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true" style="margin-top:6px"><polyline points="0,38 30,34 60,36 90,26 120,30 150,20 180,24 210,14 240,18 270,8 300,10" fill="none" style="stroke:var(--ac)" stroke-width="2.5"/></svg>
+ </div>
+ <a href="#" aria-label="Volver" class="glass" style="position:absolute;left:16px;top:18px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+ <div class="glass" style="position:absolute;left:72px;top:21px;border-radius:999px;padding:9px 14px 9px 10px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600"><span style="width:16px;height:16px;border-radius:50%;border:2px dashed currentColor;box-sizing:border-box;animation:spin 6s linear infinite"></span>Trabajando en 3 cosas</div>
+ <nav aria-label="Ejemplo" class="glass" style="position:absolute;left:50%;bottom:18px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px">
+  <a href="#" class="lens" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+  <a href="#" style="width:104px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+ </nav>
+</div></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":1300,"height":1200}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+
+  renderVals(){
+    const names = { brisa:'Brisa', grafito:'Grafito', musgo:'Musgo' };
+    const tiles = [];
+    for (const m of ['claro','oscuro']) for (const t of ['brisa','grafito','musgo']) {
+      const p = this.nxp(t, m);
+      const v = `--g:${p.g};--s:${p.s};--ink:${p.ink};--mu:${p.mu};--ac:${p.ac};--dot:${p.dot};--line:${p.line};--sh:${p.sh};--okc:${p.ok};--ge:${p.ge};--gb:${p.gb};color-scheme:${p.cs};`;
+      tiles.push({ name: names[t] + ' · ' + m, v });
+    }
+    return { p: this.nxp(this.props.tema, this.props.modo), tiles };
+  }
+}
+</script>
+</body>
+</html>

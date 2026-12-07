@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Subagente (solo lectura)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.msg{background:var(--s);border:1px solid rgba(var(--line),.06);border-radius:24px;padding:16px 18px;font-size:15px;line-height:1.55}
+@keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:844px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <header style="position:relative;height:120px">
+    <a href="Subagentes.dc.html" aria-label="Volver a los subagentes" class="glass" style="position:absolute;left:16px;top:22px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+    <div style="position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center">
+      <span aria-hidden="true" style="width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0,{{p.ac}} 38%,{{p.ink}} 100%);animation:breathe 3s ease-in-out infinite;box-shadow:0 10px 24px -10px {{p.ac}}"></span>
+      <span class="glass disp" style="margin-top:-8px;border-radius:999px;padding:6px 14px;font-size:15px;white-space:nowrap">Subagente · Vuelos</span>
+    </div>
+    <button type="button" onClick="{{toggleSteps}}" aria-expanded="{{stepsOpen}}" aria-label="Pasos de este subagente" class="glass" style="position:absolute;right:16px;top:22px;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l2 2 3-3M13 7h7M13 17h7"/><circle cx="6.5" cy="17" r="2.5"/></svg></button>
+  </header>
+
+  <main style="height:610px;overflow-y:auto;padding:4px 16px 20px;box-sizing:border-box;display:flex;flex-direction:column;gap:12px">
+    <a href="Mision.dc.html" style="display:flex;align-items:flex-end;gap:8px;padding-left:10px;color:var(--mu);font-size:14px">
+      <svg width="22" height="16" viewBox="0 0 22 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 16C2 8 6 4 14 4"/></svg>
+      <span style="padding-bottom:6px">Planificar el viaje a Lisboa</span>
+    </a>
+    <div style="border:1.5px dashed rgba(var(--line),.18);border-radius:20px;padding:12px 16px;line-height:1.45;color:var(--mu);font-size:13px">Encargo de Nexo: vuelos Madrid–Lisboa del 19 al 23, por la mañana y con maleta de mano.</div>
+    <div class="msg">Busco en TAP, Iberia y Ryanair para esas fechas y sumo el coste de la maleta.</div>
+
+    <sc-if value="{{stepsOpen}}" hint-placeholder-val="{{false}}">
+      <div class="frost" style="border-radius:22px;padding:14px 16px;display:flex;flex-direction:column;gap:10px">
+        <div style="font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)">Lo que hago</div>
+        <sc-for list="{{steps}}" as="s" hint-placeholder-count="3">
+          <div style="display:flex;align-items:center;gap:10px;font-size:13px"><span style="width:8px;height:8px;border-radius:50%;background:{{s.c}}"></span><span style="flex:1">{{s.t}}</span><span style="color:var(--mu);font-size:12px">{{s.st}}</span></div>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <div class="msg">
+      <p style="margin:0">Opciones encontradas:</p>
+      <ul style="margin:10px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px">
+        <li><strong>TAP · 7:40:</strong> 118 € ida y vuelta, maleta incluida.</li>
+        <li><strong>Iberia · 9:15:</strong> 134 €, llega con tiempo para el check-in.</li>
+        <li><strong>Ryanair · 6:25:</strong> 89 €, pero la maleta suma 40 €.</li>
+      </ul>
+      <p style="margin:0">Recomiendo TAP. Se lo paso a Nexo para que te pida el OK.</p>
+    </div>
+
+    <a href="Mision.dc.html" class="frost" style="border-radius:22px;padding:14px;display:flex;align-items:center;gap:14px">
+      <span style="width:48px;height:48px;border-radius:14px;background:var(--i);display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg></span>
+      <span style="display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">Comparativa de vuelos</span><span style="font-size:13px;color:var(--mu)">Tabla · 9 opciones</span></span>
+    </a>
+  </main>
+
+  <div role="note" class="glass" style="position:absolute;left:12px;right:12px;bottom:24px;border-radius:24px;padding:12px 12px 12px 18px;display:flex;align-items:center;gap:12px">
+    <span style="flex:1;font-size:13px;line-height:1.4;color:var(--mu)">Solo lectura. Para pedir cambios, escribe a Nexo en la conversación principal.</span>
+    <a href="Mision.dc.html" style="min-height:44px;padding:0 16px;border-radius:999px;background:var(--ink);color:var(--s);display:flex;align-items:center;font-size:13px;font-weight:600;white-space:nowrap">Ir al chat</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  constructor(p){ super(p); this.state = { steps:false }; }
+  renderVals(){
+    const p = this.nxp(this.props.tema, this.props.modo);
+    const steps = [
+      { t:'Buscar en TAP, Iberia y Ryanair', st:'Hecho', c:'var(--okc)' },
+      { t:'Sumar el coste de la maleta', st:'Hecho', c:'var(--okc)' },
+      { t:'Reservar el vuelo elegido', st:'Espera tu OK', c:p.ac }
+    ];
+    return { p, steps, stepsOpen: this.state.steps, toggleSteps: () => this.setState({ steps: !this.state.steps }) };
+  }
+}
+</script>
+</body>
+</html>

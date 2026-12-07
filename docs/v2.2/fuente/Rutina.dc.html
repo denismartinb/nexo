@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Editar rutina</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.lab{margin:0 0 8px 6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:1040px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <header style="display:flex;align-items:center;justify-content:space-between;padding:22px 16px 0">
+    <a href="Main.dc.html" aria-label="Cerrar sin guardar" class="glass" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+    <h1 class="disp" style="margin:0;font-size:17px">Editar rutina</h1>
+    <a href="Main.dc.html" style="min-height:44px;padding:0 18px;border-radius:999px;background:var(--ink);color:var(--s);display:flex;align-items:center;font-weight:600">Guardar</a>
+  </header>
+
+  <main style="padding:22px 14px 40px;display:flex;flex-direction:column;gap:20px">
+    <div class="frost" style="border-radius:24px;padding:16px;display:flex;align-items:center;gap:12px">
+      <div style="flex:1">
+        <div class="disp" style="font-size:20px;letter-spacing:-.02em">Precio del bitcoin</div>
+        <div style="font-size:12px;color:var(--mu)">{{estado}}</div>
+      </div>
+      <button type="button" role="switch" aria-checked="{{onStr}}" aria-label="Rutina activada" onClick="{{toggleOn}}" style="width:52px;height:30px;border-radius:999px;border:0;padding:3px;background:{{track}};display:flex;justify-content:{{side}}"><span style="width:24px;height:24px;border-radius:50%;background:var(--s);box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></button>
+    </div>
+
+    <section>
+      <label for="r-que" class="lab" style="display:block">Qué tiene que hacer</label>
+      <textarea id="r-que" rows="3" style="width:100%;box-sizing:border-box;border:1px solid rgba(var(--line),.1);border-radius:20px;background:var(--s);padding:14px 16px;font:15px/1.5 Inter,sans-serif;color:var(--ink);resize:none">Mira el precio del bitcoin en euros y guárdalo con la variación de las últimas 24 horas.</textarea>
+    </section>
+
+    <section>
+      <h2 class="lab">Cada cuánto</h2>
+      <div role="radiogroup" aria-label="Frecuencia" style="display:flex;flex-wrap:wrap;gap:8px">
+        <sc-for list="{{freqs}}" as="f" hint-placeholder-count="5">
+          <button type="button" role="radio" aria-checked="{{f.sel}}" onClick="{{f.pick}}" style="min-height:40px;padding:0 16px;border-radius:999px;border:1px solid {{f.bd}};background:{{f.bg}};color:{{f.fg}};font-size:13px;font-weight:500">{{f.n}}</button>
+        </sc-for>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="lab">Cuándo avisarme</h2>
+      <div role="radiogroup" aria-label="Cuándo avisarme" class="frost" style="border-radius:24px;padding:4px 16px">
+        <sc-for list="{{avisos}}" as="a" hint-placeholder-count="3">
+          <button type="button" role="radio" aria-checked="{{a.sel}}" onClick="{{a.pick}}" style="width:100%;min-height:56px;border:0;border-top:{{a.border}};background:transparent;display:flex;align-items:center;gap:12px;text-align:left;padding:0">
+            <span style="width:20px;height:20px;border-radius:50%;box-sizing:border-box;border:{{a.ring}};flex:0 0 20px"></span>
+            <span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:500">{{a.n}}</span><span style="font-size:12px;color:var(--mu)">{{a.d}}</span></span>
+          </button>
+        </sc-for>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="lab">Últimos resultados</h2>
+      <div class="frost" style="border-radius:24px;padding:4px 16px">
+        <sc-for list="{{hist}}" as="h" hint-placeholder-count="3">
+          <div style="display:flex;align-items:center;min-height:46px;border-top:{{h.border}};font-size:13px"><span style="flex:1;color:var(--mu)">{{h.t}}</span><span style="font-weight:600;margin-right:10px">{{h.v}}</span><span style="font-size:12px;font-weight:600;color:{{h.c}}">{{h.d}}</span></div>
+        </sc-for>
+      </div>
+      <div style="margin:8px 6px 0;font-size:11px;color:var(--mu)">Datos de muestra</div>
+    </section>
+
+    <button type="button" style="min-height:48px;border-radius:999px;border:1px solid var(--bad);background:transparent;color:var(--bad);font-weight:600">Eliminar rutina</button>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":1040}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  constructor(p){ super(p); this.state = { on:true, freq:'10m', aviso:'cambio' }; }
+  renderVals(){
+    const p = this.nxp(this.props.tema, this.props.modo), s = this.state;
+    const freqs = [['10m','Cada 10 min'],['1h','Cada hora'],['dia','Cada día'],['sem','Cada semana'],['otra','Otra…']].map(([k,n]) => {
+      const sel = k === s.freq; return { n, sel: sel ? 'true' : 'false', bg: sel ? p.ink : p.s, fg: sel ? p.s : p.ink, bd: sel ? p.ink : 'rgba(var(--line),.12)', pick: () => this.setState({ freq:k }) }; });
+    const avisos = [
+      ['siempre','Cada vez','Te llega una notificación con cada resultado'],
+      ['cambio','Solo si cambia más de un 2 %','Los demás resultados se guardan en Novedades sin avisar'],
+      ['nunca','No avisar','Solo se guarda en Novedades']
+    ].map(([k,n,d], i) => { const sel = k === s.aviso; return { n, d, sel: sel ? 'true' : 'false',
+      ring: sel ? '6px solid ' + p.ink : '2px solid rgba(var(--line),.25)', border: i ? '1px solid rgba(var(--line),.07)' : '0',
+      pick: () => this.setState({ aviso:k }) }; });
+    const hist = [
+      { t:'Hoy, 12:30', v:'87.412 €', d:'+0,2 %', c:'var(--okc)' },
+      { t:'Hoy, 12:20', v:'87.238 €', d:'−0,1 %', c:'var(--bad)' },
+      { t:'Hoy, 12:10', v:'87.325 €', d:'+0,4 %', c:'var(--okc)' }
+    ].map((h, i) => ({ ...h, border: i ? '1px solid rgba(var(--line),.07)' : '0' }));
+    return { p, freqs, avisos, hist,
+      onStr: s.on ? 'true' : 'false', track: s.on ? p.ink : 'rgba(var(--line),.18)', side: s.on ? 'flex-end' : 'flex-start',
+      estado: s.on ? 'Activa · próxima comprobación en 7 min' : 'En pausa',
+      toggleOn: () => this.setState({ on: !s.on }) };
+  }
+}
+</script>
+</body>
+</html>

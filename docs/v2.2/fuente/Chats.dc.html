@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Misiones</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.trash{opacity:.55}.trash:hover{opacity:1;background:var(--i)}
+@keyframes up{from{transform:translate(-50%,12px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:844px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <header style="padding:26px 18px 6px;display:flex;align-items:center;justify-content:space-between">
+    <h1 class="disp" style="margin:0;font-size:28px;letter-spacing:-.03em">Misiones</h1>
+    <div style="display:flex;gap:8px">
+      <button type="button" aria-label="Buscar en misiones" class="glass" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
+      <a href="Main.dc.html" aria-label="Nueva misión" style="width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--s);display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></a>
+    </div>
+  </header>
+
+  <div role="tablist" aria-label="Filtrar misiones" style="display:flex;gap:8px;padding:8px 14px 4px;overflow-x:auto;scrollbar-width:none">
+    <sc-for list="{{filters}}" as="f" hint-placeholder-count="4">
+      <button type="button" role="tab" aria-selected="{{f.sel}}" onClick="{{f.pick}}" style="flex:0 0 auto;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid {{f.bd}};background:{{f.bg}};color:{{f.fg}};font-size:13px;font-weight:500;white-space:nowrap">{{f.n}}</button>
+    </sc-for>
+  </div>
+  <main style="padding:8px 14px 120px;display:flex;flex-direction:column;gap:18px;height:700px;overflow-y:auto;box-sizing:border-box">
+    <sc-for list="{{groups}}" as="gr" hint-placeholder-count="3">
+      <section>
+        <h2 style="margin:0 0 8px 6px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)">{{gr.label}}</h2>
+        <div class="frost" style="border-radius:24px;padding:4px 6px 4px 16px">
+          <sc-for list="{{gr.items}}" as="c" hint-placeholder-count="3">
+            <div style="display:flex;align-items:center;gap:10px;min-height:64px;border-top:{{c.border}}">
+              <sc-if value="{{c.asking}}" hint-placeholder-val="{{false}}">
+                <div style="flex:1;font-weight:500">¿Eliminar «{{c.t}}»?</div>
+                <button type="button" onClick="{{c.cancel}}" style="min-height:40px;padding:0 12px;border:0;border-radius:999px;background:var(--i);font-size:13px;font-weight:500">Cancelar</button>
+                <button type="button" onClick="{{c.del}}" style="min-height:40px;padding:0 14px;border:0;border-radius:999px;background:var(--bad);color:var(--g);font-size:13px;font-weight:600">Eliminar</button>
+              </sc-if>
+              <sc-if value="{{c.idle}}" hint-placeholder-val="{{true}}">
+                <a href="Mision.dc.html" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:10px 0">
+                  <span style="display:flex;gap:8px;align-items:center"><span aria-hidden="true" style="flex:0 0 8px;width:8px;height:8px;border-radius:50%;box-sizing:border-box;background:{{c.dot}};border:{{c.ring}}"></span><span style="flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{c.t}}</span><span style="font-size:12px;color:var(--mu)">{{c.when}}</span></span>
+                  <span style="font-size:13px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:16px"><span style="color:{{c.stc}};font-weight:{{c.stw}}">{{c.stl}}</span> · {{c.last}}</span>
+                </a>
+                <button type="button" class="trash" onClick="{{c.ask}}" aria-label="Eliminar misión {{c.t}}" style="width:44px;height:44px;flex:0 0 44px;border:0;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </sc-for>
+  </main>
+
+  <sc-if value="{{toast}}" hint-placeholder-val="{{false}}">
+    <div role="status" style="position:absolute;z-index:5;left:50%;bottom:96px;transform:translateX(-50%);animation:up .3s ease-out;background:var(--ink);color:var(--s);border-radius:999px;padding:6px 6px 6px 18px;display:flex;align-items:center;gap:12px;white-space:nowrap;box-shadow:0 18px 40px -20px rgba(var(--sh),.6)">
+      <span style="font-size:13px">Misión eliminada</span>
+      <button type="button" onClick="{{undo}}" style="min-height:36px;padding:0 14px;border:0;border-radius:999px;background:rgba(var(--onink),.14);color:var(--s);font-size:13px;font-weight:600">Deshacer</button>
+    </div>
+  </sc-if>
+
+  <nav aria-label="Principal" class="glass" style="position:absolute;z-index:4;left:50%;bottom:22px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px;box-shadow:0 18px 40px -20px rgba(var(--sh),.45)">
+    <a href="Main.dc.html" style="width:110px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Inicio</a>
+    <a href="Chats.dc.html" aria-current="page" class="lens" style="width:110px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Misiones</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  constructor(p){ super(p); this.state = { gone:{}, asking:null, last:null, f:'all' }; }
+  renderVals(){
+    const p = this.nxp(this.props.tema, this.props.modo), s = this.state;
+    const data = [
+      { label:'Hoy', items:[
+        { id:'1', st:'wait', t:'Planificar el viaje a Lisboa', last:'El hotel de Alfama espera tu OK', when:'12:24' },
+        { id:'2', st:'run', t:'Rediseñar la web del estudio', last:'Probando una tipografía más seria', when:'10:02' } ] },
+      { label:'Esta semana', items:[
+        { id:'3', st:'rev', t:'Comparar seguros de hogar', last:'Comparativa de 4 ofertas', when:'Ayer' },
+        { id:'4', st:'run', t:'Ordenar facturas de noviembre', last:'Llevo 14 de 22', when:'Jue' },
+        { id:'5', st:'wait', t:'Cumpleaños de Laura', last:'El correo a Laura espera tu OK', when:'Mar' } ] },
+      { label:'Anteriores', items:[
+        { id:'6', st:'done', t:'Buscar colegio para Leo', last:'Visitas reservadas para el día 18', when:'2 dic' },
+        { id:'7', st:'done', t:'Receta de lentejas sin cebolla', last:'Para 4 personas', when:'28 nov' } ] }
+    ];
+    const ST = { wait:{ dot:p.ac, ring:'0', stl:'Espera tu OK', stc:p.acink, stw:600 }, run:{ dot:'transparent', ring:'2px solid '+p.ink, stl:'En curso', stc:p.ink, stw:500 }, rev:{ dot:'var(--okc)', ring:'0', stl:'Lista', stc:'var(--okc)', stw:600 }, done:{ dot:p.mu, ring:'0', stl:'Hecha', stc:p.mu, stw:400 } };
+    const FL = [['all','Todas'],['wait','Esperan tu OK'],['run','En curso'],['done','Hechas']];
+    const filters = FL.map(([k,n]) => { const sel = s.f === k; return { n, sel: sel ? 'true' : 'false', bg: sel ? p.ink : p.s, fg: sel ? p.s : p.ink, bd: sel ? p.ink : 'rgba(var(--line),.12)', pick: () => this.setState({ f:k }) }; });
+    const pass = c => s.f === 'all' || c.st === s.f || (s.f === 'done' && c.st === 'rev');
+    const groups = data.map(g => ({ label: g.label, items: g.items.filter(c => !s.gone[c.id] && pass(c)).map((c, i) => ({ ...c, ...ST[c.st],
+      border: i ? '1px solid rgba(var(--line),.07)' : '0',
+      asking: s.asking === c.id, idle: s.asking !== c.id,
+      ask: () => this.setState({ asking: c.id }),
+      cancel: () => this.setState({ asking: null }),
+      del: () => this.setState({ gone: { ...s.gone, [c.id]: true }, asking: null, last: c.id }) })) }))
+      .filter(g => g.items.length);
+    return { p, groups, filters, toast: !!s.last,
+      undo: () => { const gone = { ...s.gone }; delete gone[s.last]; this.setState({ gone, last: null }); } };
+  }
+}
+</script>
+</body>
+</html>

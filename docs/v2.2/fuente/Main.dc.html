@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Nexo · Inicio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Inter+Tight:wght@500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}
+.ht{background-color:var(--h);background-image:radial-gradient(circle at 50% 40%,rgba(255,255,255,0) 0,var(--vig) 78%),radial-gradient(var(--dot) 1.3px,transparent 1.7px);background-size:100% 100%,7px 7px}
+.frost{background:var(--s);border:1px solid rgba(var(--line),.06);box-shadow:0 14px 30px -24px rgba(var(--sh),.3)}
+.glass{position:relative;isolation:isolate;background:color-mix(in srgb,var(--s) var(--gb),transparent);-webkit-backdrop-filter:blur(18px) saturate(1.8);backdrop-filter:blur(18px) saturate(1.8);border:1px solid rgba(255,255,255,var(--ge));box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) + .12)),inset 0 -1px 1px rgba(255,255,255,calc(var(--ge) * .35)),0 12px 32px -14px rgba(var(--sh),.38);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.glass::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;background:linear-gradient(155deg,rgba(255,255,255,calc(var(--ge) * .9)) 0%,rgba(255,255,255,0) 40%,rgba(255,255,255,0) 72%,rgba(255,255,255,calc(var(--ge) * .3)) 100%)}
+a.glass:active,button.glass:active{transform:scale(.94)}
+.lens{background:color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:inset 0 1px 0 rgba(255,255,255,calc(var(--ge) * .8)),inset 0 0 0 1px rgba(var(--line),.06)}
+.edge{position:absolute;left:0;right:0;top:0;height:96px;z-index:3;pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(#000 40%,transparent);mask-image:linear-gradient(#000 40%,transparent);background:linear-gradient(var(--g),color-mix(in srgb,var(--g) 0%,transparent))}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--s);-webkit-backdrop-filter:none;backdrop-filter:none}.glass::before{display:none}.edge{background:var(--g);-webkit-backdrop-filter:none;backdrop-filter:none}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.glass{background:var(--s)}}
+.disp{font-family:'Inter Tight',Inter,sans-serif;font-weight:600}
+.row:hover{background:var(--i)}
+button{font:inherit;color:inherit;cursor:pointer}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</helmet>
+<div style="--g:{{p.g}};--s:{{p.s}};--h:{{p.h}};--i:{{p.i}};--ink:{{p.ink}};--mu:{{p.mu}};--ac:{{p.ac}};--acbg:{{p.acbg}};--acink:{{p.acink}};--vig:{{p.vig}};--dot:{{p.dot}};--line:{{p.line}};--sh:{{p.sh}};--okc:{{p.ok}};--okbg:{{p.okbg}};--bad:{{p.bad}};--onink:{{p.onink}};--onac:{{p.onac}};--gate:{{p.gate}};--gateb:{{p.gateb}};--ge:{{p.ge}};--gb:{{p.gb}};color-scheme:{{p.cs}};position:relative;width:390px;height:2240px;overflow:hidden;background:var(--g);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif">
+
+  <section class="ht" style="position:absolute;left:10px;right:10px;top:10px;height:360px;border-radius:30px;overflow:hidden">
+    <div style="position:absolute;left:0;right:0;top:184px;text-align:center;font-family:'Inter Tight',Inter,sans-serif;font-weight:600;font-size:118px;line-height:.8;letter-spacing:-.065em;white-space:nowrap;color:var(--ink)" aria-hidden="true">HA<span ref="{{zRef}}" style="color:transparent">Z</span>LO</div>
+    <canvas ref="{{cvRef}}" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none" aria-hidden="true"></canvas>
+  </section>
+
+  <header style="position:absolute;left:10px;right:10px;top:10px;padding:18px 18px 0 22px;display:flex;justify-content:space-between;align-items:center;z-index:3">
+    <div class="disp" style="font-size:18px;display:flex;align-items:center;gap:7px"><span style="width:12px;height:12px;border-radius:50%;background:var(--ink);box-shadow:inset -3px -2px 0 var(--h)"></span>Nexo</div>
+    <a href="Perfil.dc.html" aria-label="Tu perfil y ajustes" style="width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--s);display:flex;align-items:center;justify-content:center;font:600 15px 'Inter Tight',Inter,sans-serif;letter-spacing:-.02em;box-shadow:0 0 0 3px var(--h),0 0 0 4px rgba(var(--sh),.12)">DM</a>
+  </header>
+
+  <div style="position:absolute;left:32px;top:84px;right:32px;z-index:3">
+    <div style="font-size:11px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--mu)"><span style="width:7px;height:7px;border-radius:50%;background:var(--ac);animation:pulse 2s infinite"></span>2 misiones en marcha · 2 esperan tu OK</div>
+    <h1 class="disp" style="margin:8px 0 0;font-size:24px;line-height:1.1;letter-spacing:-.03em;max-width:260px">Hola, Denis<br>¿Qué necesitas?</h1>
+  </div>
+
+  <main style="position:absolute;left:0;right:0;top:342px;padding:0 14px 56px;display:flex;flex-direction:column;gap:22px">
+    <form class="glass" style="display:flex;align-items:center;gap:8px;padding:6px 6px 6px 18px;border-radius:999px;z-index:2">
+      <label for="ask" style="position:absolute;left:-9999px">Pide algo a Nexo</label>
+      <input id="ask" placeholder="Pide lo que sea…" style="flex:1;min-width:0;border:0;outline:0;background:transparent;font:16px Inter,sans-serif;color:var(--ink)">
+      <button type="button" aria-label="Dictar" style="width:44px;height:44px;border-radius:50%;border:0;background:var(--i);display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button type="button" aria-label="Enviar" style="width:44px;height:44px;border-radius:50%;border:0;background:var(--ink);color:var(--s);display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </form>
+
+    <!-- NECESITA TU OK: primero, accionable en la tarjeta -->
+    <sc-if value="{{hasGates}}" hint-placeholder-val="{{true}}">
+    <section aria-labelledby="h-ok">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px">
+        <h2 id="h-ok" style="margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px"><span style="width:8px;height:8px;border-radius:50%;background:var(--ac);animation:pulse 1.6s infinite"></span>Necesita tu OK</h2>
+        <span style="font-size:12px;color:var(--mu)">{{gateCount}}</span>
+      </div>
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px">
+        <sc-for list="{{gates}}" as="g" hint-placeholder-count="2">
+          <article style="border-radius:24px;padding:16px;background:var(--gate);border:1px solid var(--gateb);display:flex;flex-direction:column;gap:12px">
+            <a href="Mision.dc.html" style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--acink);font-weight:600;min-height:20px"><span style="display:flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>{{g.mission}}</span><span style="font-weight:400;color:var(--mu)">{{g.when}} ›</span></a>
+            <div style="font-size:15px;font-weight:500;line-height:1.45">{{g.q}}</div>
+            <sc-if value="{{g.hasPreview}}" hint-placeholder-val="{{false}}">
+              <div style="border-radius:16px;background:var(--s);border:1px solid rgba(var(--line),.08);padding:12px 14px;font-size:13px;line-height:1.5;color:var(--mu);white-space:pre-line">{{g.preview}}</div>
+            </sc-if>
+            <sc-if value="{{g.open}}" hint-placeholder-val="{{true}}">
+              <div style="display:flex;gap:8px">
+                <button type="button" onClick="{{g.no}}" style="flex:1;min-height:44px;border-radius:999px;border:1px solid rgba(var(--line),.15);background:var(--s);font-weight:500">{{g.noLabel}}</button>
+                <button type="button" onClick="{{g.yes}}" style="flex:1.3;min-height:44px;border-radius:999px;border:0;background:var(--ink);color:var(--s);font-weight:600">{{g.yesLabel}}</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{g.closed}}" hint-placeholder-val="{{false}}">
+              <div role="status" style="font-size:13px;font-weight:600;color:{{g.resColor}}">{{g.resText}}</div>
+            </sc-if>
+          </article>
+        </sc-for>
+      </div>
+    </section>
+    </sc-if>
+
+    <!-- NOVEDADES: resultados de rutinas -->
+    <section aria-labelledby="h-nov">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px">
+        <h2 id="h-nov" style="margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 12h4l3-8 4 16 3-8h2"/></svg>Novedades</h2>
+        <span style="font-size:12px;color:var(--mu)">Lo que traen tus rutinas</span>
+      </div>
+      <div style="margin-top:10px;display:flex;flex-direction:column;gap:10px">
+        <article class="frost" style="border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="width:32px;height:32px;border-radius:10px;background:var(--i);display:flex;align-items:center;justify-content:center;font:600 11px 'JetBrains Mono',monospace">BTC</span>
+            <span style="flex:1;font-weight:600">Precio del bitcoin</span>
+            <span style="font-size:12px;color:var(--mu)">hace 3 min</span>
+          </div>
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px">
+            <div>
+              <div class="disp" style="font-size:32px;line-height:1.05;letter-spacing:-.04em">87.412 €</div>
+              <span style="display:inline-block;margin-top:6px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--okbg);color:var(--okc)">+1,8 % en 24 h</span>
+            </div>
+            <svg width="132" height="48" viewBox="0 0 132 48" fill="none" aria-hidden="true"><polyline points="0,38 12,34 24,36 36,28 48,30 60,22 72,25 84,18 96,20 108,12 120,14 132,6" stroke="{{p.ac}}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(var(--line),.07);padding-top:10px;font-size:12px;color:var(--mu)"><span>Rutina · cada 10 min · Datos de muestra</span><a href="Rutina.dc.html" style="font-weight:600;color:var(--ink);padding:8px 0">Ajustar</a></div>
+        </article>
+        <article class="frost" style="border-radius:24px;padding:16px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="width:32px;height:32px;border-radius:10px;background:var(--i);display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 13l4-4M4 18a9 9 0 1 1 16 0"/></svg></span>
+            <span style="flex:1;font-weight:600">Rendimiento de tu web</span>
+            <span style="font-size:12px;color:var(--mu)">hoy, 9:00</span>
+          </div>
+          <div style="font-size:13px;line-height:1.45;color:var(--mu)">Rendimiento 92 (+4 frente a la semana pasada). Hay 2 mejoras fáciles para cargar más rápido en móvil.</div>
+          <a href="Informe.dc.html" style="display:flex;align-items:center;gap:12px;padding:10px;border-radius:16px;background:var(--i)">
+            <span style="width:44px;height:44px;border-radius:12px;background:var(--s);display:flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 16v-3M12 16V9M16 16v-5"/></svg></span>
+            <span style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600">Informe de rendimiento</span><span style="font-size:12px;color:var(--mu)">Artefacto · semana del 1 dic</span></span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="opacity:.5"><path d="M9 5l7 7-7 7"/></svg>
+          </a>
+        </article>
+      </div>
+    </section>
+
+    <!-- RUTINAS -->
+    <section aria-labelledby="h-rut">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px">
+        <h2 id="h-rut" style="margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>Rutinas</h2>
+        <span style="font-size:12px;color:var(--mu)">Se ejecutan solas</span>
+      </div>
+      <div style="margin:10px -14px 0;padding:0 14px 6px;display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none">
+        <sc-for list="{{rut}}" as="u" hint-placeholder-count="3">
+          <article class="frost" style="flex:0 0 200px;scroll-snap-align:start;border-radius:22px;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:164px;box-sizing:border-box">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <span style="font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)">{{u.cadence}}</span>
+              <span style="display:flex;align-items:center;gap:4px">
+                <a href="Rutina.dc.html" aria-label="Editar rutina {{u.t}}" style="width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--i)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></a>
+                <button type="button" role="switch" aria-checked="{{u.on}}" aria-label="Rutina activada" onClick="{{u.toggle}}" style="width:40px;height:24px;border-radius:999px;border:0;padding:2px;background:{{u.track}};display:flex;justify-content:{{u.side}}"><span style="width:20px;height:20px;border-radius:50%;background:var(--s);box-shadow:0 1px 3px rgba(0,0,0,.2)"></span></button>
+              </span>
+            </div>
+            <div style="font-weight:600;font-size:14px;line-height:1.3">{{u.t}}</div>
+            <div style="margin-top:auto;font-size:12px;color:var(--mu);display:flex;flex-direction:column;gap:2px"><span style="color:var(--ink);font-weight:500">{{u.last}}</span><span>{{u.next}}</span></div>
+          </article>
+        </sc-for>
+      </div>
+    </section>
+
+    <!-- RECORDATORIOS -->
+    <section aria-labelledby="h-rec" class="frost" style="border-radius:24px;padding:16px 16px 8px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline">
+        <h2 id="h-rec" style="margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>Recordatorios</h2>
+        <span style="font-size:12px;color:var(--mu)">3 esta semana</span>
+      </div>
+      <div style="margin-top:8px;display:flex;flex-direction:column">
+        <sc-for list="{{rec}}" as="r" hint-placeholder-count="3">
+          <div style="display:flex;align-items:center;gap:12px;min-height:52px;border-top:1px solid rgba(var(--line),.07)">
+            <button type="button" aria-label="Marcar como hecho" onClick="{{r.toggle}}" style="width:24px;height:24px;flex:0 0 24px;border-radius:50%;border:1.5px solid {{r.ring}};background:{{r.fill}};display:flex;align-items:center;justify-content:center;padding:0;color:var(--s)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></button>
+            <div style="flex:1;min-width:0;font-weight:500;text-decoration:{{r.strike}};opacity:{{r.op}}">{{r.t}}</div>
+            <span style="font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:{{r.chipBg}};color:{{r.chipInk}};white-space:nowrap">{{r.when}}</span>
+          </div>
+        </sc-for>
+      </div>
+    </section>
+
+    <!-- MISIONES (mosaico) -->
+    <section aria-labelledby="h-mis">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;padding:0 4px">
+        <h2 id="h-mis" style="margin:0;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Misiones</h2>
+        <a href="Chats.dc.html" style="font-size:12px;font-weight:600;color:var(--mu);padding:12px 0">Ver todas</a>
+      </div>
+      <div style="margin-top:6px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+        
+        <sc-for list="{{mis}}" as="m" hint-placeholder-count="4">
+          <a href="Mision.dc.html" class="frost" style="border-radius:22px;padding:14px;display:flex;flex-direction:column;gap:8px;min-height:150px;box-sizing:border-box">
+            <span style="align-self:flex-start;font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;background:{{m.bg}};color:{{m.ink}}">{{m.state}}</span>
+            <div class="disp" style="font-size:16px;line-height:1.15;letter-spacing:-.02em">{{m.t}}</div>
+            <div style="margin-top:auto;font-size:12px;color:var(--mu)">{{m.meta}}</div>
+          </a>
+        </sc-for>
+      </div>
+    </section>
+  </main>
+
+  <nav aria-label="Principal" class="glass" style="position:absolute;z-index:4;left:50%;bottom:22px;transform:translateX(-50%);padding:5px;border-radius:999px;display:flex;gap:4px;box-shadow:0 18px 40px -20px rgba(var(--sh),.45)">
+    <a href="Main.dc.html" aria-current="page" class="lens" style="width:110px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:600">Inicio</a>
+    <a href="Chats.dc.html" style="width:110px;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:500">Misiones</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tema":{"editor":"enum","options":["brisa","grafito","musgo"],"default":"brisa","section":"Tema"},"modo":{"editor":"enum","options":["claro","oscuro"],"default":"claro","section":"Tema"},"$preview":{"width":390,"height":2240}}'>
+class Component extends DCLogic {
+  nxp(t, m){
+    const L = { line:'20,20,20', sh:'20,20,20', dot:'rgba(20,20,20,.22)', ok:'#15803D', okbg:'rgba(22,163,74,.14)', bad:'#B42318', onink:'255,255,255', onac:'#FFFFFF', ge:'.7', gb:'62%', cs:'light' };
+    const N = { line:'230,234,240', sh:'0,0,0', ok:'#4ADE80', okbg:'rgba(74,222,128,.14)', bad:'#F97066', onink:'0,0,0', onac:'#111111', ge:'.13', gb:'58%', cs:'dark', vig:'rgba(0,0,0,.40)' };
+    const P = {
+      brisa: {
+        claro:  { ...L, g:'#FAF7F2', s:'#FFFFFF', h:'#EAE5DD', i:'#F6F2EA', ink:'#141414', mu:'#5E5A52', ac:'#FF4A1C', acbg:'#FFE2D8', acink:'#8A2A0E', gate:'#FFF0EA', gateb:'#FFC2AE', vig:'rgba(110,90,70,.30)' },
+        oscuro: { ...N, g:'#161A20', s:'#232934', h:'#1C2129', i:'#161A20', ink:'#E6EAF0', mu:'#98A2B0', ac:'#FF6A3D', acbg:'#3A2420', acink:'#FFB49A', gate:'#3A2420', gateb:'#FFB49A', vig:'rgba(0,0,0,.38)', dot:'rgba(230,234,240,.10)' } },
+      grafito: {
+        claro:  { ...L, g:'#F3F3F1', s:'#FFFFFF', h:'#E2E2E0', i:'#ECECEA', ink:'#17181B', mu:'#585B62', ac:'#46536A', acbg:'#E2E6EC', acink:'#28303D', gate:'#EEF0F3', gateb:'#C6CCD6', vig:'rgba(40,44,52,.32)' },
+        oscuro: { ...N, g:'#141518', s:'#212328', h:'#1A1C20', i:'#141518', ink:'#E8E9EC', mu:'#9A9EA6', ac:'#9AA8C2', acbg:'#2A303B', acink:'#C8D2E4', gate:'#2A303B', gateb:'#8D99AF', dot:'rgba(232,233,236,.09)' } },
+      musgo: {
+        claro:  { ...L, g:'#F4F5EE', s:'#FFFFFF', h:'#DFE3D2', i:'#ECEFE3', ink:'#151913', mu:'#535A4B', ac:'#5A7A2E', acbg:'#E3EBD3', acink:'#34481A', gate:'#EEF3E4', gateb:'#C4D3A8', vig:'rgba(60,80,40,.30)' },
+        oscuro: { ...N, g:'#12160F', s:'#1F261B', h:'#181E14', i:'#12160F', ink:'#E4EADC', mu:'#9BA58E', ac:'#9CC45C', acbg:'#2B3620', acink:'#CFE3AE', gate:'#2B3620', gateb:'#9CB878', dot:'rgba(228,234,220,.09)' } }
+    };
+    const T = P[t] || P.brisa;
+    return T[m] || T.claro;
+  }
+  constructor(p){ super(p); this.state = { done:{}, off:{}, gate:{} }; }
+  pal(){
+    return this.nxp(this.props.tema, this.props.modo);
+  }
+  componentDidMount(){ this.t0 = setTimeout(() => this.startZ(), 60); }
+  componentWillUnmount(){ clearTimeout(this.t0); cancelAnimationFrame(this.raf); }
+  startZ(){
+    const c = this.cv, z = this.zs;
+    if (!c || !z || !c.clientWidth || !z.offsetWidth) { this.tries = (this.tries || 0) + 1; if (this.tries < 40) this.t0 = setTimeout(() => this.startZ(), 150); return; }
+    const r = 2, W = c.clientWidth * r, H = c.clientHeight * r;
+    c.width = W; c.height = H;
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const o = off.getContext('2d');
+    const cs = getComputedStyle(z), cr = c.getBoundingClientRect(), zr = z.getBoundingClientRect();
+    o.font = cs.fontWeight + ' ' + (parseFloat(cs.fontSize) * r) + 'px ' + cs.fontFamily;
+    o.textAlign = 'center'; o.textBaseline = 'middle';
+    const sc = c.clientWidth / cr.width;
+    o.fillText('Z', ((zr.left + zr.width / 2) - cr.left) * sc * r, ((zr.top + zr.height / 2) - cr.top) * sc * r);
+    const d = o.getImageData(0, 0, W, H).data, pts = [];
+    for (let y = 0; y < H; y += 7) for (let x = 0; x < W; x += 7) if (d[(y * W + x) * 4 + 3] > 128) pts.push({ x, y, p: Math.random() * 6.28 });
+    const ctx = c.getContext('2d');
+    const still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const draw = (ts) => {
+      const t = ts / 1000, col = getComputedStyle(c).getPropertyValue('--ac').trim() || '#FF4A1C';
+      ctx.clearRect(0, 0, W, H); ctx.fillStyle = col;
+      for (const q of pts) {
+        const dx = still ? 0 : Math.sin(t * 1.3 + q.p) * 3, dy = still ? 0 : Math.cos(t * 1.1 + q.p * 1.7) * 3;
+        ctx.globalAlpha = 0.65 + 0.35 * Math.sin(t * 2 + q.p);
+        ctx.beginPath(); ctx.arc(q.x + dx, q.y + dy, 2.6, 0, 6.283); ctx.fill();
+      }
+      if (!still) this.raf = requestAnimationFrame(draw);
+    };
+    this.raf = requestAnimationFrame(draw);
+  }
+  renderVals(){
+    const p = this.pal(), s = this.state;
+    const rec = [
+      { id:'a', t:'Llamar al gestor por la renta', when:'Hoy · 17:00', hot:true },
+      { id:'b', t:'Pasar la ITV del coche', when:'Vie 12' },
+      { id:'c', t:'Felicitar a Laura', when:'Dom 14' }
+    ].map(r => { const dn = !!s.done[r.id]; return { ...r,
+      ring: dn ? p.ink : 'rgba(var(--line),.28)', fill: dn ? p.ink : 'transparent',
+      strike: dn ? 'line-through' : 'none', op: dn ? .5 : 1,
+      chipBg: r.hot ? p.acbg : p.i, chipInk: r.hot ? p.acink : p.mu,
+      toggle: () => this.setState({ done: { ...s.done, [r.id]: !dn } }) }; });
+    const rut = [
+      { id:'1', cadence:'Cada 10 min', t:'Comprobar el precio del bitcoin', last:'Último: 87.412 €', next:'Próxima en 7 min' },
+      { id:'2', cadence:'Lunes · 9:00', t:'Informe de rendimiento de tu web', last:'Último: informe listo', next:'Lun 15, 9:00' },
+      { id:'3', cadence:'Cada día · 8:00', t:'Resumen de correo y agenda', last:'Último: 6 correos importantes', next:'Mañana, 8:00' }
+    ].map(u => { const on = !s.off[u.id]; return { ...u, on: on ? 'true' : 'false',
+      track: on ? p.ink : 'rgba(var(--line),.18)', side: on ? 'flex-end' : 'flex-start',
+      toggle: () => this.setState({ off: { ...s.off, [u.id]: on } }) }; });
+    const mis = [
+      { t:'Rediseñar la web del estudio', state:'En curso', bg:p.i, ink:p.ink, meta:'3 de 6 pasos · 40 min' },
+      { t:'Comparar seguros de hogar', state:'Listo para revisar', bg:'var(--okbg)', ink:'var(--okc)', meta:'1 artefacto · ayer' },
+      { t:'Ordenar facturas de noviembre', state:'En curso', bg:p.i, ink:p.ink, meta:'14 de 22 facturas' },
+      { t:'Buscar colegio para Leo', state:'Resuelto', bg:p.i, ink:p.mu, meta:'3 artefactos · 4 d' }
+    ];
+    const G = [
+      { id:'h', mission:'Viaje a Lisboa', when:'hace 12 min', q:'¿Reservo el hotel en Alfama? 4 noches con desayuno y cancelación gratis hasta el 17.', yesLabel:'Reservar 412 €', noLabel:'Ahora no', okText:'Reservado. Te dejo la confirmación en la misión.', noText:'Vale, lo dejo en pausa.' },
+      { id:'m', mission:'Cumpleaños de Laura', when:'hace 1 h', q:'¿Envío este correo a Laura?', preview:'Hola Laura: el sábado 14 a las 13:30 en Casa Lucio. ¡Te esperamos!', yesLabel:'Enviar', noLabel:'Editar', okText:'Enviado.', noText:'Abriendo el borrador…' }
+    ];
+    const gates = G.map(g => { const st = s.gate[g.id]; return { ...g, hasPreview: !!g.preview, open: !st, closed: !!st,
+      resText: st === 'ok' ? g.okText : g.noText, resColor: st === 'ok' ? 'var(--okc)' : 'var(--mu)',
+      yes: () => this.setState({ gate: { ...s.gate, [g.id]: 'ok' } }), no: () => this.setState({ gate: { ...s.gate, [g.id]: 'no' } }) }; });
+    const pending = gates.filter(g => g.open).length;
+    return { p, rec, rut, mis, gates, hasGates: true, gateCount: pending ? pending + ' pendientes' : 'Todo resuelto', cvRef: (el) => { this.cv = el; }, zRef: (el) => { this.zs = el; } };
+  }
+}
+</script>
+</body>
+</html>

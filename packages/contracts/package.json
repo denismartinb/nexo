@@ -13,6 +13,10 @@
       "types": "./src/v2.ts",
       "import": "./dist/v2.js"
     },
+    "./router": {
+      "types": "./src/router.ts",
+      "import": "./dist/router.js"
+    },
     "./v21": {
       "types": "./src/v21.ts",
       "import": "./dist/v21.js"
