@@ -23,6 +23,7 @@ export const actionSchema = z.discriminatedUnion('kind', [
 ])
 export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
 export type Observation = { at: number; value: number | string | boolean }
+export type WatchMetric = { value: string; badge: string; changePercent: number }
 export type Rule = (z.infer<typeof ruleInput> | (RoutineInput & { action: z.infer<typeof actionSchema> })) & {
   userId: string;
   notificationEmail?: string;
@@ -36,6 +37,7 @@ export type Occurrence = {
   state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string; reason?: 'overlap' | 'daily-limit';
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' };
   newResult?: true;
+  metric?: WatchMetric;
 }
 
 export function exposedRule(rule: Rule) {

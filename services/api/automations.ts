@@ -3,7 +3,7 @@ import { Firestore } from '@google-cloud/firestore'
 import { GoogleAuth } from 'google-auth-library'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
-import { type Occurrence, type Rule, asRoutine, eventId, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
+import { type Occurrence, type Rule, type WatchMetric, asRoutine, eventId, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
 import { type EmailProvider } from './email.ts'
 import { type Engine } from './engine.ts'
 import { Problem } from './mission.ts'
@@ -20,7 +20,7 @@ type ChangeRule<T> = (rule?: Rule, run?: Occurrence, limit?: number) => Change<T
 type MissionDispatch = { create(key: string, input: Parameters<Engine['create']>[1]): Promise<{ id: string }> }
 type RoutineOptions = {
   signingMaster?: string
-  watch: (rule: RoutineInput, previous: string, current: string) => Promise<string | undefined>
+  watch: (rule: RoutineInput, previous: string, current: string) => Promise<{ notice: string; metric?: WatchMetric } | undefined>
   readMission: (id: string) => Promise<{ state: string; result?: string } | undefined>
   fetchWatch?: (url: string) => Promise<string>
 }
@@ -416,11 +416,16 @@ export class Automations {
     let missionId: string | undefined
     let notice: string | undefined
     let snapshot: string | undefined
+    let metric: WatchMetric | undefined
     let state: Occurrence['state'] = 'fired'
     try {
       if (rule.trigger.kind === 'watch' && this.routines) {
         snapshot = (await (this.routines.fetchWatch ?? safeFetch)(rule.trigger.url)).slice(0, 24_000)
-        if (rule.snapshot !== undefined && snapshot !== rule.snapshot) notice = await this.routines.watch(rule, rule.snapshot, snapshot)
+        if (rule.snapshot !== undefined && snapshot !== rule.snapshot) {
+          const result = await this.routines.watch(rule, rule.snapshot, snapshot)
+          notice = result?.notice
+          metric = result?.metric
+        }
         if (!notice) state = 'ignored'
       } else if (rule.action.kind === 'notice') {
         notice = rule.action.text
@@ -452,7 +457,7 @@ export class Automations {
       const newResult = currentWatchNotice && currentWatchNotice !== current.lastNotice
       const email = notice && rule.action.kind === 'notice' ? rule.action.email : undefined
       return { value: undefined, rule: updated, run: { ...run, state, ...(missionId ? { missionId } : {}), ...(notice ? { notice } : {}),
-        ...(newResult ? { newResult: true as const } : {}),
+        ...(newResult ? { newResult: true as const, ...(metric ? { metric } : {}) } : {}),
         ...(email ? { delivery: { to: email, state: 'pending' } } : {}) } }
     })
   }

@@ -126,10 +126,12 @@ test('una novedad de rutina tiene prioridad sobre los anillos y resalta su tarje
   await expect(ring).toBeVisible()
   await expect.poll(() => api.connected).toBe(1)
   const show = (id: string, duration: number) => api.publish({ type: 'edge.flash', id, expiresAt: Date.now() + duration,
-    item: { kind: 'flash', routineId, text: '89 €', badge: 'OK', tone: 'neutral' } })
+    item: { kind: 'flash', routineId, text: '89 €', badge: '€', delta: '↓ 28,8 %', tone: 'down' } })
   show('uno', 2000)
   const flash = edge.getByRole('button', { name: /89 €/ })
   await expect(flash).toBeVisible()
+  await expect(flash.getByText('↓ 28,8 %')).toBeVisible()
+  await expect(flash.getByText('€', { exact: true })).toBeVisible()
   await expect(ring).toHaveCount(0)
   await expect(ring).toBeVisible()
   show('dos', 5000)

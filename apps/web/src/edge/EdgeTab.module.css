@@ -44,6 +44,9 @@
 .flash { top:300px; width:214px; padding:0; justify-items:stretch; animation:flash-in .5s cubic-bezier(.2,.8,.3,1) both; transform-origin:right center; }
 .flash button { width:100%; min-height:52px; display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:8px 12px; border:0; background:none; color:inherit; cursor:pointer; font:inherit; font-weight:600; }
 .flash button span { min-width:0; font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.flash small { flex:none; font-size:12px; }
+.flash small[data-tone="up"] { color:var(--nx-ok); }
+.flash small[data-tone="down"] { color:var(--nx-edge-decrease); }
 .flash b { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; background:var(--nx-edge-mode-icon); font-size:12px; }
 @keyframes flash-in { from { transform:scaleX(.15); opacity:0; } to { transform:none; opacity:1; } }
 @keyframes flash-fade { from { opacity:0; } to { opacity:1; } }

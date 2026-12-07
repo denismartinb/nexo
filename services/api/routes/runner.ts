@@ -210,7 +210,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         state: run.state === 'failed' ? 'failed' : 'started', ...(run.missionId ? { missionId: run.missionId } : {}) }
       send(event)
       if (run.state === 'fired' && run.newResult && run.notice && !run.delivery) {
-        const item = { kind: 'flash', routineId: run.ruleId, text: run.notice, badge: 'OK', tone: 'neutral' } as const
+        const metric = run.metric
+        const change = metric?.changePercent ?? 0
+        const delta = metric && change !== 0
+          ? (change > 0 ? '↑ ' : '↓ ') + Math.abs(change).toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' %'
+          : undefined
+        const item = { kind: 'flash', routineId: run.ruleId, text: metric?.value ?? run.notice, badge: metric?.badge ?? 'OK',
+          tone: change > 0 ? 'up' : change < 0 ? 'down' : 'neutral', ...(delta ? { delta } : {}) } as const
         void notifications.allowsRoutineResult(uid).then(allowed => {
           const flash: UserStreamEvent = { type: 'edge.flash', id: run.id, expiresAt: Date.now() + 5000, item }
           if (!allowed) send(flash)
