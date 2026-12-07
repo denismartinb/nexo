@@ -3,6 +3,7 @@ import { post, request } from '../client'
 import type { Mission } from '../mission-types'
 import { RichResponse } from '../rich-response'
 import { resultHtml, resultText, type ResultKind } from '../ui/MissionBlock'
+import { chatProse, readReport } from './report'
 
 const WebPreview = lazy(() => import('../web-preview-view').then(module => ({ default: module.HtmlPreview })))
 const Project = lazy(() => import('../live-project').then(module => ({ default: module.LiveProject })))
@@ -11,9 +12,11 @@ const Versions = lazy(() => import('../live-canvas').then(module => ({ default: 
 const Design = lazy(() => import('../ui/DesignEditor').then(module => ({ default: module.DesignEditor })))
 
 export function ResultCanvas({ mission, kind }: { mission: Mission; kind: ResultKind }) {
-  const text = resultText(mission)
-  const full = mission.chat.find(message => message.text === text && message.outputRef)?.outputRef ??
-    Object.values(mission.steps).find(step => step.output === text && step.outputRef)?.outputRef
+  const raw = resultText(mission)
+  const text = raw ? chatProse(raw) : ''
+  const report = readReport(text, mission.goal)
+  const full = mission.chat.find(message => message.text === raw && message.outputRef)?.outputRef ??
+    Object.values(mission.steps).find(step => step.output === raw && step.outputRef)?.outputRef
   function download() {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
     const anchor = document.createElement('a')
@@ -26,6 +29,10 @@ export function ResultCanvas({ mission, kind }: { mission: Mission; kind: Result
       : kind === 'design' ? <Design mission={mission} />
       : kind === 'web' && mission.projectBuild ? <Project id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />
         : kind === 'web' && html ? <div className="stack"><WebPreview html={html} src={`/v1/missions/${mission.id}/preview`} /><Versions id={mission.id} request={request} post={post} completed={mission.state === 'completed'} /></div>
+          : report ? <div className="nx-generated nx-document">
+            {full && <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>}
+            <RichResponse text={text.replace(/^(<!-- nexo:chart -->\s*)?\s*#{1,6}\s+[^\r\n]+\r?\n/, '')} interactive missionId={mission.id} reportView={report.graph ? 'chart' : 'table'} />
+          </div>
           : <div className="stack"><div className="inline">{full ? <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>
             : <button className="button" onClick={download}>Descargar documento</button>}</div><div className="nx-generated nx-document"><RichResponse text={text} interactive missionId={mission.id} /></div></div>}
   </Suspense>

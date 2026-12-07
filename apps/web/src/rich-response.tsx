@@ -19,9 +19,9 @@ function ResultImage({ url, alt, missionId }: { url: string; alt: string; missio
   return <figure className="rich-image">{failed ? <p>No se pudo cargar esta imagen.</p> : <img src={`/v1/missions/${missionId}/media?url=${encodeURIComponent(url)}`} loading="lazy" decoding="async" alt={alt || 'Imagen del resultado'} onError={() => setFailed(true)} />}<figcaption><a href={safeLink(url)} target="_blank" rel="noopener noreferrer">{alt || 'Ver imagen original'} ↗</a></figcaption></figure>
 }
 
-export const RichResponse = memo(function RichResponse({ text, interactive = false, missionId }: { text: string; interactive?: boolean; missionId?: string }) {
+export const RichResponse = memo(function RichResponse({ text, interactive = false, missionId, reportView }: { text: string; interactive?: boolean; missionId?: string; reportView?: 'table' | 'chart' }) {
   return <div className="rich-response">{richBlocks(text).map((block, i) => {
-    if (block.kind === 'table') return interactive ? <Suspense key={i} fallback={<p role="status">Preparando la comparación…</p>}><RichTable headings={block.headings} rows={block.rows} /></Suspense> : <div className="rich-table" key={i}><table>
+    if (block.kind === 'table') return interactive ? <Suspense key={i} fallback={<p role="status">Preparando la comparación…</p>}><RichTable headings={block.headings} rows={block.rows} reportView={reportView} /></Suspense> : <div className="rich-table" key={i}><table>
       <thead><tr>{block.headings.map((cell, j) => <th key={j} scope="col">{cell}</th>)}</tr></thead>
       <tbody>{block.rows.map((row, j) => <tr key={j}>{row.map((cell, k) => <td key={k}>{cell}</td>)}</tr>)}</tbody>
     </table></div>

@@ -14,7 +14,8 @@ import { RoutineHistory } from '../ui/RoutineHistory'
 import { RoutineForm } from '../ui/RoutineForm'
 import { Thread } from '../ui/Thread'
 import { CanvasPanel } from '../ui/CanvasPanel'
-import type { ResultKind } from '../ui/MissionBlock'
+import { readReport } from './report'
+import { resultText, type ResultKind } from '../ui/MissionBlock'
 import { useBrisaData } from './use-brisa-data'
 import { useChatDeletion } from './use-chat-deletion'
 import { useBrisaActions, type SavedRoutine } from './use-brisa-actions'
@@ -201,7 +202,8 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
     </div>}
     <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>Chat{pending ? <span>{pending}</span> : null}</button></nav>
   </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} design={canvasKind === 'design'}
-    title={canvasKind === 'design' && canvasMission?.designVersion?.title ? 'Cartel · ' + canvasMission.designVersion.title : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
+    title={canvasKind === 'design' && canvasMission?.designVersion?.title ? 'Cartel · ' + canvasMission.designVersion.title
+      : (canvasKind === 'document' && canvasMission ? readReport(resultText(canvasMission), canvasMission.goal)?.title : undefined) ?? canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
     <Suspense fallback={<p role="status">Abriendo…</p>}>{canvasMission ? <ResultCanvas key={canvasMission.id} mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>
 }

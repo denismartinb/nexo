@@ -64,7 +64,7 @@ export function CanvasPanel({ title, anchor, close, children, design }: {
     <div ref={panel} role={modal ? 'dialog' : 'region'} aria-modal={modal || undefined} aria-labelledby="canvas-title"
       className={`${s.panel} ${modal ? s.modal : ''} ${design ? s.design : ''} ${closing ? s.closing : ''}`}
       style={modal || !rect ? undefined : { top: rect.top, left: rect.left, width: rect.width, height: rect.height }}>
-      <header role="presentation">{modal && <span className={s.handle} aria-hidden="true" />}<h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2>{design && !modal && <div className={s.toolbar} ref={setToolbar} />}<button onClick={beginClose} aria-label="Cerrar lienzo"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
+      <header role="presentation">{modal && <span className={s.handle} aria-hidden="true" />}<h2 tabIndex={-1} ref={heading} id="canvas-title">{title}</h2>{design && !modal && <div className={s.toolbar} ref={setToolbar} />}<button onClick={beginClose} aria-label="Cerrar resultado"><span aria-hidden="true">×</span><span className={s.closeLabel}>{copy.close}</span></button></header>
       <div className={s.body}><CanvasToolbar.Provider value={toolbar}>{children}</CanvasToolbar.Provider></div>
     </div></div>, document.body)
 }

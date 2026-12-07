@@ -53,6 +53,13 @@ export class ScriptedModel extends PromptModel {
     if (json && instruction.startsWith('Define de dos a seis comprobaciones')) return JSON.stringify([{ kind: 'text', name: 'Estudio Nexo' }])
     const node = input?.node as Node | undefined
     const goal = String(input?.goal ?? '')
+    if (!json && node?.tool === 'draft' && goal.includes('tabla de precios de fútbol e2e')) {
+      return '```json\n' + JSON.stringify({
+        title: 'Precios del fútbol de Movistar', description: 'Comparación con datos de prueba.',
+        table: { headers: ['Paquete', 'Precio mensual'], rows: [['Todo el fútbol', '45 €'], ['LaLiga', '32 €'], ['Champions', '21 €']] },
+        note: 'Consulta las condiciones de cada paquete.', sources: ['https://www.movistar.es/'],
+      }) + '\n```'
+    }
     if (!json && node?.tool === 'draft' && goal.includes('comparación interactiva e2e')) {
       const response = '## Comparación del equipo\n\nDatos facilitados para la prueba determinista.\n\n| Equipo | Coste mensual | Capacidad | Balance |\n| --- | --- | --- | --- |\n| Norte | 19 € | 120 | -10 |\n| Sur | 39 € | 250 | 20 |\n| Éste | 9 € | 80 | 0 |\n\n- **Recomendación:** elegir según capacidad.\n- Los datos de esta prueba no son tarifas de un proveedor.\n\n![Referencia visual de Google](https://www.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png)\n\n[Fuente de la imagen](https://www.google.com)\n\n```js\nconst total = 19 + 39 + 9\n```'
       progress?.(response)

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
+import { publicDeliverable } from './deliverable-text.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import type { ProjectDelivery } from './project-delivery.ts'
@@ -405,13 +406,14 @@ export class Engine {
             this.publish(m, checkedPlan([...nodes, { ...extra, id: extraId, dependsOn: [node.id] }]), reason)
             m.steps[node.id] = { state: 'done', output: reason }
           } else {
-            const runStep = async (concise = false) => {
+            const runStep = async (concise = false, prose = false) => {
               const goal = await this.promptedGoal(m)
               return model.run(
                 concise ? conciseReviewPrompt(goal) : goal,
-                concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
+                prose ? { ...safeNode, instruction: safeNode.instruction + ' Reescribe el entregable en castellano natural, con una tabla Markdown si procede. No uses JSON ni bloques de código.' }
+                  : concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
                 inputs,
-                progress(node.id),
+                undefined,
                 {
                   missionId: m.id,
                   signal,
@@ -437,7 +439,10 @@ export class Engine {
                         ? await retryReviewOutputLimit(runStep)
                         : await runStep()
             signal.throwIfAborted()
-            m.steps[node.id] = { state: 'done', ...await this.packOutput(m.id, node.id, output) }
+            const text = ['draft', 'research', 'review'].includes(node.tool) && !m.design && !m.project
+              ? await publicDeliverable(output, () => runStep(true, true)) : output
+            signal.throwIfAborted()
+            m.steps[node.id] = { state: 'done', ...await this.packOutput(m.id, node.id, text) }
             if (node.tool === 'project-preview' || node.tool === 'workspace' && !latest(m)!.nodes.some(item => item.tool === 'project-preview')) {
               delete m.projectRepairState
             }
@@ -664,8 +669,10 @@ export class Engine {
     const cancellation = this.controller(id)
     const eventCount = saved.events.length
     try {
+    const model = this.selectModel(saved)
+    const reply = (prompt: string) => model.reply(saved.goal, prompt, context, { missionId: id, kind: 'step', signal: cancellation.signal })
     const response = needsOutlookConnection(question) ? 'No he enviado nada. Outlook no está conectado a Nexo; abre Outlook y envía el borrador desde tu cuenta.'
-      : await this.selectModel(saved).reply(saved.goal, question, context, { missionId: id, kind: 'step', signal: cancellation.signal })
+      : await publicDeliverable(await reply(question), () => reply(question + '\nResponde en castellano natural, sin JSON ni bloques de código. Si procede, usa una tabla Markdown.'))
     cancellation.signal.throwIfAborted()
     const packed = await this.packOutput(id, 'chat-' + saved.chat.length, response)
     return await this.store.change(id, current => {

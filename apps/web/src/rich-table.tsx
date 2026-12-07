@@ -2,10 +2,11 @@ import { useDeferredValue, useId, useMemo, useState } from 'react'
 import { csvText, numericCell, numericColumns, searchText } from './rich-data'
 import s from './rich-table.module.css'
 
-export function RichTable({ headings, rows }: { headings: string[]; rows: string[][] }) {
+export function RichTable({ headings, rows, reportView }: { headings: string[]; rows: string[][]; reportView?: 'table' | 'chart' }) {
   const id = useId()
   const columns = useMemo(() => numericColumns(headings, rows), [headings, rows])
-  const [view, setView] = useState<'table' | 'chart'>(columns.length ? 'chart' : 'table')
+  const [view, setView] = useState<'table' | 'chart'>(columns.length ? reportView ?? 'chart' : 'table')
+  const [copyStatus, setCopyStatus] = useState('')
   const [metric, setMetric] = useState(columns[0]?.index ?? 1)
   const [search, setSearch] = useState('')
   const query = useDeferredValue(searchText(search))
@@ -36,14 +37,22 @@ export function RichTable({ headings, rows }: { headings: string[]; rows: string
     link.href = url; link.download = 'comparacion.csv'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
+  async function copyTable() {
+    try {
+      await navigator.clipboard.writeText(csvText(headings, filtered.map(row => row.cells)))
+      setCopyStatus('Tabla copiada.')
+    } catch { setCopyStatus('No he podido copiar la tabla. Puedes descargar el CSV.') }
+  }
   return <section className={s.root} aria-label="Comparación interactiva">
     <div className={s.toolbar}>
       <div className={s.views} role="group" aria-label="Vista de la comparación">
         <button aria-pressed={view === 'table'} onClick={() => setView('table')}>Tabla</button>
         {!!columns.length && <button aria-pressed={view === 'chart'} onClick={() => setView('chart')}>Gráfico</button>}
       </div>
-      <button className={s.csv} onClick={download}>Descargar CSV ↓</button>
+      <div className={s.exports}>{reportView && <button className={s.csv} onClick={() => void copyTable()}>Copiar tabla</button>}
+        <button className={s.csv} onClick={download}>Descargar CSV ↓</button></div>
     </div>
+    {copyStatus && <p role="status">{copyStatus}</p>}
     <label className={s.search}>Buscar en la comparación<input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0) }} placeholder="Filtrar por cualquier dato…" /></label>
     {view === 'chart' && !!columns.length ? <>
       <div className={s.metric}><label htmlFor={id}>Comparar por</label><select id={id} value={metric} onChange={event => { setMetric(Number(event.target.value)); select(undefined) }}>{columns.map(column => <option key={column.index} value={column.index}>{column.heading}</option>)}</select></div>
@@ -53,8 +62,8 @@ export function RichTable({ headings, rows }: { headings: string[]; rows: string
         </button></li>)}</ul></figure>
       <p className={s.note}>{points.length ? `${plotted.length} de ${points.length} filas con valor numérico. Selecciona una barra para ver todos sus datos.` : 'No hay valores numéricos en las filas filtradas.'}</p>
       {detail && <dl className={s.detail}>{headings.map((heading, index) => <div key={index}><dt>{heading}</dt><dd>{detail.cells[index]}</dd></div>)}</dl>}
-    </> : <><div className="rich-table" tabIndex={0} role="region" aria-label="Tabla de comparación, desplazable"><table><thead><tr>{headings.map((heading, index) => <th key={index} scope="col" aria-sort={sort?.column === index ? sort.direction === 1 ? 'ascending' : 'descending' : 'none'}><button onClick={() => setSort({ column: index, direction: sort?.column === index && sort.direction === 1 ? -1 : 1 })}>{heading}<span aria-hidden="true"> {sort?.column === index ? sort.direction === 1 ? '↑' : '↓' : '↕'}</span></button></th>)}</tr></thead>
-      <tbody>{filtered.slice(currentPage * 20, currentPage * 20 + 20).map(row => <tr key={row.index}>{row.cells.map((cell, index) => <td key={index}>{cell}</td>)}</tr>)}</tbody></table></div>
+    </> : <><div className={reportView ? 'rich-table ' + s.reportTable : 'rich-table'} tabIndex={0} role="region" aria-label="Tabla de comparación, desplazable"><table role="table"><thead role="rowgroup"><tr role="row">{headings.map((heading, index) => <th role="columnheader" key={index} scope="col" aria-sort={sort?.column === index ? sort.direction === 1 ? 'ascending' : 'descending' : 'none'}><button onClick={() => setSort({ column: index, direction: sort?.column === index && sort.direction === 1 ? -1 : 1 })}>{heading}<span aria-hidden="true"> {sort?.column === index ? sort.direction === 1 ? '↑' : '↓' : '↕'}</span></button></th>)}</tr></thead>
+      <tbody role="rowgroup">{filtered.slice(currentPage * 20, currentPage * 20 + 20).map(row => <tr role="row" key={row.index}>{row.cells.map((cell, index) => <td role="cell" key={index}>{reportView && <span className={s.mobileHeading} aria-hidden="true">{headings[index]}</span>}<span>{cell}</span></td>)}</tr>)}</tbody></table></div>
       <nav className={s.pages} aria-label="Páginas de la comparación"><button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Anterior</button><span aria-live="polite">{filtered.length} filas · {currentPage + 1} / {pages}</span><button disabled={currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)}>Siguiente</button></nav></>}
     {!filtered.length && <p role="status">No hay filas que coincidan con la búsqueda.</p>}
   </section>

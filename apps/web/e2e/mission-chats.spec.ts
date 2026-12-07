@@ -47,5 +47,5 @@ test('los chats conservan borradores distintos y no aceptan el lienzo de otra mi
   await accessible(page)
   await page.goto('/chat?m=' + a.id + '&lienzo=document:' + b.id)
   await expect(page.getByRole('article', { name: a.goal, exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Cerrar resultado', exact: true })).toHaveCount(0)
 })

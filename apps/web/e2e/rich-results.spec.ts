@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test'
 import { accessible, createMission, openMission, waitForState } from './helpers'
 
-test('el lienzo ofrece gráficos, filtros, tabla ordenable, CSV e imágenes sin cargar el chat', async ({ page, request }) => {
+test('el informe ofrece gráficos, filtros, tabla ordenable, CSV e imágenes sin cargar el chat', async ({ page, request }) => {
   // CI no necesita Internet: prueba la decodificación con un PNG, no con HTML simulado.
   await page.route(/\/v1\/missions\/[^/]+\/media\?url=/, route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII=', 'base64') }))
   const mission = await createMission(request, 'Prepara una comparación interactiva e2e con los datos proporcionados para la prueba')
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
   await expect(article.getByRole('region', { name: 'Tabla de comparación, desplazable' })).toHaveCount(0)
-  await article.getByRole('button', { name: 'Abrir documento', exact: true }).click()
+  await article.getByRole('button', { name: 'Abrir informe', exact: true }).click()
   const comparison = page.getByRole('region', { name: 'Comparación interactiva', exact: true })
   // Un section con nombre accesible expone role=region.
   await expect(comparison).toBeVisible()
+  await comparison.getByRole('button', { name: 'Gráfico', exact: true }).click()
   await expect(comparison.getByRole('figure', { name: 'Coste mensual', exact: true })).toBeVisible()
   await comparison.getByRole('button', { name: /Norte\s*19 €/ }).click()
   await expect(comparison.locator('dd').filter({ hasText: /^120$/ })).toBeVisible()
@@ -34,4 +35,31 @@ test('el lienzo ofrece gráficos, filtros, tabla ordenable, CSV e imágenes sin 
   await expect(comparison.locator('..').locator('.rich-code')).toContainText('const total = 19 + 39 + 9')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await accessible(page)
+})
+
+test('convierte el JSON de precios en una vista previa y un informe exportable', async ({ page, request, context }, info) => {
+  const mission = await createMission(request, 'Prepara una tabla de precios de fútbol e2e')
+  await waitForState(request, mission.id, 'completed')
+  const completed = await (await request.get('/v1/missions/' + mission.id)).json()
+  expect(JSON.stringify(completed.chat)).not.toContain('```json')
+  const article = await openMission(page, mission)
+  await article.getByText('Ver progreso', { exact: true }).click()
+  await expect(article.getByText('He terminado de preparar el resultado.')).toBeVisible()
+  await expect(article.getByRole('cell', { name: 'Todo el fútbol' })).toBeVisible()
+  await expect(article.getByRole('cell', { name: 'Champions' })).toHaveCount(0)
+  await expect(article).not.toContainText('"headers"')
+  await article.getByRole('button', { name: 'Ver tabla de precios' }).click()
+  const comparison = page.getByRole('region', { name: 'Comparación interactiva' })
+  await expect(page.getByRole('heading', { name: 'Precios del fútbol de Movistar' })).toBeVisible()
+  await expect(comparison.getByRole('cell', { name: 'Champions' })).toBeVisible()
+  await expect(page.getByText('Consulta las condiciones de cada paquete.')).toBeVisible()
+  await expect(page.getByRole('link', { name: /www.movistar.es/ })).toHaveAttribute('href', 'https://www.movistar.es/')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await comparison.getByRole('button', { name: 'Copiar tabla' }).click()
+  await expect(comparison.getByRole('status')).toHaveText('Tabla copiada.')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Todo el fútbol')
+  const [csv] = await Promise.all([page.waitForEvent('download'), comparison.getByRole('button', { name: 'Descargar CSV' }).click()])
+  expect(csv.suggestedFilename()).toBe('comparacion.csv')
+  await accessible(page)
+  if (process.env.NEXO_REPORT_SCREENSHOTS) await page.screenshot({ path: process.env.NEXO_REPORT_SCREENSHOTS + '/informe-' + info.project.name + '.png' })
 })

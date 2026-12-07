@@ -38,7 +38,7 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
   const desktop = info.project.name === 'desktop'
   if (desktop) {
     await article.getByRole('button', { name: 'Abrir documento', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cerrar resultado', exact: true })).toBeVisible()
   }
   const canvas = new URL(page.url()).searchParams.get('lienzo')
   await expect(article.getByRole('button', { name: 'Responder', exact: true })).toHaveCount(0)
@@ -48,9 +48,9 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
   await expect(article).toContainText(correction)
   if (desktop) {
     await expect(page).toHaveURL(url => url.searchParams.get('lienzo') === canvas)
-    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Cerrar lienzo', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Cerrar lienzo', exact: true })).not.toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cerrar resultado', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cerrar resultado', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Cerrar resultado', exact: true })).not.toBeVisible()
   }
   const id = new URL(page.url()).searchParams.get('m')!
   await expect.poll(async () => (await (await request.get('/v1/missions/' + id)).json()).chat.at(-1)?.role).toBe('assistant')

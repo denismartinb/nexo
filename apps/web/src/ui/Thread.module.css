@@ -40,6 +40,9 @@
 .resultFooter>span { display:grid; gap:var(--br-4); min-width:0; }.resultFooter small { font-size:var(--br-11); color:var(--nx-muted); }
 .resultFooter strong { font-family:var(--nx-font-display),var(--nx-font-ui); font-size:var(--br-18); font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .resultFooter b { flex:none; font-size:var(--br-12); font-weight:600; padding:var(--br-8) var(--br-12); background:var(--nx-subtle); border-radius:var(--nx-radius-pill); }
+.reportPreview { overflow:hidden; padding:var(--br-12); background:var(--nx-inset); }
+.reportPreview table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:var(--br-12); text-align:left; }
+.reportPreview :is(th,td) { padding:var(--br-6); overflow-wrap:anywhere; border-bottom:var(--br-line); }
 .designHint,.designDesktopHint { display:none; }
 .documentPreview { display:flex; align-items:center; gap:var(--br-20); background:var(--nx-inset); padding:var(--br-20); height:var(--br-110); overflow:hidden; }
 .documentPreview svg { width:var(--br-40); height:var(--br-40); stroke:var(--nx-ink); fill:none; stroke-width:1.5; }.documentPreview span { color:var(--nx-muted); font-size:var(--br-12); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
