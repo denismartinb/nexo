@@ -33,8 +33,13 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: services/runner/package-lock.json
+          cache-dependency-path: |
+            services/runner/package-lock.json
+            packages/contracts/package-lock.json
+            services/api/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix ../../packages/contracts
+      - run: npm ci --prefix ../api
       - run: npm run check
       - run: npm test
 
@@ -53,9 +58,11 @@ jobs:
             services/api/package-lock.json
             services/projects/package-lock.json
             services/runner/package-lock.json
+            packages/pdf/package-lock.json
       - run: npm ci
       - run: npm ci --prefix ../../packages/contracts
       - run: npm ci --prefix ../../packages/sheet
+      - run: npm ci --prefix ../../packages/pdf
       - run: npm ci --prefix ../projects
       - run: npm ci --prefix ../runner
       - run: npm run check
@@ -148,9 +155,11 @@ jobs:
             services/api/package-lock.json
             services/projects/package-lock.json
             services/runner/package-lock.json
+            packages/pdf/package-lock.json
       - run: npm ci --prefix ../../services/api
       - run: npm ci --prefix ../../packages/contracts
       - run: npm ci --prefix ../../packages/sheet
+      - run: npm ci --prefix ../../packages/pdf
       - run: npm ci --prefix ../../services/projects
       - run: npm ci --prefix ../../services/runner
       - run: npm ci
