@@ -12,6 +12,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
   await waitForState(request, mission.id, 'completed')
   const article = await openMission(page, mission)
   if (test.info().project.name === 'desktop') {
+    await expect(article.getByText('Lienzo · 5 capas · edítalo como en Figma', { exact: true })).toBeVisible()
     const progress = article.getByRole('region', { name: 'Progreso del encargo' })
     await expect(progress).toBeHidden()
     await article.getByText('Ver progreso', { exact: true }).click()
@@ -20,6 +21,7 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await expect(completed).toHaveAttribute('value', (await completed.getAttribute('max'))!)
     await article.getByText('Ver progreso', { exact: true }).click()
     await expect(progress).toBeHidden()
+    await expect(article.getByText('Subagentes en paralelo', { exact: true })).toHaveCount(0)
   } else {
     const hint = article.getByText('Toca para abrir el lienzo', { exact: true })
     await expect(hint).toBeVisible()

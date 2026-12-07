@@ -25,6 +25,7 @@ import type { ConnectionRecord, ConnectionStore } from './connection-store.ts'
 import type { OAuthTokenSet, TokenStore } from './token-store.ts'
 import { ConnectorDoubles } from './providers/doubles.ts'
 import { ConnectorMcpServer, type VerifiedApproval } from './mcp-server.ts'
+import { checkConnectorScope } from './mission-tools.ts'
 
 export type CatalogItem = {
   provider: ConnectorProvider
@@ -270,6 +271,30 @@ export class ConnectorService {
     options: { approval?: VerifiedApproval; policyContext?: PolicyContext } = {},
   ) {
     return this.mcp.callTool(uid, toolName, input, options)
+  }
+
+  async authorizeMissionTool(uid: string, toolName: string) {
+    const provider = findToolManifest(toolName)?.provider
+    if (!provider) throw new Problem(404, 'Herramienta de conector desconocida.')
+    const record = await this.connections.get(uid, provider)
+    if (record?.status !== 'connected') {
+      throw new Problem(403, `Conecta ${connectorManifests[provider].displayName} en Ajustes antes de usar esta herramienta.`)
+    }
+    checkConnectorScope(toolName, record.scopes)
+  }
+
+  async invokeMissionTool(uid: string, toolName: string, input: Record<string, unknown>, approval?: VerifiedApproval) {
+    await this.authorizeMissionTool(uid, toolName)
+    if (findToolManifest(toolName)?.tool.risk !== 'read' &&
+        (!approval?.approved || approval.userId !== uid || approval.tool !== toolName)) {
+      throw new Problem(403, 'Esta acción requiere tu aprobación.')
+    }
+    try {
+      return await this.invokeTool(uid, toolName, input, { approval, policyContext: { untrustedContent: true } })
+    } catch (error) {
+      if (!(error instanceof Problem) || error.status < 500) throw error
+      throw new Problem(502, 'No se pudo completar la operación en el conector.')
+    }
   }
 
   requestApproval(uid: string, toolName: string, input: Record<string, unknown>, policyContext?: PolicyContext): ConnectorApproval {

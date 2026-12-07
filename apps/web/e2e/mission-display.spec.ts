@@ -1,5 +1,40 @@
 import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
+import type { AttentionItem } from '@nexo/contracts'
+
+test('Aprobar todo envía solo las decisiones de conector que estaban visibles', async ({ page, api }) => {
+  const mission = api.seed('Prepara los avisos del equipo', 'running')
+  const makeItem = (id: string, body: string): AttentionItem => ({
+    id, missionId: mission.id, kind: 'approval', state: 'open', createdAt: Date.now(),
+    title: 'Enviar aviso ' + id,
+    action: { verb: 'gmail.send', target: 'gmail', summary: 'Enviar aviso ' + id, risks: ['send'] },
+    preview: { type: 'text', editable: false, content: JSON.stringify({ to: 'ana@example.org', body }) },
+    options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }],
+  })
+  const publish = (item: AttentionItem) => { api.items.set(item.id, item); api.emit(mission, { type: 'attention.requested', item }) }
+  publish(makeItem('effect-uno', '<a href="https://example.org">Aviso 1</a>'))
+  const article = await openMission(page, mission)
+  await expect(article.getByRole('button', { name: 'Aprobar', exact: true })).toBeEnabled()
+  await expect(article.getByRole('button', { name: /Aprobar todo/ })).toHaveCount(0)
+  await expect(article.getByRole('link', { name: 'Aviso 1' })).toHaveCount(0)
+  await expect(article.getByText(/href.*example\.org/)).toBeVisible()
+  await expect(article.getByRole('checkbox', { name: /Recordar/ })).toHaveCount(0)
+  await expect.poll(() => api.connected).toBe(1)
+  publish(makeItem('effect-dos', 'Aviso 2'))
+  const batch = article.getByRole('button', { name: 'Aprobar todo (2)' })
+  await expect(batch).toBeEnabled()
+  await page.route('**/v1/attention/effect-uno/resolve', async route => {
+    publish(makeItem('effect-tres', 'Aviso posterior'))
+    await route.continue()
+  })
+  await batch.click()
+  await expect.poll(() => api.requests.filter(entry => entry.method === 'POST' && entry.path.endsWith('/resolve'))
+    .map(({ path, body }) => ({ path, body }))).toEqual([
+    { path: '/v1/attention/effect-uno/resolve', body: { choice: 'approve' } },
+    { path: '/v1/attention/effect-dos/resolve', body: { choice: 'approve' } },
+  ])
+  await expect(article.getByText(/Aviso posterior/)).toBeVisible()
+})
 
 test('la propuesta abre una ficha que recibe cambios sin salir de la misión', async ({ page, api }, info) => {
   const mission = api.seed('Prepara un viaje a Lisboa', 'running')

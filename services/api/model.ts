@@ -25,6 +25,7 @@ export type ModelCallKind = 'plan' | 'step' | 'review'
 export type ModelCallContext = {
   missionId?: string; kind?: ModelCallKind; final?: boolean; signal?: AbortSignal
   routine?: 'available' | 'required'; webSearch?: boolean; imageGeneration?: boolean; browser?: boolean
+  connectors?: import('./connectors/mission-tools.ts').ConnectorPlanTool[]
 }
 export type ModelResponseDiagnostic = { stop_reason?: string; text_preview: string }
 
@@ -137,10 +138,12 @@ export abstract class PromptModel implements Model {
   async plan(goal: string, context?: ModelCallContext) {
     return this.responseDiagnostics.run({}, async () => {
     try {
+      const connectors = context?.connectors
       return normalizeModelPlan(parseModelJson(await this.ask(
         'Diseña entre 1 y 6 pasos ejecutables. Eres el motor de decisiones de un agente autónomo que RESUELVE tareas hasta el final como una persona experta: nunca redactes guías paso a paso ni instrucciones manuales para que el usuario haga la tarea cuando exista una herramienta real para ejecutarla. ' +
         (context?.browser ? 'Si el objetivo implica abrir una web, hacer login o iniciar sesión, consultar una cuenta/factura/pedido, rellenar un formulario, comprar, reservar o interactuar con un servicio web concreto (aunque el usuario no escriba https://), devuelve UN único nodo con tool "browser" y el campo url con la dirección HTTPS pública real del sitio (p. ej. "https://www.movistar.es"); el navegador abrirá la web y cederá el control al usuario ante credenciales, 2FA o captcha. ' : '') +
         'Para el resto de misiones diseña entre 2 y 6 pasos ejecutables y paraleliza los independientes. El último paso debe devolver el entregable completo, no solo comentarios de revisión. ' + shape + ' ' + planTools(context) +
+          (connectors ? ' Para operaciones sobre correo, calendarios, archivos o canales privados usa primero los conectores autorizados. No sustituyas un conector que no esté disponible por browser o research; pide conectar el servicio o explica qué capacidad falta. Para una operación disponible usa tool "connector" y el campo connector: {name, input} con argumentos concretos del catálogo. Para una lectura, añade un paso draft dependiente que resuma los datos. No inventes identificadores, destinatarios ni datos. Catálogo: ' + JSON.stringify(connectors) : '') +
           (context?.routine ? ' ' + routineTool + (context.routine === 'required' ? ' Esta petición procede del formulario de creación de rutinas.' : '') : ''),
         { goal }, true, undefined, context?.signal, undefined, callContext(context, 'plan'),
       )))
@@ -393,7 +396,7 @@ export class AnthropicVertex extends PromptModel {
           anthropic_version: 'vertex-2023-10-16',
           max_tokens: maxOutput,
           system: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo.' +
-            (context?.webSearch || context?.imageGeneration
+            (context?.webSearch || context?.imageGeneration || context?.connectors?.length
               ? ' Usa únicamente los datos, fuentes verificadas y recursos generados que Nexo aporta en las entradas; no inventes URLs ni acciones externas no realizadas.'
               : ' No tienes herramientas externas ni puedes confirmar acciones externas.') +
             (json ? ' Devuelve únicamente JSON válido, sin bloques de código.' : ''),

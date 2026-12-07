@@ -1,10 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Decision, Node } from './mission.ts'
+import { connectorAction } from './connectors/mission-tools.ts'
 
 function signature(key: string, owner: string, decision: Decision, node: Node, actor: string) {
+  const binding = node.connector && connectorAction(node.connector)?.binding
   return createHmac('sha256', key).update(JSON.stringify(['nexo-approval-v1', owner, actor, decision.id,
     decision.version, decision.stepId, decision.choice, decision.projectSha256 ?? null,
-    node.tool, node.title, node.instruction, node.dependsOn, node.risks])).digest()
+    node.tool, node.title, node.instruction, node.dependsOn, node.risks,
+    ...(binding ? [binding.tool, binding.argsDigest, decision.expiresAt] : [])])).digest()
 }
 
 export function signApproval(key: string, owner: string, decision: Decision, node: Node, actor: string) {

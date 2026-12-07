@@ -3,6 +3,7 @@ import { post, request, RequestError, sessionUserKey } from '../client'
 import { queueMessage } from './offline-store'
 import type { Mission } from '../mission-types'
 import type { OutputAction } from '../outputs/types'
+import type { ConnectorDecision } from '../ui/MissionBlock'
 import type { EditableRoutine, RoutineInput } from '../ui/RoutineForm'
 
 type Options = {
@@ -133,6 +134,15 @@ export function useBrisaActions(options: Options) {
   }))
   const resolveAttention = (id: string, choice: string, edit?: string, remember?: boolean) =>
     void perform(() => resolvePending(() => post('attention/' + encodeURIComponent(id) + '/resolve', { choice, edit, remember })))
+  const approveConnectors = (decisions: ConnectorDecision[]) => void perform(() => resolvePending(async () => {
+    try {
+      for (const decision of decisions) {
+        const id = encodeURIComponent(decision.id)
+        if (decision.kind === 'legacy') await post('decisions/' + id + '/resolve', { choice: 'approve', version: decision.version })
+        else await post('attention/' + id + '/resolve', { choice: 'approve' })
+      }
+    } finally { await options.refresh() }
+  }))
   const control = (id: string, action: 'cancel' | 'retry') => void perform(async () => {
     const mission = options.missions.find(m => m.id === id)
     if (mission?.f1) await post('missions/' + id + '/control', { action })
@@ -149,6 +159,6 @@ export function useBrisaActions(options: Options) {
   const toggle = (id: string, active: boolean) => void perform(async () => {
     await post('automations/' + id + '/state', { active }); if (options.runner) await options.refetchRoutines()
   })
-  return { busy, error, setError, perform, send, outputAction, planStep, resolve, resolveAttention, cancel, retry, toggle, resolveEmail, routineMissing,
+  return { busy, error, setError, perform, send, outputAction, planStep, resolve, resolveAttention, approveConnectors, cancel, retry, toggle, resolveEmail, routineMissing,
     saveRoutine: (input: RoutineInput, id?: string) => void perform(() => saveRoutine(input, id)) }
 }
