@@ -499,6 +499,34 @@ test('la reserva del árbol conserva un acceso que empieza con letra acentuada',
   await until(() => session.page.url(), url => url === site + 'login')
 })
 
+test('busca accesos y menús visibles en todo el árbol antes de relegar el registro', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-account-menu-')
+  const session = new FullSession({ id: 'account-menu', user: 'test', work, sandbox: false,
+    fetcher: async () => html('<a href="/registro">Registrarse en el Área Cliente</a>' +
+      '<main>' + ('<a href="/producto">Producto ' + 'x'.repeat(150) + '</a>').repeat(110) + '</main>' +
+      '<header style="position:fixed;top:0;background:white">' +
+      '<a href="/invisible" style="opacity:0">Iniciar sesión</a>' +
+      '<button aria-label="Menú" aria-expanded="false" onclick="this.setAttribute(\'aria-expanded\', \'true\'); ' +
+      'document.getElementById(\'cuenta\').hidden = false">☰</button>' +
+      '<a id="cuenta" href="/login" hidden>Área cliente</a></header>') })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  const before = await session.observe()
+  assert.deepEqual(before.accountControls.map(({ kind, name, header }) => ({ kind, name, header })), [
+    { kind: 'menu', name: 'Menú', header: true },
+    { kind: 'registration', name: 'Registrarse en el Área Cliente', header: false },
+  ])
+  await action(session, 'agent', 'click', { ref: before.accountControls[0].ref })
+  const { approval } = session.view()
+  assert.equal(approval.label, 'Menú')
+  await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
+  const after = await session.observe()
+  assert.equal(after.accountControls[0].kind, 'access')
+  assert.equal(after.accountControls[0].name, 'Área cliente')
+  await action(session, 'agent', 'click', { ref: after.accountControls[0].ref })
+  assert.equal(session.view().approval.target, site + 'login')
+})
+
 test('la captura protegida oculta pseudoelementos sin desplazar el enlace que pulsa el usuario', async t => {
   const work = await mkdtemp('/tmp/nexo-test-screenshot-pointer-')
   const session = new FullSession({ id: 'screenshot-pointer', user: 'test', work, sandbox: false, fetcher: async url =>

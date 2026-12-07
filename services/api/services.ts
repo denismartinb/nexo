@@ -365,8 +365,11 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       let actionApplied = !request.invalidAction
       const homepage = mission.browserDiscovery && !mission.browserCredentialUsed ? new URL('/', target).href : undefined
       const guidance = homepage && 'Para iniciar sesión, sigue por clic (ref) el enlace de acceso a la cuenta visible en la portada. ' +
+        'Usa accountControls, extraído del árbol completo y ordenado: prueba primero el acceso directo; si no lo hay, abre el menú y vuelve a observar. ' +
+        'Si solo queda un enlace de registro del área cliente, síguelo para buscar el acceso, sin crear una cuenta. ' +
         'Si la página de acceso está en blanco o no muestra formulario, vuelve con navigate a ' + homepage +
-        ' y sigue otro enlace de acceso de la portada. No abras directamente URLs de login. Si no queda un enlace válido, solicita ayuda al usuario.'
+        ' y sigue otro enlace de acceso de la portada. No abras directamente URLs de login. ' +
+        'Si no ves un acceso útil, vuelve a observar sin action antes de pedir ayuda; pide ayuda solo si agotaste las alternativas.'
       if (!opening && request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) actionApplied = false
         else if (homepage && request.action.kind === 'navigate' && new URL(request.action.url).href !== homepage) actionApplied = false
@@ -392,8 +395,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)
       }
-      const { phase, revision, title, url, tree, tabs, summary } = frame
-      return { untrusted: true, phase, revision, title, url, tree, tabs, summary,
+      const { phase, revision, title, url, tree, tabs, summary, accountControls } = frame
+      return { untrusted: true, phase, revision, title, url, ...(homepage ? { accountControls } : {}), tree, tabs, summary,
         ...(guidance ? { guidance } : {}), ...(!actionApplied ? { actionApplied } : {}) }
     } catch (error) {
       if (error instanceof Problem && error.status === 425) return { phase: 'preparing', untrusted: true }

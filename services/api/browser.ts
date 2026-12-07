@@ -160,6 +160,8 @@ const fullView = z.object({
     recoveryUrl: z.string().max(4096).optional(),
     fieldRef: z.uuid().optional(), expiresAt: z.number().int().optional() }).optional(),
   tree: z.string().max(10_000).optional(), tabs: z.array(z.object({ id: z.uuid(), url: z.string(), title: z.string() })).optional(),
+  accountControls: z.array(z.object({ kind: z.enum(['access', 'menu', 'registration']), ref: z.number().int().positive(),
+    name: z.string().max(180), header: z.boolean() })).max(8).optional(),
   downloads: z.array(z.object({ id: z.uuid(), name: z.string(), path: z.string() })).optional(),
   approval: z.object({ id: z.uuid(), target: z.string(), label: z.string(), expiresAt: z.number().optional(), canApproveAll: z.boolean().optional(),
     fields: z.array(z.object({ name: z.string(), value: z.string() })) }).optional(),

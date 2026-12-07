@@ -276,7 +276,11 @@ for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'rec
       url: entered ? origin : blankLogin ? homepage + 'es/login' : homepage, expiresAt: Date.now() + 60_000,
       ...(waitingOtp ? { credential: challenge } : requested && !applied ? { credential } : {
         tree: entered ? 'textbox Contraseña [ref=7]' : blankLogin ? '' :
-          'link Área de clientes [ref=8]\nlink Iniciar sesión [ref=9]' }) }))
+          'link Área de clientes [ref=8]\nlink Iniciar sesión [ref=9]',
+        ...(entered || blankLogin ? {} : { accountControls: [
+          { kind: 'access', ref: 8, name: 'Área de clientes', header: true },
+          { kind: 'registration', ref: 10, name: 'Registrarse en el Área Cliente', header: false },
+        ] }) }) }))
   })
   const full = await start(worker)
   t.after(() => { worker.closeAllConnections(); worker.close() })
@@ -312,6 +316,12 @@ for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'rec
       { action: { kind: 'navigate', url: mode === 'discovery' ? homepage + 'es/login' : homepage } })
     assert.ok('tree' in landing)
     assert.match(landing.tree ?? '', /Área de clientes/)
+    assert.deepEqual(landing.accountControls, [
+      { kind: 'access', ref: 8, name: 'Área de clientes', header: true },
+      { kind: 'registration', ref: 10, name: 'Registrarse en el Área Cliente', header: false },
+    ])
+    assert.match(landing.guidance ?? '', /enlace de registro del área cliente, síguelo/)
+    assert.match(landing.guidance ?? '', /vuelve a observar sin action antes de pedir ayuda/)
     assert.equal((await context.runner!.read('local-owner', id))?.browserUrl, homepage)
     const replay = await json('missions', 'POST', { goal })
     assert.equal(replay.status, 202)
