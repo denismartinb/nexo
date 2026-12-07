@@ -6,6 +6,37 @@ export class Rejected extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
 
+export class BrowserStageError extends Error {
+  constructor(stage, cause, category) {
+    super('Falló una etapa del navegador.', { cause })
+    this.stage = stage
+    this.category = category
+    if (stage !== 'preflight') this.status = cause?.status
+  }
+}
+
+export function reportBrowserFailure(stage, error, category) {
+  while (error instanceof BrowserStageError) {
+    stage = error.stage
+    category = error.category ?? category
+    error = error.cause
+  }
+  const code = error?.cause?.code ?? error?.code
+  const status = error?.response?.status ?? error?.status
+  const http = Number.isInteger(status) && status >= 400 && status <= 599
+  if (!category) {
+    if (http) category = 'http'
+    else if (error?.name === 'TimeoutError' || ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT'].includes(code))
+      category = 'timeout'
+    else if (['ENOTFOUND', 'EAI_AGAIN'].includes(code)) category = 'dns'
+    else if (['ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'UND_ERR_SOCKET'].includes(code)) category = 'connection'
+    else if (['ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(code))
+      category = 'tls'
+    else category = error instanceof SyntaxError ? 'invalid_response' : 'unexpected'
+  }
+  console.warn(JSON.stringify({ stage, ...(http ? { status } : {}), category }))
+}
+
 const deny = new BlockList()
 for (const [net, mask] of [
   ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],

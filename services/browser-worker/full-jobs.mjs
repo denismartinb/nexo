@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { request } from 'node:https'
 import { setTimeout as delay } from 'node:timers/promises'
-import { Rejected } from './network.mjs'
+import { Rejected, reportBrowserFailure } from './network.mjs'
 
 const env = process.env
 const tokenDir = '/var/run/secrets/kubernetes.io/serviceaccount/'
@@ -57,27 +57,36 @@ export function job(id, uid, options = env) {
   }
 }
 
-export async function proxyJob(id, endpoint, data) {
+export async function proxyJob(id, endpoint, data, { kubeRequest = kube, fetchPod = fetch } = {}) {
   const namespace = env.NEXO_BROWSER_NAMESPACE
   const name = 'browser-' + id.slice(0, 48)
-  if (endpoint === 'open') {
-    const created = await kube('/apis/batch/v1/namespaces/' + namespace + '/jobs', job(id, data.uid))
-    if (![201, 409].includes(created.status)) throw new Rejected(503, 'No se pudo preparar la sesión.')
-  }
-  const deadline = Date.now() + (endpoint === 'open' ? 16_000 : 1)
-  do {
-    const pods = await kube('/api/v1/namespaces/' + namespace + '/pods?labelSelector=nexo-session%3D' + name)
-    if (pods.status !== 200) throw new Rejected(503, 'No se pudo consultar la sesión.')
-    const pod = pods.data.items.find(item => item.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
-    if (pod && /^\d+(?:\.\d+){3}$/.test(pod.status.podIP)) {
-      const response = await fetch('http://' + pod.status.podIP + ':8080/operations/' + id + '/' + endpoint, {
-        method: data === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(16_000),
-        ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
-      })
-      return { status: response.status, data: await response.json() }
+  let category = 'proxy_kube'
+  try {
+    if (endpoint === 'open') {
+      const created = await kubeRequest('/apis/batch/v1/namespaces/' + namespace + '/jobs', job(id, data.uid))
+      if (![201, 409].includes(created.status)) throw new Rejected(503, 'No se pudo preparar la sesión.')
     }
-    if (endpoint === 'open') await delay(700)
-  } while (Date.now() < deadline)
+    const deadline = Date.now() + (endpoint === 'open' ? 16_000 : 1)
+    do {
+      const pods = await kubeRequest('/api/v1/namespaces/' + namespace + '/pods?labelSelector=nexo-session%3D' + name)
+      if (pods.status !== 200) throw new Rejected(503, 'No se pudo consultar la sesión.')
+      const pod = pods.data.items.find(item => item.status?.conditions?.some(c => c.type === 'Ready' && c.status === 'True'))
+      if (pod && /^\d+(?:\.\d+){3}$/.test(pod.status.podIP)) {
+        category = 'proxy_pod'
+        const response = await fetchPod('http://' + pod.status.podIP + ':8080/operations/' + id + '/' + endpoint, {
+          method: data === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(16_000),
+          ...(data === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }),
+        })
+        const result = { status: response.status, data: await response.json() }
+        if (result.status >= 500) reportBrowserFailure('preflight', { status: result.status }, 'proxy_upstream')
+        return result
+      }
+      if (endpoint === 'open') await delay(700)
+    } while (Date.now() < deadline)
+  } catch (error) {
+    reportBrowserFailure('preflight', error, category)
+    throw error
+  }
   if (endpoint === 'open') throw new Rejected(425, 'El navegador todavía se está preparando.')
   throw new Rejected(404, 'Sesión de navegador inexistente.')
 }

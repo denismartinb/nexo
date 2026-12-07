@@ -2,13 +2,82 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
+import { BrowserArtifacts } from './full-artifacts.mjs'
 import { FullSession } from './full-session.mjs'
-import { job } from './full-jobs.mjs'
+import { job, proxyJob } from './full-jobs.mjs'
 import { BrowserBudget, publicTarget } from './network.mjs'
 
 const site = 'https://shop.example/'
 const html = body => ({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body })
 const redirect = location => ({ status: 302, headers: { location }, body: '' })
+
+test('la apertura registra solo etapa y categoría de fallos de identidad y artefactos', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const failure = status => Object.assign(new Error('https://private.example?token=secret'), {
+    response: { status, data: 'private body' }, code: 'private token',
+  })
+  for (const [stage, status] of [['auth_init', 404], ['sts', 404], ['gcs-read', 400], ['kms', 403]]) {
+    const work = await mkdtemp('/tmp/nexo-diagnostics-')
+    try {
+      const auth = { getClient: async () => {
+        if (stage === 'auth_init') throw failure(status)
+        return {
+          getAccessToken: async () => { if (stage === 'sts') throw failure(status) },
+          request: async ({ url }) => {
+            if (stage === 'sts') assert.fail('Un 404 de identidad no indica ausencia del perfil.')
+            if (stage === 'gcs-read' || new URL(url).hostname === 'cloudkms.googleapis.com') throw failure(status)
+            return { headers: new Headers({ 'x-goog-generation': '1' }), data: { key: 'private key' } }
+          },
+        }
+      } }
+      const artifacts = new BrowserArtifacts({ bucket: 'test', ring: 'projects/test/locations/global/keyRings/test', auth })
+      const session = new FullSession({ id: 'test', user: 'test', work, artifacts })
+      await assert.rejects(session.open(site))
+      assert.equal(session.view().phase, 'finished')
+    } finally { await rm(work, { recursive: true, force: true }) }
+  }
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'preflight', status: 404, category: 'auth_init' })],
+    [JSON.stringify({ stage: 'preflight', status: 404, category: 'sts' })],
+    [JSON.stringify({ stage: 'read_profile', status: 400, category: 'http' })],
+    [JSON.stringify({ stage: 'read_profile', status: 403, category: 'kms' })],
+  ])
+})
+
+test('el proxy distingue un fallo de conexión de una respuesta del Pod sin registrar el cuerpo', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const id = 'a'.repeat(64)
+  const kubeRequest = async () => ({ status: 200, data: { items: [
+    { status: { podIP: '10.21.0.2', conditions: [{ type: 'Ready', status: 'True' }] } },
+  ] } })
+  const error = new TypeError('https://private.example?token=secret', { cause: { code: 'ECONNREFUSED' } })
+  await assert.rejects(proxyJob(id, 'observe', undefined, { kubeRequest, fetchPod: async () => { throw error } }), error)
+  const upstream = { error: 'private body' }
+  assert.deepEqual(await proxyJob(id, 'observe', undefined, { kubeRequest,
+    fetchPod: async () => ({ status: 502, json: async () => upstream }) }), { status: 502, data: upstream })
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'preflight', category: 'proxy_pod' })],
+    [JSON.stringify({ stage: 'preflight', status: 502, category: 'proxy_upstream' })],
+  ])
+})
+
+test('el cierre distingue el guardado fallido de un error al cerrar Chromium', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const secret = 'https://private.example?token=secret'
+  const saveFailure = Object.assign(new Error(secret), { response: { status: 431, data: 'private body' } })
+  const closeFailure = new Error(secret)
+  const session = new FullSession({ user: 'test', artifacts: { save: async () => { throw saveFailure } } })
+  session.context = { storageState: async () => ({}) }
+  await assert.rejects(session.close(), saveFailure)
+  const closing = new FullSession({ user: 'test' })
+  closing.browser = { close: async () => { throw closeFailure } }
+  await assert.rejects(closing.close(), closeFailure)
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ stage: 'persist_profile', status: 431, category: 'http' })],
+    [JSON.stringify({ stage: 'close', category: 'unexpected' })],
+  ])
+})
+
 async function until(read, check) {
   for (let i = 0; i < 50; i++) {
     const value = await read()
