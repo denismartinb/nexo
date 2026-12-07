@@ -101,7 +101,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
     : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-      : (index === resultTurn && readReport(message.text, mission.goal)) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
+      : (readReport(message.text, mission.goal) && (index === resultTurn || ((resultTurn < 0 || index < resultTurn) &&
+          !mission.chat.slice(1, index).some(turn => turn.role === 'user')))) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
         : <RichResponse key={'chat-' + index} missionId={mission.id} text={chatProse(message.text)} />)
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
