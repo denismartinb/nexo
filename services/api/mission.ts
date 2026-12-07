@@ -6,7 +6,12 @@ import { routineInput } from './routine-schedule.ts'
 import type { DesignRevision } from './design.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image', 'connector'])
+const connectorCallSchema = z.object({
+  name: z.string().min(1).max(128),
+  input: z.record(z.string(), z.unknown()),
+}).strict()
+export type ConnectorCall = z.infer<typeof connectorCallSchema>
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -18,12 +23,14 @@ export const nodeSchema = z.object({
   risks: z.array(z.enum(risks)).max(4),
   routine: routineInput.optional(),
   url: z.string().trim().url().max(800).optional(),
+  connector: connectorCallSchema.optional(),
 }).strict()
 export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; outputRef?: OutputReference; error?: string; retries?: number }
-export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number; proof?: { actor: string; mac: string } }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number; proof?: { actor: string; mac: string }; consumedAt?: number;
+  connectorApproval?: { action: { verb: string; target: string; summary: string }; preview: { type: 'text'; content: string; editable: false } } }
 export type Event = { id: number; type: string; at: number; detail?: string; approvedBy?: string; costDeltaUsd?: number }
 export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
 export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
@@ -120,7 +127,8 @@ export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
     attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
-  return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision),
+  return { ...visible, plan: m.plan.map(plan => ({ ...plan, nodes: plan.nodes.map(({ connector: _connector, ...node }) => node) })),
+    decisions: decisions.map(({ proof: _proof, consumedAt: _consumedAt, ...decision }) => decision),
     ...(images?.length ? { images: images.map(({ sha256, mimeType, bytes, alt }) => ({ sha256, mimeType, bytes, alt })) } : {}),
     ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
 }

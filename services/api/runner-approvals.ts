@@ -41,7 +41,7 @@ export function bindExternalApproval(action: RunnerAction) {
 
 export type RunnerAction =
   | { kind: 'connector'; tool: string; input: Record<string, unknown> }
-  | { kind: 'browser'; id: string; revision: number; target: string; label: string; fields: { name: string; value: string }[] }
+  | { kind: 'browser'; id: string; revision: number; target: string; label: string; fields: { name: string; value: string }[]; canApproveAll?: boolean }
 
 export type RunnerApproval = {
   action: string
