@@ -172,6 +172,8 @@ test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligad
           'reflected=' + otp + '; Secure; Path=/',
           'path-reflection=yes; Secure; Path=/' + otp,
           'encoded-reflection=yes; Secure; Path=/%36' + otp.slice(1),
+          'mixed-attributes-reflection=%FF; Secure; Path=/%36' + otp.slice(1),
+          'mixed-path-reflection=yes; Secure; Path=/%FF/%36' + otp.slice(1),
         ].join('\n')
         return { ...response, body: '<h1>' + otp + '</h1>' }
       }
