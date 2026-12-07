@@ -12,6 +12,7 @@ export function ShareSheet({artifact,onClose,onVersion,onRestore,onUpdate}:{arti
   const [approval,setApproval]=useState<{id:string;to:string;subject:string;body:string}>()
   const [google,setGoogle]=useState<ExportJob>()
   const path='artifacts/'+artifact.id
+  const formats=EXPORTS[artifact.kind].filter(format=>format!=='link'&&(artifact.kind==='sheet'?format==='xlsx'||format==='csv':!['canvas','image','site'].includes(artifact.kind)))
   useEffect(()=>{dialog.current?.showModal();const abort=new AbortController();void request<ArtifactVersion[]>(path+'/versions',{signal:abort.signal}).then(setVersions).catch(()=>{});return()=>abort.abort()},[path])
   async function run(work:()=>Promise<void>){setBusy(true);setError('');try{await work()}catch(cause){setError(cause instanceof Error?cause.message:c.requestError)}finally{setBusy(false)}}
   async function exportFile(format:ExportFormat){await run(async()=>{
@@ -34,7 +35,7 @@ export function ShareSheet({artifact,onClose,onVersion,onRestore,onUpdate}:{arti
     </button>}
     {url&&<button className={s.row} onClick={()=>void run(async()=>{await navigator.clipboard.writeText(url)})}><Copy/><span><strong>{c.copyLink}</strong><small>{url}</small></span></button>}
     {artifact.link.enabled&&(!artifact.access||artifact.access==='owner')&&<button className={s.pill} disabled={busy} onClick={()=>void run(async()=>{const result=await request<{artifact:ArtifactRecord}>(path+'/share',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({link:{enabled:false,perm:'view'},version:artifact.version})});onUpdate(result.artifact);setUrl('')})}>Desactivar enlace</button>}
-    <h3>{c.export}</h3><div className={s.export}>{EXPORTS[artifact.kind].filter(format=>format!=='link').map(format=><button className={s.pill} disabled={busy} key={format} onClick={()=>void exportFile(format)}><Download size={12}/> {format==='gdocs'?'Google Docs':format.toUpperCase()}</button>)}</div>
+    {!!formats.length&&<><h3>{c.export}</h3><div className={s.export}>{formats.map(format=><button className={s.pill} disabled={busy} key={format} onClick={()=>void exportFile(format)}><Download size={12}/> {format==='gdocs'?'Google Docs':format.toUpperCase()}</button>)}</div></>}
     {google?.state==='approval'&&<section aria-label="Antes de crear en Google"><h3>Antes de crear en Google</h3><strong>{google.approval?.summary}</strong><p className={s.muted}>{google.approval?.preview}</p><div className={s.export}><button className={s.pill} onClick={()=>setGoogle(undefined)}>{c.cancel}</button><button className={s.pill} disabled={busy} onClick={()=>void run(async()=>setGoogle(await post<ExportJob>(path+'/exports/'+google.id+'/approve',{})))}>Crear en Google Docs</button></div></section>}
     {google?.state==='ready'&&google.href&&<a className={s.row} href={google.href} target="_blank" rel="noopener noreferrer">Abrir en Google Docs</a>}
     {artifact.kind==='pdf'&&<button className={s.row} disabled={busy} onClick={()=>void run(async()=>{const doc=await post<ArtifactRecord>(path+'/document',{});window.dispatchEvent(new CustomEvent('nexo:open-artifact',{detail:doc}));onClose()})}><Mail/><span><strong>{c.convert}</strong><small>Una copia editable, sin cambiar el original</small></span></button>}
