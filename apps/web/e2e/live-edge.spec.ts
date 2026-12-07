@@ -18,3 +18,51 @@ test('el borde muestra las misiones activas y se oculta al abrir una', async ({ 
   await page.goto('/misiones')
   await expect(ring).toBeVisible()
 })
+
+test('puedes ocultar la pestaña con un gesto y recuperarla desde el asa', async ({ api, page }, testInfo) => {
+  api.seed('Preparar el viaje', 'running')
+  await page.goto('/')
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  const ring = edge.getByRole('button', { name: 'Preparar el viaje, En curso' })
+  await expect(ring).toBeVisible()
+  const { x, y, height } = (await ring.boundingBox())!
+  if (testInfo.project.name === 'mobile') {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 2, y: y + height / 2 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 39, y: y + height / 2 }] })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await cdp.detach()
+  } else {
+    await page.mouse.move(x + 2, y + height / 2)
+    await page.mouse.down()
+    await page.mouse.move(x + 39, y + height / 2, { steps: 4 })
+    await page.mouse.up()
+  }
+  await expect(ring).toHaveCount(0)
+  const handle = edge.getByRole('button', { name: 'Volver a mostrar la actividad de Nexo' })
+  await expect(handle).toBeVisible()
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('borde-asa.png') })
+  await handle.click()
+  await expect(ring).toBeVisible()
+})
+
+test('Ahora no pospone la solicitud del borde sin autorizar la acción', async ({ api, page }, testInfo) => {
+  const mission = api.seed('Preparar la reserva', 'waiting_user')
+  const attention = [...api.items.values()][0]
+  const choices: unknown[] = []
+  await page.route('**/v1/attention/' + attention.id + '/resolve', async route => {
+    choices.push(route.request().postDataJSON())
+    await route.fulfill({ json: attention })
+    api.emit(mission, { type: 'attention.deferred', itemId: attention.id })
+    api.emit(mission, { type: 'mission.paused', reason: 'user' })
+  })
+  await page.goto('/')
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  await edge.getByRole('button', { name: /Preparar la reserva.*Necesita tu OK/ }).click()
+  const bubble = edge.getByRole('dialog', { name: mission.goal })
+  await expect(bubble.getByText(attention.title)).toBeVisible()
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('borde-atencion.png') })
+  await bubble.getByRole('button', { name: 'Ahora no' }).click()
+  await expect(edge).toHaveCount(0)
+  expect(choices).toEqual([{ choice: 'pause' }])
+})

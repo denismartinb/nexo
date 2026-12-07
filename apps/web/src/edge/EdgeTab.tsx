@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { CircleAlert, Layers2 } from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Layers2 } from 'lucide-react'
 import { edgeNow, type EdgeItem } from '@nexo/contracts/v21'
 import { needsYou } from '../brisa/mission-list'
 import type { Mission } from '../mission-types'
@@ -10,9 +10,13 @@ function progress(mission: Mission) {
   return { total: steps.filter(state => state !== 'skipped').length, done: steps.filter(state => state === 'done').length }
 }
 
-export function EdgeTab({ missions, route, open }: { missions: Mission[]; route: string; open: (id: string) => void }) {
+export function EdgeTab({ missions, route, open, pause, busy }: {
+  missions: Mission[]; route: string; open: (id: string) => void; pause: (id: string) => void; busy: boolean;
+}) {
   const [selected, setSelected] = useState<string>()
+  const [hidden, setHidden] = useState(false)
   const tab = useRef<HTMLElement>(null)
+  const gesture = useRef<{ id: number; x: number; y: number } | undefined>(undefined)
   const rings: Extract<EdgeItem, { kind: 'missions' }>['rings'] = [...missions]
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
     .flatMap(mission => {
@@ -24,6 +28,11 @@ export function EdgeTab({ missions, route, open }: { missions: Mission[]; route:
     })
   const item = edgeNow({ running: rings, route })
   const visible = item?.kind === 'missions' ? item.rings : item?.kind === 'dot' ? rings.filter(ring => ring.waiting) : []
+  const activityKey = visible.map(({ missionId, pct, waiting }) => {
+    const { f1 } = missions.find(mission => mission.id === missionId)!
+    return [missionId, pct, waiting, f1?.statusPhrase, f1?.attention.map(item => item.id).join(',')].join(':')
+  }).join('|')
+  useEffect(() => { setHidden(false) }, [activityKey])
   useEffect(() => {
     if (!selected) return
     const close = (event: PointerEvent) => {
@@ -41,13 +50,36 @@ export function EdgeTab({ missions, route, open }: { missions: Mission[]; route:
       document.removeEventListener('keydown', escape)
     }
   }, [selected])
+  function startGesture(event: ReactPointerEvent<HTMLElement>) {
+    const target = event.target as Element
+    if (!event.isPrimary || event.button !== 0 || target.closest('[role="dialog"]')) return
+    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+    target.setPointerCapture(event.pointerId)
+  }
+  function endGesture(event: ReactPointerEvent<HTMLElement>) {
+    const start = gesture.current
+    gesture.current = undefined
+    if (start?.id !== event.pointerId) return
+    const dx = event.clientX - start.x
+    if (dx >= (item?.kind === 'dot' ? 12 : 32) && dx > Math.abs(event.clientY - start.y)) {
+      setSelected(undefined)
+      setHidden(true)
+    }
+  }
   if (!visible.length) return null
-  return <section className={s.tab} ref={tab} aria-label="Actividad de Nexo" data-dot={item?.kind === 'dot'}>
+  if (hidden) return <section className={s.handle} aria-label="Actividad de Nexo">
+    <button type="button" aria-label="Volver a mostrar la actividad de Nexo" onClick={() => setHidden(false)} />
+  </section>
+  return <section className={s.tab} ref={tab} aria-label="Actividad de Nexo" data-dot={item?.kind === 'dot'}
+    onPointerDown={startGesture} onPointerUp={endGesture} onPointerCancel={() => { gesture.current = undefined }}>
     {(item?.kind === 'dot' ? visible.slice(0, 1) : visible).map(ring => {
       const mission = missions.find(mission => mission.id === ring.missionId)!
       const { done, total } = progress(mission)
       const status = mission.f1?.statusPhrase ?? (ring.waiting ? 'Necesita tu OK' : mission.state === 'queued' ? 'Preparando' : 'En curso')
       const label = total ? `${done} de ${total}` : undefined
+      const pending = ring.waiting ? mission.f1?.attention.filter(item => item.state === 'open') ?? [] : []
+      const attention = pending[0]
+      const canPause = !!attention && pending.length === 1 && attention.kind !== 'credential' && !mission.readOnly
       return <div className={s.entry} key={mission.id}>
         <button type="button" className={s.ring} aria-label={[ring.label, label, status].filter(Boolean).join(', ')}
           aria-expanded={selected === mission.id} onClick={() => setSelected(selected === mission.id ? undefined : mission.id)}>
@@ -62,9 +94,16 @@ export function EdgeTab({ missions, route, open }: { missions: Mission[]; route:
           <strong>{ring.label}</strong>
           {label && <><small>{label}</small><progress aria-label="Progreso de la misión" value={done} max={total} /></>}
           <p>{status}</p>
-          {ring.waiting && visible.length > 1 ? visible.map(entry =>
+          {ring.waiting && <div className={s.attention}>
+            <p>{attention?.title ?? mission.decisions.find(item => !item.choice)?.question ?? 'Necesito tu respuesta'}</p>
+            <div className={s.actions}>
+              {canPause && <button type="button" disabled={busy} onClick={() => pause(attention.id)}>Ahora no</button>}
+              <button type="button" aria-label="Revisar en la misión" onClick={() => open(mission.id)}>Revisar ›</button>
+            </div>
+          </div>}
+          {ring.waiting ? visible.filter(entry => entry.missionId !== mission.id).map(entry =>
             <button type="button" key={entry.missionId} onClick={() => open(entry.missionId)}>{entry.label} ›</button>) :
-            <button type="button" onClick={() => open(mission.id)}>{ring.waiting ? 'Revisar en la misión' : 'Abrir la misión'} ›</button>}
+            <button type="button" onClick={() => open(mission.id)}>Abrir la misión ›</button>}
         </div>}
       </div>
     })}
