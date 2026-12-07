@@ -1,5 +1,5 @@
 export const copy = {
-  brand: 'Nexo', home: 'Inicio', chat: 'Chats', newTask: 'Nueva tarea', send: 'Pedir',
+  brand: 'Nexo', home: 'Inicio', chat: 'Chats', send: 'Pedir',
   ask: 'Pide lo que quieras', reply: 'Pide otra cosa o responde a Nexo…',
   emptyChat: 'Pide algo y lo resolvemos aquí, en esta conversación.',
   emptyDay: 'Nada en marcha. Pide algo arriba.', day: 'Tu día',

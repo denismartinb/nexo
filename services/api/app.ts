@@ -51,7 +51,7 @@ export function createApp(config: Config = loadConfig()) {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
-    if (['POST', 'PATCH'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
+    if (['POST', 'PATCH', 'DELETE'].includes(req.method) && origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
   }, express.json({ limit: '16kb' }))
 

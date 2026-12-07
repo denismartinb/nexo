@@ -84,12 +84,20 @@ export function createServices(config: Config) {
   const projectDelivery = workspaceBucket && projectObjects && browser.available && config.env.NEXO_PROJECT_DELIVERY === 'true'
     ? new ProjectDelivery(projectWorkspace, browser, projectObjects, workspaceBucket) : undefined
 
+  const outputBucket = config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project
+  const memoryOutputs = memoryMode ? new MemoryOutputStore() : undefined
+  const outputs = memoryOutputs ?? new GcsOutputStore(outputBucket)
+  const purgeMission = (missionId: string) => store.purge(missionId, async workspace => {
+    if (memoryOutputs) { memoryOutputs.eraseMission(missionId); return }
+    await new GcsSiteObjects(outputBucket).erasePrefix('outputs/' + missionId + '/')
+    if (workspace) await projectObjects?.erasePrefix('workspaces/' + missionId + '/')
+  })
   const engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => ({ model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }),
-    memoryMode ? new MemoryOutputStore() : new GcsOutputStore(config.env.NEXO_OUTPUT_BUCKET ?? 'nexo-agente-artifacts-' + project))
+    outputs)
 
   const missionTasks = new MissionTasks()
 
@@ -186,6 +194,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, settings, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, settings, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

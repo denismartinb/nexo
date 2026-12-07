@@ -77,6 +77,13 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.set('Cache-Control', 'private, no-store').json(summary(mission))
   })
 
+  app.delete('/v1/missions/:id', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    await engine.erase(missionId)
+    if (context.memoryMode) await context.purgeMission(missionId)
+    res.json({ deleted: true })
+  })
+
   app.get('/v1/missions/:id/preview', async (req, res) => {
     const key = id.parse(req.params.id), mission = await store.read(key)
     if (!mission) throw new Problem(404, 'Misión inexistente.')

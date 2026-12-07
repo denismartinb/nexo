@@ -2,31 +2,20 @@ import assert from 'node:assert/strict'
 import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
 import { checkedPlan, OutputLimit, Problem } from './mission.ts'
-import type { Mission, Node } from './mission.ts'
+import type { Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, ModelFormatError, normalizeModelPlan, VertexQuotaError } from './model.ts'
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
-import type { Store } from './store.ts'
+import { MemoryStore } from './store.ts'
 
 const node = (id: string, dependsOn: string[] = []): Node => ({
   id, title: id, instruction: 'Revisar objetivo', tool: 'draft', dependsOn, risks: [],
 })
 
 function fixture() {
-  const items = new Map<string, Mission>()
-  const store: Store = {
-    async read(id) { return structuredClone(items.get(id)) },
-    async list() { return structuredClone([...items.values()]) },
-    async active() { return (await this.list()).filter(mission => ['queued', 'running', 'waiting'].includes(mission.state)) },
-    async due(at) { return [...items.values()].filter(m => m.nextRunAt !== null && m.nextRunAt <= at).map(m => m.id) },
-    async change(id, update) {
-      const { value, mission } = update(structuredClone(items.get(id)))
-      if (mission) items.set(id, structuredClone(mission))
-      return value
-    },
-  }
+  const store = new MemoryStore()
   const model: Model = {
     async plan() { return [node('one'), node('two'), node('final', ['one', 'two'])] },
     async run(_, step) { return 'Resultado ' + step.id },

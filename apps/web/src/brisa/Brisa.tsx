@@ -5,16 +5,18 @@ import { optionalRequest, post, RequestError, request, sessionUserKey } from '..
 import { mergeSnapshot } from '../live-sync'
 import type { Mission } from '../mission-types'
 import { copy } from '../copy/es'
-import { Hero, type HeroWord } from '../ui/Hero'
+import { Hero } from '../ui/Hero'
+import { SettingsButton } from '../ui/SettingsButton'
 import { ParticleOrb, type ParticleZState } from '../ui/ParticleZ'
 import { Composer } from '../ui/Composer'
 import { DaySection } from '../ui/DaySection'
 import { RoutineHistory } from '../ui/RoutineHistory'
-import { RoutineConfirmation, RoutineForm } from '../ui/RoutineForm'
+import { RoutineForm } from '../ui/RoutineForm'
 import { Thread } from '../ui/Thread'
 import { CanvasPanel } from '../ui/CanvasPanel'
 import type { ResultKind } from '../ui/MissionBlock'
 import { useBrisaData } from './use-brisa-data'
+import { useChatDeletion } from './use-chat-deletion'
 import { useBrisaActions, type SavedRoutine } from './use-brisa-actions'
 import { useVisualViewport } from './use-visual-viewport'
 import { preference, savePreference } from './preferences'
@@ -41,7 +43,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const canvasId = requestedCanvas === selected ? requestedCanvas : undefined
   const canvasKind: ResultKind = canvasParts?.[0] === 'web' || canvasParts?.[0] === 'browser' || canvasParts?.[0] === 'design' ? canvasParts[0] : 'document'
   const settings = params.has('ajustes')
-  const hasPanel = settings || !!canvasId
+  const hasPanel = !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({}), [project, setProject] = useState(false)
   const draftKey = chat && selected ? selected : 'new'
@@ -49,11 +51,10 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const setDraft = (change: string | ((current: string) => string)) => setDrafts(current => ({ ...current, [draftKey]: typeof change === 'function' ? change(current[draftKey] ?? '') : change }))
   const [browser, setBrowser] = useState(false), [design, setDesign] = useState(false)
   const [routineForm, setRoutineForm] = useState<SavedRoutine | true>()
-  const [savedRoutine, setSavedRoutine] = useState<SavedRoutine | { id: string }>()
+  const [routineSaveCount, setRoutineSaveCount] = useState(0)
   const [missingControl, setMissingControl] = useState<string>()
   const [firstUse, setFirstUse] = useState(() => preference('first-use', ['show', 'done'], 'show') === 'show')
   function dismissFirstUse() { setFirstUse(false); savePreference('first-use', 'done') }
-  const [word, setWord] = useState<HeroWord>(() => preference('word', ['HAZLO', 'HECHO', 'LISTO'], 'HAZLO'))
   const [quality, setQuality] = useState(() => preference('quality', ['fast', 'balanced', 'maximum'], 'balanced'))
   const [provider, setProvider] = useState(() => preference('provider', ['automatic', 'claude', 'project'], 'automatic'))
   const [clock, setClock] = useState(() => new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))
@@ -61,6 +62,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const [typingSignal, setTypingSignal] = useState(0), [burstSignal, setBurstSignal] = useState(0)
   const listeningTimer = useRef<number | undefined>(undefined)
   const data = useBrisaData(!chat || !selected)
+  const deletion = useChatDeletion(data.refresh)
   const routine = chat && !selected ? data.rules.find(rule => rule.id === params.get('rutina')) : undefined
   const targetId = canvasId ?? selected
   const targeted = useQuery({ queryKey: ['brisa', sessionUserKey(), 'mission', targetId],
@@ -69,7 +71,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
     refetchInterval: query => query.state.data && ['queued', 'running'].includes(query.state.data.state) ? 1200 : query.state.data?.state === 'waiting' ? 5000 : false })
   const snapshots = new Map<string, Mission>()
   for (const mission of [...(data.day?.missions ?? []), ...data.missions, ...(targeted.data ? [targeted.data] : [])]) snapshots.set(mission.id, mergeSnapshot(snapshots.get(mission.id), mission))
-  const missions = [...snapshots.values()]
+  const missions = [...snapshots.values()].filter(mission => !deletion.hidden.includes(mission.id))
     .sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0) || a.id.localeCompare(b.id))
   const routineCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'routines-capability'],
     queryFn: async ({ signal }) => await optionalRequest<SavedRoutine[]>('routines', { signal }) ?? null })
@@ -79,7 +81,11 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
   const actions = useBrisaActions({ missions, models: data.models, quality, provider, draft, setDraft, project, browser, design,
     routine: Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
-    onRoutine: rule => { setSavedRoutine(rule); setRoutineForm(undefined); void routineCapability.refetch() },
+    onRoutine: rule => {
+      if (rule) setRoutineSaveCount(count => count + 1)
+      setRoutineForm(undefined)
+      void routineCapability.refetch()
+    },
     refresh: data.refresh, activeId: chat ? selected : undefined, onSent: () => { resetPreset(); setBurstSignal(value => value + 1) }, openChat })
   const working = data.day?.working ?? 0
   const budgetReached = missions.some(mission => mission.block?.kind === 'quota')
@@ -130,25 +136,29 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
   function focusComposer() { requestAnimationFrame(() => document.getElementById(chat ? 'chat-goal' : 'goal')?.focus()) }
   function startNew() { setDrafts(current => ({ ...current, new: '' })); resetPreset(); navigate('/'); requestAnimationFrame(() => document.getElementById('goal')?.focus()) }
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
-  function chooseWord(value: HeroWord) { setWord(value); savePreference('word', value) }
   const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing} ready={online && !sessionExpired && !activeMission?.readOnly && (!chat || !selected || !!activeMission) && !!data.models?.models.some(model => model.available)} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
-  function editRoutine(rule: SavedRoutine | true) { setSavedRoutine(undefined); actions.setError(''); setRoutineForm(rule) }
+  function editRoutine(rule: SavedRoutine | true) { actions.setError(''); setRoutineForm(rule) }
   const createRoutine = Array.isArray(routineCapability.data) && !actions.routineMissing ? () => editRoutine(true) : undefined
-  const editableRoutine = Array.isArray(routineCapability.data) ? routineCapability.data.find(rule => rule.id === routine?.id && rule.editable) : undefined
+  const findEditableRoutine = (id?: string) => routineCapability.data?.find(rule => rule.id === id && rule.editable)
+  const editableRoutine = findEditableRoutine(routine?.id)
   const routinePanel = routineForm ? <RoutineForm key={routineForm === true ? 'new' : routineForm.id}
     rule={routineForm === true ? undefined : routineForm} busy={actions.busy} error={actions.error}
     close={() => { actions.setError(''); setRoutineForm(undefined) }}
-    save={text => actions.saveRoutine(text, routineForm === true ? undefined : routineForm.id)} />
-    : savedRoutine && ('title' in savedRoutine ? <RoutineConfirmation rule={savedRoutine} edit={savedRoutine.editable ? () => editRoutine(savedRoutine) : undefined} />
-      : <p role="status">Rutina guardada.</p>)
+    save={text => actions.saveRoutine(text, routineForm === true ? undefined : routineForm.id)} /> : null
+  if (settings) return <main className={s.settingsScreen}>
+    <button className="button secondary" onClick={() => navigate('/')}><span aria-hidden="true">‹ </span>{copy.home}</button>
+    <h1>{copy.settings}</h1>
+    <Suspense fallback={<p role="status">Abriendo ajustes…</p>}><Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} /></Suspense>
+  </main>
   return <><div className={s.app} data-brisa-main>
+    {routinePanel}
     <div className="sr-only" role="status" aria-live="polite">{status}</div>
     <a className={s.skip} href={chat ? selected ? '#chat-goal' : '#chats-list' : '#goal'}>{chat && !selected ? 'Ir a tus chats' : 'Ir al compositor'}</a>
     {!chat ? <main className={s.home}>
-      <Hero firstName={theme.firstName} loading={loading} word={word} onWord={chooseWord} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
-        onChat={() => openChat()} onApproval={pending && waitingId ? () => openChat(waitingId) : undefined} onHome={() => navigate('/')} onNew={startNew} onSettings={() => navigate('/chat?ajustes=1')} />
+      <Hero firstName={theme.firstName} loading={loading} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
+        onChat={() => openChat()} onApproval={pending && waitingId ? () => openChat(waitingId) : undefined} onHome={() => navigate('/')} onSettings={() => navigate('/chat?ajustes=1')} />
       <div className={s.homeComposer}>{composer}</div>
       <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.filter(preset => preset.id !== 'browser' || browserCapability.data?.available).map(preset => <button key={preset.id} onClick={() => { setDraft(preset.id === 'browser' ? '' : preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
@@ -156,19 +166,23 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
       {error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {notice}
       {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} open={openChat}
-        openRoutine={openRoutine} createRoutine={createRoutine} routinePanel={routinePanel} toggle={actions.toggle} busy={actions.busy} />}
+        openRoutine={openRoutine} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
+        canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
+        toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
       <header className={s.chatHeader}>{!selected && !routine && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
         {(selected || routine) && <button className={s.chatsButton} aria-label="Ver todos los chats" onClick={() => openChat()}><span aria-hidden="true">‹</span> Chats</button>}
         <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
-        <button className={`${s.accountButton} ${selected ? s.chatBrand : ''}`} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} aria-label={selected ? undefined : 'Cuenta y ajustes'} title="Cuenta y ajustes"><ParticleOrb size={22} state={selected ? missionState : state} typingSignal={typingSignal} burstSignal={burstSignal} />
-          {selected && <><span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span><span className={s.accountLabel}>Cuenta y ajustes</span></>}
-        </button>
+        {selected && <button className={s.chatBrand} onClick={() => navigate('/')}>
+          <ParticleOrb size={22} state={missionState} typingSignal={typingSignal} burstSignal={burstSignal} />
+          <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>
+          <span className="sr-only">{copy.home}</span>
+        </button>}
+        <SettingsButton className={s.settings} onClick={() => navigate('/chat?' + (selected ? 'm=' + selected + '&' : '') + 'ajustes=1')} />
       </header>
       <main className={`${s.chatMain} ${hasPanel ? s.withPanel : ''}`}><div className={`${s.chatColumn} ${!selected ? s.chatList : ''}`}>
         {notice}{error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => { actions.setError(''); void data.refresh() }}>Reintentar</button></div>}
-        {routinePanel}
         {editableRoutine && !routinePanel && <button className="button secondary" onClick={() => editRoutine(editableRoutine)}>Editar rutina</button>}
         {selected && params.get('aviso') === 'aprobacion-cambio' && <p className={s.notice} role="status">No se pudo aprobar desde el aviso. Revisa en este chat si todavía hace falta tu aprobación.</p>}
         {!selected && !routine && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} settings={() => navigate('/chat?ajustes=1')} dismiss={dismissFirstUse} />}
@@ -176,17 +190,20 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
         {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined }} loading={!activeMission && targeted.isPending} />
           : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
-            : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} create={startNew} loadMore={data.loadMore} />}
+            : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} loadMore={data.loadMore} remove={deletion.remove} />}
         {data.agenda?.pendingEmail.filter(email => routine ? email.ruleId === routine.id : !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id} aria-label="Correo por revisar">
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
         {selected && !activeMission?.readOnly && <div className={s.chatComposer}>{composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
+    {(deletion.pending.length > 0 || deletion.error) && <div className={s.deletionNotices}>
+      {deletion.pending.map(id => <div className={s.deletionToast} key={id}><span role="status">Chat borrado</span><span aria-hidden="true"> · </span><button type="button" onClick={() => deletion.undo(id)}>Deshacer</button></div>)}
+      {deletion.error && <p className={s.deletionToast} role="alert">{deletion.error}</p>}
+    </div>}
     <nav className={s.bottomNav} aria-label="Navegación principal"><button onClick={() => navigate('/')} aria-current={!chat ? 'page' : undefined}>{copy.home}</button><button onClick={() => openChat()} aria-current={chat ? 'page' : undefined}>Chat{pending ? <span>{pending}</span> : null}</button></nav>
-  </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} design={!settings && canvasKind === 'design'}
-    title={settings ? copy.settings : canvasKind === 'design' && canvasMission?.designVersion?.title ? 'Cartel · ' + canvasMission.designVersion.title : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
-    <Suspense fallback={<p role="status">Abriendo…</p>}>{settings ? <Settings theme={theme} ownerAccess={ownerAccess} quality={quality} onQuality={value => { setQuality(value as typeof quality); savePreference('quality', value) }} provider={provider} onProvider={value => { setProvider(value as typeof provider); savePreference('provider', value) }} hasPersonal={!!data.models?.models.some(model => model.provider === 'claude' && model.available)} />
-      : canvasMission ? <ResultCanvas key={canvasMission.id} mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
+  </div>{hasPanel && <CanvasPanel anchor={canvasAnchor} design={canvasKind === 'design'}
+    title={canvasKind === 'design' && canvasMission?.designVersion?.title ? 'Cartel · ' + canvasMission.designVersion.title : canvasMission?.goal ?? 'Tu resultado'} close={closePanel}>
+    <Suspense fallback={<p role="status">Abriendo…</p>}>{canvasMission ? <ResultCanvas key={canvasMission.id} mission={canvasMission} kind={canvasKind} /> : <p role="status">Abriendo tu resultado…</p>}</Suspense>
   </CanvasPanel>}</>
 }

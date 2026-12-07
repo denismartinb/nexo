@@ -33,6 +33,9 @@ export class GcsOutputStore implements OutputStore {
 
 export class MemoryOutputStore implements OutputStore {
   private items = new Map<string, string>()
+  eraseMission(id: string) {
+    for (const key of this.items.keys()) if (key.startsWith('outputs/' + id + '/')) this.items.delete(key)
+  }
   async put(mission: string, step: string, text: string) {
     const sha256 = digest(text), key = `outputs/${mission}/${step}/${sha256}.txt`
     this.items.set(key, text)

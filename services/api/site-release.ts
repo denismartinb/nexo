@@ -45,6 +45,26 @@ export class GcsSiteObjects implements Objects {
     const response = await this.auth.request<string>({ url: url.href, responseType: 'text', timeout: 15_000, retry: false })
     return response.data
   }
+
+  async erasePrefix(prefix: string) {
+    let pageToken: string | undefined
+    do {
+      const url = new URL('/storage/v1/b/' + this.bucket + '/o', root)
+      url.search = new URLSearchParams({ prefix, versions: 'true', ...(pageToken ? { pageToken } : {}) }).toString()
+      const { data } = await this.auth.request<{ nextPageToken?: string; items?: { name: string; generation: string }[] }>({
+        url: url.href, timeout: 15_000, retry: false,
+      })
+      for (const { name, generation } of data.items ?? []) {
+        const object = new URL('/storage/v1/b/' + this.bucket + '/o/' + encodeURIComponent(name), root)
+        object.searchParams.set('generation', generation)
+        try { await this.auth.request({ url: object.href, method: 'DELETE', timeout: 15_000, retry: false }) }
+        catch (error) {
+          if ((error as { response?: { status?: number } }).response?.status !== 404) throw error
+        }
+      }
+      pageToken = data.nextPageToken
+    } while (pageToken)
+  }
 }
 
 export async function releaseSite(enabled: boolean, request: Input, canvases: Pick<Canvases, 'read'>, open: (bucket: string) => Objects) {

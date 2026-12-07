@@ -7,7 +7,7 @@ import type { Activity, Block, Mission, Node } from './mission.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import type { ProjectDelivery } from './project-delivery.ts'
 import { instantiate } from './recipes.ts'
-import type { Store } from './store.ts'
+import type { MissionStore } from './store.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { requireUserId } from './user-context.ts'
 import { notificationApproval } from './notification-approval.ts'
@@ -83,7 +83,7 @@ async function retryReviewOutputLimit<T>(call: (concise: boolean) => Promise<T>)
 }
 
 export class Engine {
-  private store: Store
+  private store: MissionStore
   private selectModel: (m: Mission) => Model
   private clock: () => number
   private visit?: (m: Mission, signal?: AbortSignal) => Promise<string>
@@ -92,7 +92,7 @@ export class Engine {
   private selectCodeModel?: (m: Mission) => CodeModel
   private outputs: OutputStore
   private running = new Map<string, Set<AbortController>>()
-  constructor(store: Store, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission, signal?: AbortSignal) => Promise<string>,
+  constructor(store: MissionStore, model: Model | ((m: Mission) => Model), clock = Date.now, visit?: (m: Mission, signal?: AbortSignal) => Promise<string>,
     projectWorkspace?: ProjectWorkspace, projectDelivery?: ProjectDelivery, selectCodeModel?: (m: Mission) => CodeModel,
     outputs: OutputStore = new MemoryOutputStore()) {
     this.store = store
@@ -172,6 +172,10 @@ export class Engine {
   }
 
   async work(id: string) {
+    await this.store.withWrites(id, () => this.workMission(id))
+  }
+
+  private async workMission(id: string) {
     const owner = randomUUID()
     const claimed = await this.store.change<Mission | undefined>(id, m => {
       const now = this.clock()
@@ -402,7 +406,7 @@ export class Engine {
           } else {
             const runStep = async (concise = false) => {
               const goal = await this.promptedGoal(m)
-              const output = await model.run(
+              return model.run(
                 concise ? conciseReviewPrompt(goal) : goal,
                 concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
                 inputs,
@@ -414,7 +418,6 @@ export class Engine {
                   ...(node.id === latest(m)!.nodes.at(-1)?.id ? { final: true } : {}),
                 },
               )
-              return output
             }
             const output = node.tool === 'authorize'
               ? 'Aprobado. No se ha ejecutado ninguna acción externa.'
@@ -552,6 +555,11 @@ export class Engine {
     return mission
   }
 
+  async erase(id: string) {
+    await this.store.erase(id)
+    for (const controller of this.running.get(id) ?? []) controller.abort()
+  }
+
   private fullOutput(step: { output?: string; outputRef?: OutputReference }) {
     return step.outputRef ? this.outputs.read(step.outputRef) : Promise.resolve(step.output ?? '')
   }
@@ -601,6 +609,12 @@ export class Engine {
   }
 
   async chat(id: string, question: string) {
+    const result = await this.store.withWrites(id, () => this.reply(id, question))
+    if (!result) throw new Problem(404, 'Misión inexistente.')
+    return result
+  }
+
+  private async reply(id: string, question: string) {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')

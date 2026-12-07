@@ -37,6 +37,7 @@ export function registerInternal(app: Express, context: ApiContext) {
 
   app.post('/internal/tick', async (_req, res) => {
     await eachConcurrent(await store.due(Date.now()), 4, workAndSchedule)
+    await eachConcurrent(await store.pendingPurges(), 4, context.purgeMission)
     res.status(204).end()
   })
 }

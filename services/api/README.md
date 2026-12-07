@@ -42,6 +42,7 @@ Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `pr
 | Chat | `POST /v1/missions/{id}/chat` con `text` |
 | Aprobar o rechazar | `POST /v1/decisions/{id}/resolve` con `choice` (`approve` / `reject`) y `version` |
 | Cancelar | `POST /v1/missions/{id}/cancel` con `{}` |
+| Borrar el chat | `DELETE /v1/missions/{id}` |
 | Gestionar automatizaciones | `GET /v1/automations`, `POST /v1/automations`, `POST /v1/automations/{id}/edit`, `POST /v1/automations/{id}/state` con `active` |
 | Agenda real | `GET /v1/agenda` (próximas ejecuciones, actividad y correos pendientes) |
 | Aprobar o rechazar correo | `POST /v1/agenda/{id}/email` con `choice` (`approve` / `reject`) |
@@ -51,6 +52,14 @@ Para desarrollo: `npm ci && npm run check && npm test` en `services/api`; en `pr
 | Solicitar o resolver la activación privada | `POST /v1/canvas/{id}/request`, `POST /v1/canvas/{id}/resolve` |
 
 Gemini 2.5 Flash genera el plan JSON y ejecuta herramientas textuales acotadas; Nexo valida dependencias y herramientas antes de ejecutarlas. Una receta YAML incluida, `review-brief` (parámetro `topic`), permite comprobar el replanteo y la aprobación de principio a fin. El historial de versiones y los resultados se confirman en Firestore (`NEXO_FIRESTORE_DATABASE`, predeterminada a `nexo`) con transacciones; `NEXO_COLLECTION_PREFIX` permite aislar las colecciones sin cambiar sus nombres predeterminados. Un job autenticado de Cloud Scheduler revisa la cola cada minuto; los leases vencidos se recuperan después de un reinicio, sin volver a ejecutar pasos ya confirmados. Una llamada al modelo que no llegó a confirmarse puede repetirse.
+
+### Purga de chats (motor legacy)
+
+`DELETE /v1/missions/:id` retira de forma transaccional el documento de misión (incluidos chat, revisiones y decisiones) y guarda un recibo mínimo en `<colección de misiones>_purges`. No borra la rutina ni otros chats. El tick interno existente limpia los objetos una vez cerradas las escrituras en curso. El recibo evita que un reintento de una creación con la misma clave resucite el chat.
+
+El API y el callback del tick usan la cuenta de servicio `google_service_account.nexo["api"]`. Esta cuenta necesita `storage.objects.list` a nivel de cada bucket objetivo y `storage.objects.delete` en `outputs/` del bucket `NEXO_OUTPUT_BUCKET` (por defecto `nexo-agente-artifacts-${project}`) y en `workspaces/` del bucket `NEXO_WORKSPACE_BUCKET`, si está configurado. La política existente de `agente_outputs` concede ambos permisos; el permiso de creación de workspace no concede borrado. Para el workspace, el permiso de borrado debe limitarse a objetos cuyo nombre de recurso empiece por `projects/_/buckets/<bucket>/objects/workspaces/`. No conceder permisos en el bucket del navegador. No se requiere migrar documentos existentes.
+
+Si falla la limpieza de GCS el tick la reintenta sin volver a mostrar el chat. Si un proceso muere con una escritura registrada, el recibo se mantiene pendiente: antes de retirar manualmente el marcador `writers`, comprueba que ese proceso ya no puede terminar la escritura. Los datos de conversaciones independientes de `/v1/threads` no se borran por este endpoint.
 
 ## Automatizaciones
 

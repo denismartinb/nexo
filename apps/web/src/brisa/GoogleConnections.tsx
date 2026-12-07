@@ -29,14 +29,16 @@ export function GoogleConnections() {
     finally { setBusy(false) }
   }
   return <>
+    {catalog.data === null && <div className="surface stack"><strong>Google</strong><p className="muted">Disponible pronto</p></div>}
     {catalog.data?.connections.filter((item): item is Connection & { provider: GoogleProvider } =>
-      (item.provider === 'gmail' || item.provider === 'google_calendar') && (item.configured || item.status === 'connected')).map(item =>
+      item.provider === 'gmail' || item.provider === 'google_calendar').map(item =>
       <div className="surface stack" key={item.provider}><strong>{item.displayName}</strong>
-        {item.status === 'connected' && <p>{item.accountLabel ?? 'Conectado'}</p>}
-        <button type="button" className="button secondary" disabled={busy}
+        {item.status === 'connected' && <p>Conectado{item.accountLabel ? ' · ' + item.accountLabel : ''}</p>}
+        {!item.configured && item.status !== 'connected' ? <p className="muted">Disponible pronto</p> :
+        <button type="button" className={item.status === 'connected' ? 'button secondary' : 'button primary'} disabled={busy}
           onClick={() => void change(item.provider, item.status === 'connected')}>
-          {item.status === 'connected' ? 'Desconectar ' : 'Conectar '}{item.displayName}
-        </button>
+          {item.status === 'connected' ? 'Desconectar ' + item.displayName : 'Conectar con Google'}
+        </button>}
       </div>)}
     {(message || catalog.isError) && <p role="status">{message || 'No he podido consultar las conexiones de Google.'}</p>}
   </>

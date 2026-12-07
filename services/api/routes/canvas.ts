@@ -82,7 +82,10 @@ export function registerCanvas(app: Express, context: ApiContext) {
     const mission = await store.read(target)
     if (!mission || !projectDelivery || !terminal(mission)) throw new Problem(409, 'El proyecto no admite cambiar de versión ahora.')
     if (mission.projectRelease?.generation !== generation) throw new Problem(409, 'La versión activa ha cambiado.')
-    await projectDelivery.release(mission, version)
+    if (!await store.withWrites(target, async () => {
+      await projectDelivery.release(mission, version)
+      return true
+    })) throw new Problem(404, 'Misión inexistente.')
     const release = await store.change(target, current => {
       if (!current || !terminal(current) || current.projectRelease?.generation !== generation) {
         throw new Problem(409, 'La versión activa ha cambiado.')

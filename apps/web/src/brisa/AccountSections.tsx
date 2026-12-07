@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { optionalRequest, request, sessionUserKey } from '../client'
-import { NotificationSettings } from './MissionNotifications'
 import { AccountData } from './AccountData'
 import { MemoryReviewSettings } from './MemoryReview'
 import { Usage } from './Usage'
@@ -64,7 +63,6 @@ export function AccountSections() {
         : <p>{account.isError ? 'No he podido leer tu memoria.' : 'Abriendo tu memoria…'}</p>}
       {message && <p role="status">{message}</p>}
     </section>}
-    <NotificationSettings />
     <section className="surface stack"><h3>Reglas de aprobación</h3>
       <p>Las acciones con coste, publicación, datos personales o pasos irreversibles necesitan tu aprobación. La calidad del modelo no cambia esta regla.</p>
     </section>

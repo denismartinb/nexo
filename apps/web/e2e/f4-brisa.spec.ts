@@ -140,19 +140,19 @@ test('geometría Brisa del héroe y compositor, con movimiento reducido', async 
   await page.goto('/')
   const mobile = info.project.name === 'mobile'
   const hero = page.getByRole('region', { name: 'Tu equipo, en marcha' })
-  await geometry(hero, mobile ? [10, 10, 370, 350] : [12, 12, 1416, 520], mobile ? '30px' : '28px')
+  await geometry(hero, mobile ? [10, 10, 370, 350] : [12, 12, 1416, 420], mobile ? '30px' : '28px')
   await expect(hero).toHaveCSS('background-color', 'rgb(234, 229, 221)')
   await expect(hero).toHaveCSS('background-size', '100% 100%, 7px 7px')
   const word = hero.locator('[class*="_word_"]')
-  await expect(word).toHaveCSS('top', mobile ? '150px' : '118px')
+  await expect(word).toHaveCSS('top', mobile ? '150px' : '90px')
   await expect(word).toHaveCSS('font-size', mobile ? '118px' : '244.8px')
   await expect(word).toHaveCSS('line-height', mobile ? '94.4px' : '195.84px')
   await expect(word).toHaveCSS('letter-spacing', mobile ? '-7.67px' : '-15.912px')
   const canvas = hero.locator('canvas[class*="_particles_"]')
   await expect(canvas).toHaveAttribute('width', mobile ? '370' : '1416')
-  await expect(canvas).toHaveAttribute('height', mobile ? '350' : '520')
+  await expect(canvas).toHaveAttribute('height', mobile ? '350' : '420')
   const composer = page.getByRole('form', { name: 'Nuevo encargo' })
-  await geometry(composer, mobile ? [18, 330, 354, 58] : [340, 500, 760, 68], '999px')
+  await geometry(composer, mobile ? [18, 330, 354, 58] : [340, 400, 760, 68], '999px')
   await expect.poll(() => composer.getByRole('textbox').evaluate(input => getComputedStyle(input, '::placeholder').color)).toBe('rgb(117, 117, 117)')
   await expect(composer.locator('button[type=submit]')).toHaveCSS('height', mobile ? '44px' : '48px')
   const send = composer.getByRole('button', { name: 'Pedir' })
@@ -175,7 +175,8 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   if (!mobile) {
     const header = page.locator('header').filter({ has: page.getByRole('heading', { name: mission.goal, exact: true }) })
     await geometry(header, [12, 12, 1416, 64], '20px')
-    await expect(header.getByRole('button', { name: /^Nexo .*Cuenta y ajustes$/ })).toBeVisible()
+    await expect(header.getByRole('button', { name: /^Nexo .* Inicio$/ })).toBeVisible()
+    await expect(header.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(header.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
     const send = page.getByRole('button', { name: 'Pedir', exact: true })
     await expect(send).toBeDisabled()
@@ -184,7 +185,8 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   }
   else {
     await geometry(page.locator('[class*="_chatBackdrop_"]'), [10, 10, 370, 66], '30px')
-    await expect(page.getByRole('button', { name: /^Nexo .*Cuenta y ajustes$/ })).toContainText('Nexo')
+    await expect(page.getByRole('button', { name: /^Nexo .* Inicio$/ })).toContainText('Nexo')
+    await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ver todos los chats' })).toBeVisible()
     await expect(page.getByPlaceholder('Pide otra cosa…', { exact: true })).toHaveValue('')
   }

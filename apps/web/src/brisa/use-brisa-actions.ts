@@ -78,8 +78,18 @@ export function useBrisaActions(options: Options) {
       options.onSent()
     })
   }
+  async function resolvePending(work: () => Promise<unknown>) {
+    try { await work() }
+    catch (reason) {
+      if (!(reason instanceof RequestError) || reason.status !== 409) throw reason
+      await options.refresh()
+      throw new Error('La solicitud ha cambiado. Revisa lo que queda pendiente antes de intentarlo de nuevo.')
+    }
+  }
   const resolve = (decision: Mission['decisions'][number], choice: 'approve' | 'reject') =>
-    void perform(() => post('decisions/' + decision.id + '/resolve', { choice, version: decision.version }))
+    void perform(() => resolvePending(async () => {
+      await post('decisions/' + decision.id + '/resolve', { choice, version: decision.version })
+    }))
   const cancel = (id: string) => void perform(() => post('missions/' + id + '/cancel', {}))
   const retry = (id: string) => void perform(() => post('missions/' + id + '/retry', {}))
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(() => post('agenda/' + id + '/email', { choice }))
