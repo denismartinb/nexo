@@ -1,5 +1,21 @@
 import { expect, test } from '@playwright/test'
 
+test('la tarjeta legacy reserva las instrucciones completas para la revisión', async ({ page }) => {
+  const id = '2'.repeat(64), instruction = 'Redacta un mensaje breve para pedir las fotos del viaje y sus preferencias. '.repeat(20)
+  const mission = { id, goal: 'Hazme un vídeo del viaje. ' + 'No accedas a mis cuentas ni publiques nada. '.repeat(15), state: 'waiting',
+    plan: [{ version: 1, reason: 'Preparar un borrador', nodes: [{ id: 'draft', title: 'Preparar el vídeo del viaje', instruction, tool: 'draft', risks: [], dependsOn: [] }] }],
+    steps: {}, chat: [], events: [], decisions: [{ id: id + '.draft', stepId: 'draft', version: 1 }] }
+  await page.route('**/v1/day', route => route.fulfill({ json: { missions: [mission], pending: 1, working: 0 } }))
+  await page.route('**/v1/timeline', route => route.fulfill({ json: { missions: [mission], nextCursor: null } }))
+  await page.goto('/')
+  const pending = page.getByRole('region', { name: 'Necesita tu OK', exact: true })
+  await expect(pending.getByRole('heading', { name: 'Preparar el vídeo del viaje' })).toBeVisible()
+  await expect(pending.getByText(instruction, { exact: true })).not.toBeVisible()
+  expect((await pending.getByRole('article').boundingBox())!.height).toBeLessThan(280)
+  await pending.getByRole('button', { name: 'Ver', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Revisar encargo' }).getByText(instruction, { exact: true })).toBeVisible()
+})
+
 test('Tu día aprueba con la versión vigente y actualiza una decisión que cambió', async ({ page }) => {
   const id = '1'.repeat(64)
   const goal = 'Revisar el resumen del mes'

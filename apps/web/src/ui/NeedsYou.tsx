@@ -3,14 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Check, CircleHelp, Mail, ShieldCheck } from 'lucide-react'
 import { sortInbox, type InboxCard } from '@nexo/contracts/v21'
 import { optionalRequest, post, sessionUserKey } from '../client'
-import { isConnectorAttention } from '../brisa/approval'
+import { approvalDetails, isConnectorAttention } from '../brisa/approval'
+import { plainExcerpt } from '../rich-content'
 import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
 import { DayMissionActions, type DayActions, type PendingMail } from './DayMissionActions'
 import s from './NeedsYou.module.css'
 
 export function NeedsYou({ missions, actions, pendingMail, open }: {
-  missions: Mission[]; actions: DayActions; pendingMail: PendingMail[]; open: (id: string) => void;
+  missions: Mission[]; actions: DayActions; pendingMail: PendingMail[]; open: (id?: string) => void;
 }) {
   const heading = useId(), uid = sessionUserKey()
   const inbox = useQuery({ queryKey: ['brisa', uid, 'inbox'], enabled: missions.some(mission => !!mission.f1),
@@ -26,16 +27,29 @@ export function NeedsYou({ missions, actions, pendingMail, open }: {
   const legacy = missions.filter(mission => !mission.f1 && (mission.state === 'waiting' || mission.decisions.some(item => !item.choice)))
   const mails = pendingMail.filter(mail => !legacy.some(mission => mission.id === mail.missionId))
   const count = cards.length + legacy.length + mails.length
+  const visibleCards = cards.slice(0, 3)
+  const visibleLegacy = legacy.slice(0, 3 - visibleCards.length)
+  const visibleMails = mails.slice(0, 3 - visibleCards.length - visibleLegacy.length)
   if (!count) return null
   return <section className={s.section} aria-labelledby={heading}>
-    <header><h2 id={heading}>{copy.v21.needsYou}</h2><span>{copy.v21.pending(count)}</span></header>
-    <div className={s.cards}>{cards.map(card => <InboxItem key={card.attention.id} card={card} open={() => open(card.attention.missionId)} />)}
-      {legacy.map(mission => <article className={s.card} key={mission.id}><div className={s.label}><ShieldCheck size={15} />{mission.goal}</div><h3>{mission.decisions.find(item => !item.choice)?.question ?? 'Necesito tu decisión'}</h3>
-        <DayMissionActions mission={mission} actions={actions} email={pendingMail.find(mail => mail.missionId === mission.id)} open={() => open(mission.id)} /></article>)}
-      {mails.map(mail => <article className={s.card} key={mail.id}><div className={s.label}><Mail size={15} />Correo</div><h3>{mail.title}</h3><p>{mail.notice}</p>
+    <header><h2 id={heading}>{copy.v21.needsYou}</h2><div><span>{copy.v21.pending(count)}</span>{count > 3 && <button onClick={() => open()} aria-label="Ver todas las misiones pendientes">Ver todas <ArrowUpRight size={12} /></button>}</div></header>
+    <div className={s.cards}>{visibleCards.map(card => <InboxItem key={card.attention.id} card={card} open={() => open(card.attention.missionId)} />)}
+      {visibleLegacy.map(mission => <LegacyInboxItem key={mission.id} mission={mission} actions={actions} email={pendingMail.find(mail => mail.missionId === mission.id)} open={() => open(mission.id)} />)}
+      {visibleMails.map(mail => <article className={s.card} key={mail.id}><div className={s.label}><Mail size={15} /><span>Correo</span></div><h3>{plainExcerpt(mail.title, 88)}</h3><p>{plainExcerpt(mail.notice ?? '', 120)}</p>
         <button className={s.primary} onClick={() => mail.missionId && open(mail.missionId)}>Revisar correo <ArrowUpRight size={14} /></button></article>)}
     </div>
   </section>
+}
+
+function LegacyInboxItem({ mission, actions, email, open }: { mission: Mission; actions: DayActions; email?: PendingMail; open: () => void }) {
+  const decision = mission.decisions.find(item => !item.choice)
+  const details = decision && approvalDetails(mission, decision)
+  return <article className={s.card}>
+    <div className={s.label}><ShieldCheck size={15} /><span>{plainExcerpt(mission.goal, 80)}</span><button aria-label={copy.v21.openMission} onClick={open}><ArrowUpRight size={15} /></button></div>
+    <h3>{plainExcerpt(decision?.question ?? details?.node?.title ?? 'Tu misión necesita una decisión', 88)}</h3>
+    <p>{decision?.actionSummary ? plainExcerpt(decision.actionSummary, 120) : 'Revisa este paso para continuar con tu misión.'}</p>
+    <DayMissionActions mission={mission} actions={actions} email={email} open={open} />
+  </article>
 }
 
 export function InboxItem({ card, open }: { card: InboxCard; open: () => void }) {
@@ -56,14 +70,13 @@ export function InboxItem({ card, open }: { card: InboxCard; open: () => void })
   const controls = card.actions.filter(action => action.primary).slice(0, 2)
   const primary = controls.length ? controls : card.actions.slice(0, 1)
   return <article className={s.card} data-kind={item.kind} aria-labelledby={title} aria-busy={state === 'sending'}>
-    <div className={s.label}><Icon size={15} /><span>{item.kind === 'approval' ? 'OK pendiente' : item.kind === 'decision' ? 'Tu elección' : 'Necesito algo'} · {card.missionTitle}</span>
+    <div className={s.label}><Icon size={15} /><span>{item.kind === 'approval' ? 'OK pendiente' : item.kind === 'decision' ? 'Tu elección' : 'Necesito algo'} · {plainExcerpt(card.missionTitle, 80)}</span>
       <button aria-label={copy.v21.openMission} onClick={open}><ArrowUpRight size={15} /></button></div>
-    <h3 id={title}>{item.title}</h3>
+    <h3 id={title}>{plainExcerpt(item.title, 88)}</h3>
     {state === 'done' ? <p className={s.result} role="status"><Check size={16} />{paused ? copy.v21.nowPaused : copy.v21.resolved}</p> : <>
-      {item.action && <p>{item.action.verb} · {item.action.target}<br />{item.action.summary}</p>}
-      {item.preview?.type === 'text' && <button className={s.preview} onClick={open}><span>{item.preview.content}</span><small>{!connector && item.preview.editable ? 'Revisar y editar' : 'Ver completo'} ↗</small></button>}
+      {item.action && <p>{plainExcerpt(item.action.summary, 120)}</p>}
       {!connector && item.preview?.type === 'image' && /^(?:https:\/\/|\/(?!\/))/i.test(item.preview.href) && <button className={s.image} onClick={open}><img src={item.preview.href} alt="Vista previa" loading="lazy" /></button>}
-      {card.preview?.type === 'text' && !item.preview && <p>{card.preview.text}</p>}
+      {card.preview?.type === 'text' && !item.action && <p>{plainExcerpt(card.preview.text, 120)}</p>}
       {state === 'error' && <p role="status">{copy.v21.failed}</p>}
       <div className={s.actions}>{connector ? <button className={s.primary} onClick={open}>Revisar acción</button> : <>{primary.map(action => <button key={action.id} className={s.primary}
         disabled={state === 'sending' || action.effect === 'resolve' && action.id !== 'reject' && !safe}

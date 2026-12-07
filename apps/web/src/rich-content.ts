@@ -3,6 +3,19 @@ type Block = { kind: 'heading' | 'paragraph'; text: string } | { kind: 'table'; 
   | { kind: 'image'; alt: string; url: string }
 const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll('\\|', '|'))
 
+/** Texto breve de una tarjeta; el contenido completo sigue en la misión. */
+export function plainExcerpt(text: string, limit = 140) {
+  const plain = richBlocks(text.slice(0, Math.max(1000, limit * 4))).flatMap(block =>
+    block.kind === 'heading' || block.kind === 'paragraph' ? [block.text] : block.kind === 'list' ? block.items : [])
+    .join(' ').replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\*\*|__|~~|`/g, '')
+    .replace(/(?<!\w)[*_]([^*_]+)[*_](?!\w)/g, '$1').replace(/\s+/g, ' ').trim()
+  const chars = Array.from(plain)
+  if (chars.length <= limit) return plain
+  let short = chars.slice(0, limit - 1).join('')
+  if (chars[limit - 1] !== ' ' && !/\s$/.test(short) && /\s/.test(short)) short = short.replace(/\s+\S*$/, '')
+  return short.trimEnd() + '…'
+}
+
 export function richBlocks(text: string): Block[] {
   const lines = text.split(/\r?\n/)
   const blocks: Block[] = []
