@@ -11,6 +11,7 @@ import { MemoryRunnerStore } from './store.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
 import type { ProjectTooling } from './projects.ts'
+import { ModelReceipts, ResponseUsage } from './usage-receipts.ts'
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -216,4 +217,84 @@ test('el saldo diario también detiene una misión que aún tiene presupuesto pr
   assert(usage.costCents < usage.budgetCents)
   assert.equal((await store.mission()).state, 'waiting_user')
   assert(store.events.some(event => event.type === 'attention.requested' && event.item.id.startsWith('m1-daily-')))
+})
+
+async function metered(t: TestContext, goal: string, sink: ConstructorParameters<typeof ModelReceipts>[0]) {
+  const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
+  t.after(() => rm(work, { recursive: true, force: true }))
+  const store = new MemoryRunnerStore('m1', { goal, state: 'queued', usage: emptyUsage(500) })
+  const receipts = new ModelReceipts(sink, { attempts: 1 })
+  const workspace = new LocalRunnerWorkspace({ root: work, uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }) })
+  const run = (session: AgentSession, checkpointEveryMs?: number) => runMission({ store, workspace, session, missionId: 'm1', receipts, checkpointEveryMs,
+    signal: new AbortController().signal, search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') } })
+  return { store, receipts, run }
+}
+const response = (id: string, output: number) => {
+  const usage = new ResponseUsage()
+  usage.push('data: ' + JSON.stringify({ type: 'message_start', message: { id, usage: { input_tokens: 1000, output_tokens: 1 } } }) + '\n\n' +
+    'data: ' + JSON.stringify({ type: 'message_delta', usage: { output_tokens: output } }) + '\n\n')
+  return usage
+}
+
+test('con recibos por respuesta el runner no vuelve a cobrar el turno y usa el saldo confirmado', async t => {
+  const charged = new Map<string, number>()
+  const { store, receipts, run } = await metered(t, 'Cobra cada respuesta una vez', async (turnId, usage) => {
+    if (!charged.has(turnId)) charged.set(turnId, usage.output_tokens!)
+    const mission = await store.mission()
+    await store.patch({ usage: { ...mission.usage!, outputTokens: [...charged.values()].reduce((a, b) => a + b, 0), costCents: charged.size * 7 } })
+    return true
+  })
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn() {
+    await receipts.confirm(response('msg_1', 4000))
+    await receipts.confirm(response('msg_1', 4000))
+    await receipts.confirm(response('msg_2', 900))
+    return { model: 'claude-opus-5-5', usage: { output_tokens: 4900 }, text: 'Terminado.' }
+  } })
+  assert.deepEqual([...charged], [['model:msg_1', 4000], ['model:msg_2', 900]])
+  assert.equal((await store.mission()).usage!.costCents, 14)
+  assert.equal((await store.mission()).state, 'completed')
+  assert(!store.events.some(event => event.type === 'usage.updated'))
+})
+
+test('sin confirmación del consumo falla cerrado y no lanza otro turno', async t => {
+  let calls = 0
+  const { store, receipts, run } = await metered(t, 'No sigas sin recibo', async () => { throw Object.assign(new Error('caído'), { status: 503 }) })
+  t.mock.method(console, 'error', () => {})
+  await run({ async restore() {}, async checkpoint() { return { id: 's', object: 'o' } }, async turn() {
+    calls++
+    await receipts.confirm(response('msg_lost', 3000)).catch(() => {})
+    throw new AgentTurnFailure('SDK_TURNS', 'claude-opus-5-5', { output_tokens: 3000 })
+  } })
+  assert.equal(calls, 1)
+  assert.equal(receipts.failed, true)
+  assert.equal((await store.mission()).state, 'failed')
+  assert.equal((await store.mission()).checkpoint, undefined)
+})
+
+test('un recibo que agota el presupuesto detiene la misión sin dar el turno por bueno', async t => {
+  let calls = 0
+  const { store, receipts, run } = await metered(t, 'Para al agotar el saldo', async () => false)
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn() {
+    calls++
+    await receipts.confirm(response('msg_budget', 100))
+    return { model: 'claude-opus-5-5', usage: { output_tokens: 100 }, text: 'Terminado.' }
+  } })
+  assert.equal(calls, 1)
+  assert.equal(receipts.stopped, true)
+  assert.notEqual((await store.mission()).state, 'completed')
+  assert(!store.events.some(event => event.type === 'message.completed'))
+})
+
+test('guarda las fuentes durante un turno largo, antes de que termine', async t => {
+  const { store, run } = await metered(t, 'Turno largo', async () => true)
+  let snapshots = 0
+  let savedDuringTurn = false
+  await run({ async restore() {}, async checkpoint() { snapshots++; return { id: 'sdk', object: 'mid-' + snapshots } }, async turn() {
+    for (let i = 0; i < 200 && !(await store.mission()).checkpoint; i++) await new Promise(resolve => setTimeout(resolve, 5))
+    savedDuringTurn = !!(await store.mission()).checkpoint
+    return { model: 'claude-opus-5-5', usage: {}, text: 'Terminado.' }
+  } }, 5)
+  assert.equal(savedDuringTurn, true)
+  assert((await store.mission()).checkpoint!.object.startsWith('mid-'))
+  assert(snapshots >= 2)
 })

@@ -9,6 +9,7 @@ import { emptyUsage } from './budget.ts'
 import { deliveryTools } from './delivery.ts'
 import { FileRunnerObjects, HttpRunnerObjects } from './objects.ts'
 import { startModelRelay } from './model-relay.ts'
+import { ModelReceipts } from './usage-receipts.ts'
 import { HttpRunnerStore, RunnerHttp } from './remote.ts'
 import { runMission } from './runner.ts'
 import { ScriptedAgent } from './scripted-model.ts'
@@ -93,13 +94,15 @@ async function main() {
       delivery.project.instructions += '\n\n' + context
     }
     stage = 'relay'
+    const receipts = remote && !scripted && store instanceof HttpRunnerStore
+      ? new ModelReceipts((turnId, usage) => store.recordTurn(usage, turnId)) : undefined
     const session = scripted ? new ScriptedAgent() : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL,
       allowShell: !!remote,
-      proxy: proxy = remote ? await startModelRelay(remote) : await startVertex(auth!, project),
+      proxy: proxy = remote ? await startModelRelay(remote, receipts) : await startVertex(auth!, project),
     })
     stage = 'mission'
-    await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, ...delivery,
+    await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, receipts, ...delivery,
       connector: remote && (payload => remote.command('connector', payload)),
       browser: remote && (payload => remote.command('browser', payload)),
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',

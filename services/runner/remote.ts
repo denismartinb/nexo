@@ -157,9 +157,9 @@ export class HttpRunnerStore implements RunnerStore {
   async artifacts() { return (await this.snapshot()).artifactIds }
   async dailyUsage() { return { costCents: 0, extraCents: 0 } }
   async allowed() { return (await this.http.command<{ continue: boolean }>('budget')).continue }
-  async recordTurn(usage: Tokens) {
+  async recordTurn(usage: Tokens, turnId: string = randomUUID()) {
     const cachedTokens = usage.cache_read_input_tokens ?? 0
-    return (await this.http.command<{ continue: boolean }>('turn', { turnId: randomUUID(),
+    return (await this.http.command<{ continue: boolean }>('turn', { turnId,
       inputTokens: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + cachedTokens,
       outputTokens: usage.output_tokens ?? 0, cachedTokens, cacheCreationTokens: usage.cache_creation_input_tokens ?? 0 })).continue
   }
