@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ArtifactRecord, ArtifactVersion } from '../../../..//packages/contracts/src/artifacts.ts'
+import type { ArtifactRecord, ArtifactVersion } from '../../../packages/contracts/src/artifacts.ts'
 import { Problem } from '../mission.ts'
 import { RunnerStore } from '../runner-store.ts'
 import { requireUserId } from '../user-context.ts'
@@ -7,7 +7,8 @@ import { requireUserId } from '../user-context.ts'
 export type ArtifactDraft = Pick<ArtifactRecord, 'kind' | 'title' | 'content'> & Partial<Pick<ArtifactRecord, 'palette' | 'missionId' | 'routineId'>>
 const segment = (value: string) => { if (!/^[\w-]{1,128}$/.test(value)) throw new Problem(400, 'Identificador no válido.'); return value }
 export class ArtifactStore {
-  constructor(readonly db: RunnerStore) {}
+  readonly db: RunnerStore
+  constructor(db: RunnerStore) { this.db = db }
   path(id: string, uid = requireUserId()) { return this.db.user(uid) + '/artifactsV21/' + segment(id) }
   async createArtifact(draft: ArtifactDraft) {
     const record: ArtifactRecord = { ...draft, id: randomUUID(), version: 1, palette: draft.palette ?? 'brisa',
