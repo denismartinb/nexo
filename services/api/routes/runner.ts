@@ -301,7 +301,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const launch = launchInput.parse(req.body)
       const snapshot = await runner.runnerSnapshot(launch, token(req.get('X-Nexo-Runner-Token')))
       // P06: política del broker para esta misión. Con la bandera apagada el broker se comporta como antes.
-      res.json({ ...snapshot, broker: await brokerPolicy(flags, modelAvailability, launch.userId) })
+      res.json({ ...snapshot, broker: await brokerPolicy(flags, modelAvailability, launch.userId),
+        // P08: modo del verificador y modelos que responden aquí (para `verifierFor` y la segunda opinión).
+        verify: { mode: await flags.mode('verify.block', launch.userId), available: await modelAvailability.available() } })
     })
     app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))

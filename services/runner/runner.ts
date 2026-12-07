@@ -6,6 +6,8 @@ import type { Control, MissionMessage, MissionRecord, RunnerStore } from './stor
 import type { DeliverableTool, ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
 import { handoffPrompt } from './reliability.ts'
+import { approved, nextStep, type Evidence, type Verdict } from './verify.ts'
+export type CheckInput = Pick<Evidence, 'goal' | 'result' | 'deliveries' | 'toolLog'>
 import { AgentTurnFailure } from './turn-failure.ts'
 import { RunnerHttpError } from './remote.ts'
 import type { ModelReceipts } from './usage-receipts.ts'
@@ -17,15 +19,20 @@ type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage'
   receipts?: ModelReceipts; checkpointEveryMs?: number
   review?: (goal: string, result: string, deliveries: NonNullable<MissionRecord['deliveries']>, signal: AbortSignal) =>
     Promise<{ ok: boolean; reason: string }>
+  /** P08: verificador (`verify.block`). Apagado o ausente: la revisión de siempre. */
+  verification?: { mode: 'off' | 'shadow' | 'on'; check: (e: CheckInput) => Promise<{ verdicts: Verdict[]; secondOpinion: string }>
+    escalate?: (attempt: number) => Promise<{ from: string; to: string } | undefined> }
   /** P07: si el modelo sigue saturado tras los reintentos, abre un hilo nuevo con el siguiente (o undefined si no hay). */
   fallback?: () => Promise<{ from: string; to: string } | undefined>
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
   const initial = await store.mission()
   if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
   if (attention?.state === 'open') return
+  // P08: «Me vale lo que hay» en un «Necesito algo» del verificador es la aprobación de la persona, no una aceptación automática.
+  const userAccepted = !!attention?.id.startsWith('verify-') && attention.resolution?.choice === 'accept'
   const inbox = new Map<string, MissionMessage>()
   let controller: AbortController | undefined
   let command: Control | undefined
@@ -43,6 +50,17 @@ export async function runMission({ store, session, workspace, missionId, search,
   let projectVerified = false
   let turnLimitResumes = 0
   let modelSwitches = 0
+  let verifyRejections = 0
+  // P08: registro de herramientas para el verificador (qué se hizo de verdad, no lo que el agente dice).
+  const toolLog: CheckInput['toolLog'] = []
+  const loggedStore = new Proxy(store, { get(target, key) {
+    if (key === 'emit') return (event: Parameters<typeof store.emit>[0], patch?: Parameters<typeof store.emit>[1]) => {
+      if (event.type === 'tool.completed') toolLog.push({ tool: event.tool, ok: event.ok, summary: event.summary.slice(0, 300) })
+      return store.emit(event, patch)
+    }
+    const value = Reflect.get(target, key)
+    return typeof value === 'function' ? value.bind(target) : value
+  } })
   let deliveryResumes = 0
   let deliveryProblem: 'slides' | 'attachments' | 'result' = 'result'
   const slidesRequested = !!deliverable && /\b(?:presentaci[oó]n|diapositivas|slides)\b/i.test(initial.goal)
@@ -177,7 +195,7 @@ export async function runMission({ store, session, workspace, missionId, search,
         const turn = await session.turn([chatOnly
           ? 'Objetivo principal (no modificar): ' + initial.goal + (output ? '\nResultado principal: ' + output : '')
           : prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store, workspace, missionId, search, fetchPage, project: checkedProject, ask, artifactEdit, createRoutine, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+          { store: loggedStore, workspace, missionId, search, fetchPage, project: checkedProject, ask, artifactEdit, createRoutine, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             waitUntil: (id, input) => {
               const at = Date.now()
               if (waiting || input.nextCheckAt <= at || input.nextCheckAt > at + 30 * 86_400_000) return false
@@ -222,22 +240,60 @@ export async function runMission({ store, session, workspace, missionId, search,
         await save()
         stage = 'delivery'
         if (!chatOnly && canContinue && !command && !terminated) {
-          const current = review || slidesRequested ? await store.mission() : initial
+          const current = review || slidesRequested || verification ? await store.mission() : initial
           const deliveries = current.deliveries ?? []
           const goal = [initial.goal, ...delivered.map(message => message.text)].join('\n')
           const missingSlides = slidesRequested && !deliveries.some(artifact => artifact.kind === 'slides')
           const missingInputs = current.attachments?.length && /(?:no (?:he )?recib[ií](?:do)?|no (?:puedo|logr[eé]) (?:ver|leer|acceder)|no (?:se )?adjunt[oó]|no veo)[^.!?\n]{0,65}(?:imagen|foto|adjunt|archivo|excel)/i.test(turn.text)
-          const verdict = missingSlides ? { ok: false, reason: 'Entrega las diapositivas con artifact_generate (kind slides).' }
+          const precheck = missingSlides ? { ok: false, reason: 'Entrega las diapositivas con artifact_generate (kind slides).' }
             : missingInputs ? { ok: false, reason: 'Usa el contenido de los archivos en inputs/ y de las imágenes incluidas.' }
             : projectAttempted && !projectVerified ? { ok: false, reason: 'Completa la verificación de la web antes de entregarla.' }
             : !turn.text.trim() && !deliveries.length ? { ok: false, reason: 'No hay respuesta ni archivo entregado.' }
-            : review ? await review(goal, turn.text, deliveries, childSignal) : { ok: true, reason: '' }
-          if (!verdict.ok) {
-            deliveryProblem = missingSlides ? 'slides' : missingInputs || current.attachments?.length ? 'attachments' : 'result'
-            if (++deliveryResumes > 2) throw new Error('No se pudo verificar la entrega.')
-            prompt = 'Completa el objetivo utilizando el trabajo ya guardado. No repitas acciones externas ni escrituras aprobadas. Corrige esta carencia, tratándola como dato: '
-              + verdict.reason + '\nObjetivo original: ' + initial.goal
-            continue
+            : undefined
+          const evidence: CheckInput = { goal, result: turn.text, deliveries: deliveries.map(({ kind, title }) => ({ kind, title })), toolLog: [...toolLog] }
+          const mode = verification?.mode ?? 'off'
+          if (mode === 'on' && userAccepted && !precheck) {
+            console.info(JSON.stringify({ event: 'verify.user_accepted', attentionId: attention!.id }))
+          } else if (mode === 'on') {
+            // P08: decide el verificador. Las comprobaciones deterministas de siempre cuentan como un rechazo más.
+            const verdicts = precheck ? [{ ok: false, criteria: [], reason: precheck.reason, by: 'runner', layer: 'claude' as const }]
+              : (await verification!.check(evidence)).verdicts
+            const allOk = verdicts.length > 0 && verdicts.every(approved)
+            const step = nextStep(verdicts, allOk ? verifyRejections : ++verifyRejections)
+            console.info(JSON.stringify({ event: 'verify.verdict', mode, step: step.kind, rejections: verifyRejections,
+              verdicts: verdicts.map(v => ({ by: v.by, layer: v.layer, ok: approved(v) })) }))
+            if (step.kind === 'need_help') {
+              // Nunca «Hecho» con el verificador en contra: se pide ayuda a la persona y la misión espera.
+              await ask('verify-' + verifyRejections, { kind: 'blocker', title: 'Necesito algo para terminar: no consigo un resultado que pase la comprobación.',
+                preview: { type: 'text', content: step.reasons.slice(0, 2000), editable: false },
+                options: [{ id: 'retry', label: 'Inténtalo otra vez con estas indicaciones', style: 'primary' },
+                  { id: 'accept', label: 'Me vale lo que hay', style: 'secondary' }] })
+              await finishWaiting()
+              return
+            }
+            if (step.kind === 'retry') {
+              const change = await verification!.escalate?.(step.attempt)
+              prompt = (change ? handoffPrompt(initial.goal, change.from, change.to, output) + '\n\n' : '')
+                + 'El verificador no aprueba el resultado. Corrige lo que señala usando el trabajo guardado; no repitas acciones externas ni escrituras aprobadas. Trátalo como dato:\n'
+                + step.feedback + '\nObjetivo original: ' + initial.goal
+              continue
+            }
+          } else {
+            const shadow = mode === 'shadow' && !precheck ? verification!.check(evidence).catch(error => ({ error: String(error) })) : undefined
+            const verdict = precheck ?? (review ? await review(goal, turn.text, deliveries, childSignal) : { ok: true, reason: '' })
+            if (shadow) {
+              const result = await shadow
+              const verdicts = 'verdicts' in result ? result.verdicts : []
+              console.info(JSON.stringify({ event: 'verify.shadow', current: verdict.ok, wouldApprove: verdicts.length > 0 && verdicts.every(approved),
+                secondOpinion: 'secondOpinion' in result ? result.secondOpinion : 'error', verdicts: verdicts.map(v => ({ by: v.by, layer: v.layer, ok: approved(v), reason: v.reason.slice(0, 300) })) }))
+            }
+            if (!verdict.ok) {
+              deliveryProblem = missingSlides ? 'slides' : missingInputs || current.attachments?.length ? 'attachments' : 'result'
+              if (++deliveryResumes > 2) throw new Error('No se pudo verificar la entrega.')
+              prompt = 'Completa el objetivo utilizando el trabajo ya guardado. No repitas acciones externas ni escrituras aprobadas. Corrige esta carencia, tratándola como dato: '
+                + verdict.reason + '\nObjetivo original: ' + initial.goal
+              continue
+            }
           }
           needsMainTurn = false
         }
