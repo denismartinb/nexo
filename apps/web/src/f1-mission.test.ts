@@ -10,6 +10,7 @@ const delta: MissionEvent = { type: 'message.delta', missionId: 'm', at: 6, seq:
 test('el chat conserva la sesión FULL al hidratar una misión del Runner', () => {
   const browserUrl = 'https://example.org/login'
   assert.equal(missionFromEvents({ ...mission, browserUrl }, { ...mission, updatedAt: 6 }).browserUrl, browserUrl)
+  assert.equal(missionFromEvents(mission, { ...mission, browserUrl, updatedAt: 6 }).browserUrl, browserUrl)
 })
 const attention: MissionEvent = { type: 'attention.requested', missionId: 'm', at: 7, seq: 2, item }
 const usage: MissionEvent = { type: 'usage.updated', missionId: 'm', at: 8, seq: 3, usage: { costCents: 34, budgetCents: 100, inputTokens: 21, outputTokens: 2, cachedTokens: 0 } }

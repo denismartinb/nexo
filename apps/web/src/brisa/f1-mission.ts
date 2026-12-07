@@ -12,7 +12,7 @@ export type MissionDocument = MissionSummary & {
 const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' ? 'waiting' : state
 const stepState = { pending: 'queued', active: 'running', done: 'done', skipped: 'rejected' } as const
 
-export function missionFromEvents(document: MissionDocument, summary?: MissionSummary, incoming?: Map<number, MissionEvent>, openItems: AttentionItem[] = []): Mission {
+export function missionFromEvents(document: MissionDocument, summary?: MissionSummary & { browserUrl?: string }, incoming?: Map<number, MissionEvent>, openItems: AttentionItem[] = []): Mission {
   const liveSummary = summary && summary.updatedAt >= document.updatedAt ? summary : undefined
   const base = liveSummary ?? document
   const events = new Map(document.events?.map(event => [event.seq, event]))
@@ -77,7 +77,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   const items = [...attention.values()].filter(item => item.state === 'open')
   return {
     id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true,
-    browserUrl: document.browserUrl,
+    browserUrl: liveSummary?.browserUrl ?? document.browserUrl,
     f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),

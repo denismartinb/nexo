@@ -12,7 +12,7 @@ import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
-import { loginBrowserTarget } from '../browser-login-intent.ts'
+import { loginBrowserIntent } from '../browser-login-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -29,14 +29,16 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
+    let browserDiscovery: true | undefined
     const canInferTarget = body.attachments === undefined || (Array.isArray(body.attachments) && body.attachments.length === 0)
     if (browser.full && canInferTarget && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['recipe', 'design', 'project', 'projectId', 'browserUrl'].some(field => Object.hasOwn(body, field))) {
-      const inferred = loginBrowserTarget(body.goal)
-      if (inferred) body = { ...body, browserUrl: inferred }
+      const intent = loginBrowserIntent(body.goal)
+      if (intent && 'browserUrl' in intent) body = { ...body, browserUrl: intent.browserUrl }
+      else browserDiscovery = intent?.browserDiscovery
     }
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
-    const browserMission = browser.full && Object.hasOwn(body, 'browserUrl')
+    const browserMission = browser.full && (browserDiscovery || Object.hasOwn(body, 'browserUrl'))
     if (['recipe', 'design'].some(field => Object.hasOwn(body, field)) ||
         body.execution?.provider === 'claude' && !config.env.NEXO_CLAUDE_OWNER_UID || body.model === 'claude' || !browserMission && Object.hasOwn(body, 'browserUrl') ||
         !browserMission && !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
@@ -48,7 +50,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         ? 'claude-personal' : 'gemini'
     if (provider === 'claude-personal' && uid === config.env.NEXO_CLAUDE_OWNER_UID) await requireOwner(req, res)
     const mission = await createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
-      ...input, execution: { provider }, attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
+      ...input, ...(browserDiscovery ? { browserDiscovery } : {}), execution: { provider },
+      attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
       quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
     })
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))

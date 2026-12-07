@@ -20,6 +20,7 @@ export type F1Mission = RunnerMission & {
   notificationEmail?: string
   routineNotice?: string
   browserUrl?: string
+  browserDiscovery?: true
   browserFrameSequence?: number
   browserCredentialUsed?: true
   externalApprovalId?: string

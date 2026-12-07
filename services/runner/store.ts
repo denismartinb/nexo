@@ -9,6 +9,7 @@ export type MissionRecord = {
   context?: string;
   attachments?: string[];
   browserUrl?: string;
+  browserDiscovery?: true;
   goal: string; state: MissionState; eventSeq?: number; launchSeq?: number; usage?: Usage; checkpoint?: Checkpoint
   pendingAttentionId?: string | null; control?: Control | null; controlId?: string; handledControlId?: string; heartbeatAt?: number
 }

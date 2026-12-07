@@ -8,6 +8,7 @@ import { runMission } from './runner.ts'
 import { ScriptedAgent } from './scripted-model.ts'
 import type { AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
+import { executeTool } from './tools/index.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
@@ -17,12 +18,38 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   const workspace = new LocalRunnerWorkspace({ root: work,
     uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }),
   })
-  const run = (session: AgentSession = new ScriptedAgent()) => runMission({
-    store, workspace, session, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
+  const run = (session: AgentSession = new ScriptedAgent(), browser?: Parameters<typeof runMission>[0]['browser']) => runMission({
+    store, workspace, session, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents, browser,
     search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') },
   })
   return { store, run }
 }
+
+test('habilita browser_step para descubrir el sitio del login aunque la misión no tenga URL', async t => {
+  const { store, run } = await fixture(t, 'Haz login en Marca Aurora')
+  await store.patch({ browserDiscovery: true })
+  const action = { kind: 'navigate', url: 'https://www.example.com/' }
+  let opened = false
+  await run({
+    async turn(prompt, ctx) {
+      assert.match(prompt, /sitio oficial/)
+      assert.match(prompt, /sigue su enlace de acceso/)
+      assert.match(prompt, /Verifica el origen del formulario/)
+      const step = await executeTool(ctx, 'browser_step', 'open-homepage', { action })
+      assert.equal(step.error, undefined)
+      assert.match(step.text, /Área de clientes/)
+      return { text: 'Portada abierta.', usage: {}, model: 'scripted' }
+    },
+    restore: async () => {}, checkpoint: async () => undefined,
+  }, async request => {
+    assert.deepEqual(request.action, action)
+    assert.equal(request.revision, undefined)
+    opened = true
+    return { phase: 'agent', tree: 'link Área de clientes' }
+  })
+  assert.equal(opened, true)
+  assert.equal((await store.mission()).state, 'completed')
+})
 
 test('incorpora y confirma una corrección que llegó durante el turno', async t => {
   const { store, run } = await fixture(t, 'Compara varias opciones')

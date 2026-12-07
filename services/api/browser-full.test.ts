@@ -15,7 +15,7 @@ import { registerBrowserSocket } from './routes/browser.ts'
 import { createServices } from './services.ts'
 import { verifyRunnerApproval } from './approval-signature.ts'
 import type { RunnerApproval } from './runner-approvals.ts'
-import { loginBrowserTarget } from './browser-login-intent.ts'
+import { loginBrowserIntent } from './browser-login-intent.ts'
 
 test('FULL pide el ID token con la audiencia configurada sin cambiar la audiencia por defecto', async t => {
   const audiences: string[] = []
@@ -119,21 +119,27 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
 })
 
 for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
-  : 'la tarjeta del Runner autoriza exclusivamente una referencia del titular y el origen y envía solo un sobre al broker', async t => {
+  : 'un login por nombre descubre la portada y vincula la tarjeta al origen del formulario y del titular', async t => {
   const requestId = randomUUID(), origin = 'https://example.com', password = 'valor-ficticio-de-prueba'
+  const homepage = mfa ? origin + '/' : 'https://www.example.com/'
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
   const credential = { id: requestId, origin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
   const challenge = { ...credential, id: randomUUID(), fieldRef: randomUUID(), expiresAt: Date.now() + 120_000 }
   const otp = 'test1234'
-  let transmitted: string | undefined, applied = 0, requested = false
+  let transmitted: string | undefined, applied = 0, requested = false, entered = mfa
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
     if (endpoint === 'open' || endpoint === 'agent') {
       let raw = ''
       for await (const chunk of req) raw += chunk
-      assert.deepEqual(JSON.parse(raw), endpoint === 'open' ? { uid: 'local-owner', url: origin + '/' }
-        : { kind: 'request_credential', ref: 7, revision: 1 })
-      if (endpoint === 'agent') requested = true
+      if (endpoint === 'open') assert.deepEqual(JSON.parse(raw), { uid: 'local-owner', url: homepage })
+      else if (!entered) {
+        assert.deepEqual(JSON.parse(raw), { kind: 'click', ref: 8, revision: 1 })
+        entered = true
+      } else {
+        assert.deepEqual(JSON.parse(raw), { kind: 'request_credential', ref: 7, revision: 1 })
+        requested = true
+      }
     }
     if (endpoint === 'control') {
       let raw = ''
@@ -161,8 +167,9 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
     const waitingOtp = mfa && applied === 1
     res.end(JSON.stringify({ id, revision: (requested ? 2 : 1) + applied,
       phase: waitingOtp || requested && !applied ? 'manual' : applied ? 'finished' : 'agent', frameSequence: 0,
-      width: 960, height: 600, title: '', url: origin, expiresAt: Date.now() + 60_000,
-      ...(waitingOtp ? { credential: challenge } : requested && !applied ? { credential } : { tree: 'textbox Contraseña [ref=7]' }) }))
+      width: 960, height: 600, title: '', url: entered ? origin : homepage, expiresAt: Date.now() + 60_000,
+      ...(waitingOtp ? { credential: challenge } : requested && !applied ? { credential } : {
+        tree: entered ? 'textbox Contraseña [ref=7]' : 'link Área de clientes [ref=8]' }) }))
   })
   const full = await start(worker)
   t.after(() => { worker.closeAllConnections(); worker.close() })
@@ -181,12 +188,28 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
   assert.deepEqual(Object.keys(entry).sort(), ['id', 'label', 'origin'])
   const other = await context.credentials!.add('local-owner', { label: 'Otro sitio', origin: 'https://other.example.com', password })
   const otherUser = await context.credentials!.add('other-user', { label: 'Otra cuenta', origin, password })
-  const mission = await json('missions', 'POST', { goal: 'Haz login en example.com' })
+  const goal = mfa ? 'Haz login en example.com' : 'Haz login en Marca Aurora'
+  const mission = await json('missions', 'POST', { goal })
   assert.equal(mission.status, 202)
   const { id } = await mission.json()
   const stored = (await context.runner!.read('local-owner', id))!
-  assert.equal(stored.browserUrl, origin + '/')
+  assert.equal(stored.browserUrl, mfa ? homepage : undefined)
   const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  if (!mfa) {
+    for (const url of ['https://127.0.0.1/', 'https://example.com/?token=falso']) {
+      const denied = await context.runnerBrowser(launch, stored.jobToken!, { action: { kind: 'navigate', url } })
+      assert.equal('actionApplied' in denied && denied.actionApplied, false)
+      assert.equal((await context.runner!.read('local-owner', id))?.browserUrl, undefined)
+    }
+    const landing = await context.runnerBrowser(launch, stored.jobToken!, { action: { kind: 'navigate', url: homepage } })
+    assert.ok('tree' in landing)
+    assert.match(landing.tree ?? '', /Área de clientes/)
+    assert.equal((await context.runner!.read('local-owner', id))?.browserUrl, homepage)
+    const replay = await json('missions', 'POST', { goal })
+    assert.equal(replay.status, 202)
+    assert.equal((await replay.json()).id, id)
+    await context.runnerBrowser(launch, stored.jobToken!, { revision: 1, action: { kind: 'click', ref: 8 } })
+  }
   const frame = await context.runnerBrowser(launch, stored.jobToken!, {})
   assert.ok('tree' in frame)
   assert.match(frame.tree ?? '', /Contraseña \[ref=7\]/)
@@ -237,29 +260,24 @@ for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta si
   const attached = await context.runner!.read('local-owner', (await withAttachment.json()).id)
   assert.equal(attached?.browserUrl, undefined)
   assert.deepEqual(attached?.attachments, ['instrucciones.txt'])
-
-  const endesa = await fetch(base + '/v1/missions', { method: 'POST', headers: {
-    'Content-Type': 'application/json', 'Idempotency-Key': 'runner-login-known-site',
-  }, body: JSON.stringify({ goal: 'Haz login en Endesa' }) })
-  assert.equal(endesa.status, 202)
-  assert.equal((await endesa.json()).browserUrl, 'https://www.endesa.com/')
 })
 
 test('solo una orden de iniciar sesión con un destino público activa el flujo de credenciales', () => {
-  assert.equal(loginBrowserTarget('Por favor, identifícate en example.com'), 'https://example.com/')
-  assert.equal(loginBrowserTarget('Haz login en example.com siguiendo la guía de https://other.example.org/'), 'https://example.com/')
-  assert.equal(loginBrowserTarget('Haz login en ENDESA (guía: https://other.example.org/)'), 'https://www.endesa.com/')
-  assert.equal(loginBrowserTarget('¿Cómo iniciar sesión en example.com?'), undefined)
-  assert.equal(loginBrowserTarget('Dime los precios en example.com'), undefined)
-  for (const goal of ['Inicia sesión en el sitio', 'Haz login en http://example.com', 'Haz login en https://example.com/?token=secret']) {
-    assert.throws(() => loginBrowserTarget(goal), { status: 400 })
+  assert.deepEqual(loginBrowserIntent('Por favor, identifícate en example.com'), { browserUrl: 'https://example.com/' })
+  assert.deepEqual(loginBrowserIntent('Haz login en example.com siguiendo la guía de https://other.example.org/'), { browserUrl: 'https://example.com/' })
+  assert.deepEqual(loginBrowserIntent('Haz login en Marca Aurora (guía: https://other.example.org/)'), { browserDiscovery: true })
+  assert.deepEqual(loginBrowserIntent('Inicia sesión en el sitio'), { browserDiscovery: true })
+  assert.equal(loginBrowserIntent('¿Cómo iniciar sesión en example.com?'), undefined)
+  assert.equal(loginBrowserIntent('Dime los precios en example.com'), undefined)
+  for (const goal of ['Haz login en http://example.com', 'Haz login en https://example.com/?token=secret']) {
+    assert.throws(() => loginBrowserIntent(goal), { status: 400 })
   }
-  for (const goal of ['Haz login siguiendo la guía de https://other.example.org/', 'Haz login en Movistar (ayuda: https://other.example.org/)',
-    'Haz login en example.com o example.org', 'Haz login en Endesa o example.org']) {
-    assert.throws(() => loginBrowserTarget(goal), { status: 400, message: '¿En qué sitio quieres iniciar sesión? Indica su dirección HTTPS.' })
+  for (const goal of ['Haz login siguiendo la guía de https://other.example.org/',
+    'Haz login en example.com o example.org', 'Haz login en Aurora o example.org']) {
+    assert.throws(() => loginBrowserIntent(goal), { status: 400, message: '¿En qué sitio quieres iniciar sesión? Indica su dirección HTTPS.' })
   }
   for (const goal of ['Haz login en https://example.com/#login', 'Haz login en example.com#login', 'Haz login en https://example.com/#']) {
-    assert.throws(() => loginBrowserTarget(goal), { status: 400 })
+    assert.throws(() => loginBrowserIntent(goal), { status: 400 })
   }
 })
 

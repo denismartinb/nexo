@@ -346,15 +346,24 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (!runner || !browser.full) throw new Problem(404, 'Navegador aislado no disponible.')
     const mission = await runner.read(launch.userId, launch.missionId)
     runner.authorize(mission, launch.seq, token, 'checkpoint')
-    if (!mission?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
+    if (!mission || !mission.browserUrl && !mission.browserDiscovery) throw new Problem(404, 'Misión sin navegador.')
     if (mission.state === 'waiting_user') return { state: 'pending' }
     runner.authorize(mission, launch.seq, token)
     if (request.action?.kind === 'close') return { actionApplied: false,
       reason: 'Solo el usuario puede cerrar este navegador. Si el encargo terminó, responde sin cerrar la sesión.' }
+    let target = mission.browserUrl
+    const opening = !target
+    if (!target) {
+      const candidate = request.action?.kind === 'navigate' && browserUrl.safeParse(request.action.url)
+      if (!candidate || !candidate.success || candidate.data.includes('#'))
+        return { untrusted: true, actionApplied: false, reason: 'Indica la portada HTTPS pública del sitio oficial con navigate.' }
+      target = new URL(candidate.data).href
+      await runner.bindBrowserTarget(launch, token, target)
+    }
     try {
-      let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
+      let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: target })
       let actionApplied = !request.invalidAction
-      if (request.action && frame.phase === 'agent') {
+      if (!opening && request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) actionApplied = false
         else if (request.action.kind === 'request_credential' && !credentials)
           return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }

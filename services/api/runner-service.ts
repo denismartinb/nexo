@@ -18,7 +18,7 @@ const stale = 180_000
 const active = (mission: F1Mission) => mission.state === 'queued' || mission.state === 'running'
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
-type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string }
+type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string; browserDiscovery?: true }
 type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
@@ -148,7 +148,7 @@ export class RunnerService {
       const current = await tx.get<F1Mission>(path)
       if (current) {
         if (current.goal !== input.goal || (current.execution?.provider ?? 'gemini') !== execution.provider || (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
-          current.browserUrl !== request.browserUrl || current.origin !== origin ||
+          current.browserDiscovery !== request.browserDiscovery || !current.browserDiscovery && current.browserUrl !== request.browserUrl || current.origin !== origin ||
           current.routineContext !== f2.routineContext || current.routineNotice !== f2.routineNotice ||
           JSON.stringify(current.attachments) !== JSON.stringify(attachments)) throw new Problem(409, 'Esa clave ya corresponde a otra solicitud.')
         return current
@@ -291,6 +291,17 @@ export class RunnerService {
     const items = await Promise.all(missions.map(m => this.store.list<AttentionItem>(
       this.store.mission(uid, m.id) + '/attention', [{ field: 'state', op: '==', value: 'open' }])))
     return items.flat().sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  async bindBrowserTarget(launch: RunnerLaunch, token: string, url: string) {
+    await this.change(launch.userId, launch.missionId, async (_tx, m, _path, at) => {
+      this.authorize(m, launch.seq, token)
+      if (!m.browserDiscovery || m.browserUrl && m.browserUrl !== url) throw new Problem(409, 'El navegador ya tiene un destino.')
+      if (!m.browserUrl) {
+        m.browserUrl = url
+        m.updatedAt = at
+      }
+    })
   }
 
   async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string) {
