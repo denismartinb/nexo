@@ -4,10 +4,16 @@ import { z } from 'zod'
 
 export const infographicAccent = z.enum(['blue', 'violet', 'emerald', 'amber', 'rose', 'slate'])
 const accentSet = new Set<string>(infographicAccent.options)
-const clipped = (max: number) => z.string().trim().min(1).transform(value => value.slice(0, max))
+const clipWords = (value: string, max: number) => {
+  if (value.length <= max) return value
+  const cut = value.slice(0, max)
+  const space = cut.lastIndexOf(' ')
+  return (space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()
+}
+const clipped = (max: number) => z.string().trim().min(1).transform(value => clipWords(value, max))
 const optionalClipped = (max: number) => z.string().nullish().transform(value => {
   const clean = value?.trim()
-  return clean ? clean.slice(0, max) : undefined
+  return clean ? clipWords(clean, max) : undefined
 })
 
 export const infographicSchema = z.object({
@@ -27,7 +33,7 @@ export const infographicSchema = z.object({
     accent: z.string().nullish().transform(value =>
       value && accentSet.has(value.toLowerCase()) ? value.toLowerCase() as z.infer<typeof infographicAccent> : undefined),
   })).min(1).transform(items => items.slice(0, 6)),
-  footer: optionalClipped(260),
+  footer: optionalClipped(420),
 })
 
 export type InfographicSpec = z.infer<typeof infographicSchema>
@@ -62,8 +68,12 @@ function escapeXml(text: string) {
     .replaceAll("'", '&apos;')
 }
 
+function bindUnits(text: string) {
+  return text.replace(/(\d)\s+(%|M\$|B\$|USD|EUR|\$|€)(?=$|[\s.,;:)])/gi, '$1\u00A0$2')
+}
+
 function wrapText(text: string, maxChars: number, maxLines: number): string[] {
-  const words = text.trim().replace(/\s+/g, ' ').split(' ')
+  const words = bindUnits(text.trim().replace(/\s+/g, ' ')).split(' ')
   const lines: string[] = []
   let current = ''
   for (let i = 0; i < words.length; i++) {
@@ -108,14 +118,16 @@ export function buildInfographicSvg(spec: InfographicSpec) {
   if (highlights.length) {
     const gap = 20
     const colW = Math.floor((width - padX * 2 - gap * (highlights.length - 1)) / highlights.length)
-    const stripH = 104
+    const stripH = 112
     highlights.forEach((item, index) => {
       const x = padX + index * (colW + gap)
-      const labelLines = wrapText(item.label, Math.max(28, Math.floor(colW / 8.5)), 2)
+      const valueText = bindUnits(item.value)
+      const valueSize = valueText.length > 18 ? 21 : valueText.length > 12 ? 25 : 30
+      const labelLines = wrapText(item.label, Math.max(26, Math.floor((colW - 44) / 7.8)), 2)
       parts.push(`
         <rect x="${x}" y="${cursorY}" width="${colW}" height="${stripH}" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
-        <text x="${x + 22}" y="${cursorY + 44}" font-family="${font}" font-size="30" font-weight="700" fill="#0F172A">${escapeXml(item.value)}</text>
-        <text font-family="${font}" font-size="14" font-weight="400" fill="#475569">${renderTspans(labelLines, x + 22, cursorY + 68, 19)}</text>
+        <text x="${x + 22}" y="${cursorY + 44}" font-family="${font}" font-size="${valueSize}" font-weight="700" fill="#0F172A">${escapeXml(valueText)}</text>
+        <text font-family="${font}" font-size="14" font-weight="400" fill="#475569">${renderTspans(labelLines, x + 22, cursorY + 70, 19)}</text>
       `)
     })
     cursorY += stripH + 28
@@ -163,8 +175,8 @@ export function buildInfographicSvg(spec: InfographicSpec) {
   }
 
   // Footer
-  const footerLines = spec.footer ? wrapText(spec.footer, 130, 2) : []
-  const footerH = footerLines.length ? 30 + footerLines.length * 20 + 24 : 28
+  const footerLines = spec.footer ? wrapText(spec.footer, 124, 4) : []
+  const footerH = footerLines.length ? 30 + footerLines.length * 20 + 28 : 28
   const totalH = cursorY + footerH
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
