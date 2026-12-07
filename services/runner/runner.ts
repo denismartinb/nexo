@@ -29,6 +29,7 @@ export async function runMission({ store, session, workspace, missionId, search,
   let stage = 'initial'
   let projectAttempted = false
   let projectVerified = false
+  let turnLimitResumes = 0
   const checkedProject = project && { ...project, async verify(...args: Parameters<typeof project.verify>) {
     projectAttempted = true
     const result = await project.verify(...args)
@@ -181,6 +182,15 @@ export async function runMission({ store, session, workspace, missionId, search,
           if (!store.recordTurn) {
             const currentDaily = await store.dailyUsage(Date.now())
             if (usage.costCents >= usage.budgetCents || currentDaily.costCents >= dailyBudgetCents + currentDaily.extraCents) continue
+          }
+          // El límite de turnos del SDK no es un fallo del objetivo. Retomar el
+          // mismo contexto conserva las fuentes y la entrega ya verificada.
+          if (error.code === 'SDK_TURNS' && turnLimitResumes < 2 && !childSignal.aborted &&
+              !command && !waiting && !listeningFailed && !terminated) {
+            turnLimitResumes++
+            console.info(JSON.stringify({ event: 'runner.turn_resumed', reason: 'SDK_TURNS', attempt: turnLimitResumes }))
+            prompt = 'Continúa desde el trabajo y las entregas guardadas. No regeneres lo ya terminado; completa solo lo pendiente y cierra el objetivo cuando esté verificado.'
+            continue
           }
         }
         if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) throw error

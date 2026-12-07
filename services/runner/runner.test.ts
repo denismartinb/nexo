@@ -120,6 +120,47 @@ test('un turno fallido conserva el gasto antes de publicar el fallo y no reinici
   assert.equal((await store.mission()).usage!.costCents, 16)
 })
 
+test('el límite de turnos retoma el contexto y conserva la entrega verificada y todo el gasto', async t => {
+  const { store, run } = await fixture(t, 'Construye y entrega una web')
+  let calls = 0
+  let snapshots = 0
+  let verifications = 0
+  await run({ async restore() {}, async checkpoint() { snapshots++; return { id: 'same-session', object: 'saved-sources' } },
+    async turn(prompt, ctx, remaining) {
+      calls++
+      if (calls === 1) {
+        await ctx.project!.verify({ cwd: 'project', template: 'web', title: 'Web' })
+        throw new AgentTurnFailure('SDK_TURNS', 'claude-opus-5-5', { output_tokens: 4000 })
+      }
+      assert.equal(remaining, 490)
+      assert.match(prompt, /No regeneres/)
+      assert.deepEqual((await store.mission()).checkpoint, { id: 'same-session', object: 'saved-sources' })
+      return { model: 'claude-opus-5-5', usage: { output_tokens: 4000 }, text: 'Tu web está lista.' }
+    },
+  }, { instructions: '', async verify() { verifications++; return { ok: true, artifact: { uri: 'gs://fixture/web', artifactId: 'web-v1' } } } })
+  assert.equal(calls, 2)
+  assert.equal(verifications, 1)
+  assert.equal(snapshots, 2)
+  assert.equal((await store.mission()).state, 'completed')
+  assert.equal((await store.mission()).usage!.costCents, 20)
+  assert.equal((await store.dailyUsage(Date.now())).costCents, 20)
+  assert(!store.events.some(event => event.type === 'mission.failed'))
+  assert(!JSON.stringify(store.events).includes('SDK_TURNS'))
+})
+
+test('la reanudación por límite de turnos está acotada y nunca descarta consumo', async t => {
+  const { store, run } = await fixture(t, 'Objetivo que no progresa')
+  let calls = 0
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn() {
+    calls++
+    throw new AgentTurnFailure('SDK_TURNS', 'claude-opus-5-5', { output_tokens: 4000 })
+  } })
+  assert.equal(calls, 3)
+  assert.equal((await store.mission()).state, 'failed')
+  assert.equal((await store.mission()).usage!.costCents, 30)
+  assert.equal((await store.dailyUsage(Date.now())).costCents, 30)
+})
+
 test('el consumo parcial se deduplica por mensaje aunque llegue en varios bloques', () => {
   const usage = new TurnUsage()
   usage.observe('a', { input_tokens: 10, output_tokens: 2 })
