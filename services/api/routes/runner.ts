@@ -12,6 +12,7 @@ import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
+import { loginBrowserTarget } from '../browser-login-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -27,14 +28,20 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     execution: z.object({ provider: z.enum(['gemini', 'claude', 'claude-personal']) }).strict().optional(),
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
-    const body = req.body ?? {}
+    let body = req.body ?? {}
+    const canInferTarget = body.attachments === undefined || (Array.isArray(body.attachments) && body.attachments.length === 0)
+    if (browser.full && canInferTarget && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
+        !['recipe', 'design', 'project', 'projectId', 'browserUrl'].some(field => Object.hasOwn(body, field))) {
+      const inferred = loginBrowserTarget(body.goal)
+      if (inferred) body = { ...body, browserUrl: inferred }
+    }
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
     const browserMission = browser.full && Object.hasOwn(body, 'browserUrl')
     if (['recipe', 'design'].some(field => Object.hasOwn(body, field)) ||
         body.execution?.provider === 'claude' && !config.env.NEXO_CLAUDE_OWNER_UID || body.model === 'claude' || !browserMission && Object.hasOwn(body, 'browserUrl') ||
         !browserMission && !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
     const uid = requireUserId()
-    const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(req.body)
+    const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(body)
     const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const provider = execution ? execution.provider === 'gemini' ? 'gemini' : 'claude-personal'
       : uid === config.env.NEXO_CLAUDE_OWNER_UID && !config.scriptedRemote && (await modelCatalog.list()).default === 'claude'
