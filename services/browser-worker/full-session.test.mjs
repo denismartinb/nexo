@@ -293,12 +293,13 @@ test('Chromium pulsa el formulario autorizado, verifica el destino y mantiene la
   assert.ok(!JSON.stringify(authenticated).includes(password))
 })
 
-for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'retorno SAML por POST', 'resultado incierto', 'vuelta al login sin formulario']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
+for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación por JS', 'retorno SAML por POST', 'resultado tardío con contraseña oculta', 'resultado incierto', 'vuelta al login sin formulario']) test('SSO de Endesa con fixture aislado: ' + mode, async t => {
   const xhr = mode === 'XHR autorizado'
   const prepares = mode === 'preparación por JS'
   const uncertain = mode === 'resultado incierto'
   const loginAgain = mode === 'vuelta al login sin formulario'
-  const saml = mode === 'retorno SAML por POST'
+  const late = mode === 'resultado tardío con contraseña oculta'
+  const saml = late || mode === 'retorno SAML por POST'
   const info = t.mock.method(console, 'info', () => {})
   const work = await mkdtemp('/tmp/nexo-test-sso-')
   const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
@@ -323,12 +324,13 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
       if (url.href === recipientOrigin + '/secure') return html('<title>Zona segura</title>')
       if (saml && url.href === origin + '/secure') return html(`<title>Zona segura</title>
         <script src="${other}/account.js"></script><h1 style="background:lime;width:100px">Cuenta</h1>
-        <p role="alert">Aviso de la cuenta</p>
+        <p role="alert">Aviso de la cuenta</p><input type="password" style="display:none"><input type="password" style="opacity:0">
+        ${late ? '<iframe hidden srcdoc="<input type=password>"></iframe>' : ''}
         <iframe src="${other}/widget"></iframe>`)
       if (saml && url.origin === other) {
         resources.push(url.pathname)
         if (url.pathname === '/account.js') {
-          await delay(5300)
+          await delay(late ? 8500 : 5300)
           return { status: 200, headers: { 'content-type': 'text/javascript' },
             body: "fetch('/account-data').then(r => r.text()).then(value => document.documentElement.dataset.account = value)" }
         }
@@ -391,7 +393,18 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
   await assert.rejects(action(session, 'user', 'submit_credential',
     { id, origin, recipientOrigin, box: box([origin]) }), { status: 422 })
   assert.deepEqual(posts, [])
-  const done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
+  let done = await action(session, 'user', 'submit_credential', { id, origin, recipientOrigin, box: box([origin, recipientOrigin]) })
+  if (late) {
+    assert.deepEqual(done.credentialResult, { id, summary: 'El sitio recibió el envío. Sigo comprobando el acceso.' })
+    assert.equal(done.reason, undefined)
+    assert.ok(done.frameSequence > 0)
+    const revision = done.revision
+    done = await until(() => session.view(), frame => frame.credentialResult?.summary.includes('ya no muestra') &&
+      frame.title === 'Zona segura' && !!frame.jpeg)
+    assert.ok(done.revision > revision)
+    assert.equal(done.credentialResult.id, id)
+    assert.equal(done.reason, undefined)
+  }
   assert.equal(done.url, xhr || saml ? origin + '/secure' : uncertain || loginAgain ? source : recipientOrigin + '/secure')
   if (!uncertain && !loginAgain) assert.equal(done.title, 'Zona segura')
   assert.equal(done.credential, undefined)
@@ -412,8 +425,8 @@ for (const mode of ['navegación autorizada', 'XHR autorizado', 'preparación po
     assert.deepEqual(events.find(event => event.stage === 'credential_scope'), {
       event: 'browser.credential_submit', stage: 'credential_scope', outcome: 'released_on_commit',
     })
-    assert.deepEqual(events.find(event => event.stage === 'verify'), {
-      event: 'browser.credential_submit', stage: 'verify', outcome: 'form_gone', passwordField: false, loginPage: false,
+    assert.deepEqual(events.find(event => event.stage === (late ? 'verify_late' : 'verify')), {
+      event: 'browser.credential_submit', stage: late ? 'verify_late' : 'verify', outcome: 'form_gone', passwordField: false, loginPage: false,
     })
     await session.page.waitForFunction(() => document.documentElement.dataset.account === 'Cargada')
     assert.deepEqual(resources.sort(), ['/account-data', '/account.js', '/widget'])

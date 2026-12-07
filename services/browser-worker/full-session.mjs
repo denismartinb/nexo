@@ -20,6 +20,8 @@ const input = 'input,textarea,select,[contenteditable],[role=textbox]'
 const jpegHash = buffer => createHash('sha256').update(buffer).digest('hex')
 const otpTtl = 120_000
 const credentialTtl = 3_600_000
+const visibleField = input => input.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+  input.getBoundingClientRect().width > 0 && input.getBoundingClientRect().height > 0
 const otpContext = (uid, session, { id, origin, revision, fieldRef, expiresAt }) =>
   [id, origin, uid, session, revision, fieldRef, expiresAt, 'otp']
 
@@ -393,6 +395,7 @@ export class FullSession {
       ...(!agent ? { manualControl: this.phase === 'manual', sessionApproval: this.approvedOrigin,
         ...(approval.id ? { approval: { ...approval, canApproveAll: !!scope && scope !== this.approvedOrigin } } : {}) } : {}),
       ...(this.reason && !agent ? { reason: this.reason } : {}),
+      ...(this.credentialResult && !agent ? { credentialResult: this.credentialResult } : {}),
       ...(this.summary ? { summary: this.redact(this.summary) } : {}),
     }
   }
@@ -680,6 +683,73 @@ export class FullSession {
     } catch { this.summary = 'No he podido confirmar el envío del código.' }
     finally { body?.fill(0); if (!keepSession) await this.close({ save: false }) }
   }
+  async verifyLogin(navigation, request, deadline, check) {
+    const { page } = navigation
+    let previous, since = 0
+    while (!this.closing && (!check || this.loginCheck === check) && !navigation.blocked && Date.now() < deadline) {
+      if (navigation.status >= 400) return
+      if (navigation.status !== undefined) {
+        const candidate = await page.evaluate(({ address, destination, resultDocument }) => {
+          const url = new URL(location.href)
+          const source = new URL(address), target = new URL(destination)
+          const response = resultDocument && new URL(resultDocument)
+          if (url.origin !== source.origin && url.origin !== target.origin) return { waiting: 'origin' }
+          if (response && (url.origin !== response.origin || url.pathname !== response.pathname || url.search !== response.search))
+            return { waiting: 'document_mismatch' }
+          if (document.readyState !== 'complete') return { waiting: 'document_loading' }
+          if (document.querySelector('form input[name="SAMLResponse"]')) return { waiting: 'saml_pending' }
+          const loginPage = [source, target].some(address => url.origin === address.origin && url.pathname === address.pathname)
+          return { url: url.href, document: performance.timeOrigin, elements: document.getElementsByTagName('*').length, loginPage }
+        }, { address: request.source, destination: navigation.target,
+          resultDocument: navigation.released ? undefined : navigation.resultDocument }).catch(() => undefined)
+        if (candidate?.url) {
+          const fields = await Promise.all(page.frames().map(async frame => {
+            if (!await frame.locator('input[type=password]').evaluateAll(inputs => inputs.some(input =>
+              input.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+              input.getBoundingClientRect().width > 0 && input.getBoundingClientRect().height > 0))) return false
+            for (let current = frame; current.parentFrame(); current = current.parentFrame()) {
+              const element = await current.frameElement()
+              try { if (!await element.evaluate(visibleField)) return false }
+              finally { await element.dispose() }
+            }
+            return true
+          })).catch(() => undefined)
+          if (fields && page.url() === candidate.url && page === this.page) {
+            const form = fields.some(Boolean)
+            navigation.evidence = { passwordField: form, loginPage: candidate.loginPage }
+            const key = JSON.stringify([candidate.url, candidate.document, candidate.elements, form])
+            const conclusive = check ? !form && !candidate.loginPage : !candidate.loginPage || !form
+            if (conclusive &&
+                key === previous && Date.now() - since >= 600)
+              return { loginPage: candidate.loginPage, form }
+            if (key !== previous) { previous = key; since = Date.now() }
+            navigation.waiting = candidate.loginPage ? 'login_page' : form ? 'visible_password' : 'settling'
+          } else { previous = undefined; delete navigation.evidence; navigation.waiting = 'frame_changed' }
+        } else { previous = undefined; delete navigation.evidence; navigation.waiting = candidate?.waiting ?? 'probe_failed' }
+      }
+      await delay(200)
+    }
+  }
+  async finishLoginCheck(navigation, request, check, log) {
+    const result = await this.verifyLogin(navigation, request, Date.now() + 45_000, check).catch(() => undefined)
+    if (this.loginCheck !== check || this.closing) return
+    const otp = result && await this.otpForm().catch(() => true)
+    if (this.loginCheck !== check || this.closing) return
+    delete this.loginCheck
+    const verified = result && !result.form && !result.loginPage && !otp
+    const summary = verified ? 'El sitio respondió y ya no muestra el formulario de inicio de sesión.'
+      : 'No he podido verificar el resultado del inicio de sesión.'
+    this.summary = summary
+    this.credentialResult = { id: request.id, summary }
+    if (verified) {
+      this.phase = 'agent'
+      delete this.reason
+    } else this.reason = 'No se pudo comprobar el acceso. Revisa el resultado en el navegador.'
+    this.revision++
+    log('verify_late', verified ? 'form_gone' : 'unverified', { ...navigation.evidence,
+      ...(!verified ? { waiting: navigation.waiting } : {}) })
+    await this.capture(true).catch(() => {})
+  }
   async submitCredential(action, request) {
     const { form, target, source } = await this.credentialForm(request.ref)
     if (source.href !== request.source || request.origin !== action.origin ||
@@ -693,6 +763,7 @@ export class FullSession {
       throw new Rejected(422, 'Revisa los datos de inicio de sesión.')
     if (form.username) this.rememberCredential(username)
     this.rememberCredential(password)
+    delete this.credentialResult
     const page = this.page
     const fields = page.locator('form').nth(form.formIndex)
     const field = (name, selector) => fields.locator(selector + '[name=' + JSON.stringify(name) + ']')
@@ -702,13 +773,14 @@ export class FullSession {
     const log = (stage, outcome, details) => console.info(JSON.stringify({ event: 'browser.credential_submit', stage,
       ...(outcome ? { outcome } : {}), ...details }))
     let cdp
-    let stage = 'fill', failed = false
+    let stage = 'fill', failed = false, deferred = false
     try {
       cdp = await this.context.newCDPSession(page)
       cdp.on('Page.frameNavigated', ({ frame }) => {
         if (frame.parentId || !navigation.finalDocument || frame.url.split('#')[0] !== navigation.finalDocument ||
             this.credentialNavigation !== navigation) return
         delete this.credentialNavigation
+        navigation.released = true
         log('credential_scope', 'released_on_commit')
       })
       await cdp.send('Page.enable')
@@ -729,39 +801,23 @@ export class FullSession {
         navigation.status === undefined ? 'no_response' : 'http_error'
       if (!navigation.sent || navigation.blocked || !(navigation.status < 400)) throw new Error()
       stage = 'verify'
-      let result
-      const deadline = Date.now() + 8000
-      while (!result && !navigation.blocked && Date.now() < deadline) {
-        if (navigation.status !== undefined && navigation.status >= 400) {
-          stage = 'http_error'
-          break
-        }
-        if (navigation.status !== undefined) {
-          const { resultDocument } = navigation
-          const candidate = await page.evaluate(({ address, destination, resultDocument }) => {
-            const url = new URL(location.href)
-            const source = new URL(address), target = new URL(destination)
-            const response = resultDocument && new URL(resultDocument)
-            if ((url.origin !== source.origin && url.origin !== target.origin) ||
-                (response && (url.origin !== response.origin || url.pathname !== response.pathname || url.search !== response.search)) ||
-                document.readyState === 'loading' || document.querySelector('form input[name="SAMLResponse"]')) return
-            const loginPage = [source, target].some(address => url.origin === address.origin && url.pathname === address.pathname)
-            return { url: url.href, loginPage }
-          }, { address: source.href, destination: target.href, resultDocument }).catch(() => undefined)
-          if (candidate) {
-            const counts = await Promise.all(page.frames().map(frame => frame.locator('input[type=password]').count())).catch(() => undefined)
-            if (counts && page.url() === candidate.url && navigation.resultDocument === resultDocument) {
-              const form = counts.some(Boolean)
-              if (!candidate.loginPage || !form) result = { loginPage: candidate.loginPage, form }
-            }
-          }
-        }
-        if (!result) await delay(100)
+      const result = await this.verifyLogin(navigation, request, Date.now() + 8000)
+      if (!result) {
+        if (!navigation.released || navigation.blocked || navigation.status >= 400) throw new Error()
+        deferred = true
+        this.summary = 'El sitio recibió el envío. Sigo comprobando el acceso.'
+        log('verify', 'pending', { ...navigation.evidence, waiting: navigation.waiting })
+        return
       }
-      if (!result) throw new Error()
       const evidence = { passwordField: result.form, loginPage: result.loginPage }
       if (await this.prepareOtp(safeUrl(page.url(), true) === target.origin ? target.origin : source.origin)) {
         log('verify', 'otp', evidence)
+        return
+      }
+      if (result.form && navigation.released) {
+        deferred = true
+        this.summary = 'El sitio recibió el envío. Sigo comprobando el acceso.'
+        log('verify', 'pending', evidence)
         return
       }
       if (!result.form && !result.loginPage) {
@@ -774,7 +830,7 @@ export class FullSession {
       }
     } catch {
       failed = true
-      log(stage, 'unverified')
+      log(stage, 'unverified', stage === 'verify' ? { ...navigation.evidence, waiting: navigation.waiting } : undefined)
       this.summary = 'No he podido verificar el resultado del inicio de sesión.'
     } finally {
       if (this.credentialNavigation === navigation) delete this.credentialNavigation
@@ -783,8 +839,15 @@ export class FullSession {
       this.resultUrl = this.externalUrl(page.url())
       this.resultTitle = this.externalText(await page.title().catch(() => ''))
       if (this.credentialRequest === request) {
-        this.phase = failed ? 'manual' : 'agent'
+        this.phase = failed || deferred ? 'manual' : 'agent'
         if (failed) this.reason = 'No se pudo comprobar el acceso. Revisa el resultado en el navegador.'
+        else delete this.reason
+        if (deferred) {
+          const check = {}
+          this.credentialResult = { id: request.id, summary: this.summary }
+          this.loginCheck = check
+          void this.finishLoginCheck(navigation, request, check, log)
+        }
       }
     }
   }
@@ -795,6 +858,13 @@ export class FullSession {
     this.touch()
     this.busy = true
     try {
+      if (this.loginCheck && actor === 'user' &&
+          ['input', 'navigate', 'resume', 'close', 'recover_credential'].includes(action.kind)) {
+        delete this.loginCheck
+        this.summary = 'Comprueba el acceso en el navegador.'
+        this.credentialResult = { ...this.credentialResult, summary: this.summary }
+        this.revision++
+      }
       if (actor === 'user' && action.kind === 'revoke_approval') {
         delete this.approvedOrigin
         if (!this.pending && !this.credentialRequest) this.revision++

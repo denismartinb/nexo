@@ -139,8 +139,9 @@ test('el chat recibe la aprobación por el feed y la captura abre la hoja en con
   expect(decisions).toEqual([{ kind: 'decision', id, choice: 'approve_all', revision: 2 }])
 })
 
-for (const mode of ['legacy', 'sso', 'expired']) test('una solicitud FULL legacy muestra la tarjeta segura en el chat' +
-  (mode === 'expired' ? ' y explica que la página caducó' : mode === 'sso' ? ' con el destinatario SSO' : ''), async ({ page, request }) => {
+for (const mode of ['legacy', 'sso', 'expired', 'late']) test('una solicitud FULL legacy muestra la tarjeta segura en el chat' +
+  (mode === 'expired' ? ' y explica que la página caducó' : mode === 'late' ? ' y actualiza el resultado tardío'
+    : mode === 'sso' ? ' con el destinatario SSO' : ''), async ({ page, request }) => {
   const mission = await createMission(request, 'Tarjeta de llavero legacy con bloqueo ' + crypto.randomUUID())
   await waitForState(request, mission.id, 'waiting')
   const detail = await (await request.get('/v1/missions/' + mission.id)).json()
@@ -148,11 +149,15 @@ for (const mode of ['legacy', 'sso', 'expired']) test('una solicitud FULL legacy
   const id = crypto.randomUUID(), origin = sso ? 'https://www.endesaclientes.com' : 'https://example.com'
   const recipientOrigin = sso ? 'https://accounts.enel.com' : undefined
   await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...detail, browserUrl: origin } }))
-  let recovered = false
+  let recovered = false, confirmed = false
+  const receiptId = crypto.randomUUID()
+  const checking = 'El sitio recibió el envío. Sigo comprobando el acceso.'
+  const success = 'El sitio respondió y ya no muestra el formulario.'
   await page.route('**/v1/browser/' + mission.id + '/frames', route => route.fulfill({
     contentType: 'text/event-stream',
-    body: 'event: frame\ndata: ' + JSON.stringify(recovered ? { revision: 1, frameSequence: 2, phase: 'agent',
-      title: 'Inicio', url: origin } : { revision: 2, frameSequence: 1, phase: 'manual',
+    body: 'event: frame\ndata: ' + JSON.stringify(recovered ? { revision: confirmed ? 2 : 1, frameSequence: 2, phase: 'agent',
+      title: 'Inicio', url: origin, ...(mode === 'late' ? { credentialResult: { id: receiptId, summary: confirmed ? success : checking } } : {}) }
+      : { revision: 2, frameSequence: 1, phase: 'manual',
       title: 'Login', url: origin, credential: { id, origin, recipientOrigin } }) + '\n\n',
   }))
   let release!: () => void
@@ -165,7 +170,8 @@ for (const mode of ['legacy', 'sso', 'expired']) test('una solicitud FULL legacy
       if (mode === 'expired') await route.fulfill({ status: 410, json: { error: 'La página caducó.' } })
       else {
         recovered = true
-        await route.fulfill({ json: { recovered, summary: 'El sitio respondió y ya no muestra el formulario.' } })
+        await route.fulfill({ json: { recovered, summary: mode === 'late' ? checking : success,
+          ...(mode === 'late' ? { credentialResultId: receiptId } : {}) } })
       }
     } else await route.fulfill({ json: { entries: [] } })
   })
@@ -187,7 +193,12 @@ for (const mode of ['legacy', 'sso', 'expired']) test('una solicitud FULL legacy
       await expect(card.getByRole('button', { name: 'Autorizar y enviar' })).toHaveCount(0)
     } else {
       await expect(card).toHaveCount(0)
-      await expect(page.getByText('El sitio respondió y ya no muestra el formulario.', { exact: true })).toBeVisible()
+      if (mode === 'late') {
+        await expect(page.getByText(checking, { exact: true })).toBeVisible()
+        confirmed = true
+      }
+      await expect(page.getByText(success, { exact: true })).toBeVisible()
+      if (mode === 'late') await expect(page.getByText(checking, { exact: true })).toHaveCount(0)
     }
   }
 })

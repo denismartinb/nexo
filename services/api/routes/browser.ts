@@ -158,7 +158,8 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       next?.fieldRef && next.expiresAt && (next.origin === origin || next.origin === recipientOrigin) &&
         next.id !== request && result.id === key
         ? { id: next.id, origin: next.origin } : undefined)
-    res.json({ summary: result.summary, ...(recovered ? { recovered: true } : {}) })
+    res.json({ summary: result.summary, ...(recovered ? { recovered: true } : {}),
+      ...(result.credentialResult ? { credentialResultId: result.credentialResult.id } : {}) })
   })
 }
 

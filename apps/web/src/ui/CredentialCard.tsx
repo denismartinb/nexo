@@ -3,12 +3,18 @@ import { useQuery } from '@tanstack/react-query'
 import type { AttentionItem } from '@nexo/contracts'
 import { post, request, RequestError, sessionUserKey } from '../client'
 import type { CredentialEntry } from '../brisa/CredentialSettings'
-import { reconnectBrowserFrame } from '../brisa/use-browser-frame'
+import { isFullFrame, reconnectBrowserFrame, useBrowserFrame } from '../brisa/use-browser-frame'
 import s from './Thread.module.css'
+
+export function CredentialReceipt({ missionId, id, summary }: { missionId: string; id: string; summary: string }) {
+  const frame = useBrowserFrame(missionId)
+  const result = frame && isFullFrame(frame) ? frame.credentialResult : undefined
+  return <p className={s.receipt} role="status">{result?.id === id ? result.summary : summary}</p>
+}
 
 export function CredentialCard({ item, onResult }: { item: Pick<AttentionItem,
   'id' | 'missionId' | 'title' | 'credentialOrigin' | 'credentialRecipientOrigin' | 'credentialField'>;
-  onResult?: (result: string) => void }) {
+  onResult?: (result: string, receiptId?: string) => void }) {
   const [selection, setSelection] = useState('new')
   const [save, setSave] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -25,11 +31,11 @@ export function CredentialCard({ item, onResult }: { item: Pick<AttentionItem,
   async function respond<T extends { kind: string }>(payload: T) {
     setBusy(true); setError('')
     try {
-      const response = await post<{ summary?: string; recovered?: boolean } | undefined>(path, payload)
+      const response = await post<{ summary?: string; recovered?: boolean; credentialResultId?: string } | undefined>(path, payload)
       if (response?.recovered) reconnectBrowserFrame(item.missionId)
       const summary = response?.summary || (payload.kind === 'skip' ? 'Solicitud omitida.' : 'Respuesta recibida.')
       setResult(summary)
-      onResult?.(summary)
+      onResult?.(summary, response?.credentialResultId)
     } catch (error) {
       if (error instanceof RequestError && (error.status === 410 || error.status === 409 ||
           error.status === 404 && error.message !== 'Credencial no disponible.')) {

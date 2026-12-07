@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { isFullFrame, publishBrowserFrame, useBrowserFrame, type BrowserFrame, type FullFrame } from '../brisa/use-browser-frame'
 import { post } from '../client'
 import { copy } from '../copy/es'
-import { CredentialCard } from './CredentialCard'
+import { CredentialCard, CredentialReceipt } from './CredentialCard'
 import s from './Thread.module.css'
 
 const phaseCopy: Record<BrowserFrame['phase'], string> = copy.browserPhase
@@ -45,7 +45,7 @@ export function BrowserCard({ id, url, open, active, legacy }: { id: string; url
   const frame = useBrowserFrame(id)
   const full = frame && isFullFrame(frame) ? frame : undefined
   const [error, setError] = useState('')
-  const [credentialResult, setCredentialResult] = useState<{ id: string; summary: string }>()
+  const [credentialResult, setCredentialResult] = useState<{ id: string; summary: string; receiptId?: string }>()
   const current = frame ? frame.effect || phaseCopy[frame.phase] : copy.browserLoading
   async function takeControl() {
     open()
@@ -64,12 +64,12 @@ export function BrowserCard({ id, url, open, active, legacy }: { id: string; url
     <button className="button secondary" onClick={() => full?.phase === 'agent' ? void takeControl() : open()}>{frame?.phase === 'agent' && full ? copy.browserTake : copy.browserOpen}</button>
     {active && full && <BrowserApproval id={id} frame={full} />}
     {active && legacy && full?.credential && <CredentialCard key={full.credential.id}
-      onResult={summary => setCredentialResult({ id: full.credential!.id, summary })}
+      onResult={(summary, receiptId) => setCredentialResult({ id: full.credential!.id, summary, receiptId })}
       item={{ id: full.credential.id, missionId: id, title: 'Necesito que autorices el inicio de sesión',
         credentialOrigin: full.credential.origin, credentialRecipientOrigin: full.credential.recipientOrigin,
         credentialField: full.credential.fieldRef ? 'otp' : undefined }} />}
     {credentialResult && (!active || full?.credential?.id !== credentialResult.id) &&
-      <p className={s.receipt} role="status">{credentialResult.summary}</p>}
+      <CredentialReceipt missionId={id} id={credentialResult.receiptId ?? credentialResult.id} summary={credentialResult.summary} />}
     {error && <p role="alert">{error}</p>}
   </section>
 }

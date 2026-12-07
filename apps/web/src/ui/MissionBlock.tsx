@@ -10,7 +10,7 @@ import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
 import { LegacyApprovalCard } from './LegacyApprovalCard'
 import { BrowserCard } from './BrowserCard'
-import { CredentialCard } from './CredentialCard'
+import { CredentialCard, CredentialReceipt } from './CredentialCard'
 import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
 import { Poster } from './Poster'
@@ -71,7 +71,7 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
 }
 
 export function MissionBlock({ mission, last, state, actions }: { mission: Mission; last: boolean; state: ParticleZState; actions: MissionActions }) {
-  const [credentialResults, setCredentialResults] = useState<Record<string, string>>({})
+  const [credentialResults, setCredentialResults] = useState<Record<string, { summary: string; receiptId?: string }>>({})
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
@@ -114,13 +114,13 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     inserts.push({
       index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
       element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item}
-        onResult={summary => setCredentialResults(results => ({ ...results, [item.id]: summary }))} />
+        onResult={(summary, receiptId) => setCredentialResults(results => ({ ...results, [item.id]: { summary, receiptId } }))} />
         : <ApprovalCard key={item.id} item={item} actions={actions} />,
     })
   }
-  for (const [id, summary] of Object.entries(credentialResults)) {
+  for (const [id, { summary, receiptId }] of Object.entries(credentialResults)) {
     if (mission.f1?.attention.some(item => item.id === id)) continue
-    inserts.push({ index: mission.f1?.attentionAt[id] ?? boundary, element: <p className={s.receipt} key={id} role="status">{summary}</p> })
+    inserts.push({ index: mission.f1?.attentionAt[id] ?? boundary, element: <CredentialReceipt key={id} missionId={mission.id} id={receiptId ?? id} summary={summary} /> })
   }
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
