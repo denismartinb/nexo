@@ -230,16 +230,23 @@ const captchaApiReasons = new Set(['API_KEY_INVALID', 'API_KEY_SERVICE_BLOCKED',
   'CONSUMER_INVALID', 'PERMISSION_DENIED', 'UNAUTHENTICATED'])
 const captchaInvalidReasons = new Set(['UNKNOWN_INVALID_REASON', 'MALFORMED', 'EXPIRED', 'DUPE', 'MISSING', 'BROWSER_ERROR'])
 
-export function verifyEnterpriseCaptcha({ project, siteKey, apiKey, onFailure }, fetcher = fetch) {
+export function verifyEnterpriseCaptcha({ project, siteKey, apiKey, getAccessToken, onFailure }, fetcher = fetch) {
   const reject = details => {
     // La telemetría nunca modifica el resultado de la verificación ni recibe el token.
     try { onFailure?.(details) } catch { /* Mantener el rechazo aunque falle el logger. */ }
     return false
   }
   return async ({ token, hostname, action }) => {
-    if (!project || !siteKey || !apiKey) return reject({ stage: 'configuration' })
+    if (!project || !siteKey || (!apiKey && !getAccessToken)) return reject({ stage: 'configuration' })
+    const headers = { 'Content-Type': 'application/json' }
+    if (getAccessToken) {
+      let accessToken
+      try { accessToken = await getAccessToken() } catch { return reject({ stage: 'authentication' }) }
+      if (typeof accessToken !== 'string' || !accessToken) return reject({ stage: 'authentication' })
+      headers.Authorization = 'Bearer ' + accessToken
+    } else headers['X-Goog-Api-Key'] = apiKey
     const result = await fetcher('https://recaptchaenterprise.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/assessments', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey },
+      method: 'POST', headers,
       body: JSON.stringify({ event: { token, siteKey, expectedAction: action } }), signal: AbortSignal.timeout(5000),
     })
     if (!result.ok) {
