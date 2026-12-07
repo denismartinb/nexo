@@ -8,14 +8,16 @@ import s from './Deliverables.module.css'
 
 const labels: Record<DeliverableKind, string> = { document: 'Documento', table: 'Tabla', chart: 'Gráfico', slides: 'Presentación' }
 
-export function DeliverableCards({ missionId, revision, open }: { missionId: string; revision: number; open: (ref: DeliverableRef) => void }) {
+export function DeliverableCards({ missionId, revision, finalIds, open }: { missionId: string; revision: number; finalIds: string[]; open: (ref: DeliverableRef) => void }) {
   const artifacts = useQuery({ queryKey: ['deliverables', sessionUserKey(), missionId, revision],
     queryFn: ({ signal }) => request<DeliverableRef[]>(deliverablesPath(missionId).slice(4), { signal }),
   })
-  if (!Array.isArray(artifacts.data) || !artifacts.data.length) return null
-  return <div className={s.cards}>{artifacts.data.map(ref => <button type="button" key={ref.id} className={s.card} onClick={() => open(ref)}>
-    <span>{labels[ref.kind]} · Versión {ref.version}</span><strong>{ref.title}</strong><span>Abrir en el lienzo ↗</span>
-  </button>)}</div>
+  const ref = Array.isArray(artifacts.data) ? artifacts.data.slice().reverse().find(item => finalIds.includes(item.id)) : undefined
+  if (!ref) return null
+  const action = { document: 'Abrir documento', table: 'Abrir tabla', chart: 'Ver gráfico', slides: 'Abrir presentación' }[ref.kind]
+  return <div className={s.cards}><button type="button" className={s.card} aria-label={action} onClick={() => open(ref)}>
+    <span>{labels[ref.kind]}</span><strong>{ref.title}</strong><span>{action} ↗</span>
+  </button></div>
 }
 
 export function DeliverableCanvas({ missionId, id, revision }: { missionId: string; id: string; revision: number }) {

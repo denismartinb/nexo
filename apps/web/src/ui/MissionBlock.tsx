@@ -13,7 +13,8 @@ import { BrowserCard } from './BrowserCard'
 import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
 import { Poster } from './Poster'
-import { missionBlockMessage } from '../brisa/mission-message'
+import { canRetryMission, missionBlockMessage } from '../brisa/mission-message'
+import { MissionProgress } from './MissionProgress'
 import { chatProse, readReport } from '../brisa/report'
 import s from './Thread.module.css'
 
@@ -68,9 +69,7 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
         : mission.projectBuild && !failedImage ? <img src={`/v1/projects/${mission.id}/screenshot?digest=${mission.projectBuild.digest}`} alt="Vista previa real de tu web" onError={() => setFailedImage(true)} />
         : html ? <iframe srcDoc={sandboxedDocument(html)} sandbox="allow-scripts" title="Vista previa privada" aria-hidden="true" inert tabIndex={-1} referrerPolicy="no-referrer" />
           : <p>Abre el resultado para ver los detalles.</p>}</div></>
-      : report ? <RichResponse text={['| ' + report.table.headings.join(' | ') + ' |',
-        '| ' + report.table.headings.map(() => '---').join(' | ') + ' |',
-        ...report.table.rows.slice(0, 2).map(row => '| ' + row.map(cell => cell.replaceAll('|', '\\|')).join(' | ') + ' |')].join('\n')} />
+      : report ? <p className={s.documentPreview}>{report.description?.slice(0, 180) || report.summary}</p>
         : series ? <InsightSummary series={series} />
         : <div className={s.documentPreview} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6" /></svg><span>{preview || 'Abre el documento para ver el contenido.'}</span></div>}
     <div className={s.resultFooter}><span><small>{hasPreview ? mission.project ? 'Tu web' : 'Vista previa' : report ? report.graph ? 'Gráfico' : 'Informe' : copy.document}</small><strong>{report?.title ?? mission.goal}</strong></span><b>{hasPreview ? 'Abrir web' : report?.action ?? copy.openCanvas} ↗</b></div>
@@ -85,18 +84,22 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
     : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
-  const nodes = activeNodes(mission)
-  const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
+  const cancel = !mission.readOnly && (active || mission.state === 'paused') ? () => actions.cancel(mission.id) : undefined
+  const [progressOpen, setProgressOpen] = useState(false)
   const progress = mission.state === 'completed' ? 'He terminado de preparar el resultado.'
     : mission.state === 'failed' ? 'No he podido completar el encargo.'
       : mission.state === 'cancelled' ? 'El encargo se ha cancelado.'
         : mission.state === 'paused' ? 'El encargo está en pausa.'
           : mission.state === 'waiting' ? 'Necesito tu respuesta antes de continuar.' : activity
+  const finished = mission.state === 'completed'
+  const latestCompletion = mission.events.slice().reverse().find(event => 'type' in event && event.type === 'mission.completed')
+  const finalIds = latestCompletion && 'artifactIds' in latestCompletion ? latestCompletion.artifactIds : []
+  const latestUser = mission.chat.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
   const messages = mission.chat.map((message, index) => index === 0 && message.role === 'user' && message.text === mission.goal ? null
     : message.role === 'user' ? <div className={s.bubble} key={'chat-' + index}>{message.text}</div>
-      : <RichResponse key={'chat-' + index} text={extractHtmlDocument(message.text) ? 'He preparado una vista previa. Puedes abrirla desde aquí.'
-        : readReport(message.text, mission.goal)?.summary ?? chatProse(message.text)} />)
+      : readReport(message.text, mission.goal) || extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text)) ? null
+        : <RichResponse key={'chat-' + index} text={chatProse(message.text)} />)
   // Keep the approval and its draft where they were requested, not below a
   // later question and answer. Stable keys preserve the existing chat DOM.
   const resultTurn = mission.result ? mission.chat.findIndex(message => message.role === 'assistant' && message.text === mission.result) : -1
@@ -104,24 +107,21 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      {mission.design ? <AgentsPanel mission={mission} /> : <details className={s.progressDetails}><summary>Ver progreso</summary>
-        <p>{progress}</p>{mission.model && <p>Modelo: {mission.model}</p>}
-        {!!nodes.length && <><p>Pasos terminados: {done} de {nodes.length}</p><MissionSteps mission={mission} nodes={nodes} /></>}</details>}
-      {mission.design && mission.state === 'completed' ? <article className={`${s.result} ${s.designResult}`}>
+      {mission.design ? <AgentsPanel mission={mission} /> : <MissionProgress mission={mission} description={progress} cancel={cancel} busy={actions.busy} onToggle={setProgressOpen} />}
+      {mission.design && finished ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
         <div className={s.resultFooter}><span><small>Diseño</small><strong>{mission.designVersion?.title ? 'Cartel · ' + mission.designVersion.title : mission.goal}</strong>
           <small className={s.designHint}>Toca para abrir el lienzo</small>
           <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
-      </article> : <ResultCard mission={mission} open={actions.openResult} />}
+      </article> : finished && (finalIds.length ? <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)} finalIds={finalIds}
+        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense> : <ResultCard mission={mission} open={actions.openResult} />)}
       {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
-      {mission.f1 && <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)}
-        open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense>}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
         : <LegacyApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
-      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p>{!mission.readOnly && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button>}</section>}
-      {mission.state === 'failed' && !declined && <p className={s.failure}>{mission.f1?.error ?? 'No he podido terminar este encargo.'}{!mission.readOnly && (!mission.f1 || mission.f1.retryable) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button>}</p>}
+      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p>{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Continuar encargo</button>}</section>}
+      {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
   for (const item of mission.f1?.attention ?? []) inserts.push({
@@ -137,7 +137,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {!mission.readOnly && <div className={s.controls}>
         {actions.control && (thinking || mission.state === 'paused') && <button disabled={actions.busy}
           onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar' : 'Pausar'}{!mission.f1 && ' misión'}</button>}
-        {(active || mission.state === 'paused') && <button disabled={actions.busy} onClick={() => actions.cancel(mission.id)}>{copy.cancel}</button>}</div>}
+        {cancel && (mission.design || !progressOpen) && <button disabled={actions.busy} onClick={cancel}>{copy.cancel}</button>}</div>}
     </div></div>
   </article>
 }

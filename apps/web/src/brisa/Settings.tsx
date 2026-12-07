@@ -11,14 +11,17 @@ import { Usage } from './Usage'
 import { NotificationSettings } from './MissionNotifications'
 import { MemoryReviewSettings } from './MemoryReview'
 import type { ModelCatalog } from '../mission-types'
+import { AvatarSettings } from './AvatarSettings'
+import type { useProfileAvatar } from './use-profile-avatar'
 
-export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme, runner }: {
+export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme, runner, avatar }: {
   ownerAccess?: boolean;
   signOut?: () => Promise<void>;
   canEraseIapData?: boolean;
   models?: ModelCatalog;
   theme: ReturnType<typeof useThemeSettings>;
   runner: boolean;
+  avatar: ReturnType<typeof useProfileAvatar>;
 }) {
   const cache = useQueryClient()
   const [logoutError, setLogoutError] = useState(false)
@@ -29,6 +32,7 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
     (!runner || /^claude-(?:haiku|sonnet|opus)-5-5$/.test(model.id))) ?? []
   const hasPersonal = !!models?.models.some(model => model.provider === 'claude' && model.available)
   return <div className={s.settingsCards}>
+    <AvatarSettings avatar={avatar} />
     {runner && <section className="surface stack"><h3>Calidad</h3>
       <div className={s.settingsOptions} role="group" aria-label="Calidad">
         {([['rapida', 'Rápida'], ['equilibrada', 'Equilibrada'], ['maxima', 'Máxima']] as const).map(([value, label]) => <button

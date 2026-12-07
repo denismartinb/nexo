@@ -2,5 +2,17 @@ import type { Mission } from '../mission-types'
 
 /** Recovery details remain available to the engine, not as a verifier report in chat. */
 export function missionBlockMessage(block: Mission['block']) {
-  return block?.kind === 'recovery' ? 'No he podido completar este encargo. Conservo el trabajo preparado.' : block?.message
+  if (block?.kind === 'quota') return 'Has alcanzado un límite de uso. Puedes continuar cuando vuelva a estar disponible.'
+  if (block?.kind === 'access') return 'No tengo el acceso necesario para continuar con este encargo.'
+  return 'El encargo se ha detenido. Conservo el trabajo preparado.'
+}
+
+export function canRetryMission(mission: Mission) {
+  if (mission.readOnly) return false
+  if (mission.f1) return mission.state === 'failed' && !!mission.f1.retryable
+  if (mission.state === 'waiting' && mission.block) return true
+  if (mission.state !== 'failed' || mission.browserUrl) return false
+  const plan = mission.plan.at(-1)
+  return !plan || plan.nodes.some(node => mission.steps[node.id]?.state === 'failed' &&
+    node.dependsOn.every(id => mission.steps[id]?.state === 'done'))
 }

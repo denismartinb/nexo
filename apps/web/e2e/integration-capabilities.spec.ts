@@ -54,9 +54,34 @@ test('F2: crea y edita una rutina de horario desde Tu día', async ({ page }, in
   })
   await page.route('**/v1/me/settings', route => route.fulfill({ json: { theme: 'dark' } }))
   await page.goto('/')
-  if (info.project.name === 'desktop') await page.getByRole('button', { name: 'En curso', exact: true }).click()
+  if (info.project.name === 'desktop') {
+    await page.getByRole('button', { name: 'En curso', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Crear rutina' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Rutinas', exact: true }).click()
+  } else {
+    await expect(page.getByRole('region', { name: 'En curso', exact: true }).getByRole('button', { name: 'Crear rutina' })).toHaveCount(0)
+  }
   await page.getByRole('button', { name: 'Crear rutina' }).click()
   const create = page.getByRole('dialog', { name: 'Crear rutina', exact: true })
+  if (info.project.name === 'mobile') {
+    await expect(create.getByLabel('Qué hacer')).not.toBeFocused()
+    const box = (await create.boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    for (const input of await create.locator('input, select, textarea').all())
+      expect(await input.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 350 })
+      window.visualViewport!.dispatchEvent(new Event('resize'))
+    })
+    await expect.poll(async () => { const box = (await create.boundingBox())!; return box.y + box.height }).toBeLessThanOrEqual(350)
+    await create.getByRole('button', { name: 'Guardar rutina' }).scrollIntoViewIfNeeded()
+    await expect(create.getByRole('button', { name: 'Guardar rutina' })).toBeInViewport()
+    await page.evaluate(() => {
+      Reflect.deleteProperty(window.visualViewport!, 'height')
+      window.visualViewport!.dispatchEvent(new Event('resize'))
+    })
+  }
   await create.getByLabel('Qué hacer').fill(instruction)
   await create.getByRole('group', { name: 'Frecuencia' }).getByRole('button', { name: 'Semanal', exact: true }).click()
   await create.getByRole('button', { name: 'lunes', exact: true }).click()

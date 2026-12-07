@@ -14,7 +14,7 @@
 .frame{display:block;width:100%;height:clamp(280px,60dvh,760px);border:1px solid var(--nx-line-10);border-radius:var(--nx-radius-20);background:var(--nx-ground)}
 .table{overflow-x:auto;border-radius:var(--nx-radius-16);background:var(--nx-surface)}
 .table table{width:100%;border-collapse:collapse;text-align:start}
-.table th,.table td{border-bottom:1px solid var(--nx-line-10);text-align:start;padding:8px 12px}
+.table th,.table td{min-width:var(--br-64);border-bottom:1px solid var(--nx-line-10);text-align:start;padding:8px 12px}
 .table th button{min-height:44px;text-align:start;color:inherit;background:none;border:0;font:inherit}
 .chart{min-width:0;padding:12px;background:var(--nx-surface);border-radius:var(--nx-radius-22)}
 .sharedPage{display:grid;gap:12px;max-width:960px;padding:clamp(16px,4vw,40px);margin:auto}

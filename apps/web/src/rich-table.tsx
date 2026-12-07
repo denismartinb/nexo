@@ -1,6 +1,7 @@
 import { useDeferredValue, useId, useMemo, useState } from 'react'
 import { csvText, numericCell, numericColumns, searchText } from './rich-data'
 import s from './rich-table.module.css'
+import { Inline } from './rich-inline'
 
 export function RichTable({ headings, rows, reportView }: { headings: string[]; rows: string[][]; reportView?: 'table' | 'chart' }) {
   const id = useId()
@@ -62,8 +63,8 @@ export function RichTable({ headings, rows, reportView }: { headings: string[]; 
         </button></li>)}</ul></figure>
       <p className={s.note}>{points.length ? `${plotted.length} de ${points.length} filas con valor numérico. Selecciona una barra para ver todos sus datos.` : 'No hay valores numéricos en las filas filtradas.'}</p>
       {detail && <dl className={s.detail}>{headings.map((heading, index) => <div key={index}><dt>{heading}</dt><dd>{detail.cells[index]}</dd></div>)}</dl>}
-    </> : <><div className={reportView ? 'rich-table ' + s.reportTable : 'rich-table'} tabIndex={0} role="region" aria-label="Tabla de comparación, desplazable"><table role="table"><thead role="rowgroup"><tr role="row">{headings.map((heading, index) => <th role="columnheader" key={index} scope="col" aria-sort={sort?.column === index ? sort.direction === 1 ? 'ascending' : 'descending' : 'none'}><button onClick={() => setSort({ column: index, direction: sort?.column === index && sort.direction === 1 ? -1 : 1 })}>{heading}<span aria-hidden="true"> {sort?.column === index ? sort.direction === 1 ? '↑' : '↓' : '↕'}</span></button></th>)}</tr></thead>
-      <tbody role="rowgroup">{filtered.slice(currentPage * 20, currentPage * 20 + 20).map(row => <tr role="row" key={row.index}>{row.cells.map((cell, index) => <td role="cell" key={index}>{reportView && <span className={s.mobileHeading} aria-hidden="true">{headings[index]}</span>}<span>{cell}</span></td>)}</tr>)}</tbody></table></div>
+    </> : <><div className={reportView ? 'rich-table ' + s.reportTable : 'rich-table'} tabIndex={0} role="region" aria-label="Tabla de comparación, desplazable"><table role="table"><thead role="rowgroup"><tr role="row">{headings.map((heading, index) => <th role="columnheader" key={index} scope="col" aria-sort={sort?.column === index ? sort.direction === 1 ? 'ascending' : 'descending' : 'none'}><button onClick={() => setSort({ column: index, direction: sort?.column === index && sort.direction === 1 ? -1 : 1 })}><Inline text={heading} /><span aria-hidden="true"> {sort?.column === index ? sort.direction === 1 ? '↑' : '↓' : '↕'}</span></button></th>)}</tr></thead>
+      <tbody role="rowgroup">{filtered.slice(currentPage * 20, currentPage * 20 + 20).map(row => <tr role="row" key={row.index}>{row.cells.map((cell, index) => <td role="cell" key={index}>{reportView && <span className={s.mobileHeading} aria-hidden="true"><Inline text={headings[index]} /></span>}<span><Inline text={cell} links /></span></td>)}</tr>)}</tbody></table></div>
       <nav className={s.pages} aria-label="Páginas de la comparación"><button disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Anterior</button><span aria-live="polite">{filtered.length} filas · {currentPage + 1} / {pages}</span><button disabled={currentPage + 1 >= pages} onClick={() => setPage(currentPage + 1)}>Siguiente</button></nav></>}
     {!filtered.length && <p role="status">No hay filas que coincidan con la búsqueda.</p>}
   </section>

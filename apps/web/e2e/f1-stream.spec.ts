@@ -116,9 +116,7 @@ test('tres misiones activas comparten un SSE sin peticiones periódicas y recibe
     await expect(page.getByText('Trabajando en 3 tareas', { exact: true }).first()).toBeAttached()
     await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: info.project.name === 'mobile' ? 'Chat' : 'Chats', exact: true }).click()
     await expect(page.getByRole('region', { name: 'Chats de tus misiones' }).getByRole('button', { name: /En curso/ })).toHaveCount(3)
-    const artifacts = page.waitForResponse(res => res.url() === api.url + '/v1/missions/mission-1/artifacts' && res.ok())
-    await page.getByRole('button', { name: /Comparar opciones/ }).click()
-    await artifacts
+    await page.getByRole('button', { name: /^Comparar opciones/ }).click()
     await expect(page.getByRole('article', { name: missions[0].title })).toBeVisible()
     await expect.poll(() => api.connected).toBe(1)
     const connections = api.connections
@@ -248,12 +246,11 @@ test('el navegador recibe los eventos de la API F1 real en memoria', async ({ pa
     const stream = page.waitForResponse(res => res.url() === origin + '/v1/stream' && res.status() === 200)
     await page.goto(origin + '/chat')
     await stream
-    for (const title of titles) await expect(page.getByRole('button', { name: new RegExp(title) })).toContainText('Terminada')
+    for (const title of titles) await expect(page.getByRole('button', { name: new RegExp('^' + title) })).toContainText('Terminada')
     const missionPath = '/v1/missions/' + ids[0]
     const detail = page.waitForResponse(res => res.url() === origin + missionPath && res.ok())
-    const artifacts = page.waitForRequest(req => req.method() === 'GET' && req.url() === origin + missionPath + '/artifacts')
-    await page.getByRole('button', { name: new RegExp(titles[0]) }).click()
-    await Promise.all([detail, artifacts])
+    await page.getByRole('button', { name: new RegExp('^' + titles[0]) }).click()
+    await detail
     const article = page.getByRole('article', { name: titles[0], exact: true })
     const baseline = observed.length
     await page.getByLabel('Pide lo que quieras', { exact: true }).fill(correction)
@@ -263,7 +260,7 @@ test('el navegador recibe los eventos de la API F1 real en memoria', async ({ pa
     expect(response?.status()).toBe(202)
     await expect(article.getByText(correction, { exact: true })).toBeVisible()
     await article.getByText('Ver progreso').click()
-    await expect(article.getByRole('progressbar', { name: correction, exact: true })).toBeVisible()
+    await expect(article.getByRole('list', { name: 'Pasos del encargo' }).getByText(correction, { exact: true })).toBeVisible()
     expect(observed.filter(path => path === 'GET /v1/stream')).toHaveLength(1)
     expect(observed.slice(baseline)).toEqual([`POST /v1/missions/${ids[0]}/messages`])
   } finally {
@@ -295,6 +292,7 @@ test('Brisa muestra la acción y el coste exactos, permite editar y recordar, y 
     await expect(page.getByText('Texto enviado: ' + edit)).toBeVisible()
     expect(api.requests).toContainEqual({ method: 'POST', path: '/v1/attention/approve-mail/resolve', body: { choice: 'approve', edit, remember: true } })
     expect(api.events).toContainEqual(expect.objectContaining({ type: 'tool.completed', summary: edit }))
+    await page.getByRole('button', { name: /^Nexo .* Inicio$/ }).click()
     await page.getByRole('button', { name: 'Ajustes', exact: true }).click()
     const quality = page.getByRole('group', { name: 'Calidad' })
     await expect(quality.getByRole('button')).toHaveText(['Rápida', 'Equilibrada', 'Máxima'])

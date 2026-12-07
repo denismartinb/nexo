@@ -5,6 +5,18 @@ import { loadConfig } from './config.ts'
 import { SettingsStore, settingsInput } from './user-settings.ts'
 import { webDocumentPolicy, generatedPreviewHeaders } from './web-policy.ts'
 import { createHash } from 'node:crypto'
+import { profileInitials } from './profile-photo.ts'
+
+test('las iniciales prefieren el perfil, mantienen las tildes y tienen respaldo para IAP', async () => {
+  assert.equal(profileInitials(' Ángela María Ñúñez ', 'other@example.org'), 'ÁÑ')
+  assert.equal(profileInitials(undefined, 'ana.mora@example.org'), 'AM')
+  assert.equal(profileInitials(), 'N')
+  const store = new SettingsStore(loadConfig({ NEXO_STORE: 'memory', NEXO_LOCAL_OWNER: '1' }))
+  await asUser({ uid: 'alice', email: 'ana.mora@example.org', name: 'Ana Mora' }, async () => {
+    await store.finishOnboarding({ name: 'Luz García', timezone: 'Europe/Madrid' })
+    assert.equal((await store.avatar()).initials, 'LG')
+  })
+})
 
 test('la preferencia pertenece a la identidad verificada y no acepta otro uid ni un tema desconocido', async () => {
   const store = new SettingsStore(loadConfig({ NEXO_STORE: 'memory', NEXO_LOCAL_OWNER: '1' }))

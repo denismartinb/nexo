@@ -2,8 +2,7 @@ import type { Mission } from '../mission-types'
 import { risks } from '../mission-utils'
 import { approvalDetails } from '../brisa/approval'
 import { copy } from '../copy/es'
-import { RichResponse } from '../rich-response'
-import { resultHtml, resultText, type MissionActions } from './MissionBlock'
+import { resultHtml, type MissionActions } from './MissionBlock'
 import s from './Thread.module.css'
 
 export function LegacyApprovalCard({ mission, decision, actions }: {
@@ -18,7 +17,7 @@ export function LegacyApprovalCard({ mission, decision, actions }: {
       ? <button onClick={() => actions.openResult(mission, 'design')}>Revisar diseño</button>
       : resultHtml(mission) || mission.projectBuild
         ? <button onClick={() => actions.openResult(mission, 'web')}>Revisar vista previa</button>
-        : resultText(mission) && <details><summary>Revisar borrador</summary><RichResponse text={resultText(mission)} /></details>)}
+        : null)}
     {internal && node?.tool !== 'authorize' && <p>Solo prepararé el contenido. No envía ni publica nada.</p>}
     {routine && <p>Guardaré la rutina descrita arriba si la apruebas.</p>}
     {release && <><p>Activaré la versión comprobada de tu web en su vista privada. No se publicará en Internet.</p>

@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { copy } from '../copy/es'
 import { ParticleZ, type ParticleZHandle, type ParticleZState } from './ParticleZ'
-import { SettingsButton } from './SettingsButton'
+import { ProfileAvatar } from './ProfileAvatar'
 import s from './Hero.module.css'
 
 const word = 'HAZLO'
@@ -10,6 +10,7 @@ export type HeroProps = {
   state: ParticleZState; status: string; clock: string;
   working: number; pending: number; typingSignal: number; burstSignal: number; loading?: boolean; firstName?: string;
   onChat: () => void; onHome: () => void; onSettings: () => void;
+  avatar?: { initials?: string; photo?: string | null };
   onApproval?: () => void;
 }
 
@@ -34,7 +35,7 @@ export function Hero(props: HeroProps) {
       <nav className={s.navigation} aria-label="Navegación principal"><button aria-current="page" onClick={props.onHome}>{copy.home}</button>
         <button onClick={props.onChat}>{copy.chat}{props.pending ? ` · ${props.pending}` : ''}</button></nav>
       <div className={s.right}><time>{props.clock}</time></div>
-      <SettingsButton className={s.settings} onClick={props.onSettings} />
+      <ProfileAvatar className={s.settings} onClick={props.onSettings} initials={props.avatar?.initials} photo={props.avatar?.photo} />
     </header>
     <div className={s.word} aria-hidden="true">{Array.from(word).map((letter, index) =>
       <span key={index} ref={index === 2 ? anchor : undefined} className={index === 2 ? s.anchor : undefined}>{letter}</span>)}</div>

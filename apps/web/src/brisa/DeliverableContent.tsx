@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { Cell, ChartSpec, DeliverableView } from '../deliverable-contract'
+import { Inline } from '../rich-inline'
 import s from './Deliverables.module.css'
 
 export function ArtifactFrame({ html, title }: { html: string; title: string }) {
@@ -18,10 +19,10 @@ export function ArtifactTable({ columns, rows, sortable = true }: { columns: str
   return <div className={s.table}><table><thead><tr>{columns.map((column, index) =>
     <th key={column} scope="col" aria-sort={sort?.index === index ? sort.asc ? 'ascending' : 'descending' : undefined}>
       {sortable ? <button type="button" onClick={() => setSort({ index, asc: sort?.index !== index || !sort.asc })}>
-        {column} <span aria-hidden="true">{sort?.index === index ? sort.asc ? '↑' : '↓' : '↕'}</span>
-      </button> : column}
+        <Inline text={column} /> <span aria-hidden="true">{sort?.index === index ? sort.asc ? '↑' : '↓' : '↕'}</span>
+      </button> : <Inline text={column} />}
     </th>)}</tr></thead><tbody>
-      {ordered.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value === null ? '—' : typeof value === 'boolean' ? value ? 'Sí' : 'No' : value}</td>)}</tr>)}
+      {ordered.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value === null ? '—' : typeof value === 'boolean' ? value ? 'Sí' : 'No' : typeof value === 'string' ? <Inline text={value} links /> : value}</td>)}</tr>)}
     </tbody></table></div>
 }
 

@@ -66,7 +66,7 @@ export function NotificationSettings() {
     catch { setError('No se pudo guardar la preferencia.') }
     finally { setBusy(false) }
   }
-  return <section className="surface stack"><h3>Notificaciones</h3>
+  return <section className="surface stack"><h3>Avisos</h3>
     {query.data ? (Object.keys(labels) as Kind[]).map(kind => <button key={kind} type="button" role="switch"
       className={s.settingsSwitch} aria-checked={query.data.preferences[kind]} disabled={busy}
       onClick={() => void change(kind, !query.data!.preferences[kind])}>{labels[kind]}<span aria-hidden="true" /></button>)
