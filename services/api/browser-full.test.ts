@@ -168,14 +168,12 @@ test('solo una orden de iniciar sesión con un destino público activa el flujo 
   }
 })
 
-for (const asynchronous of [false, true]) test(asynchronous
-  ? 'el feed registra una aprobación asíncrona y el Runner firma Aprobar todo'
-  : 'el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
+for (const choice of ['approve', 'approve_all', 'reject'] as const) test(`el Runner firma ${choice} por ID con otra decisión pendiente`, async t => {
   const signingKey = 'delegación de prueba para navegador aislado'
   const approvalKey = 'firma F5 de prueba para decisiones y efectos'
   const approvalId = '89e0487a-4c34-417d-ad22-fc1855107ea5'
-  const choice = asynchronous ? 'approve_all' : 'approve'
-  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar', canApproveAll: asynchronous,
+  const asynchronous = choice !== 'approve'
+  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar', canApproveAll: choice === 'approve_all',
     fields: [{ name: 'Mensaje', value: 'Confirmo' }] }
   let applied = 0
   let revision = 2

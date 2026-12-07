@@ -364,6 +364,25 @@ test('las peticiones de telemetría se abortan sin aprobación y el POST normal 
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
+test('los POST de consentimiento se absorben localmente pero los recursos del banner se cargan', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-cookie-consent-')
+  const calls = []
+  const session = new FullSession({ id: 'cookie-consent', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => { calls.push([url.href, options.method]); return html('<title>Inicio</title>') } })
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    const cdn = 'https://cdn.cookielaw.org/banner.js'
+    await session.page.evaluate(url => fetch(url, { mode: 'no-cors' }), cdn)
+    for (const url of ['https://cdn.cookielaw.org/consent', 'https://geolocation.onetrust.com/consent']) {
+      const status = await session.page.evaluate(async target => (await fetch(target, { method: 'POST', body: 'consent' })).status, url)
+      assert.equal(status, 204)
+      assert.equal(session.view().approval, undefined)
+    }
+    assert.deepEqual(calls, [[site, 'GET'], [cdn, 'GET']])
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
 test('la observación indica que el campo está relleno sin exponer su valor', async () => {
   const work = await mkdtemp('/tmp/nexo-test-filled-')
   const session = new FullSession({ id: 'form', user: 'a', work, sandbox: false,

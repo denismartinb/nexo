@@ -8,6 +8,7 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
 const telemetry = /(?:^|\.)(?:dynatrace\.com|google-analytics\.com|analytics\.google\.com|stats\.g\.doubleclick\.net)\.?$/i
+const cookieConsent = /(?:^|\.)(?:onetrust\.com|cookielaw\.org)\.?$/i
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
 const safeUrl = (value, origin = false) => {
   try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
@@ -106,6 +107,11 @@ export class FullSession {
       let body = req.postDataBuffer()
       if (body && body.length > 24 * 1024 * 1024) return await route.abort()
       for (let hop = 0; hop <= 8; hop++) {
+        const origin = safeUrl(this.page?.url(), true)
+        if (method === 'POST' && !req.isNavigationRequest() && origin && url.origin !== origin && cookieConsent.test(url.hostname)) {
+          return await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': origin,
+            'access-control-allow-credentials': 'true' } })
+        }
         if (background || telemetry.test(url.hostname) && !req.isNavigationRequest()) return await route.abort()
         if (!read.has(method)) {
           const approved = await this.ask({
