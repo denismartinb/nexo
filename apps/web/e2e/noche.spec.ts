@@ -121,7 +121,7 @@ test('la vista HTML ejecuta su interacción sin perder colores ni acceder al doc
   const sizes = page.getByRole('group', { name: 'Tamaño de la vista previa' })
   await sizes.getByRole('button', { name: 'Móvil' }).click()
   await expect(sizes.getByRole('button', { name: 'Móvil' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('iframe.nx-web-frame').first()).toHaveCSS('max-width', (page.viewportSize()?.width ?? 0) <= 600 ? '100%' : '390px')
+  await expect(page.locator('iframe.nx-web-frame').first()).toHaveCSS('max-width', '390px')
   await sizes.getByRole('button', { name: 'Escritorio' }).click()
   await expect(page.locator('iframe.nx-web-frame').first()).not.toHaveCSS('max-width', '390px')
   await frame.getByRole('button', { name: 'Añadir tarea' }).click()

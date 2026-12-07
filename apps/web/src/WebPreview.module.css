@@ -2,6 +2,3 @@
 .views [aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
 .preview { display:block; margin-inline:auto; }
 .mobile { max-width:var(--br-preview-mobile); }
-@media (max-width:600px) {
-  .preview { width:100%; max-width:100%; }
-}
