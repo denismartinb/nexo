@@ -187,6 +187,7 @@ export const browserInput = z.discriminatedUnion('event', [
 ])
 export const fullBrowserControl = z.discriminatedUnion('kind', [
   take, resume, decision.extend({ choice: z.enum(['approve', 'reject', 'approve_all']) }),
+  z.strictObject({ ...kind('close'), revision }),
   z.strictObject({ ...kind('revoke_approval'), revision }), z.object({ ...kind('navigate'), revision, url: address }).strict(),
   z.object({ ...kind('scroll'), revision, delta }).strict(),
 ])

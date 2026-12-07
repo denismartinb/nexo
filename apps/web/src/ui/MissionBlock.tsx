@@ -96,7 +96,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
           <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
-      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} active={active && !mission.readOnly} legacy={!mission.f1}
+      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} active={!mission.readOnly && (active ||
+        !!mission.f1 && mission.state === 'completed')} legacy={!mission.f1}
         open={() => actions.openResult(mission, 'browser')} />}
       {mission.f1 && <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)}
         open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense>}

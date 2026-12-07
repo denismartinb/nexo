@@ -38,6 +38,75 @@ async function start(server: Server) {
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port
 }
 
+test('al completar el Runner, solo el titular puede seguir operando o cerrar FULL', async t => {
+  const url = 'https://example.com/', approvalId = randomUUID()
+  let revision = 1, phase = 'agent'
+  const actions: string[] = []
+  const phases: Record<string, string> = { take: 'manual', input: 'approval', decision: 'manual', close: 'finished' }
+  const worker = createServer(async (req, res) => {
+    const [, , id, endpoint] = req.url!.split('/')
+    if (endpoint === 'agent') assert.fail('El cierre del agente no debe llegar a FULL.')
+    if (endpoint === 'control') {
+      const chunks: Buffer[] = []
+      for await (const chunk of req) chunks.push(chunk)
+      const { action } = JSON.parse(Buffer.concat(chunks).toString())
+      assert.equal(action.revision, revision++)
+      actions.push(action.kind)
+      phase = phases[action.kind]!
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision, phase, frameSequence: 1, width: 960, height: 600, url, title: '',
+      expiresAt: Date.now() + 60_000, ...(phase === 'approval' ? {
+        manualControl: true, approval: { id: approvalId, target: url, label: 'Abrir enlace', fields: [] },
+      } : {}) }))
+  })
+  const workerUrl = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = { ...loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
+    NEXO_LOCAL_OWNER: '1', NEXO_BROWSER_FULL_URL: workerUrl }), localMode: false }
+  const context = createServices(config)
+  const api = createServer(createApp(config, undefined, context))
+  registerBrowserSocket(api, context)
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const post = (path: string, body: object, headers = {}) => fetch(base + path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  const created = await post('/v1/missions', { goal: 'Abre el navegador', browserUrl: url },
+    { 'Idempotency-Key': 'runner-full-after-completion' })
+  assert.equal(created.status, 202)
+  const { id } = await created.json()
+  const runner = context.runner!
+  const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  const stored = (await runner.read(launch.userId, id))!
+  const proposed = await post('/internal/runner/browser', { launch, payload: {
+    revision: 1, action: { kind: 'close', summary: 'He terminado.' },
+  } }, { 'X-Nexo-Runner-Token': stored.jobToken! })
+  assert.equal(proposed.status, 200)
+  assert.equal((await proposed.json()).actionApplied, false)
+  assert.equal(phase, 'agent')
+  await runner.checkpoint(launch, stored.jobToken!, { checkpointId: 'complete-browser', events: [
+    { type: 'mission.completed', summary: 'He terminado.', artifactIds: [] },
+  ] })
+  const path = '/v1/missions/' + id + '/browser'
+  const takeover = await post(path + '/takeover', { revision: 1 })
+  assert.equal(takeover.status, 200)
+  assert.equal((await takeover.json()).phase, 'manual')
+  const socket = new WebSocket(base.replace('http:', 'ws:') + path + '/socket', { origin: base })
+  t.after(() => socket.terminate())
+  await once(socket, 'open')
+  socket.send(JSON.stringify({ revision: 2, input: { event: 'click', x: 10, y: 10 } }))
+  const [message] = await once(socket, 'message')
+  assert.equal(JSON.parse(message.toString()).frame.approval.id, approvalId)
+  const approved = await post(path + '/control', { revision: 3, kind: 'decision', id: approvalId, choice: 'approve' })
+  assert.equal(approved.status, 200)
+  assert.equal((await approved.json()).phase, 'manual')
+  const closed = await post(path + '/control', { revision: 4, kind: 'close' })
+  assert.equal(closed.status, 200)
+  assert.equal((await closed.json()).phase, 'finished')
+  assert.deepEqual(actions, ['take', 'input', 'decision', 'close'])
+  assert.equal((await runner.read(launch.userId, id))?.state, 'completed')
+})
+
 for (const mfa of [false, true]) test(mfa ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
   : 'la tarjeta del Runner autoriza exclusivamente una referencia del titular y el origen y envía solo un sobre al broker', async t => {
   const requestId = randomUUID(), origin = 'https://example.com', password = 'valor-ficticio-de-prueba'

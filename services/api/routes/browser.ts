@@ -10,23 +10,24 @@ import { allowedOrigin } from '../origin.ts'
 import type { ApiContext } from '../services.ts'
 import { asUser,requireUserId } from '../user-context.ts'
 
-async function browserMission(context: ApiContext, key: string, active = false) {
+async function browserMission(context: ApiContext, key: string, access: 'view' | 'active' | 'control' = 'view') {
   const uid = requireUserId()
   const runner = await context.runner?.read(uid, key)
   if (runner) {
     if (!runner.browserUrl) throw new Problem(404, 'Misión sin navegador.')
-    if (active && ['completed', 'failed', 'cancelled'].includes(runner.state)) throw new Problem(409, 'Misión de navegador no activa.')
+    if (access !== 'view' && (['failed', 'cancelled'].includes(runner.state) ||
+        access === 'active' && runner.state === 'completed')) throw new Problem(409, 'Misión de navegador no activa.')
     return runner
   }
   const mission = await context.store.read(key)
   if (mission?.userId !== uid || !mission.browserUrl) throw new Problem(404, 'Misión sin navegador.')
-  if (active && terminal(mission)) throw new Problem(409, 'Misión de navegador no activa.')
+  if (access !== 'view' && terminal(mission)) throw new Problem(409, 'Misión de navegador no activa.')
   return undefined
 }
 
 const input = z.object({ revision: z.number().int().positive(), input: browserInput }).strict()
 async function pendingCredential(context: ApiContext, key: string, request: string) {
-  const mission = await browserMission(context, key, true)
+  const mission = await browserMission(context, key, 'active')
   if (!mission) {
     const frame = await context.browser.operation(key, 'status')
     if (frame.id !== key || frame.credential?.id !== request)
@@ -101,10 +102,10 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
 }
 
 async function manualInput(context: ApiContext, key: string, data: unknown) {
-  const runner = await browserMission(context, key, true)
+  const runner = await browserMission(context, key, 'control')
   const action = input.parse(data)
   const frame = await context.browser.operation(key, 'control', { kind: 'input', revision: action.revision, ...action.input })
-  if (runner?.jobToken && frame.approval) await context.recordBrowserApproval(
+  if (runner?.jobToken && runner.state !== 'completed' && frame.approval) await context.recordBrowserApproval(
     { userId: runner.userId, missionId: key, seq: runner.launchSeq }, runner.jobToken, frame)
     .catch(error => {
       if (!(error instanceof Problem) || ![403, 409].includes(error.status))
@@ -114,12 +115,13 @@ async function manualInput(context: ApiContext, key: string, data: unknown) {
 }
 
 async function browserControl(context: ApiContext, key: string, body: unknown) {
-  const runner = await browserMission(context, key, true)
   const action = fullBrowserControl.parse(body)
+  const runner = await browserMission(context, key, 'control')
   if (action.kind === 'decision') {
     const frame = await context.browser.operation(key, 'status')
     if (frame.approval?.id !== action.id || frame.revision !== action.revision ||
         action.choice === 'approve_all' && !frame.approval.canApproveAll) throw new Problem(409, 'La aprobación ya no está pendiente.')
+    if (runner?.state === 'completed') return context.browser.operation(key, 'control', action)
     if (runner) {
       if (!runner.jobToken || !context.runner) throw new Problem(409, 'Misión de navegador no activa.')
       const pending = await context.recordBrowserApproval(
@@ -155,7 +157,7 @@ export function registerBrowserSocket(server: Server, context: ApiContext) {
       const user = context.localAccess ? { uid: 'local-owner', email: 'local@localhost' }
         : await context.owner.require(header(req, 'x-goog-iap-jwt-assertion'))
       const key = match[1]
-      await asUser(user, () => browserMission(context, key, true))
+      await asUser(user, () => browserMission(context, key, 'control'))
       if (socket.destroyed) return
       sockets.handleUpgrade(req, socket, head, ws => {
         let busy = false
@@ -221,7 +223,7 @@ export function registerBrowser(app: Express, context: ApiContext) {
             if (!emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
           }
           if (frame.revision !== revision || frame.frameSequence !== frameSequence) {
-            if (mission?.jobToken && frame.approval && frame.revision !== revision) {
+            if (mission?.jobToken && mission.state !== 'completed' && frame.approval && frame.revision !== revision) {
               await context.recordBrowserApproval({ userId: mission.userId, missionId: key, seq: mission.launchSeq }, mission.jobToken, frame)
                 .catch(error => { if (!(error instanceof Problem) || ![403, 409].includes(error.status)) throw error })
             }

@@ -10,6 +10,7 @@ function FullControls({ id, frame, active, post, update }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [connected, setConnected] = useState(false)
+  const [target, setTarget] = useState('')
   const ws = useRef<WebSocket | null>(null)
   const queue = useRef<object[]>([])
   const inFlight = useRef(false)
@@ -28,26 +29,39 @@ function FullControls({ id, frame, active, post, update }: {
     if (!manual) return
     const address = new URL('/v1/' + path + 'socket', location.href)
     address.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = new WebSocket(address)
-    ws.current = socket
-    socket.onopen = () => { setConnected(true); setError('') }
-    socket.onmessage = event => {
-      inFlight.current = false
-      const next = JSON.parse(event.data) as { frame?: FullFrame; error?: string }
-      if (next.frame) {
-        revision.current = Math.max(revision.current, next.frame.revision)
-        update(next.frame)
+    let reconnect: ReturnType<typeof setTimeout> | undefined
+    function connect() {
+      const socket = new WebSocket(address)
+      ws.current = socket
+      socket.onopen = () => { setConnected(true); setError('') }
+      socket.onmessage = event => {
+        inFlight.current = false
+        const next = JSON.parse(event.data) as { frame?: FullFrame; error?: string }
+        if (next.frame) {
+          revision.current = Math.max(revision.current, next.frame.revision)
+          update(next.frame)
+        }
+        if (next.error) { queue.current = []; setError(next.error) }
+        else if (next.frame && (next.frame.manualControl ?? next.frame.phase === 'manual')) flush()
+        else queue.current = []
       }
-      if (next.error) { queue.current = []; setError(next.error) }
-      else if (next.frame && (next.frame.manualControl ?? next.frame.phase === 'manual')) flush()
-      else queue.current = []
+      socket.onclose = () => {
+        if (ws.current !== socket) return
+        inFlight.current = false
+        queue.current = []
+        setConnected(false)
+        setError('La conexión de entrada se cerró.')
+        reconnect = setTimeout(connect, 1000)
+      }
     }
-    socket.onclose = () => { setConnected(false); if (ws.current === socket) setError('La conexión de entrada se cerró.') }
+    connect()
     return () => {
+      clearTimeout(reconnect)
+      const socket = ws.current
       ws.current = null
       inFlight.current = false
       queue.current = []
-      socket.close()
+      socket?.close()
       setConnected(false)
     }
   }, [manual, path])
@@ -85,7 +99,13 @@ function FullControls({ id, frame, active, post, update }: {
       }}>{image}</button> : image}
     {active && frame.phase === 'agent' && <button className="button secondary" disabled={busy}
       onClick={() => void control('takeover')}>Tomar el control</button>}
-    {manual && <><small>Selecciona un campo en la captura y escribe; los campos permanecen ocultos.</small>
+    {manual && <><form className="form-stack" onSubmit={event => {
+      event.preventDefault()
+      void control('control', { kind: 'navigate', url: target })
+    }}>
+      <label>Dirección HTTPS<input type="url" required value={target} onChange={event => setTarget(event.target.value)} /></label>
+      <button className="button secondary" disabled={busy || frame.phase === 'approval'}>Abrir dirección</button>
+    </form><small>Selecciona un campo en la captura y escribe; los campos permanecen ocultos.</small>
       <input type="password" aria-label="Escribir en el navegador" autoComplete="off" disabled={!connected} maxLength={1000}
         onChange={event => {
           if ((event.nativeEvent as InputEvent).isComposing) return
@@ -102,6 +122,8 @@ function FullControls({ id, frame, active, post, update }: {
           }
         }} />
       <button className="button secondary" disabled={busy} onClick={() => void control('release')}>Devolver el control</button></>}
+    {active && frame.phase !== 'finished' && <button className="button secondary" disabled={busy}
+      onClick={() => void control('control', { kind: 'close' })}>Cerrar navegador</button>}
     {active && <BrowserApproval id={id} frame={frame} />}
     {error && <p role="alert">{error}</p>}
   </>

@@ -1,5 +1,39 @@
 import { test, expect } from '@playwright/test'
 import { createMission, waitForState } from './helpers'
+import { test as f1 } from './f1-fixture'
+
+f1('una misión terminada conserva el control de FULL hasta que el usuario lo cierra', async ({ api, page }) => {
+  const mission = api.seed('Inicio de sesión verificado')
+  const url = 'https://example.com/secure', path = '/v1/missions/' + mission.id + '/browser/'
+  const frame = { revision: 1, frameSequence: 1, phase: 'agent', width: 960, height: 600, title: 'Zona segura', url,
+    jpeg: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII=' }
+  const manual = { ...frame, revision: 2, phase: 'manual' }
+  await page.route('**/v1/missions/' + mission.id, route => route.fulfill({ json: { ...mission, browserUrl: url } }))
+  await page.route('**/v1/browser/' + mission.id + '/frames', route => route.fulfill({
+    contentType: 'text/event-stream', body: 'event: frame\ndata: ' + JSON.stringify(frame) + '\n\n',
+  }))
+  await page.route('**' + path + 'takeover', route => route.fulfill({ json: manual }))
+  await page.routeWebSocket('**' + path + 'socket', socket => socket.onMessage(() => socket.send(JSON.stringify({ frame: manual }))))
+  const controls: object[] = []
+  await page.route('**' + path + 'control', route => {
+    const data = route.request().postDataJSON()
+    controls.push(data)
+    return route.fulfill({ json: data.kind === 'navigate' ? { ...manual, revision: 3, url: data.url }
+      : { ...manual, revision: 4, phase: 'finished' } })
+  })
+  await page.goto('/chat?m=' + mission.id)
+  await page.getByRole('button', { name: 'Abrir captura y tomar el control' }).click()
+  const canvas = page.getByRole('region', { name: 'Navegador de la misión' })
+  await expect(canvas.getByLabel('Escribir en el navegador')).toBeEnabled()
+  const next = 'https://example.com/otra'
+  await canvas.getByLabel('Dirección HTTPS').fill(next)
+  await canvas.getByRole('button', { name: 'Abrir dirección' }).click()
+  await expect(canvas.getByText('Zona segura · ' + next)).toBeVisible()
+  await canvas.getByRole('button', { name: 'Cerrar navegador' }).click()
+  await expect(canvas.getByLabel('Escribir en el navegador')).toHaveCount(0)
+  await expect(canvas.getByRole('button', { name: 'Cerrar navegador' })).toHaveCount(0)
+  expect(controls).toEqual([{ revision: 2, kind: 'navigate', url: next }, { revision: 3, kind: 'close' }])
+})
 
 test('el visor abre el canal manual y muestra la aprobación sin reenviar texto después', async ({ page, request }) => {
   const mission = await createMission(request, 'Control manual del navegador con bloqueo ' + crypto.randomUUID())

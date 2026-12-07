@@ -349,6 +349,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (!mission?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
     if (mission.state === 'waiting_user') return { state: 'pending' }
     runner.authorize(mission, launch.seq, token)
+    if (request.action?.kind === 'close') return { actionApplied: false,
+      reason: 'Solo el usuario puede cerrar este navegador. Si el encargo terminó, responde sin cerrar la sesión.' }
     try {
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
       let actionApplied = !request.invalidAction
