@@ -44,7 +44,6 @@ const LiveBrowser = lazy(() => import('../live-browser').then(module => ({ defau
 const validId = (value?: string | null) => value && /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? value : undefined
 
 export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }: { ownerAccess?: boolean; signOut?: () => Promise<void>; sessionExpired?: boolean; canEraseIapData?: boolean }) {
-  const theme = useThemeSettings()
   useVisualViewport()
   useNativeNavigation()
   const location = useLocation(), navigate = useNavigate()
@@ -91,6 +90,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const [typingSignal, setTypingSignal] = useState(0), [burstSignal, setBurstSignal] = useState(0)
   const listeningTimer = useRef<number | undefined>(undefined)
   const data = useBrisaData(selected)
+  const theme = useThemeSettings(data.runner)
   const deletion = useChatDeletion(data.refresh)
   const routine = chat && !selected ? data.rules.find(rule => rule.id === params.get('rutina')) : undefined
   const { working } = data
@@ -110,7 +110,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const browserCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'browser-capability'], enabled: !chat && !data.runner && ownerAccess !== false,
     queryFn: ({ signal }) => optionalRequest<{ available: boolean }>('browser', { signal }).then(result => result ?? null) })
   const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
-  const actions = useBrisaActions({ missions, runner: data.runner, runnerQuality: theme.quality,
+  const actions = useBrisaActions({ missions, runner: data.runner, runnerQuality: theme.loading || theme.unavailable ? undefined : theme.quality,
     draft, setDraft, project, browser, design, files,
     planContext: currentPlanContext ? currentPlanContext.step ? (ficha ? 'Sección: ' : 'Paso: ') + currentPlanContext.step.title + ' (' + currentPlanContext.step.id + ')' : ficha ? 'Ficha' : 'Plan' : undefined,
     routine: !selected && Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
