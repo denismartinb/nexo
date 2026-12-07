@@ -1,6 +1,39 @@
 import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 
+test('la propuesta abre una ficha que recibe cambios sin salir de la misión', async ({ page, api }, info) => {
+  const mission = api.seed('Prepara un viaje a Lisboa', 'running')
+  const attentionId = 'ficha-start-' + mission.id + '-1'
+  api.emit(mission, { type: 'mission.display', display: 'ficha', template: 'trip' })
+  api.emit(mission, { type: 'ficha.proposed', proposal: { template: 'trip', title: 'Viaje a Lisboa', facts: ['19–23 dic', '2 personas'], capCents: 90000 } })
+  api.emit(mission, { type: 'attention.requested', item: { missionId: mission.id, id: attentionId,
+    kind: 'decision', title: '¿Empezamos?', state: 'open', createdAt: Date.now(), options: [{ id: 'start', label: 'Empezar', style: 'primary' }] } })
+  const article = await openMission(page, mission)
+  await expect(article.getByRole('button', { name: 'Empezar' })).toBeEnabled()
+  if (process.env.NEXO_V21_CAPTURES)
+    await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/ficha-propuesta-' + info.project.name + '.png', animations: 'disabled' })
+  await expect.poll(() => api.connected).toBe(1)
+  api.emit(mission, { type: 'attention.resolved', itemId: attentionId, resolution: { choice: 'start', by: 'user' } })
+  api.emit(mission, { type: 'ficha.started' })
+  await article.getByRole('button', { name: 'Ver ficha' }).click()
+  const section = page.getByRole('article', { name: 'Hotel' })
+  const gate = { missionId: mission.id, id: 'review-lisbon-hotel', stepId: 'hotel', kind: 'decision' as const, title: '¿Elijo este hotel?',
+    state: 'open' as const, createdAt: Date.now(), options: [{ id: 'choose', label: 'Elegir hotel', style: 'primary' as const }] }
+  api.items.set(gate.id, gate)
+  api.emit(mission, { type: 'attention.requested', item: gate })
+  await expect(page.getByRole('region', { name: 'Ficha del viaje' }).getByRole('article').first()).toHaveAccessibleName('Hotel')
+  await section.getByRole('button', { name: 'Elegir hotel' }).click()
+  await expect(page.getByRole('region', { name: 'Ficha del viaje' }).getByRole('article').first()).toHaveAccessibleName('Vuelos')
+  api.emit(mission, { type: 'section.updated', section: { key: 'hotel', state: 'done', body: { type: 'text', text: 'Hotel en Alfama' } } })
+  await expect(section.getByText('Hotel en Alfama')).toBeVisible()
+  await section.getByRole('button', { name: 'Cambiar hotel' }).click()
+  await expect(page.getByRole('button', { name: 'Quitar contexto del plan' })).toContainText('Hotel')
+  if (process.env.NEXO_V21_CAPTURES)
+    await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/ficha-en-marcha-' + info.project.name + '.png', animations: 'disabled' })
+  await page.getByRole('button', { name: 'Conversación', exact: true }).click()
+  await expect(article.getByRole('button', { name: 'Ver ficha' })).toBeVisible()
+})
+
 test('el plan se actualiza en su sitio y mantiene desplegado el paso', async ({ page, api }, info) => {
   const mission = api.seed('Prepara un viaje a Lisboa', 'running')
   api.emit(mission, { type: 'mission.display', display: 'plan', estimatedSeconds: 7200 })

@@ -27,6 +27,8 @@
 .chatsButton { min-height:var(--br-44); border:0; border-radius:var(--nx-radius-pill); background:var(--nx-surface); flex:none; padding:var(--br-chip-pad); font-weight:600; }
 .chatHeader .chatBrand { min-height:var(--br-40); background:transparent; gap:var(--br-14); }
 .selectedHeading { position:absolute; width:var(--br-1); height:var(--br-1); clip-path:inset(50%); overflow:hidden; }
+.chatHeader.fichaHeader { background:transparent; justify-content:space-between; }
+.chatHeader.fichaHeader .chatsButton { margin-left:0; }
 .chatMain { display:flex; flex:1; min-height:0; gap:var(--br-16); padding:var(--br-chat-main-pad); }
 .chatColumn { display:flex; flex-direction:column; flex:1 1 0; min-width:0; max-width:100%; transition:max-width var(--nx-dur-chat-resize) var(--nx-ease-slide),background-color 200ms,color 200ms,border-color 200ms; }
 .withPanel .chatColumn { max-width:var(--br-500); }.canvasSpace { flex:1.35 1 0; min-width:0; }

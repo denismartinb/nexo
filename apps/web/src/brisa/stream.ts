@@ -15,6 +15,7 @@ const missionTypes = {
   'mission.completed': true, 'mission.failed': true, 'mission.cancelled': true,
   'status.changed': true, 'plan.updated': true, 'message.delta': true, 'message.completed': true,
   'mission.display': true, 'line.updated': true, 'thread.item': true, 'attention.deferred': true,
+  'ficha.proposed': true, 'ficha.started': true, 'section.updated': true,
   'tool.started': true, 'tool.completed': true, 'browser.frame': true,
   'artifact.created': true, 'artifact.updated': true, 'attention.requested': true, 'attention.resolved': true,
   'subagent.started': true, 'subagent.completed': true, 'memory.written': true, 'usage.updated': true,

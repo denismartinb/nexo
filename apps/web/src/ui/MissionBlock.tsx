@@ -18,6 +18,8 @@ import { MissionProgress } from './MissionProgress'
 import { chatProse, readReport } from '../brisa/report'
 import { LiveLine } from '../mission/LiveLine'
 import { PlanCard } from '../mission/PlanCard'
+import { fichaTitles } from '../../../../packages/contracts/src/ficha'
+import fichaStyle from '../mission/ficha.module.css'
 import type { OutputAction } from '../outputs/types'
 import presentationStyle from '../mission/presentation.module.css'
 import s from './Thread.module.css'
@@ -31,6 +33,7 @@ export type MissionActions = {
   control?: (action: 'pause' | 'resume') => void;
   suggest?: (prompt: string) => void;
   editPlan?: (step?: { id: string; title: string }) => void;
+  openFicha?: () => void;
   planStep?: (id: string, action: 'skip' | 'stop') => void;
   outputAction?: (missionId: string, outputId: string, action: OutputAction) => void;
 }
@@ -133,6 +136,19 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
   const proposal = mission.f1?.attention.find(item => item.id.startsWith('plan-start-' + mission.id + '-'))
+  const ficha = mission.ficha
+  const fichaApproval = mission.f1?.attention.find(item => item.id.startsWith('ficha-start-' + mission.id + '-'))
+  if (ficha) inserts.push({ index: presentation?.index ?? 1, element: <section className={fichaStyle.section} key="ficha-proposal" aria-label={fichaTitles[ficha.template]}>
+    <header><h3>{fichaTitles[ficha.template]}</h3></header>
+    {ficha.status === 'proposed' ? <>
+      <div className={fichaStyle.chips}>{ficha.sections.map(section => <span className="button secondary" key={section.key}>{section.title}</span>)}</div>
+      {ficha.facts.length > 0 && <p>{ficha.facts.join(' · ')}</p>}
+      {!mission.readOnly && <div className={fichaStyle.chips}>
+        <button className="button secondary" disabled={actions.busy} onClick={() => actions.editPlan?.()}>Cambiar algo</button>
+        <button className="button primary" disabled={actions.busy || !fichaApproval} onClick={() => fichaApproval && actions.resolveAttention(fichaApproval.id, 'start')}>Empezar</button>
+      </div>}
+    </> : <button className="button secondary" onClick={actions.openFicha}>Ver ficha ›</button>}
+  </section> })
   if (mission.threadPlan) inserts.push({ index: mission.threadPlan.index, element: <Fragment key="thread-plan">
     <PlanCard plan={mission.threadPlan} proposal={proposal} actions={actions} readOnly={mission.readOnly ||
       !['running', 'queued', 'waiting'].includes(mission.state)} />
@@ -149,6 +165,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     </Suspense>,
   })
   for (const item of mission.f1?.attention ?? []) {
+    if (ficha?.status === 'proposed' && item.id === fichaApproval?.id) continue
     if (mission.threadPlan?.status === 'proposed' && item.id === proposal?.id) continue
     if (mission.browserUrl && item.kind === 'approval' && item.action?.verb === 'submit') continue
     inserts.push({
@@ -162,6 +179,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     <div className={s.bubble}>{mission.goal}</div>
     <div className={s.assistant}><div className={s.avatar}>{last && <ParticleOrb size={30} state={state} />}</div><div className={s.blocks}>
       {messages}
+      {finished && actions.busy && latestUser === mission.chat.length - 1 && <p className={s.thinking} role="status">Respondiendo…<span aria-hidden="true"><i /><i /><i /></span></p>}
       {finished && presentation?.suggestions && !mission.readOnly && actions.suggest &&
         <div className={presentationStyle.suggestions}>{presentation.suggestions.map(item =>
           <button className="button secondary" key={item.prompt} disabled={actions.busy} onClick={() => actions.suggest?.(item.prompt)}>{item.label}</button>)}</div>}
@@ -173,4 +191,3 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     </div></div>
   </article>
 }
-      {finished && actions.busy && latestUser === mission.chat.length - 1 && <p className={s.thinking} role="status">Respondiendo…<span aria-hidden="true"><i /><i /><i /></span></p>}

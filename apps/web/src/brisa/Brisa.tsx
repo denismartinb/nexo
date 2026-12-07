@@ -11,6 +11,7 @@ import { Composer } from '../ui/Composer'
 import { DaySection } from '../ui/DaySection'
 import { RoutineHistory } from '../ui/RoutineHistory'
 import { Thread } from '../ui/Thread'
+import { FichaView } from '../mission/FichaView'
 import { CanvasPanel } from '../ui/CanvasPanel'
 import { resultText, type ResultKind } from '../ui/MissionBlock'
 import { readReport } from './report'
@@ -71,6 +72,13 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const deletion = useChatDeletion(data.refresh)
   const routine = chat && !selected ? data.rules.find(rule => rule.id === params.get('rutina')) : undefined
   const { activeMission, working } = data
+  const ficha = activeMission?.ficha
+  const showFicha = !hasPanel && ficha?.status === 'running' && params.get('v') === 'ficha'
+  function switchFicha(view: 'ficha' | 'chat') {
+    const next = new URLSearchParams(params)
+    next.set('v', view)
+    navigate(location.pathname + '?' + next, { replace: true, state: location.state })
+  }
   const missions = data.missions.filter(mission => !deletion.isRemoved(mission.id))
   const routineCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'routines-capability'],
     queryFn: async ({ signal }) => await optionalRequest<EditableRoutine[]>('routines', { signal }) ?? null })
@@ -79,7 +87,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
   const actions = useBrisaActions({ missions, runner: data.runner, runnerQuality: theme.quality,
     draft, setDraft, project, browser, design, files,
-    planContext: currentPlanContext ? currentPlanContext.step ? 'Paso: ' + currentPlanContext.step.title + ' (' + currentPlanContext.step.id + ')' : 'Plan' : undefined,
+    planContext: currentPlanContext ? currentPlanContext.step ? (ficha ? 'Sección: ' : 'Paso: ') + currentPlanContext.step.title + ' (' + currentPlanContext.step.id + ')' : ficha ? 'Ficha' : 'Plan' : undefined,
     routine: Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
     onRoutine: rule => {
       if (rule) setRoutineSaveCount(count => count + 1)
@@ -127,7 +135,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   }
   function openResult(mission: Mission, kind: ResultKind) {
     const homeDistance = !chat ? 1 : fromHome && mission.id === selected ? fromHome + 1 : undefined
-    navigate('/chat?m=' + mission.id + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id), { state: homeDistance ? { homeDistance } : null })
+    navigate('/chat?m=' + mission.id + (showFicha ? '&v=ficha' : '') + '&lienzo=' + encodeURIComponent(kind + ':' + mission.id), { state: homeDistance ? { homeDistance } : null })
   }
   function closePanel() {
     if (fromHome && fromHome > 1) { navigate(-1); return }
@@ -140,6 +148,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   function typing() { setTypingSignal(value => value + 1); setListening(true); clearTimeout(listeningTimer.current); listeningTimer.current = window.setTimeout(() => setListening(false), 1400) }
   const showChatComposer = !!selected && !activeMission?.readOnly
   const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing}
+    placeholder={showFicha ? 'Pide un cambio…' : undefined}
     {...(!chat && !browser && !design ? { files, onFiles: setFiles } : {})}
     ready={online && !sessionExpired && (chat ? !!activeMission && !activeMission.readOnly : data.ready && (data.runner || !!data.models?.models.some(model => model.available)))} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
@@ -192,10 +201,11 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
-      <header className={s.chatHeader}>{!selected && !routineOpen && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
+      <header className={`${s.chatHeader} ${showFicha ? s.fichaHeader : ''}`}>{!selected && !routineOpen && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
         {(selected || routineOpen) && <button className={s.chatsButton} aria-label={fromHome ? 'Volver a Inicio' : 'Ver todos los chats'} onClick={() => fromHome ? navigate(-fromHome) : openChat()}><span aria-hidden="true">‹</span> {fromHome ? copy.home : 'Chats'}</button>}
         <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title ?? 'Tus chats'}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>
-        {selected && <button className={s.chatBrand} onClick={() => navigate('/')}>
+        {ficha?.status === 'running' && <button className="button secondary" onClick={() => switchFicha(showFicha ? 'chat' : 'ficha')}>{showFicha ? <><span aria-hidden="true">♧ </span>Conversación</> : 'Ficha'}</button>}
+        {selected && !showFicha && <button className={s.chatBrand} onClick={() => navigate('/')}>
           <ParticleOrb size={22} state={missionState} typingSignal={typingSignal} burstSignal={burstSignal} />
           <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>
           <span className="sr-only">{copy.home}</span>
@@ -206,9 +216,14 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         {editableRoutine && !routinePanel && <button className="button secondary" onClick={() => editRoutine(editableRoutine)}>Editar rutina</button>}
         {!selected && !routineOpen && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} dismiss={dismissFirstUse} />}
         <MissionNotificationPrompt waiting={!sessionExpired && (selected ? activeMission?.state === 'waiting' : missions.some(mission => mission.state === 'waiting'))} />
-        {selected ? <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
+        {selected ? showFicha && activeMission && ficha ? <FichaView ficha={ficha} mission={activeMission}
+          actions={actions}
+          edit={section => { setPlanContext({ mission: selected, step: { id: section.key, title: section.title } }); focusComposer() }}
+          openArtifact={id => openResult(activeMission, `artifact/${id}`)}
+          send={activeMission.readOnly || actions.busy ? undefined : actions.send} />
+          : <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined, suggest: actions.send,
-          outputAction: actions.outputAction, planStep: actions.planStep,
+          outputAction: actions.outputAction, planStep: actions.planStep, openFicha: () => switchFicha('ficha'),
           editPlan: step => { setPlanContext({ mission: selected, step }); focusComposer() } }} loading={!activeMission && data.detailLoading} />
           : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
             : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} loadMore={data.loadMore} remove={deletion.remove} />}
@@ -217,7 +232,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
         {showChatComposer && <div className={s.chatComposer}>
           {currentPlanContext && <button className="button secondary" aria-label="Quitar contexto del plan"
-            onClick={() => { setPlanContext(undefined); focusComposer() }}>{currentPlanContext.step ? 'Paso: ' + currentPlanContext.step.title : 'Plan'} ×</button>}
+            onClick={() => { setPlanContext(undefined); focusComposer() }}>{currentPlanContext.step ? (ficha ? '' : 'Paso: ') + currentPlanContext.step.title : ficha ? 'Ficha' : 'Plan'} ×</button>}
           {composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}

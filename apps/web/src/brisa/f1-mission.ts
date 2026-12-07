@@ -1,5 +1,6 @@
 import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStatus, PlanStep, Usage } from '@nexo/contracts'
 import type { Mission } from '../mission-types'
+import { newFicha, updateFicha, type Ficha } from '../../../../packages/contracts/src/ficha.ts'
 
 export type MissionDocument = MissionSummary & {
   goal?: string
@@ -9,6 +10,7 @@ export type MissionDocument = MissionSummary & {
   events?: MissionEvent[]
   plan?: PlanStep[]
   planStatus?: PlanStatus
+  ficha?: Ficha
   usage?: Pick<Usage, 'costCents'>
 }
 
@@ -31,6 +33,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   let planStatus = document.planStatus, planIndex: number | undefined, planStarted: number | undefined, planEnded: number | undefined
   let retryable: boolean | undefined
   let presentation: Mission['presentation']
+  let ficha = document.ficha
   for (const event of ordered) {
     const current = event.at > base.updatedAt || (!liveSummary && event.at === base.updatedAt)
     switch (event.type) {
@@ -64,6 +67,15 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         break
       case 'mission.display':
         presentation = { ...presentation, display: event.display, template: event.template, index: chat.size }
+        break
+      case 'ficha.proposed':
+        if (!document.ficha || event.at >= document.updatedAt) ficha = newFicha(event.proposal)
+        break
+      case 'ficha.started':
+        if (ficha) ficha = { ...ficha, status: 'running' }
+        break
+      case 'section.updated':
+        if (ficha && (!document.ficha || event.at >= document.updatedAt)) ficha = updateFicha(ficha, event.section)
         break
       case 'line.updated':
         if (presentation?.display === 'line') {
@@ -112,6 +124,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
     browserUrl: document.browserUrl,
     presentation: presentation ?? (document.display && { display: document.display, template: document.template, index: 1 }),
     outputs: [...outputs.values()],
+    ficha,
     threadPlan: plan.length && (presentation?.display ?? document.display) === 'plan'
       ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,
           durationMs: planStarted !== undefined && planEnded !== undefined ? planEnded - planStarted : undefined } : undefined,

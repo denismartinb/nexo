@@ -18,11 +18,44 @@ import { MemoryNotifications, Notifications } from './notifications.ts'
 import { matchesRunnerPolicy, type BoundPolicy } from './runner-action.ts'
 import { bindConnectorApproval } from './runner-approvals.ts'
 import { registerMissions } from './routes/missions.ts'
+import { ArtifactStore } from './artifacts/store.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('guarda el informe privado de la ficha al terminar la misión', async () => {
+  const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } })
+  const uid = 'ficha-pilot'
+  const mission = await runner.create(uid, 'ficha-report', input)
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  const token = mission.jobToken!
+  const proposalId = 'ficha-start-' + mission.id + '-test'
+  await runner.checkpoint(launch, token, { checkpointId: 'proposal', events: [
+    { type: 'mission.display', display: 'ficha', template: 'trip' },
+    { type: 'ficha.proposed', proposal: { template: 'trip', title: 'Viaje a Lisboa', facts: ['2 personas'] } },
+    { type: 'attention.requested', item: { id: proposalId, missionId: mission.id, title: '¿Empezamos?',
+      kind: 'decision', state: 'open', createdAt: 0, options: [{ id: 'start', label: 'Empezar', style: 'primary' }] } },
+  ] })
+  await runner.resolve(uid, proposalId, { choice: 'start' })
+  const resumed = (await runner.read(uid, mission.id))!
+  const changed = { ...launch, seq: resumed.launchSeq }
+  const finish = { checkpointId: 'finish', events: [
+    { type: 'section.updated' as const, section: { key: 'hotel', state: 'done' as const, body: { type: 'text' as const, text: 'Hotel en Alfama' } } },
+    { type: 'mission.completed' as const, summary: 'Viaje preparado', artifactIds: [] },
+  ] }
+  await runner.checkpoint(changed, resumed.jobToken!, finish)
+  await runner.checkpoint(changed, resumed.jobToken!, finish)
+  const artifacts = new ArtifactStore(runner.store)
+  const reports = await asUser({ uid, email: '' }, () => artifacts.listArtifacts(mission.id))
+  assert.equal(reports.length, 1)
+  const report = reports[0]
+  assert.equal(report.kind, 'report')
+  assert.match(JSON.stringify(report.content), /Hotel en Alfama/)
+  assert.equal(report.link.enabled, false)
+  await assert.rejects(asUser({ uid: 'other-ficha-pilot', email: '' }, () => artifacts.readArtifact(report.id)), { status: 404 })
+})
 
 test('la papelera runner aísla por UID y solo purga después de parar el Job y cerrar las escrituras', async () => {
   let now = 1, stopped = false

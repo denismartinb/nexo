@@ -1,5 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { canTransition, type Artifact, type AttentionItem, type MissionEvent, type MissionMessage, type MissionQuality, type MissionSummary, type RunnerLaunch } from '@nexo/contracts'
+import { newFicha, updateFicha } from '../../packages/contracts/src/ficha.ts'
+import { saveFichaReport } from './artifacts/ficha-report.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
@@ -268,7 +270,8 @@ export class RunnerService {
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
-      if (m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-')) {
+      if ((m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-') ||
+          m.ficha?.status === 'proposed' && m.pendingAttentionId?.startsWith('ficha-start-' + m.id + '-')) && m.pendingAttentionId) {
         const location = path + '/attention/' + m.pendingAttentionId
         const item = await tx.get<StoredAttention>(location)
         if (item?.state === 'open') {
@@ -550,6 +553,10 @@ export class RunnerService {
         m.planStatus = 'running'
         this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
       }
+      if (id.startsWith('ficha-start-' + m.id + '-') && input.choice === 'start' && m.ficha?.status === 'proposed') {
+        m.ficha.status = 'running'
+        this.emit(tx, path, m, at, { type: 'ficha.started' })
+      }
       if (!m.attentionCount) delete m.attentionSweepAt
       if (credential && nextCredential) {
         this.openAttention(tx, path, m, at, {
@@ -727,6 +734,16 @@ export class RunnerService {
             if (event.template) m.template = event.template
             if (event.estimatedSeconds !== undefined) m.estimatedSeconds = event.estimatedSeconds
             break
+          case 'ficha.proposed':
+            if (m.display !== 'ficha' || m.template !== event.proposal.template || m.ficha?.status === 'running')
+              throw new Problem(409, 'La propuesta no corresponde a esta misión.')
+            m.ficha = newFicha(event.proposal)
+            break
+          case 'section.updated':
+            if (m.ficha?.status !== 'running' || !m.ficha.sections.some(row => row.key === event.section.key))
+              throw new Problem(409, 'La sección no corresponde a la ficha.')
+            m.ficha = updateFicha(m.ficha, event.section)
+            break
           case 'line.updated':
             if (m.display !== 'line') throw new Problem(409, 'La misión no usa una línea viva.')
             break
@@ -735,8 +752,12 @@ export class RunnerService {
             break
           case 'status.changed': m.statusPhrase = event.phrase; break
           case 'mission.completed':
+            if (m.display === 'ficha' && m.ficha?.status !== 'running')
+              throw new Problem(409, 'La ficha necesita tu confirmación para empezar.')
             if (m.display === 'plan' && (m.planStatus === 'proposed' || !m.planStatus && (m.estimatedSeconds ?? 0) >= 900))
               throw new Problem(409, 'El plan necesita tu confirmación para empezar.')
+            if (m.ficha?.status === 'running') event.artifactIds = [...event.artifactIds,
+              saveFichaReport(tx, this.store, m.userId, m.id, m.ficha, at)]
             m.state = 'completed'
             break
           case 'mission.failed': m.state = 'failed'; break

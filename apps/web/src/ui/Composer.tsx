@@ -12,9 +12,9 @@ function subscribeToMobileComposer(notify: () => void) {
 }
 const isMobileComposer = () => matchMedia(mobileComposer).matches
 
-export function Composer({ value, onChange, onSubmit, busy = false, chat = false, typing, ready = true, files, onFiles }: {
+export function Composer({ value, onChange, onSubmit, busy = false, chat = false, typing, ready = true, files, onFiles, placeholder }: {
   value: string; onChange: (value: string) => void; onSubmit: () => void; busy?: boolean; chat?: boolean;
-  typing?: () => void; ready?: boolean; files?: File[]; onFiles?: (files: File[]) => void;
+  typing?: () => void; ready?: boolean; files?: File[]; onFiles?: (files: File[]) => void; placeholder?: string;
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -43,7 +43,7 @@ export function Composer({ value, onChange, onSubmit, busy = false, chat = false
     onSubmit={event => { event.preventDefault(); if (!busy && ready && value.trim()) onSubmit() }}>
     <label className="sr-only" htmlFor={chat ? 'chat-goal' : 'goal'}>{copy.ask}</label>
     <textarea id={chat ? 'chat-goal' : 'goal'} ref={input} rows={1} maxLength={2000} value={value}
-      placeholder={chat ? mobile ? 'Pide otra cosa…' : copy.reply : example}
+      placeholder={placeholder ?? (chat ? mobile ? 'Pide otra cosa…' : copy.reply : example)}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onChange={event => { onChange(event.target.value); typing?.() }}
       onKeyDown={event => {

@@ -1,9 +1,12 @@
 import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
 import type { OutputThreadItem } from './outputs.js'
+import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
+import type { z } from 'zod'
 
 export * from './mission-display.js'
 export { parseOutput } from './outputs.js'
 export type { OutputThreadItem } from './outputs.js'
+export type { Ficha, FichaSection } from './ficha.js'
 
 // Contrato de eventos de misión. Compartido por api, runner y web.
 // Destino en el repo: packages/contracts/src/events.ts
@@ -94,6 +97,7 @@ export type RunnerMission = MissionSummary & {
   plan?: PlanStep[]
   planStatus?: PlanStatus
   estimatedSeconds?: number
+  ficha?: Ficha
   display?: MissionDisplay
   template?: MissionTemplate
   control?: 'pause' | 'cancel'
@@ -118,6 +122,9 @@ export type MissionEvent = Base & (
   | { type: 'mission.started' | 'mission.resumed' }
   | { type: 'status.changed'; phrase: string }
   | { type: 'plan.updated'; steps: PlanStep[]; status?: PlanStatus }
+  | { type: 'ficha.proposed'; proposal: z.infer<typeof fichaProposal> }
+  | { type: 'ficha.started' }
+  | { type: 'section.updated'; section: z.infer<typeof fichaSectionUpdate> }
   | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate; estimatedSeconds?: number }
   | { type: 'line.updated'; line: LiveLine }
   | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }
