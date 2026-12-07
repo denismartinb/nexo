@@ -106,6 +106,8 @@ Tras desplegar la fase 2, ejecuta `node services/api/smoke-proactivity.mjs` desd
 
 ## Rutinas F2-05
 
+Inicio muestra **Recordatorios** con el último resultado completado por rutina periódica (`schedule`, `interval` o `cron`), independientemente del envío por email o push. La agenda añade `reminders` sin limitarse a sus 40 entradas de historial: conserva el aviso anterior durante la siguiente ejecución, ignora solapes y fallos, y mantiene todos los chats. Antes de desplegar esta versión en Firestore debe estar listo el índice `agente_routine_reminders` de `infra/terraform/reminder-index.tf`.
+
 - `POST /v1/routines` acepta `{text}` (devuelve la misión donde se aprueba el horario propuesto) o los campos `title`, `instruction`, `timezone` y `trigger` para la creación explícita. Ejemplo: `{"title":"Presupuesto","instruction":"Revisa el presupuesto","timezone":"Europe/Madrid","trigger":{"kind":"cron","expression":"0 9 * * 1"}}`.
 - `GET /v1/routines` devuelve `humanSchedule` en español y `nextRunAt` en milisegundos UTC. `PATCH /v1/routines/:id` acepta `{active}` o la definición completa; `DELETE`, `POST .../run` y `GET .../runs` permiten borrar, disparar y consultar actividad. Los endpoints antiguos siguen siendo compatibles: el motor interpreta `schedule` como intervalo y `monitor` como vigilancia.
 - `watch` sondea una URL HTTPS pública cada 15 min salvo que se indique otro intervalo. La primera lectura fija la referencia; en lecturas posteriores el modelo compara los dos textos como datos no fiables. El aviso queda en la tarjeta y en el historial. El límite diario se reinicia a medianoche UTC; si hay una misión de esa rutina sin terminar, se registra el solape sin disparar otra.

@@ -171,7 +171,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       {error && !routineForm && <div className={s.notice} role="alert"><p>{error}</p><button onClick={() => void data.refresh()}>Reintentar</button></div>}
       {notice}
       <HomeSuggestions open={openChat} active={online && ownerAccess !== false} />
-      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} open={openChat}
+      {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} reminders={data.agenda?.reminders ?? []} open={openChat}
         openRoutine={id => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString(), { state: { homeDistance: 1 } })} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
         canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}

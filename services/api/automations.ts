@@ -21,7 +21,7 @@ type MissionDispatch = { create(key: string, input: Parameters<Engine['create']>
 type RoutineOptions = {
   signingMaster?: string
   watch: (rule: RoutineInput, previous: string, current: string) => Promise<string | undefined>
-  readMission: (id: string) => Promise<{ state: string } | undefined>
+  readMission: (id: string) => Promise<{ state: string; result?: string } | undefined>
   fetchWatch?: (url: string) => Promise<string>
 }
 const routineQuota = 'Has alcanzado el límite de rutinas de tu plan.'
@@ -29,6 +29,7 @@ export interface AutomationStore {
   list(): Promise<Rule[]>
   upcoming(at: number): Promise<Rule[]>
   history(): Promise<Occurrence[]>
+  reminderCandidates(ruleId: string): AsyncIterable<Occurrence>
   pendingEmail(): Promise<Occurrence[]>
   read(id: string): Promise<Rule | undefined>
   watch?(uid: string, rules: (active: number) => void, run: (item: Occurrence) => void, error: () => void): () => void
@@ -69,6 +70,10 @@ export class MemoryAutomations implements AutomationStore {
     return structuredClone([...this.rules.values()].filter(rule => rule.nextAt !== null && rule.nextAt <= at))
   }
   async history() { return structuredClone([...this.runs.values()].filter(visible).sort((a, b) => b.at - a.at).slice(0, 40)) }
+  async *reminderCandidates(ruleId: string) {
+    yield* structuredClone([...this.runs.values()].filter(run => visible(run) && run.ruleId === ruleId && run.state === 'fired')
+      .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id)))
+  }
   async pendingEmail() {
     return structuredClone([...this.runs.values()].filter(run => visible(run) && run.delivery?.state === 'pending').sort((a, b) => b.at - a.at).slice(0, 40))
   }
@@ -130,6 +135,15 @@ export class FirestoreAutomations implements AutomationStore {
     return (await this.rules.where('nextAt', '>=', 0).where('nextAt', '<=', at).get()).docs.map(d => d.data() as Rule)
   }
   async history() { return (await userQuery(this.runs).orderBy('at', 'desc').limit(40).get()).docs.map(d => d.data() as Occurrence) }
+  async *reminderCandidates(ruleId: string) {
+    let query = userQuery(this.runs).where('ruleId', '==', ruleId).where('state', '==', 'fired').orderBy('at', 'desc').limit(20)
+    while (true) {
+      const page = await query.get()
+      for (const doc of page.docs) yield doc.data() as Occurrence
+      if (page.size < 20) return
+      query = query.startAfter(page.docs.at(-1)!)
+    }
+  }
   async pendingEmail() {
     const runs = (await userQuery(this.runs).where('delivery.state', '==', 'pending').limit(200).get()).docs.map(d => d.data() as Occurrence)
     return runs.sort((a, b) => b.at - a.at).slice(0, 40)
@@ -227,6 +241,18 @@ export class Automations {
     return this.store.watch?.(uid, rules, run, error)
   }
   history() { return this.store.history() }
+  async reminders(rules: Rule[]) {
+    const periodic = rules.filter(rule => ['schedule', 'interval', 'cron'].includes(rule.trigger.kind))
+    const reminders = await Promise.all(periodic.map(async rule => {
+      for await (const run of this.store.reminderCandidates(rule.id)) {
+        if (run.notice) return { ...run, preview: run.notice }
+        if (!run.missionId) continue
+        const mission = await this.routines?.readMission(run.missionId)
+        if (mission?.state === 'completed') return { ...run, preview: (mission.result ?? 'Tu recordatorio está listo.').slice(0, 600) }
+      }
+    }))
+    return reminders.filter(item => item !== undefined).sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
+  }
   pendingEmail() { return this.store.pendingEmail() }
   read(id: string) { return this.store.read(id) }
   private signingKey(rule: Rule) {
@@ -384,14 +410,14 @@ export class Automations {
         notice = rule.action.text
       } else {
         const mission = await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, {
-          goal: rule.instruction, routineRun: true, notificationEmail: rule.notificationEmail,
+          goal: rule.instruction, routineId: rule.id, routineRun: true, notificationEmail: rule.notificationEmail,
           ...(job.context === undefined ? {} : { routineContext: job.context }),
         }))
         missionId = mission.id
       }
       if (notice && rule.trigger.kind === 'watch') {
         const mission = await asUser({ uid: rule.userId, email: '' }, () => this.engine.create('automation:' + id, {
-          goal: rule.instruction, routineRun: true, routineNotice: notice, notificationEmail: rule.notificationEmail,
+          goal: rule.instruction, routineId: rule.id, routineRun: true, routineNotice: notice, notificationEmail: rule.notificationEmail,
         }))
         missionId = mission.id
       }

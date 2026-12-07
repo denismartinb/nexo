@@ -9,6 +9,11 @@ const delta: MissionEvent = { type: 'message.delta', missionId: 'm', at: 6, seq:
 const attention: MissionEvent = { type: 'attention.requested', missionId: 'm', at: 7, seq: 2, item }
 const usage: MissionEvent = { type: 'usage.updated', missionId: 'm', at: 8, seq: 3, usage: { costCents: 34, budgetCents: 100, inputTokens: 21, outputTokens: 2, cachedTokens: 0 } }
 
+test('conserva el origen de rutina para separar sus resultados de Encargos', () => {
+  assert.equal(missionFromEvents({ ...mission, origin: 'routine' }).routineRun, true)
+  assert.equal(missionFromEvents(mission).routineRun, false)
+})
+
 test('mezcla el historial y el SSE sin repetir texto y decide por secuencia, no por orden de llegada', () => {
   const more: MissionEvent = { ...delta, seq: 4, at: 9, text: ', Ana' }
   const interleaved = new Map([[4, more], [3, usage], [2, attention], [1, delta]])

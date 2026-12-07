@@ -14,7 +14,7 @@ export type DesignRevision = {
 }
 export type Node = { id: string; title: string; instruction: string; tool?: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
 export type Mission = Omit<Item, 'pending' | 'blocked'> & {
-  runner?: true; readOnly?: true
+  runner?: true; readOnly?: true; routineRun?: boolean; routineId?: string
   f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean }
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
   design?: true; designVersion?: DesignRevision

@@ -406,7 +406,14 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     return mission
   } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors), undefined, Date.now, {
     signingMaster: config.env.NEXO_ROUTINE_WEBHOOK_SECRET ?? (memoryMode ? randomBytes(32).toString('hex') : undefined),
-    readMission: async id => (runner && await runner.read(requireUserId(), id)) ?? await store.read(id) ?? undefined,
+    readMission: async id => {
+      const mission = runner && await runner.read(requireUserId(), id)
+      if (!mission) return await store.read(id) ?? undefined
+      if (mission.state !== 'completed' || mission.result !== undefined) return mission
+      const events = await runner!.store.events(requireUserId(), id)
+      const completed = events.findLast(event => event.type === 'mission.completed')
+      return { ...mission, result: completed?.type === 'mission.completed' ? completed.summary : undefined }
+    },
     watch: (rule, previous, current) => routineWatchNotice(scripted ?? gemini, rule.instruction, previous, current),
   })
 
