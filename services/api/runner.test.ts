@@ -395,6 +395,8 @@ test('arranque idempotente, Job aislado y bloqueo tras tres relanzamientos sin p
   assert.equal(job.spec.template.spec.serviceAccountName, 'nexo-agente-runner')
   assert.equal(job.spec.template.spec.runtimeClassName, 'gvisor')
   assert.equal(job.spec.template.spec.automountServiceAccountToken, false)
+  assert.equal(job.spec.template.spec.containers[0].resources.requests.cpu, '2')
+  assert.equal(job.spec.template.spec.containers[0].resources.limits.cpu, '2')
   assert.equal(job.spec.template.spec.containers[0].resources.requests.memory, '4Gi')
   assert.equal(job.spec.template.spec.containers[0].resources.limits.memory, '4Gi')
   assert.ok(job.spec.template.spec.containers[0].env.some(env => env.name === 'NPM_REGISTRY' && env.value === config.env.NPM_REGISTRY))

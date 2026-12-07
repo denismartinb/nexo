@@ -28,7 +28,8 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
       NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE: '1', NEXO_COLLECTION_PREFIX: env.NEXO_COLLECTION_PREFIX,
     } : {}),
   }
-  const resources = { cpu: '500m', memory: '4Gi', 'ephemeral-storage': '1Gi' }
+  // Chromium/Lighthouse necesitan CPU suficiente: una cuota fraccionaria distorsiona la verificación.
+  const resources = { cpu: '2', memory: '4Gi', 'ephemeral-storage': '1Gi' }
   return {
     apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace, labels: { app: 'nexo-agente-runner' } },
     spec: {
