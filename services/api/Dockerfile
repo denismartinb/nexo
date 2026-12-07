@@ -11,6 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberatio
 WORKDIR /app/services/api
 ENV NODE_ENV=production
 COPY --chown=node:node packages/contracts/ /app/packages/contracts/
+COPY --chown=node:node packages/pdf/ /app/packages/pdf/
+RUN npm ci --omit=dev --prefix /app/packages/pdf
 COPY --chown=node:node services/api/package.json services/api/package-lock.json ./
 RUN npm ci --omit=dev
 COPY --chown=node:node services/api/ ./

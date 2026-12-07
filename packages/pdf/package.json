@@ -1,0 +1,5 @@
+{
+  "name": "@nexo/pdf", "private": true, "type": "module", "version": "1.0.0",
+  "dependencies": { "react": "^19.1.0", "react-dom": "^19.1.0", "zod": "^4.0.0" },
+  "devDependencies": { "@types/react": "^19.1.0", "@types/react-dom": "^19.1.0" }
+}
