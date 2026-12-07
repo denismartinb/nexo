@@ -4,6 +4,7 @@ import { ProjectWorkspace } from './project.ts'
 import { workspaceFiles, workspaceJob } from './workspace.ts'
 import { OutputLimit, type Mission } from './mission.ts'
 import type { Model, RepairStrategy } from './model.ts'
+import { htmlDigest } from './canvas.ts'
 
 const files = { 'src/App.jsx': 'export default () => <h1>Hola</h1>', 'test/app.test.js': 'import "node:test"' }
 const entries = Object.keys(files).map(path => ({ path, purpose: path }))
@@ -66,6 +67,31 @@ test('conserva el contrato de módulos cuando sus descripciones superan los 300 
     },
   }, [], () => {})
   assert.ok(working.projectBuild)
+})
+
+test('reanuda un borrador grande y simplifica el proyecto si el árbol completo supera el límite', async () => {
+  const working = structuredClone(mission)
+  const objects = new Map<string, string>()
+  const modules = Array.from({ length: 4 }, (_, i) => ({ path: 'src/module-' + i + '.js', purpose: 'Módulo opcional' }))
+  const previous = Object.fromEntries(modules.map(({ path }) => [path, 'x'.repeat(5800)]))
+  const stored = JSON.stringify({ manifest: [...entries, ...modules], files: previous, pending: Object.keys(files) })
+  working.projectDraft = htmlDigest(stored)
+  objects.set('workspaces/' + working.id + '/' + working.projectDraft + '.json', stored)
+  let replanned = false
+  const project = new ProjectWorkspace({ available: true, run: async submitted => {
+    assert.deepEqual(submitted, files)
+    return { ok: true, html: '<html></html>', logs: '# pass 1' }
+  } }, { put: async (path, data) => { objects.set(path, data); return '1' }, read: async path => objects.get(path)! })
+  await project.build(working, {
+    ...model,
+    projectManifest: async goal => {
+      assert.match(goal, /Crea una web.*\nMantén los requisitos explícitos/)
+      replanned = true
+      return entries
+    },
+    projectFile: async ({ file }) => ({ done: true, code: replanned ? files[file.path as keyof typeof files] : 'x'.repeat(800) }),
+  }, [], () => {})
+  assert.ok(replanned && working.projectBuild)
 })
 
 test('genera archivos en paralelo, continúa tras el límite y cambia solo el archivo que falló', async () => {

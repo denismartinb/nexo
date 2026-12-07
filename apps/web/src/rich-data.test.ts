@@ -36,3 +36,11 @@ test('la exportación CSV no activa fórmulas ni rompe comillas y saltos de lín
   assert.equal(safeLink('javascript:alert(1)'), undefined)
   assert.equal(safeLink('https://user:password@example.com'), undefined)
 })
+
+test('la exportación tabular conserva el texto y los importes sin marcadores Markdown', () => {
+  assert.equal(csvText(['**Categoría**', '_Importe_'], [
+    ['Alquiler', '600 €'],
+    ['**TOTAL**', '**785 €**'],
+    ['[Fuente](https://example.com/)', '`=SUM(A1)`'],
+  ]), '\uFEFF"Categoría","Importe"\r\n"Alquiler","600 €"\r\n"TOTAL","785 €"\r\n"Fuente (https://example.com/)","\'=SUM(A1)"')
+})
