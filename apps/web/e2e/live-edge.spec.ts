@@ -1,5 +1,37 @@
 import { expect, test } from './f1-fixture'
 
+for (const width of [320, 393]) test(`Pedir recibe el clic con dos misiones activas a ${width}px`, async ({ api, page }, testInfo) => {
+  const first = api.seed('Preparar el viaje', 'running')
+  const second = api.seed('Comparar las tarifas', 'running')
+  for (const [mission, count, done] of [[first, 3, 1], [second, 4, 2]] as const) {
+    api.emit(mission, { type: 'plan.updated', steps: Array.from({ length: count }, (_, index) => ({
+      id: `paso-${index}`, title: `Paso ${index + 1}`, state: index < done ? 'done' : 'active',
+    })) })
+  }
+  await page.setViewportSize({ width, height: 852 })
+  await page.goto('/')
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  await expect(edge.getByRole('button')).toHaveCount(2)
+  const composer = page.getByRole('form', { name: 'Nuevo encargo' })
+  const send = composer.getByRole('button', { name: 'Pedir', exact: true })
+  const goal = 'Compara los vuelos del viernes y prepara un resumen de las opciones.\nIncluye el equipaje y los horarios.'
+  for (const draft of ['Otra tarea', goal]) {
+    await composer.getByRole('textbox').fill(draft)
+    await expect(send).toBeEnabled()
+    await expect.poll(() => send.evaluate(button => {
+      const bounds = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2))
+    })).toBe(true)
+    const button = (await send.boundingBox())!, activity = (await edge.boundingBox())!
+    expect(activity.y >= button.y + button.height || activity.y + activity.height <= button.y ||
+      activity.x >= button.x + button.width || activity.x + activity.width <= button.x).toBe(true)
+  }
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath(`inicio-actividad-${width}.png`) })
+  await send.click()
+  await expect.poll(() => api.requests.filter(request => request.method === 'POST' && request.path === '/v1/missions')
+    .map(request => (request.body as { goal: string }).goal)).toEqual([goal])
+})
+
 test('una misión parada no sale en Necesita tu OK aunque quede una atención antigua', async ({ api, page }) => {
   const mission = api.seed('Encargo interrumpido', 'waiting_user')
   api.emit(mission, { type: 'mission.failed', message: 'La ejecución se interrumpió', retryable: true })
