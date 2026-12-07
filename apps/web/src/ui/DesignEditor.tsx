@@ -150,7 +150,7 @@ export function DesignEditor({ mission }: { mission: Mission }) {
           <div className={s.toolbar}><span>Tamaño del título</span>
             <button type="button" aria-label="Reducir tamaño del título" disabled={shown.titleSize <= 18}
               onClick={() => void save({ titleSize: shown.titleSize - 1 })}>−</button>
-            <output aria-label="Tamaño del título">{shown.titleSize}</output>
+            <output aria-label="Tamaño del título">{shown.titleSize} px</output>
             <button type="button" aria-label="Aumentar tamaño del título" disabled={shown.titleSize >= 48}
               onClick={() => void save({ titleSize: shown.titleSize + 1 })}>+</button>
           </div>

@@ -39,6 +39,9 @@ test('el cartel versiona cambios de propiedades y chat y exporta PNG y PDF', asy
     await geometry(poster, [80, 257, 230, 312], '6px')
   } else {
     const panel = page.getByRole('region', { name: /Cartel ·/ })
+    await expect(page.getByRole('button', { name: 'Ver todos los chats' }).locator('svg')).toBeVisible()
+    await expect(panel.getByRole('group', { name: 'Controles de zoom' })).toHaveCSS('margin-left', '8px')
+    await expect(editor.locator('output[aria-label="Tamaño del título"]')).toHaveText(/^\d+ px$/)
     await geometry(panel, [540, 92, 876, 788], '28px')
     const grid = editor.locator('[class*="_layout_"]')
     await expect(grid).toHaveCSS('grid-template-columns', '170px 504px 200px')
@@ -215,6 +218,10 @@ test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', 
   await expect(page.getByText('Cambio detectado en la portada', { exact: true })).toBeVisible()
   await page.goto('/')
   const toggle = page.getByRole('switch', { name: rule.title, exact: true })
+  if (test.info().project.name === 'desktop') {
+    const routine = page.getByRole('article').filter({ has: toggle })
+    await expect(routine.getByText(rule.action.goal, { exact: true })).toHaveCSS('-webkit-line-clamp', '3')
+  }
   await expect(toggle).toHaveCSS('width', '46px')
   await expect(toggle).toHaveCSS('height', '28px')
   await expect(toggle.locator('span')).toHaveCSS('width', '22px')

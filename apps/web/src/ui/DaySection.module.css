@@ -20,6 +20,7 @@
   .missionCard h3 { min-height:3lh; }
   .missionCard p { min-height:2lh; }
   .day .ruleLink { min-height:0; }
+  .day .routineCard .ruleDescription { -webkit-line-clamp:3; }
   .topicCard .observation { margin-top:auto; }
   .topicCard .observation svg { height:var(--br-topic-chart-height); max-height:none; }
   .featuredTopic,.darkRoutine { background:var(--nx-design-dark); color:var(--nx-design-light); }

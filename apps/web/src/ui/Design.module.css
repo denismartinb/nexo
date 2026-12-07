@@ -42,6 +42,7 @@
 .more summary { cursor:pointer; }
 .options { display:grid; gap:var(--br-8); }
 @media (min-width:1100px) {
+  .headerZoom { margin-left:var(--br-8); }
   .editor { min-height:100%; grid-template-rows:minmax(0,1fr); }
   .layout { grid-template-columns:var(--br-170) minmax(0,1fr) var(--br-200); gap:0; }
   .layers { padding:var(--br-12) var(--br-8); border-right:var(--br-separator); gap:var(--br-2); }
@@ -59,7 +60,7 @@
   .titleControls legend { display:none; }
   .titleControls .toolbar { justify-content:space-between; }
   .titleControls .toolbar span { flex-basis:100%; color:var(--nx-muted); font-size:var(--br-12); }
-  .titleControls .toolbar output { font:var(--br-12) var(--nx-font-mono),monospace; }
+  .titleControls .toolbar output { flex:1; text-align:center; font:var(--br-12) var(--nx-font-mono),monospace; }
   .titleControls .toolbar button { min-width:var(--br-36); min-height:var(--br-36); background:var(--nx-surface); border:var(--br-1) solid var(--nx-line-14); }
   .more { margin-top:auto; }
   .more summary { display:flex; align-items:center; justify-content:center; min-height:var(--br-44); border-radius:var(--nx-radius-12); background:var(--nx-ink); color:var(--nx-ink-inverse); font-weight:500; }
