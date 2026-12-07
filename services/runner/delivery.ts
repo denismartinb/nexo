@@ -13,11 +13,10 @@ import { designPrompt, verifyProject } from './verify-project.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { visionTiles } from './vision.ts'
 import { modelRequestTimeoutMs, sdkOutputTokens } from './model-limits.ts'
-import { parseModelJson } from './model-json.ts'
+import { modelJsonShape, parseModelJson, parseReviewProblems } from './model-json.ts'
 
 type Block = { type: 'text'; text: string } |
   { type: 'image'; source: { type: 'base64'; media_type: 'image/png'; data: string } }
-const problems = z.array(z.string().max(1200)).max(20)
 const changes = z.array(z.strictObject({ path: z.string().regex(/^[\w@.-]+(?:\/[\w@.-]+)*$/),
   text: z.string().max(100_000) })).min(1).max(20)
 
@@ -45,6 +44,7 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
     pending.set(key, done.promise)
     await previous
     let stage = 'checks'
+    let reviewResponse = ''
     try {
     signal?.throwIfAborted()
     const used = rounds.get(key) ?? 0
@@ -77,10 +77,11 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
       onRound: round => { rounds.set(key, round) },
       async review({ round, screenshots: paths, checklist }) {
         stage = 'review_model'
-        const response = await ask('/internal/runner/review', 'Revisa las capturas web. Devuelve solo un array JSON de problemas accionables.',
+        const response = await ask('/internal/runner/review', 'Revisa las capturas web. Devuelve SOLO un array JSON de cadenas: [] si no hay problemas, o ["Problema accionable y su ubicación"] si los hay. Máximo 20 cadenas, cada una de hasta 1200 caracteres. No devuelvas objetos, Markdown ni explicaciones fuera del array.',
           [{ type: 'text', text: `Ronda ${round}; comprueba ${checklist.join(', ')}. No inventes problemas.` }, ...await screenshots(paths)], signal)
         stage = 'review_parse'
-        const result = problems.parse(parseModelJson(response))
+        reviewResponse = response
+        const result = parseReviewProblems(response)
         stage = 'stage'
         return result
       },
@@ -99,7 +100,7 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
         }
         stage = 'revision_model'
         const response = await ask('/internal/runner/revise',
-          'Corrige estos problemas sin eliminar pruebas ni cambiar el verificador. Devuelve solo JSON [{"path":"ruta de un archivo existente","text":"contenido completo"}].',
+          'Corrige estos problemas sin modificar pruebas, configuraciones, dependencias ni el verificador. Devuelve SOLO JSON [{"path":"clave EXACTA de sources, sin prefijo project/ ni ./","text":"contenido completo"}]. No añadas archivos ni devuelvas rutas .test., .spec. o vite.config. No Markdown ni explicaciones.',
           [{ type: 'text', text: JSON.stringify({ round, problems, sources }) }, ...await screenshots(paths)], signal)
         stage = 'revision_parse'
         const patch = changes.parse(parseModelJson(response))
@@ -113,7 +114,8 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
     return result.ok ? { ...result, committed } : result
     } catch (error) {
       // Operator-only diagnostics: no model content, source, URLs, exception text or capabilities.
-      if (!signal?.aborted) console.error(JSON.stringify({ event: 'runner.delivery_failed', stage }))
+      if (!signal?.aborted) console.error(JSON.stringify({ event: 'runner.delivery_failed', stage,
+        ...(stage === 'review_parse' ? { format: modelJsonShape(reviewResponse) } : {}) }))
       throw error
     } finally {
       done.resolve()
