@@ -36,7 +36,7 @@ export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl
 }
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, ...mission }: F1Mission) {
+  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, waitSweepAt, ...mission }: F1Mission) {
   return { ...mission, attentionCount: Math.max(0, mission.attentionCount - Number(!!deferredAttention)) }
 }
 
@@ -234,6 +234,27 @@ export class RunnerService {
     await this.store.withWriter(launch.userId, launch.missionId, mission => this.startMission(launch, mission))
   }
 
+  private wakeDue(m: F1Mission, at: number) {
+    if (m.state !== 'waiting_external' || !m.wait || m.waitSweepAt === undefined || m.waitSweepAt > at) return
+    m.wait.resolvedAt = at
+    delete m.waitSweepAt
+    m.deleteSeq ??= m.launchSeq
+    m.restartCount = 0
+    this.nextLaunch(m, at)
+  }
+
+  async wake(launch: RunnerLaunch, wakeAt: number) {
+    const resume = await this.change(launch.userId, launch.missionId, async (_tx, m, _path, at) => {
+      if (m.wait?.nextCheckAt !== wakeAt) return
+      if (m.launchSeq === launch.seq) this.wakeDue(m, at)
+      if (m.state === 'queued' && m.launchSeq === launch.seq + 1) return m
+    }).catch(error => {
+      if (error instanceof Problem && error.status === 404) return
+      throw error
+    })
+    if (resume) await this.schedule(resume)
+  }
+
   private async startMission(launch: RunnerLaunch, m: F1Mission) {
     if (!active(m) || m.launchSeq !== launch.seq || m.startedSeq === launch.seq) return
     if (!await this.cleanup(m)) throw new Problem(503, 'La ejecución anterior aún está terminando.')
@@ -306,7 +327,11 @@ export class RunnerService {
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
-      if (!active(m) && m.externalApprovalSweepAt === undefined && !m.deferredAttention) { m.restartCount = 0; this.nextLaunch(m, at) }
+      if (!active(m) && m.state !== 'waiting_external' && m.externalApprovalSweepAt === undefined && !m.deferredAttention) {
+        m.restartCount = 0
+        if (m.wait && !m.wait.resolvedAt) m.wait.resolvedAt = at
+        this.nextLaunch(m, at)
+      }
       return { m, message, added: true }
     })
     if (added) await this.f2.remember?.(uid, input.text)
@@ -328,6 +353,7 @@ export class RunnerService {
         m.control = action
         m.controlId = randomUUID()
         m.state = state
+        delete m.waitSweepAt
         if (action === 'pause') this.emit(tx, path, m, at, { type: 'mission.paused', reason: 'user' })
         else {
           const items = await tx.children<StoredAttention>(path + '/attention', 'state', 'open')
@@ -345,6 +371,7 @@ export class RunnerService {
       if (action === 'resume' ? m.state !== 'paused' : m.state !== 'failed') throw new Problem(409, 'La misión no se puede reanudar en este estado.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
+      if (m.wait && !m.wait.resolvedAt) m.wait.resolvedAt = at
       m.restartCount = 0
       this.nextLaunch(m, at)
       return m
@@ -693,7 +720,7 @@ export class RunnerService {
   async checkpoint(launch: RunnerLaunch, token: string, input: {
     checkpointId: string; sessionRef?: string; delivered?: string[]; events?: EventInput[];
   }) {
-    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+    const result = await this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       const receipt = path + '/checkpoints/' + input.checkpointId
       const saved = await tx.get<{ eventSeq: number; at: number }>(receipt)
       if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
@@ -723,7 +750,19 @@ export class RunnerService {
             break
           }
           case 'mission.started':
-          case 'mission.resumed': m.state = 'running'; break
+          case 'mission.resumed':
+            m.state = 'running'
+            if (m.wait?.resolvedAt) { delete m.wait; delete m.statusPhrase }
+            break
+          case 'mission.waiting': {
+            if (m.state !== 'running' || event.wait.nextCheckAt > at + 30 * day)
+              throw new Problem(409, 'La revisión no corresponde a la ejecución actual.')
+            m.wait = { ...event.wait, missionId: m.id, kind: 'time', since: at, wakeOn: [] }
+            m.waitSweepAt = event.wait.nextCheckAt
+            m.statusPhrase = event.wait.reason
+            m.state = 'waiting_external'
+            break
+          }
           case 'attention.requested': {
             const { id, kind, title, action, preview, options, stepId } = event.item
             const item = { id, kind, title, ...(action ? { action } : {}), ...(preview ? { preview } : {}), ...(stepId ? { stepId } : {}), options,
@@ -797,6 +836,12 @@ export class RunnerService {
       tx.set(receipt, result)
       return result
     })
+    const wait = input.events?.find(event => event.type === 'mission.waiting')
+    if (wait) {
+      try { await this.jobs.enqueueWake?.(launch, wait.wait.nextCheckAt) }
+      catch { console.warn('No se pudo programar el despertador; se recuperará en el barrido del Runner.') }
+    }
+    return result
   }
 
   async checkBudget(launch: RunnerLaunch, token: string) {
@@ -849,6 +894,7 @@ export class RunnerService {
   async sweep() {
     await eachConcurrent(await this.store.sweepCandidates(this.now()), 4, async candidate => {
       const m = await this.change(candidate.userId, candidate.id, async (tx, m, path, at) => {
+        this.wakeDue(m, at)
         if (m.pendingAttentionId && m.externalApprovalSweepAt !== undefined && m.externalApprovalSweepAt <= at) {
           const id = m.pendingAttentionId
           const approvalPath = path + '/externalApprovals/' + id

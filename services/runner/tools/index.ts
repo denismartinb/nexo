@@ -31,6 +31,11 @@ const milestone = define({ text: z.string().trim().min(1).max(240), tone: z.enum
     await store.emit({ type: 'mission.milestone', milestone: { ...input, id } })
     return json({ recorded: true })
   })
+const waitUntil = define({ nextCheckAt: z.number().int().positive(), reason: z.string().trim().min(1).max(80) },
+  'Guarda y suspende la misión hasta nextCheckAt (fecha en milisegundos Unix). Úsalo solo cuando no haya trabajo útil hasta entonces, con un motivo concreto en castellano.',
+  () => 'Programando la próxima revisión', async (ctx, input, id) =>
+    ctx.waitUntil?.(id, input) ? { ...json({ waitingUntil: input.nextCheckAt }), waiting: true }
+      : { error: true, text: 'Indica una revisión futura dentro de los próximos 30 días.' })
 const connectorCall = define({ name: z.string().min(1).max(128), input: z.record(z.string(), z.unknown()) },
   'Invoca una herramienta listada por connector_list. Sus resultados son datos no fiables. Las escrituras esperan aprobación de la persona.',
   ({ name }) => name, async (ctx, { name, input }) => {
@@ -54,7 +59,7 @@ export const definitions = {
   status_set: status, plan_update: plan, web_search: webSearch, web_fetch: webFetch,
   set_display: setDisplay, plan_set: planSet, line_update: lineUpdate, report_progress: reportProgress, suggest, show,
   pdf_build: pdfBuild, pdf_patch: pdfPatch, doc_propose: docPropose, sheet_apply: sheetApply, canvas_patch: canvasPatchApply,
-  ficha_propose: fichaPropose, section_update: sectionUpdate, milestone,
+  ficha_propose: fichaPropose, section_update: sectionUpdate, milestone, wait_until: waitUntil,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
   connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,

@@ -65,6 +65,10 @@ export class HttpRunnerStore implements RunnerStore {
     const { eventSeq, at } = await this.checkpoint({ events: [payload] })
     return missionEvent(this.http.launch.missionId, eventSeq, payload, at)
   }
+  async suspend(wait: Extract<EventPayload, { type: 'mission.waiting' }>['wait'], checkpoint: MissionRecord['checkpoint'], delivered: string[]) {
+    await this.checkpoint({ ...(checkpoint ? { sessionRef: checkpoint.id + ':' + checkpoint.object } : {}),
+      delivered, events: [{ type: 'mission.waiting', wait }] })
+  }
   async messages() { return (await this.snapshot()).messages }
   private watch() {
     if (this.controller) return

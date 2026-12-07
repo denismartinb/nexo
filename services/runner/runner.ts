@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AttentionItem, Usage } from '../../packages/contracts/src/events.ts'
+import type { AttentionItem, MissionEvent, Usage } from '../../packages/contracts/src/events.ts'
 import { addUsage, emptyUsage, type Tokens } from './budget.ts'
 import type { AgentSession } from './session.ts'
 import type { Control, MissionMessage, MissionRecord, RunnerStore } from './store.ts'
@@ -16,7 +16,7 @@ type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage'
 
 export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
   const initial = await store.mission()
-  if (['paused', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
+  if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
   if (attention?.state === 'open') return
   const inbox = new Map<string, MissionMessage>()
@@ -26,6 +26,7 @@ export async function runMission({ store, session, workspace, missionId, search,
   let externallyStopped = false
   let listeningFailed = false
   let waiting = false
+  let timedWait: Extract<MissionEvent, { type: 'mission.waiting' }>['wait'] | undefined
   let terminated = signal.aborted
   let usage = initial.usage ?? emptyUsage()
   let output = ''
@@ -109,6 +110,7 @@ export async function runMission({ store, session, workspace, missionId, search,
       initial.browserUrl ? 'Usa browser_step para el encargo de navegador solicitado.' : ''].filter(Boolean).join('\n\n')
     if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)
       + (attention.resolution.edit ? '\nTexto aportado por el usuario: ' + attention.resolution.edit : '')
+    if (initial.wait?.resolvedAt) prompt += '\nTerminó la espera programada: ' + initial.wait.reason + '. Revisa lo pendiente y continúa.'
     while (!terminated) {
       if ((command as Control | undefined) === 'cancel') { await cancel(); return }
       if (command === 'pause') { await pause('user'); return }
@@ -143,6 +145,12 @@ export async function runMission({ store, session, workspace, missionId, search,
           if (store.recordTurn) await store.recordTurn(tokens)
           else await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
         }
+        if (timedWait && !command && !terminated) {
+          await saving
+          const checkpoint = await session.checkpoint()
+          await store.suspend(timedWait, checkpoint, delivered.map(message => message.id))
+          return
+        }
         await save()
         for (const message of delivered) await store.deliver(message.id)
       }
@@ -150,6 +158,13 @@ export async function runMission({ store, session, workspace, missionId, search,
         stage = 'model'
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
           { store, workspace, missionId, search, fetchPage, project: checkedProject, ask, artifactEdit, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+            waitUntil: (id, input) => {
+              const at = Date.now()
+              if (waiting || input.nextCheckAt <= at || input.nextCheckAt > at + 30 * 86_400_000) return false
+              timedWait = { ...input, id }
+              waiting = true
+              return true
+            },
             connector: connector && (async request => {
               const result = await connector(request)
               if (result.state === 'pending') waiting = true

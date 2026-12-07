@@ -16,7 +16,7 @@ export type MissionDocument = MissionSummary & {
   since?: SinceSummary
 }
 
-const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' ? 'waiting' : state
+const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' || state === 'waiting_external' ? 'waiting' : state
 const stepState = { pending: 'queued', active: 'running', done: 'done', skipped: 'rejected', waiting_user: 'waiting', failed: 'failed' } as const
 
 export function missionFromEvents(document: MissionDocument, summary?: MissionSummary, incoming?: Map<number, MissionEvent>, openItems: AttentionItem[] = []): Mission {
@@ -40,6 +40,9 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
     const current = event.at > base.updatedAt || (!liveSummary && event.at === base.updatedAt)
     switch (event.type) {
       case 'mission.started': case 'mission.resumed': if (current) state = 'running'; break
+      case 'mission.waiting':
+        if (current) { state = 'waiting'; statusPhrase = event.wait.reason }
+        break
       case 'mission.paused': if (current) state = 'paused'; break
       case 'mission.cancelled':
         if (current) state = 'cancelled'

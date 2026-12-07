@@ -28,6 +28,32 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   return { store, run }
 }
 
+test('wait_until guarda el checkpoint y no ejecuta otro turno durante la espera', async t => {
+  const { store, run } = await fixture(t, 'Revisa de nuevo más tarde')
+  await store.addMessage({ id: 'c1', text: 'Guarda el progreso', createdAt: 1 })
+  const checkpoint = { id: 'session1', object: 'snapshot.json' }
+  let turns = 0
+  const session: AgentSession = {
+    async restore(saved) { assert.deepEqual(saved, checkpoint) },
+    async checkpoint() { return checkpoint },
+    async turn(_prompt, ctx) {
+      turns++
+      assert.equal((await executeTool(ctx, 'wait_until', 'past', { nextCheckAt: 1, reason: 'Ya pasó' })).error, true)
+      const result = await executeTool(ctx, 'wait_until', 'wait', { nextCheckAt: Date.now() + 60000, reason: 'Esperando la revisión' })
+      assert.equal(result.waiting, true)
+      return { model: 'claude-opus-5-5', usage: {}, text: '' }
+    },
+  }
+  await run(session)
+  await run(session)
+  assert.equal(turns, 1)
+  assert.equal((await store.mission()).state, 'waiting_external')
+  assert.deepEqual((await store.mission()).checkpoint, checkpoint)
+  assert.deepEqual(await store.messages(), [])
+  assert.equal(store.events.filter(event => event.type === 'mission.waiting').length, 1)
+  assert(!store.events.some(event => event.type === 'mission.failed' || event.type === 'mission.completed'))
+})
+
 test('un plan largo espera el inicio incluso si se solicita arrancar directamente', async t => {
   const { store, run } = await fixture(t, 'Prepara un viaje a Lisboa')
   await run({ async restore() {}, async checkpoint() { return undefined }, async turn(_prompt, ctx) {

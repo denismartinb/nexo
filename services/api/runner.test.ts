@@ -25,6 +25,55 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
+test('una revisión programada solo despierta una vez y conserva la sesión', async () => {
+  let now = 1000
+  const enqueued = new Set<number>()
+  const alarms: { seq: number; at: number }[] = []
+  const jobs: RunnerJobs = { async enqueue(launch) { enqueued.add(launch.seq) },
+    async enqueueWake(launch, at) { alarms.push({ seq: launch.seq, at }) },
+    async create() {}, async delete() { return true } }
+  const runner = new RunnerService(config, jobs, () => now)
+  const uid = 'timed-wait-pilot'
+  const mission = await runner.create(uid, 'timed-wait-mission', input)
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  await runner.start(launch)
+  await runner.checkpoint(launch, mission.jobToken!, {
+    checkpointId: 'suspend', sessionRef: 'session:checkpoint.json',
+    events: [{ type: 'mission.waiting', wait: { id: 'price', reason: 'Esperando nuevo precio', nextCheckAt: 2000 } }],
+  })
+  assert.equal((await runner.read(uid, mission.id))?.state, 'waiting_external')
+  assert.deepEqual(alarms, [{ seq: 1, at: 2000 }])
+  await assert.rejects(() => runner.runnerSnapshot(launch, mission.jobToken!), { status: 409 })
+  await runner.message(uid, mission.id, { text: 'Anota esto para luego', attachments: [] })
+  now = 1999
+  await runner.wake(launch, 2000)
+  await runner.sweep()
+  assert.deepEqual([...enqueued], [1])
+  now = 2000
+  await runner.wake(launch, 2001)
+  assert.deepEqual([...enqueued], [1])
+  await runner.wake(launch, 2000)
+  await runner.sweep()
+  await runner.sweep()
+  assert.deepEqual([...enqueued], [1, 2])
+  const queued = (await runner.read(uid, mission.id))!
+  const state = await runner.runnerSnapshot({ ...launch, seq: queued.launchSeq }, queued.jobToken!)
+  assert.equal(state.mission.sessionRef, 'session:checkpoint.json')
+  assert.equal(state.mission.wait?.resolvedAt, 2000)
+  assert.equal(state.messages[0]?.text, 'Anota esto para luego')
+  await runner.start({ ...launch, seq: queued.launchSeq })
+  await runner.checkpoint({ ...launch, seq: queued.launchSeq }, queued.jobToken!, {
+    checkpointId: 'second-suspension', sessionRef: 'session:checkpoint.json',
+    events: [{ type: 'mission.waiting', wait: { id: 'second', reason: 'Esperando segunda revisión', nextCheckAt: 3000 } }],
+  })
+  now = 3000
+  await runner.wake(launch, 2000)
+  assert.deepEqual([...enqueued], [1, 2])
+  await runner.sweep()
+  await runner.sweep()
+  assert.deepEqual([...enqueued], [1, 2, 3])
+})
+
 test('Mientras no estabas ordena los hitos, deduplica y no marca vistos cambios concurrentes', async t => {
   const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } }, () => 125)
   const user = { uid: 'milestone-pilot', email: '' }
@@ -247,6 +296,24 @@ test('las tres colas separan destino y audiencia de callbacks sin cambiar el val
   }
   assert.deepEqual(targets, [service, 'https://callbacks.example'].flatMap(audience =>
     ['/internal/runner/start', '/internal/mission', '/internal/routines/fire'].map(path => [service + path, audience])))
+})
+
+test('el despertador encola un callback con fecha y un nombre distinto del arranque', async t => {
+  const service = 'https://callbacks.example'
+  const queue = 'projects/test/locations/region/queues/runner'
+  const settings = loadConfig({ ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com', NEXO_RUNNER_QUEUE: queue })
+  const launch = { userId: 'synthetic', missionId: 'test', seq: 1 }
+  const wakeAt = Date.UTC(2026, 11, 7, 18)
+  t.mock.method(GoogleAuth.prototype, 'request', async ({ data }: { data: { task: {
+    name: string; scheduleTime: string; httpRequest: { url: string; body: string }
+  } } }) => {
+    assert.equal(data.task.name, queue + '/tasks/test-1-wake')
+    assert.equal(data.task.scheduleTime, '2026-12-07T18:00:00.000Z')
+    assert.equal(data.task.httpRequest.url, service + '/internal/runner/start')
+    assert.deepEqual(JSON.parse(Buffer.from(data.task.httpRequest.body, 'base64').toString()), { ...launch, wakeAt })
+    return {}
+  })
+  await new CloudRunnerJobs(settings).enqueueWake(launch, wakeAt)
 })
 
 test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {

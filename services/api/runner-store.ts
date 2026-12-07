@@ -14,6 +14,7 @@ export type F1Mission = RunnerMission & {
   startedSeq?: number
   deleteSeq?: number
   attentionSweepAt?: number
+  waitSweepAt?: number
   deferredAttention?: { id: string; until: number }
   requestedQuality?: RunnerMission['quality']
   jobToken?: string
@@ -45,7 +46,7 @@ export interface RunnerTransaction {
 }
 
 type Filter = { field: string; op: FirebaseFirestore.WhereFilterOp; value: unknown }
-const active = ['queued', 'running', 'waiting_user']
+const active = ['queued', 'running', 'waiting_user', 'waiting_external']
 const compare = (actual: unknown, { op, value }: Filter) => {
   if (op === 'in') return (value as unknown[]).includes(actual)
   if (op === '==') return actual === value
@@ -182,6 +183,7 @@ export class RunnerStore {
       { field: 'deleteSeq', op: '>=', value: 0 },
       { field: 'notificationPendingSeq', op: '>=', value: 1 },
       { field: 'externalApprovalSweepAt', op: '<=', value: at },
+      { field: 'waitSweepAt', op: '<=', value: at },
     ]
     const ownMission = (path: string) => path.startsWith(this.users + '/') && /^[^/]+\/[^/]+\/missions\/[^/]+$/.test(path)
     if (!this.db) return [...this.documents].filter(([path, data]) => ownMission(path) && filters.some((filter, i) =>

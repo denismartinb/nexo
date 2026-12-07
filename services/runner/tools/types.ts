@@ -30,6 +30,7 @@ export type ToolContext = {
   browser?: BrowserCall
   artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
+  waitUntil?(id: string, input: { nextCheckAt: number; reason: string }): boolean
   addSearchUsage(usage: Usage): void
   signal: AbortSignal
 }

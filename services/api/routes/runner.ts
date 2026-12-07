@@ -248,8 +248,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.json(await deliveryResult(delivery.previous(launch, artifact)))
     })
     app.post('/internal/runner/start', express.json({ limit: '4kb' }), async (req, res) => {
-      const launch = launchInput.parse(req.body)
-      await runner.start(launch)
+      const { wakeAt, ...launch } = launchInput.extend({ wakeAt: z.number().int().positive().optional() }).parse(req.body)
+      if (wakeAt === undefined) await runner.start(launch)
+      else await runner.wake(launch, wakeAt)
       res.status(204).end()
     })
     app.post('/internal/runner/heartbeat-sweep', async (_req, res) => {
