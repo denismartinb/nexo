@@ -15,6 +15,7 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
   save: (fields: RoutineFields) => void; close: () => void; history?: () => void; natural?: ReactNode; proposed?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   const title = useId()
   const [frequency, setFrequency] = useState(initial.frequency)
   const [day, setDay] = useState(initial.day)
@@ -25,8 +26,45 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
   const when = frequency === 'weekly' ? 'Cada ' + days[day] : frequency === 'weekdays' ? 'De lunes a viernes' : 'Todos los días'
   useLayoutEffect(() => {
     const panel = dialog.current
-    panel?.showModal()
-    return () => panel?.close()
+    const scroller = body.current
+    if (!panel || !scroller) return
+    panel.showModal()
+    panel.scrollTop = 0
+    scroller.scrollTop = 0
+    const viewport = window.visualViewport
+    let frame = 0
+    // El teclado puede mover la hoja después del scroll de foco de Safari.
+    // Desplazamos sólo el cuerpo; cabecera y botones permanecen fuera del scroll.
+    const revealFocus = () => {
+      const field = document.activeElement
+      if (!(field instanceof HTMLElement) || !scroller.contains(field) ||
+        !field.matches('input,textarea,select') || (viewport && viewport.scale !== 1)) return
+      const bounds = scroller.getBoundingClientRect()
+      const rect = field.getBoundingClientRect()
+      // CSS ya ancla y limita la hoja al visualViewport; ambos rects comparten coordenadas.
+      const top = bounds.top + 12
+      const bottom = bounds.bottom - 12
+      if (bottom <= top) return
+      if (rect.top < top) scroller.scrollTop += rect.top - top
+      else if (rect.bottom > bottom) scroller.scrollTop += rect.bottom - bottom
+    }
+    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(revealFocus) }
+    const resize = new ResizeObserver(schedule)
+    resize.observe(scroller)
+    panel.addEventListener('focusin', schedule)
+    viewport?.addEventListener('resize', schedule)
+    viewport?.addEventListener('scroll', schedule)
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      panel.removeEventListener('focusin', schedule)
+      viewport?.removeEventListener('resize', schedule)
+      viewport?.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+      panel.close()
+    }
   }, [])
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -42,6 +80,7 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
     <form className={s.form} onSubmit={submit}>
       <header><h2 id={title} tabIndex={-1} autoFocus>{editing ? 'Editar rutina' : 'Crear rutina'}</h2>
         <p>Elige qué quieres que haga Brisa y cuándo.</p></header>
+      <div className={s.body} ref={body}>
       {proposed && <p className={s.summary} role="status">Cambios preparados. Revisa la configuración antes de guardarlos.</p>}
       {natural}
       <fieldset disabled={busy}>
@@ -69,6 +108,7 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
       {timed && validTime && <p className={s.summary} aria-live="polite">{when} a las {routineTime(Number(hour), Number(minute))} se ejecutará esta rutina.</p>}
       </fieldset>
       {error && <p role="alert">{error}</p>}
+      </div>
       <footer>{history && <button className="button secondary" type="button" disabled={busy} onClick={history}>Ver historial</button>}
         <button className="button secondary" type="button" disabled={busy} onClick={close}>Cancelar</button>
         <button className="button primary" disabled={busy}>{editing ? 'Guardar cambios' : 'Guardar rutina'}</button></footer>

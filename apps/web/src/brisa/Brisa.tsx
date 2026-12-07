@@ -58,6 +58,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const settings = location.pathname === '/perfil' || params.has('ajustes')
   const avatar = useProfileAvatar((!chat || settings) && ownerAccess !== false && !sessionExpired)
   const fromHome = (location.state as { homeDistance?: number } | null)?.homeDistance
+  const goHome = () => { if (fromHome) navigate(-fromHome); else navigate('/') }
   const routineOpen = chat && !selected && !!validId(params.get('rutina'))
   const hasPanel = !!canvasId
   const canvasAnchor = useRef<HTMLDivElement>(null)
@@ -213,10 +214,10 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     </main> : <>
       <div className={s.chatBackdrop} aria-hidden="true" />
       <header className={`${s.chatHeader} ${showFicha ? s.fichaHeader : ''}`}>{!selected && !routineOpen && <button className={s.homeButton} onClick={() => navigate('/')}><span aria-hidden="true">‹</span>{copy.home}</button>}
-        {(selected || routineOpen) && <button className={'glass ' + s.chatsButton} aria-label="Volver a Inicio" onClick={() => navigate('/')}><span aria-hidden="true">‹</span> {copy.home}</button>}
+        {(selected || routineOpen) && <button className={'glass ' + s.chatsButton} aria-label="Volver a Inicio" onClick={goHome}><span aria-hidden="true">‹</span> {copy.home}</button>}
         {(selected || routine) && <div className={`${s.missionHeading} ${selected ? s.selectedHeading : ''}`}><h1>{selected ? activeMission?.goal ?? 'Abriendo misión…' : routine?.title}</h1>{activeMission && <p>{missionStatus(activeMission)}</p>}{routine && <p>{copy.routineHistory}</p>}</div>}
         {ficha?.status === 'running' && <button className="button secondary" onClick={() => switchFicha(showFicha ? 'chat' : 'ficha')}>{showFicha ? <><span aria-hidden="true">♧ </span>Conversación</> : 'Ficha'}</button>}
-        {selected && !showFicha && <button className={s.chatBrand} onClick={() => navigate('/')}>
+        {selected && !showFicha && <button className={s.chatBrand} onClick={goHome}>
           <ParticleOrb size={22} state={missionState} typingSignal={typingSignal} burstSignal={burstSignal} />
           <span className={s.brandText}><b>{copy.brand}</b><span className={s.headerStatus}>{status}</span></span>
           <span className="sr-only">{copy.home}</span>

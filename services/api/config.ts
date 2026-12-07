@@ -29,6 +29,7 @@ const schema = z.object({
   NEXO_COLLAB_SECRET: optional,
   NEXO_SITES_DOMAIN: optional,
   NEXO_SITES_ORIGIN: optional,
+  NEXO_SITES_CAPTCHA_AUTH: z.enum(['api-key', 'iam']).optional(),
   NEXO_SITES_CAPTCHA_SITE_KEY: optional,
   NEXO_SITES_CAPTCHA_API_KEY: optional,
   NEXO_SITES_CAPTCHA_SECRET: optional,

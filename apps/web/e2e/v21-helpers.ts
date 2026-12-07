@@ -22,7 +22,7 @@ export async function assertHomeLayout(page: Page, mobile: boolean) {
   expect(Math.abs(form.x + form.width / 2 - (box.x + box.width / 2))).toBeLessThan(1)
   const navigation = page.getByRole('navigation', { name: 'Navegación principal' })
   await expect(navigation).toHaveCSS('position', 'absolute')
-  await expect(navigation.getByRole('button', { name: 'Misiones', exact: true })).toBeVisible()
+  await expect(navigation.getByRole('button', { name: /^Misiones(?:\s*\d+)?$/ })).toBeVisible()
   const nav = (await navigation.boundingBox())!
   expect(nav.y).toBeGreaterThan(form.y + form.height)
   expect(nav.y + nav.height).toBeLessThanOrEqual(mobile ? 844 : 900)

@@ -28,10 +28,10 @@ export function DaySection({ missions, rules, recent, reminders = [], remindersU
         const latest = rule.observations?.at(-1), values = (rule.observations ?? []).map(item => item.value).filter((value): value is number => typeof value === 'number').slice(-18)
         const min = Math.min(...values), span = Math.max(...values) - min || 1
         const line = values.map((value, i) => (i ? 'L' : 'M') + (i * 220 / Math.max(1, values.length - 1)) + ' ' + (40 - (value - min) / span * 34)).join(' ')
-        return <button className={s.card} key={rule.id} aria-label={rule.title} onClick={() => openHistory(rule.id)}><div className={s.meta}><span><Repeat2 size={12} />{rule.title}</span><ArrowUpRight size={13} /></div>
+        return <article className={s.card} key={rule.id}><button className={s.newsTitle} onClick={() => openHistory(rule.id)}><span className={s.meta}><span><Repeat2 size={12} />{rule.title}</span><ArrowUpRight size={13} /></span></button>
           {latest && <strong>{typeof latest.value === 'number' ? new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 }).format(latest.value) : typeof latest.value === 'boolean' ? latest.value ? 'Sí' : 'No' : latest.value}</strong>}
           {values.length > 1 && <svg viewBox="0 0 220 46" preserveAspectRatio="none" role="img" aria-label="Tendencia de las últimas observaciones"><path d={line} /></svg>}
-          {rule.lastNotice && <p>{rule.lastNotice}</p>}<small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></button>
+          {rule.lastNotice && <p>{rule.lastNotice}</p>}<small>{latest ? new Date(latest.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : 'Última novedad'}</small></article>
       })}</div>}</section>
     <HomeRoutines rules={rules.filter(rule => rule.trigger.kind !== 'monitor')} open={openRoutine} history={openHistory} edit={editRoutine ? id => { if (canEditRoutine?.(id)) editRoutine(id); else openRoutine(id) } : undefined} toggle={toggle} busy={busy} create={createRoutine} />
     <RemindersSection reminders={reminders} updating={remindersUpdating} open={id => open(id)} openRoutine={openHistory} />

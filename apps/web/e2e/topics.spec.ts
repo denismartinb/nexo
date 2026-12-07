@@ -16,8 +16,9 @@ test('Temas muestra la última medición y tendencia, y desaparece si no hay mon
   await expect(chart).toBeVisible()
   await expect(chart).toHaveCSS('height', '46px')
   const topic = news.getByRole('button', { name: 'Ventas', exact: true })
-  await expect(topic).toContainText('14')
-  await expect(topic.getByRole('switch')).toHaveCount(0)
+  const card = news.getByRole('article').filter({ has: page.getByRole('button', { name: 'Ventas', exact: true }) })
+  await expect(card).toContainText('14')
+  await expect(card.getByRole('switch')).toHaveCount(0)
   await topic.click()
   const detail = page.getByRole('region', { name: 'Detalle del tema' })
   await expect(detail.getByText('Último dato: 14')).toBeVisible()
@@ -85,7 +86,7 @@ test('cada filtro de Tu día explica qué falta cuando está vacío', async ({ p
   const day = page.getByRole('region', { name: 'Tu día' })
   for (const filter of ['Todas', 'En curso', 'Hechas']) {
     await day.getByRole('group', { name: 'Filtrar misiones' }).getByRole('button', { name: filter, exact: true }).click()
-    await expect(day.getByText('Todavía no hay misiones', { exact: true })).toBeVisible()
+    await expect(day.getByText('Cuando me pidas algo, lo verás aquí.', { exact: true })).toBeVisible()
   }
   await expect(day.getByRole('heading', { name: 'Novedades', exact: true })).toBeVisible()
   await expect(day.getByRole('heading', { name: 'Rutinas', exact: true })).toBeVisible()

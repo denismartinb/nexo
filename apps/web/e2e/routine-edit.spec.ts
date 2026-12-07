@@ -1,4 +1,56 @@
 import { expect, test } from '@playwright/test'
+import { themeProfile } from './theme-helpers'
+
+// Contrato de layout y foco; no sustituye la prueba con teclado software de Safari iOS.
+for (const theme of ['light', 'dark'] as const) test(`mantiene título y campo visibles en la cadena Hora→Minutos (${theme})`, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await themeProfile(page, theme)
+  const rule = { id: 'daily', title: 'Novedades del equipo', instruction: 'Resume las novedades del equipo.',
+    active: true, nextAt: null, timezone: 'Europe/Madrid', trigger: { kind: 'cron', expression: '35 14 * * *' },
+    action: { kind: 'mission', goal: 'Resume las novedades del equipo.' } }
+  await page.route('**/v1/automations', route => route.fulfill({ json: [rule] }))
+  await page.route('**/v1/routines', route => route.fulfill({ json: [rule] }))
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+  const editor = page.getByRole('dialog', { name: 'Editar rutina' })
+  const open = () => page.getByRole('button', { name: rule.title, exact: true }).click()
+  const minute = editor.getByRole('textbox', { name: 'Minutos', exact: true })
+  const visibleInside = async (selector: string) => editor.evaluate((panel, selector) => {
+    const rect = panel.querySelector(selector)!.getBoundingClientRect()
+    const bounds = panel.getBoundingClientRect()
+    const viewport = window.visualViewport!
+    return rect.top >= Math.max(bounds.top, viewport.offsetTop) &&
+      rect.bottom <= Math.min(bounds.bottom, viewport.offsetTop + viewport.height)
+  }, selector)
+  await open()
+  await expect.poll(() => visibleInside('h2')).toBe(true)
+  for (let attempt = 0; attempt < 2; attempt++) {
+    for (const label of ['Hora', 'Minutos', 'Nombre de la rutina', 'Zona horaria']) {
+      const field = editor.getByRole('textbox', { name: label, exact: true })
+      await field.focus()
+      const pageScroll = await page.evaluate(() => window.scrollY)
+      await page.setViewportSize({ width: 390, height: 400 })
+      await expect(field).toBeFocused()
+      await expect.poll(() => visibleInside('h2')).toBe(true)
+      await expect.poll(() => visibleInside('footer')).toBe(true)
+      await expect.poll(() => field.evaluate(input => {
+        const panel = input.closest('dialog')!
+        const rect = input.getBoundingClientRect()
+        return rect.top >= panel.querySelector('header')!.getBoundingClientRect().bottom &&
+          rect.bottom <= panel.querySelector('footer')!.getBoundingClientRect().top
+      })).toBe(true)
+      await expect(minute).toHaveValue('35')
+      expect(await page.evaluate(() => window.scrollY)).toBe(pageScroll)
+      await field.evaluate(input => input.blur())
+      await page.setViewportSize({ width: 390, height: 844 })
+      await expect.poll(() => visibleInside('h2')).toBe(true)
+    }
+  }
+  await editor.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  await open()
+  await expect.poll(() => visibleInside('h2')).toBe(true)
+  await expect(minute).toHaveValue('35')
+})
 
 test('edita intervalos a mano o con lenguaje natural sin crear otra rutina', async ({ page }) => {
   let rule = { id: 'btc', title: 'Precio del Bitcoin', instruction: 'Consulta Bitcoin en USD y EUR',
