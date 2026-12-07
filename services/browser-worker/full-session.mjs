@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createDecipheriv, createHash, createPublicKey, diffieHellman, generateKeyPairSync, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -7,6 +7,7 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
+const telemetry = /(?:^|\.)(?:dynatrace\.com|google-analytics\.com|analytics\.google\.com|stats\.g\.doubleclick\.net)\.?$/i
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
 const safeUrl = (value, origin = false) => {
   try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
@@ -14,6 +15,9 @@ const safeUrl = (value, origin = false) => {
 }
 const input = 'input,textarea,select,[contenteditable],[role=textbox]'
 const jpegHash = buffer => createHash('sha256').update(buffer).digest('hex')
+const otpTtl = 120_000
+const otpContext = (uid, session, { id, origin, revision, fieldRef, expiresAt }) =>
+  [id, origin, uid, session, revision, fieldRef, expiresAt, 'otp']
 
 export class FullSession {
   phase = 'agent'
@@ -93,13 +97,16 @@ export class FullSession {
   }
   async route(route) {
     try {
+      if (this.protectedPage) return await route.abort()
       const req = route.request()
       let url = publicTarget(req.url(), this.blocked)
       let method = req.method()
+      const background = ['ping', 'beacon'].includes(req.resourceType())
       const headers = await req.allHeaders()
       let body = req.postDataBuffer()
       if (body && body.length > 24 * 1024 * 1024) return await route.abort()
       for (let hop = 0; hop <= 8; hop++) {
+        if (background || telemetry.test(url.hostname) && !req.isNavigationRequest()) return await route.abort()
         if (!read.has(method)) {
           const approved = await this.ask({
             target: safeUrl(url.href), label: method,
@@ -139,8 +146,11 @@ export class FullSession {
       .slice(0, 20).map(([name, value]) => ({ name: text(name, 80), value: /pass|pwd|secret|token|auth|csrf|otp|card|cvc|cvv|iban/i.test(name)
         ? '••••' : text(value, 160) }))
   }
-  ask(details) {
+  ask(details, sessionEligible = false) {
     if (this.pending || this.closing || !['agent', 'manual'].includes(this.phase)) return Promise.resolve(false)
+    const origin = safeUrl(this.page?.url(), true)
+    const scope = origin && origin === safeUrl(details.target, true) ? origin : undefined
+    if (sessionEligible && scope && this.approvedOrigin === scope) return Promise.resolve(true)
     return new Promise(resolve => {
       const timer = setTimeout(() => {
         if (this.pending?.resolve === done) {
@@ -150,7 +160,7 @@ export class FullSession {
         }
       }, 180_000).unref()
       const done = approved => { clearTimeout(timer); resolve(approved) }
-      this.pending = { ...details, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done }
+      this.pending = { ...details, scope, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done }
       this.revision++
       this.notifyPending?.()
     })
@@ -174,7 +184,7 @@ export class FullSession {
     }
   }
   async capture(force = false) {
-    if (!this.page || this.capturing || (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
+    if (!this.page || this.credentialRequest || this.protectedPage || this.capturing || (!force && Date.now() - (this.capturedAt ?? 0) < 500)) return
     this.capturing = true
     const page = this.page
     const manual = this.phase === 'manual'
@@ -184,7 +194,7 @@ export class FullSession {
       const hash = jpegHash(jpeg)
       this.capturedAt = Date.now()
       const url = safeUrl(page.url())
-      if (manual !== (this.phase === 'manual') || page !== this.page) return
+      if (this.protectedPage || manual !== (this.phase === 'manual') || page !== this.page) return
       const title = manual ? 'Control manual' : text(await page.title())
       if (this.frame?.hash === hash && this.frame.url === url && this.frame.title === title &&
           this.frame.manual === manual) return
@@ -197,19 +207,23 @@ export class FullSession {
   }
   view(agent = false) {
     const { jpeg, reference, title, url, manual } = this.frame ?? {}
-    const { resolve: _resolve, ...approval } = this.pending ?? {}
+    const { resolve: _resolve, scope, ...approval } = this.pending ?? {}
     const phase = this.pending ? 'approval' : this.phase
+    const credential = this.credentialRequest
     return { id: this.id, revision: this.revision, frameSequence: this.frameSequence, phase, expiresAt: this.expiresAt,
-      title: title ?? '', url: url ?? '', width: 960, height: 600,
-      ...(jpeg && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
-      ...(reference && !agent ? { reference } : {}),
-      ...(approval.id && !agent ? { approval } : {}),
+      title: this.protectedPage ? '' : title ?? '', url: this.protectedPage ? '' : url ?? '', width: 960, height: 600,
+      ...(jpeg && !credential && !this.protectedPage && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
+      ...(reference && !agent && !credential && !this.protectedPage ? { reference } : {}),
+      ...(credential ? { credential: { id: credential.id, origin: credential.origin, publicKey: credential.publicKey,
+        ...(credential.fieldRef ? { fieldRef: credential.fieldRef, expiresAt: credential.expiresAt } : {}) } } : {}),
+      ...(!agent ? { manualControl: this.phase === 'manual', sessionApproval: this.approvedOrigin,
+        ...(approval.id ? { approval: { ...approval, canApproveAll: !!scope && scope !== this.approvedOrigin } } : {}) } : {}),
       ...(this.reason && !agent ? { reason: this.reason } : {}),
       ...(this.summary ? { summary: this.summary } : {}),
     }
   }
   async observe() {
-    if (this.phase !== 'agent' || this.pending || this.busy || !this.page) return this.view(true)
+    if (this.phase !== 'agent' || this.pending || this.busy || this.protectedPage || !this.page) return this.view(true)
     await this.capture()
     if (this.phase !== 'agent' || this.pending || this.busy) return this.view(true)
     const revision = this.revision
@@ -262,7 +276,8 @@ export class FullSession {
       const target = hit?.closest('button,a,input,select,textarea,[role=button],[contenteditable]') ?? hit
       const form = target?.form ?? target?.closest('form')
       const editable = !!target && target.matches('textarea,select,[contenteditable],input:not([type=button]):not([type=submit]):not([type=image]):not([type=reset]):not([type=file])')
-      return { editable, label: target?.getAttribute('aria-label') || target?.innerText || target?.getAttribute('value') || target?.tagName,
+      return { editable, navigation: target?.matches('a[href]') && !form && !target.hasAttribute('download'),
+        label: target?.getAttribute('aria-label') || target?.innerText || target?.getAttribute('value') || target?.tagName,
         target: form?.action || target?.href || location.href,
         fields: form && !editable ? [...form.elements].slice(0, 20).filter(el => el.name && !el.disabled).map(el => ({
           name: el.name,
@@ -273,7 +288,8 @@ export class FullSession {
   async click(x, y) {
     const details = await this.describeAt(x, y)
     if (!details.editable && !await this.ask({ label: text(details.label), target: safeUrl(details.target),
-      fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) })) return
+      fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) },
+    details.navigation)) return
     // A pending page can change while the user is deciding; don't click a different target.
     if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) await this.page.mouse.click(x, y)
   }
@@ -284,6 +300,203 @@ export class FullSession {
     if (['Enter', 'Space'].includes(key) && !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
     await this.page.keyboard.press(key)
   }
+  async credentialForm(ref) {
+    const page = this.page
+    const source = publicTarget(page.url(), this.blocked)
+    if (source.hostname.endsWith('.') || source.origin.length > 300 || source.hostname.endsWith('.home.arpa'))
+      throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    const form = await this.element(ref, async (cdp, node) => {
+      const { object } = await cdp.send('DOM.resolveNode', node)
+      const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true,
+        functionDeclaration: `function () {
+          const form = this.form
+          if (!(this instanceof HTMLInputElement) || this.type !== 'password' || !this.name || this.disabled || this.readOnly ||
+              !form || form.method !== 'post' || form.enctype !== 'application/x-www-form-urlencoded' ||
+              this.ownerDocument !== document || window !== window.top) return null
+          const controls = Array.from(form.elements).filter(input => input.name && !input.matches(':disabled'))
+          if (controls.length > 24 || controls.filter(input => input.type === 'password').length !== 1) return null
+          const usernames = controls.filter(input => ['email', 'text'].includes(input.type) && !input.readOnly)
+          const hints = usernames.filter(input => input.autocomplete === 'username')
+          const username = (hints.length === 1 ? hints[0] : usernames.length === 1 ? usernames[0] : undefined)?.name
+          const hidden = controls.filter(input => input.type === 'hidden').map(input => [input.name, input.value])
+          if (!this.getClientRects().length || (!username && usernames.length) || username === this.name ||
+              hidden.some(([name]) => name === this.name || name === username)) return null
+          return { target: form.action, password: this.name, username, hidden }
+        }`,
+      })
+      return result.value
+    }).catch(() => undefined)
+    if (!form) throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    let target
+    try { target = publicTarget(form.target, this.blocked) }
+    catch { throw new Rejected(422, 'Este sitio necesita que tomes el control.') }
+    if (target.origin !== source.origin || target.hash || page !== this.page || page.url() !== source.href ||
+        Buffer.byteLength(JSON.stringify(form)) > 16_384) throw new Rejected(422, 'Este sitio necesita que tomes el control.')
+    return { form, target, source }
+  }
+  async requestCredential(ref) {
+    const { form, source } = await this.credentialForm(ref)
+    const { privateKey, publicKey } = generateKeyPairSync('x25519')
+    this.credentialRequest = { id: randomUUID(), origin: source.origin, source: source.href, ref,
+      digest: jpegHash(JSON.stringify(form)), privateKey, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+    this.phase = 'manual'
+  }
+  decryptCredential(box, { privateKey, id, origin }, context = [id, origin]) {
+    try {
+      const publicKey = createPublicKey({ key: Buffer.from(box.publicKey, 'base64url'), type: 'spki', format: 'der' })
+      const key = diffieHellman({ privateKey, publicKey })
+      try {
+        const cipher = createDecipheriv('aes-256-gcm', key, Buffer.from(box.nonce, 'base64'))
+        cipher.setAAD(Buffer.from(JSON.stringify(context)))
+        cipher.setAuthTag(Buffer.from(box.tag, 'base64'))
+        const payload = Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()])
+        try { return JSON.parse(payload.toString('utf8')) }
+        finally { payload.fill(0) }
+      } finally { key.fill(0) }
+    } catch { throw new Rejected(422, 'No se pudo abrir la credencial.') }
+  }
+  async showCredentialPage(target, response) {
+    const page = this.page
+    const serve = async route => {
+      const req = route.request()
+      if (req.url() !== target.href || !req.isNavigationRequest() || req.frame() !== page.mainFrame()) return route.abort()
+      await route.fulfill({ status: 200, body: response.body, headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': "default-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-same-origin",
+        ...(response.headers['set-cookie'] ? { 'set-cookie': response.headers['set-cookie'] } : {}),
+      } })
+    }
+    await page.route('**/*', serve, { times: 1 })
+    try { await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 3500 }) }
+    finally { await page.unroute('**/*', serve) }
+  }
+  async otpForm() {
+    return this.page.evaluate(() => {
+      const fields = [...document.querySelectorAll('input[autocomplete="one-time-code"]')]
+        .filter(field => ['text', 'tel', 'password', 'number'].includes(field.type) &&
+          field.getClientRects().length && !field.matches(':disabled') && !field.readOnly)
+      if (fields.length !== 1) return null
+      const field = fields[0], form = field.form
+      if (!field.name || field.value || !form || form.method !== 'post' ||
+          form.enctype !== 'application/x-www-form-urlencoded') return null
+      const controls = [...form.elements].filter(control => control.name && !control.matches(':disabled'))
+      if (controls.length > 24 || controls.some(control => control !== field &&
+          (control.type !== 'hidden' || control.name === field.name))) return null
+      return { name: field.name, target: form.action, hidden: controls.filter(control => control !== field)
+        .map(control => [control.name, control.value]) }
+    })
+  }
+  async prepareOtp(target, response, origin) {
+    if ([301, 302, 303].includes(response.status) && response.headers.location) {
+      const next = publicTarget(new URL(response.headers.location, target).href, this.blocked)
+      if (next.origin !== origin || next.hash) return false
+      await this.showCredentialPage(target, { ...response, body: '' })
+      target = next
+      const cookies = await this.context.cookies(target.href)
+      response = await this.fetcher(target, { method: 'GET', headers: {
+        cookie: cookies.map(cookie => cookie.name + '=' + cookie.value).join('; '),
+      }, budget: this.budget })
+    }
+    if (response.status !== 200 || !/^text\/html\b/i.test(response.headers['content-type'] ?? '')) return false
+    await this.showCredentialPage(target, response)
+    const form = await this.otpForm()
+    if (!form || Buffer.byteLength(JSON.stringify(form)) > 16_384) return false
+    const destination = publicTarget(form.target, this.blocked)
+    if (destination.origin !== origin || destination.hash) return false
+    const { privateKey, publicKey } = generateKeyPairSync('x25519')
+    const request = { id: randomUUID(), origin, source: target.href, fieldRef: randomUUID(), revision: this.revision + 1,
+      expiresAt: Date.now() + otpTtl, digest: jpegHash(JSON.stringify(form)), privateKey,
+      publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+    this.credentialRequest = request
+    this.otpExpiry = setTimeout(() => {
+      if (this.credentialRequest === request) void this.close({ save: false }).catch(() => {})
+    }, otpTtl).unref()
+    return true
+  }
+  async fillCredential(action, request) {
+    if (action.field !== 'otp' || action.origin !== request.origin || action.fieldRef !== request.fieldRef ||
+        action.revision !== request.revision || Date.now() >= request.expiresAt ||
+        this.page.url() !== request.source) throw new Rejected(409, 'El reto ya no está vigente.')
+    const form = await this.otpForm()
+    if (!form || jpegHash(JSON.stringify(form)) !== request.digest || this.revision !== request.revision ||
+        this.page.url() !== request.source || Date.now() >= request.expiresAt)
+      throw new Rejected(409, 'El reto ya no está vigente.')
+    const target = publicTarget(form.target, this.blocked)
+    if (target.origin !== request.origin || target.hash) throw new Rejected(409, 'El reto ya no está vigente.')
+    const { otp } = this.decryptCredential(action.box, request, otpContext(this.user, this.id, request))
+    if (typeof otp !== 'string' || !/^[a-z0-9]{4,32}$/i.test(otp)) throw new Rejected(422, 'Código no válido.')
+    delete this.credentialRequest
+    clearTimeout(this.otpExpiry)
+    let body, keepSession = false
+    try {
+      const filled = await this.page.evaluate(({ name, otp }) => {
+        const field = [...document.querySelectorAll('input[autocomplete="one-time-code"]')]
+          .find(field => field.name === name && field.getClientRects().length)
+        if (!field?.form) return false
+        field.value = otp
+        try { return field.value === otp }
+        finally { field.value = '' }
+      }, { name: form.name, otp })
+      if (!filled || this.revision !== request.revision || this.page.url() !== request.source)
+        throw new Rejected(409, 'El reto ya no está vigente.')
+      body = Buffer.from(new URLSearchParams([...form.hidden, [form.name, otp]]).toString())
+      const cookies = await this.context.cookies(target.href)
+      const result = await this.fetcher(target, { method: 'POST', headers: {
+        'content-type': 'application/x-www-form-urlencoded', origin: request.origin,
+        cookie: cookies.map(cookie => cookie.name + '=' + cookie.value).join('; '),
+      }, body, budget: this.budget })
+      if (result.status < 200 || result.status >= 400) throw new Error('El sitio no aceptó el envío.')
+      const setCookie = result.headers['set-cookie']?.split('\n').filter(header => !header.includes(otp) &&
+        !header.replace(/%([0-9a-f]{2})/gi, (_, byte) => String.fromCharCode(parseInt(byte, 16))).includes(otp)).join('\n')
+      if (setCookie) await this.showCredentialPage(target, { body: '', headers: { 'set-cookie': setCookie } })
+      const challenge = this.page
+      this.page = await this.context.newPage()
+      await challenge.close()
+      delete this.frame
+      this.refs.clear()
+      this.phase = 'agent'
+      this.protectedPage = false
+      keepSession = true
+      this.summary = 'He enviado el código al sitio autorizado. No he comprobado que el acceso se completara.'
+    } catch { this.summary = 'No he podido confirmar el envío del código.' }
+    finally { body?.fill(0); if (!keepSession) await this.close({ save: false }) }
+  }
+  async submitCredential(action, request) {
+    const { form, target, source } = await this.credentialForm(request.ref)
+    if (source.href !== request.source || request.origin !== action.origin || jpegHash(JSON.stringify(form)) !== request.digest)
+      throw new Rejected(422, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
+    const { username, password } = this.decryptCredential(action.box, request)
+    if (typeof password !== 'string' || !password || password.length > 512 ||
+        form.username && (typeof username !== 'string' || !username || username.length > 512))
+      throw new Rejected(422, 'Revisa los datos de inicio de sesión.')
+    const fields = new URLSearchParams(form.hidden)
+    if (form.username) fields.append(form.username, username)
+    fields.append(form.password, password)
+    const body = Buffer.from(fields.toString())
+    this.protectedPage = true
+    try {
+      const cookies = await this.context.cookies(target.href)
+      const response = await this.fetcher(target, { method: 'POST', headers: {
+        'content-type': 'application/x-www-form-urlencoded', origin: source.origin, referer: source.origin + source.pathname,
+        cookie: cookies.map(cookie => cookie.name + '=' + cookie.value).join('; '),
+      }, body, budget: this.budget })
+      if (response.status < 200 || response.status >= 400) throw new Error('El sitio no aceptó el envío.')
+      if (await this.prepareOtp(target, response, source.origin)) return
+      if (response.headers['set-cookie']) {
+        const page = await this.context.newPage()
+        try {
+          await page.route('**/*', route => route.request().url() !== target.href ? route.abort() : route.fulfill({ status: 200, body: '', headers: {
+            'set-cookie': response.headers['set-cookie'], 'content-security-policy': "default-src 'none'",
+          } }))
+          await page.goto(target.href, { waitUntil: 'domcontentloaded' })
+        } finally { await page.close() }
+      }
+      this.summary = 'He enviado la credencial al sitio autorizado. No he comprobado que el inicio de sesión se completara.'
+    } catch {
+      this.summary = 'No he podido confirmar el envío de la credencial. Comprueba el sitio antes de volver a intentarlo.'
+    } finally { body.fill(0) }
+    try { await this.close() } catch { this.summary = 'No he podido conservar la sesión del sitio.' }
+  }
   async action(actor, action) {
     if (this.closing || this.busy || action.revision !== this.revision) {
       throw new Rejected(409, 'La sesión de navegador cambió.')
@@ -291,15 +504,45 @@ export class FullSession {
     this.touch()
     this.busy = true
     try {
-      if (action.kind === 'close' && actor === 'user') await this.close()
+      if (actor === 'user' && action.kind === 'revoke_approval') {
+        delete this.approvedOrigin
+        if (!this.pending && !this.credentialRequest) this.revision++
+        return this.view()
+      }
+      if (this.credentialRequest) {
+        const request = this.credentialRequest
+        if (actor !== 'user' || action.id !== request.id ||
+            ![request.fieldRef ? 'fillCredential' : 'submit_credential', 'skip_credential'].includes(action.kind))
+          throw new Rejected(409, 'El navegador está esperando una credencial.')
+        if (action.kind === 'submit_credential') await this.submitCredential(action, request)
+        else if (action.kind === 'fillCredential') await this.fillCredential(action, request)
+        else if (request.fieldRef) await this.close({ save: false })
+        else this.phase = action.manual ? 'manual' : 'agent'
+        if (this.credentialRequest === request) delete this.credentialRequest
+      }
+      else if (action.kind === 'close' && actor === 'user') await this.close()
       else if (action.kind === 'decision' && actor === 'user') {
         const pending = this.pending
         if (pending?.id !== action.id) throw new Rejected(409, 'La aprobación ya no está pendiente.')
+        if (action.choice === 'approve_all') {
+          if (!pending.scope || pending.scope !== safeUrl(this.page?.url(), true))
+            throw new Rejected(409, 'El origen de la sesión cambió.')
+          this.approvedOrigin = pending.scope
+        }
         delete this.pending
         const operation = this.operation
-        pending.resolve(action.choice === 'approve')
+        pending.resolve(action.choice !== 'reject')
         await this.run(() => Promise.race([operation?.catch(() => {}), delay(400)]))
-      } else if (this.pending) throw new Rejected(409, 'El navegador está esperando aprobación.')
+      } else if (this.pending) {
+        if (actor === 'user' && action.kind === 'take' && this.phase === 'agent') this.phase = 'manual'
+        else if (actor === 'user' && this.phase === 'manual' && action.kind === 'input' &&
+            (action.event === 'text' || action.event === 'key' && !['Enter', 'Space'].includes(action.key) ||
+              action.event === 'click' && (await this.describeAt(action.x, action.y)).editable)) {
+          await this.execute(actor, action)
+        } else throw new Rejected(409, 'El navegador está esperando aprobación.')
+        await this.capture(true).catch(() => {})
+        return this.view()
+      }
       else if (action.kind === 'take' && actor === 'user' && this.phase === 'agent') this.phase = 'manual'
       else if (action.kind === 'resume' && actor === 'user' && this.phase === 'manual') {
         await this.saveProfile()
@@ -379,6 +622,9 @@ export class FullSession {
         this.reason = text(action.reason, 250)
         this.phase = 'manual'
         return
+      case 'request_credential':
+        if (actor !== 'agent') break
+        return this.requestCredential(action.ref)
       case 'close':
         this.summary = text(action.summary, 1200)
         return this.close()
@@ -398,8 +644,11 @@ export class FullSession {
     this.closing = true
     clearInterval(this.timer)
     clearTimeout(this.expiry)
+    clearTimeout(this.otpExpiry)
     this.pending?.resolve(false)
     delete this.pending
+    delete this.credentialRequest
+    delete this.approvedOrigin
     try { if (save) await this.saveProfile() }
     finally {
       this.phase = 'finished'

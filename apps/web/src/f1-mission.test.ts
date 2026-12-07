@@ -6,6 +6,11 @@ import { missionFromEvents } from './brisa/f1-mission.ts'
 const mission: MissionSummary = { id: 'm', title: 'Un encargo', state: 'running', attentionCount: 0, origin: 'user', createdAt: 1, updatedAt: 5 }
 const item: AttentionItem = { id: 'a', missionId: 'm', kind: 'approval', title: '¿Envío el correo?', state: 'open', createdAt: 7, options: [] }
 const delta: MissionEvent = { type: 'message.delta', missionId: 'm', at: 6, seq: 1, messageId: 'draft', text: 'Hola' }
+
+test('el chat conserva la sesión FULL al hidratar una misión del Runner', () => {
+  const browserUrl = 'https://example.org/login'
+  assert.equal(missionFromEvents({ ...mission, browserUrl }, { ...mission, updatedAt: 6 }).browserUrl, browserUrl)
+})
 const attention: MissionEvent = { type: 'attention.requested', missionId: 'm', at: 7, seq: 2, item }
 const usage: MissionEvent = { type: 'usage.updated', missionId: 'm', at: 8, seq: 3, usage: { costCents: 34, budgetCents: 100, inputTokens: 21, outputTokens: 2, cachedTokens: 0 } }
 
@@ -46,4 +51,15 @@ test('conserva el acuse de aprobación y respeta un fallo no reintentable', () =
   assert.equal(view.chat.at(-1)?.text, 'De acuerdo. Ese paso no se hará.')
   assert.equal(view.f1?.retryable, false)
   assert.equal(view.f1?.error, failure.message)
+})
+
+test('una credencial pendiente aparece como atención y deja un acuse sin datos sensibles', () => {
+  const credential = { ...item, kind: 'credential' as const, credentialOrigin: 'https://example.com' }
+  const requested = { ...attention, item: credential } as MissionEvent
+  const pending = missionFromEvents({ ...mission, events: [requested] })
+  assert.deepEqual(pending.f1?.attention, [credential])
+  const resolved: MissionEvent = { type: 'attention.resolved', missionId: 'm', at: 10, seq: 4, itemId: 'a', resolution: { choice: 'submitted', by: 'user' } }
+  const view = missionFromEvents({ ...mission, events: [requested, resolved] })
+  assert.deepEqual(view.f1?.attention, [])
+  assert.equal(view.chat.at(-1)?.text, 'Recibí tu autorización para usar la credencial.')
 })

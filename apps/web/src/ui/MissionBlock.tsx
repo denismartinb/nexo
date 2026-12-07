@@ -10,6 +10,7 @@ import { ParticleOrb, type ParticleZState } from './ParticleZ'
 import { ApprovalCard } from './ApprovalCard'
 import { LegacyApprovalCard } from './LegacyApprovalCard'
 import { BrowserCard } from './BrowserCard'
+import { CredentialCard } from './CredentialCard'
 import { InsightSummary } from './InsightSummary'
 import { insightSeries } from './insight-series'
 import { Poster } from './Poster'
@@ -116,7 +117,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : finished && (finalIds.length ? <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)} finalIds={finalIds}
         open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense> : <ResultCard mission={mission} open={actions.openResult} />)}
-      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
+      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} active={active && !mission.readOnly} legacy={!mission.f1}
+        open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
         : <LegacyApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice).map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
@@ -124,10 +126,14 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
-  for (const item of mission.f1?.attention ?? []) inserts.push({
-    index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
-    element: <ApprovalCard key={item.id} item={item} actions={actions} />,
-  })
+  for (const item of mission.f1?.attention ?? []) {
+    if (mission.browserUrl && item.kind === 'approval' && item.action?.verb === 'submit') continue
+    inserts.push({
+      index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
+      element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item} />
+        : <ApprovalCard key={item.id} item={item} actions={actions} />,
+    })
+  }
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>

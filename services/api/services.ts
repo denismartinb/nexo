@@ -14,6 +14,7 @@ import { persistBrowserCapture } from './browser-captures.ts'
 import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
 import type { Config } from './config.ts'
+import { createCredentialVault, credentialOrigin } from './credential-vault.ts'
 import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
 import { missionInputs } from './mission-inputs.ts'
@@ -63,6 +64,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const usage = new UsageStore(config)
   const storageQuota = new StorageQuota(config)
   const settings = new SettingsStore(config)
+  const credentials = createCredentialVault(config)
   const audit = new Audit(config)
   const email = new ProjectEmail(config.env.NEXO_EMAIL_SECRET)
   const notifications = new Notifications(memoryMode ? new MemoryNotifications() : new FirestoreNotifications(project),
@@ -88,7 +90,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     audience: config.env.NEXO_BROWSER_AUDIENCE, delegationKey: config.env.NEXO_BROWSER_HMAC_KEY,
     capture: captures ? (id, frame) => persistBrowserCapture(captures, id, frame) : undefined,
     fullUrl: config.identityMode ? undefined : config.env.NEXO_BROWSER_FULL_URL,
-    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, local: localAccess,
+    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, fullAudience: config.env.NEXO_BROWSER_FULL_AUDIENCE, local: localAccess,
   })
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
@@ -178,7 +180,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
           throw new Problem(409, 'La aprobación del navegador cambió.')
         await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
         await audit.write('browser.decision', missionId + '.' + action.id, choice)
-        return choice === 'approve' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
+        return choice !== 'reject' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
       }
       if (choice !== 'approve') throw new Problem(403, 'La acción no fue aprobada.')
       await connectors.invokeTool(uid, action.tool, action.input, {
@@ -215,7 +217,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const imageGenerator = !scriptedMode && project ? new VertexImageGenerator({ project }) : undefined
   const engine: Engine = new Engine(store, selectModel,
     Date.now, browser.available ? (mission, signal) => {
-      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
+      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal, !!credentials)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     } : undefined, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
@@ -241,7 +243,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
     (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator)
 
-  const missionTasks = new MissionTasks()
+  const missionTasks = new MissionTasks(config.env)
 
   const localRuns = new Set<string>()
 
@@ -341,7 +343,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   function pendingBrowserAction(frame: FullBrowserView): Extract<RunnerAction, { kind: 'browser' }> | undefined {
     return frame.phase === 'approval' && frame.approval
       ? { kind: 'browser', id: frame.approval.id, revision: frame.revision, target: frame.approval.target,
-          label: frame.approval.label, fields: frame.approval.fields }
+          label: frame.approval.label, fields: frame.approval.fields, canApproveAll: frame.approval.canApproveAll }
       : undefined
   }
 
@@ -365,8 +367,16 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
       if (request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) throw new Problem(409, 'La vista del navegador cambió.')
-        frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision })
+        if (request.action.kind === 'request_credential' && !credentials)
+          return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }
+        try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
+        catch (error) {
+          if (request.action.kind === 'request_credential' && error instanceof Problem && error.status === 422)
+            return { unavailable: true, reason: 'Este formulario necesita que uses request_user.' }
+          throw error
+        }
       }
+      if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id, credentialOrigin.parse(frame.credential.origin))
       if (frame.phase === 'approval') {
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)
@@ -386,7 +396,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined, async () => {
     await claude.disconnect()
     modelCatalog.invalidate()
-  })
+  }, credentials && (uid => credentials.erase(uid)))
   const automations: Automations = new Automations(routineStore, { async create(key, input) {
     if (runner && input.routineRun && input.execution?.provider !== 'claude') {
       return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine', {
@@ -404,7 +414,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await notifications.capture(mission)
     } else await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors), undefined, Date.now, {
+  } }, memoryMode ? localTriggers : new GoogleTriggers(config.env), new ConnectorEmailProvider(connectors), undefined, Date.now, {
     signingMaster: config.env.NEXO_ROUTINE_WEBHOOK_SECRET ?? (memoryMode ? randomBytes(32).toString('hex') : undefined),
     readMission: async id => {
       const mission = runner && await runner.read(requireUserId(), id)
@@ -511,6 +521,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

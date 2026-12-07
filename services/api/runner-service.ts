@@ -3,7 +3,7 @@ import type { Artifact, AttentionItem, MissionEvent, MissionMessage, MissionQual
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
-import { signRunnerApproval, verifyRunnerApproval } from './approval-signature.ts'
+import { signRunnerApproval, verifyRunnerApproval, type RunnerApprovalChoice } from './approval-signature.ts'
 import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPolicy } from './runner-action.ts'
 import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
@@ -22,7 +22,7 @@ type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
   notify?: (mission: F1Mission) => Promise<void>
-  executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: 'approve' | 'reject') => Promise<string>
+  executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: RunnerApprovalChoice) => Promise<string>
 }
 const micro = 1_000_000
 const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
@@ -324,6 +324,18 @@ export class RunnerService {
     return items.flat().sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string) {
+    return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
+      this.authorize(m, launch.seq, token, 'checkpoint')
+      if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede pedir una credencial ahora.')
+      this.openAttention(tx, path, m, at, { kind: 'credential', id, missionId: m.id, state: 'open', createdAt: at,
+        title: 'Necesito que autorices el inicio de sesión', credentialOrigin: origin,
+        options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' },
+          { id: 'submitted-unsaved', label: 'Enviado sin guardar', style: 'secondary' }, { id: 'skip', label: 'Omitir', style: 'secondary' }] })
+      return { state: 'pending' as const }
+    })
+  }
+
   async requestApproval(launch: RunnerLaunch, token: string, action: RunnerAction, preview: RunnerApprovalPreview, expiresAt?: number) {
     if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
     const { binding } = bindExternalApproval(action)
@@ -345,7 +357,8 @@ export class RunnerService {
       m.externalApprovalSweepAt = deadline
       tx.set(approvalPath, { action: encoded, expiresAt: deadline, state: 'pending' } satisfies RunnerApproval)
       this.openAttention(tx, path, m, at, { ...preview, action: binding.action, kind: 'approval', id, missionId: m.id, createdAt: at, state: 'open',
-        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }] })
+        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' },
+          ...(action.kind === 'browser' && action.canApproveAll ? [{ id: 'approve_all', label: 'Aprobar todo', style: 'secondary' as const }] : [])] })
       return { id, state: 'pending' as const }
     })
   }
@@ -383,7 +396,8 @@ export class RunnerService {
     })
   }
 
-  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }) {
+  async resolve(uid: string, id: string, input: { choice: string; edit?: string; remember?: boolean }, credential = false,
+    nextCredential?: { id: string; origin: string }) {
     const link = await this.store.get<{ missionId: string }>(this.store.user(uid) + '/attention/' + id)
     const missionId = link?.missionId ?? (await this.attention(uid)).find(item => item.id === id)?.missionId
     if (!missionId) throw new Problem(404, 'Elemento inexistente.')
@@ -391,6 +405,8 @@ export class RunnerService {
       const location = path + '/attention/' + id
       const item = await tx.get<StoredAttention>(location)
       if (!item) throw new Problem(404, 'Elemento inexistente.')
+      if ((item.kind === 'credential') !== credential || credential && (input.edit !== undefined || input.remember))
+        throw new Problem(403, 'La solicitud debe resolverse en su formulario seguro.')
       if (item.state === 'resolved' && item.resolution?.choice === input.choice && item.resolution.edit === input.edit) return { item, m }
       if (item.state !== 'open' || !item.options.some(option => option.id === input.choice))
         throw new Problem(409, 'La opción no está disponible.')
@@ -400,18 +416,19 @@ export class RunnerService {
       if (external) {
         const action = JSON.parse(external.action) as RunnerAction
         if (input.edit !== undefined || input.remember && (action.kind !== 'connector' || input.choice !== 'approve') ||
-            !['approve', 'reject'].includes(input.choice))
+            input.choice !== 'approve' && input.choice !== 'reject' &&
+              !(input.choice === 'approve_all' && action.kind === 'browser' && action.canApproveAll))
           throw new Problem(400, 'La acción debe decidirse tal como se mostró.')
         const actor = requireUserId()
         if (actor !== uid) throw new Problem(403, 'Identidad de aprobación no autorizada.')
         if (external.state !== 'pending' || m.state !== 'waiting_user' || m.pendingAttentionId !== id)
           throw new Problem(409, 'La solicitud ya no está pendiente.')
         const browser = action.kind === 'browser'
-        if (input.choice === 'approve' || browser && external.expiresAt > at) {
+        if (input.choice !== 'reject' || browser && external.expiresAt > at) {
           if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
           if (external.expiresAt <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
           if (input.remember) await this.rememberAction(tx, uid, at, bindExternalApproval(action).binding)
-          const choice = input.choice === 'approve' ? 'approve' : 'reject'
+          const choice = input.choice === 'approve_all' ? 'approve_all' : input.choice === 'approve' ? 'approve' : 'reject'
           execution = { ...external, state: 'executing', choice,
             proof: signRunnerApproval(this.approvalKey, uid, m.id, id, external.action, external.expiresAt, actor, choice) }
           tx.set(approvalPath, execution)
@@ -440,6 +457,14 @@ export class RunnerService {
       m.attentionCount = Math.max(0, m.attentionCount - 1)
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
       if (!m.attentionCount) delete m.attentionSweepAt
+      if (credential && nextCredential) {
+        this.openAttention(tx, path, m, at, {
+          id: nextCredential.id, kind: 'credential', missionId, state: 'open', createdAt: at,
+          title: 'Introduce el código de verificación', credentialOrigin: nextCredential.origin, credentialField: 'otp',
+          options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' }, { id: 'skip', label: 'Omitir', style: 'danger' }],
+        })
+        return { item: resolved, m }
+      }
       const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
         .some(other => other.id !== id && other.budgetScope)
       if (!execution && !active(m) && m.state !== 'cancelled' && !otherBudget) {

@@ -13,6 +13,7 @@ import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
+import { loginBrowserTarget } from '../browser-login-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -35,7 +36,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
     if (browser.full && withoutAttachments && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field))) {
-      const target = browserTarget(body.goal)
+      const target = loginBrowserTarget(body.goal) ?? browserTarget(body.goal)
       if (target) req.body = body = { ...body, browserUrl: target }
     }
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
@@ -44,7 +45,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         body.execution?.provider === 'claude' && !config.env.NEXO_CLAUDE_OWNER_UID || body.model === 'claude' || !browserMission && Object.hasOwn(body, 'browserUrl') ||
         !browserMission && !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
     const uid = requireUserId()
-    const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(req.body)
+    const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(body)
     const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const saved = await settings.read()
     const provider = execution ? execution.provider === 'gemini' ? 'gemini' : 'claude-personal'

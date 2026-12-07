@@ -3,6 +3,7 @@ import type { Mission } from '../mission-types'
 
 export type MissionDocument = MissionSummary & {
   goal?: string
+  browserUrl?: string
   events?: MissionEvent[]
   plan?: PlanStep[]
   usage?: Pick<Usage, 'costCents'>
@@ -52,13 +53,19 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         attentionAt[event.item.id] = chat.size
         if (!attention.has(event.item.id)) attention.set(event.item.id, event.item)
         break
-      case 'attention.resolved':
+      case 'attention.resolved': {
+        const credential = attention.get(event.itemId)?.kind === 'credential'
         attention.delete(event.itemId)
-        if (event.resolution.choice === 'approve' || event.resolution.choice === 'reject') {
-          chat.set('attention:' + event.itemId, { role: 'assistant', text: event.resolution.choice === 'approve'
+        if (credential) {
+          const choice = event.resolution.choice
+          chat.set('attention:' + event.itemId, { role: 'assistant', text: choice === 'skip' ? 'No se enviará la credencial.'
+            : choice === 'submitted-unsaved' ? 'Recibí tu autorización, pero no pude guardar la credencial en el llavero.' : 'Recibí tu autorización para usar la credencial.' })
+        } else if (['approve', 'approve_all', 'reject'].includes(event.resolution.choice)) {
+          chat.set('attention:' + event.itemId, { role: 'assistant', text: event.resolution.choice !== 'reject'
             ? 'Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.' })
         }
         break
+      }
       case 'message.delta':
         chat.set(event.messageId, { role: 'assistant', text: (chat.get(event.messageId)?.text ?? '') + event.text })
         break
@@ -70,6 +77,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   const items = [...attention.values()].filter(item => item.state === 'open')
   return {
     id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true, routineRun: base.origin === 'routine',
+    browserUrl: document.browserUrl,
     f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),

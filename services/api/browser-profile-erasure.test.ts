@@ -25,6 +25,13 @@ const requester = (request: (opts: { url: string; method?: string }) => Promise<
   ({ request }) as unknown as GoogleAuth
 const missing = { response: { status: 404 } }
 
+test('FULL acepta el keyring dedicado y no acepta nombres ajenos al navegador', () => {
+  const env = { NEXO_ENTRYPOINT: 'callbacks', NEXO_BROWSER_BUCKET: 'nexo-agente-browser-test-aprob' }
+  const isolated = ring + '-aprob'
+  assert.equal(loadConfig({ ...env, NEXO_BROWSER_KMS_RING: isolated }).env.NEXO_BROWSER_KMS_RING, isolated)
+  assert.throws(() => loadConfig({ ...env, NEXO_BROWSER_KMS_RING: ring.replace('browser', 'credentials') }), /bucket y el llavero/)
+})
+
 test('el borrado destruye las versiones KMS y elimina solo el perfil exacto y las capturas del UID', async () => {
   assert.equal(keyId.length, 51)
   assert.match(keyId, /^[a-zA-Z0-9_-]{1,63}$/)
