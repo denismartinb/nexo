@@ -9,6 +9,7 @@ import { ScriptedAgent } from './scripted-model.ts'
 import type { AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
+import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -75,6 +76,62 @@ test('los fallos internos no incluyen datos técnicos en los eventos de usuario'
   })
   assert.equal((await store.mission()).state, 'failed')
   assert.ok(!JSON.stringify(store.events).includes('Diagnóstico técnico'))
+})
+
+test('un turno fallido conserva el gasto antes de publicar el fallo y no reinicia el saldo', async t => {
+  const { store, run } = await fixture(t, 'Conserva el saldo tras un fallo')
+  const failure = new AgentTurnFailure('SDK_BUDGET', 'claude-opus-5-5', {
+    input_tokens: 10000, output_tokens: 4000, cache_read_input_tokens: 20000,
+    message: 'Diagnóstico privado que no debe salir', token: 'no-es-un-token-real',
+  })
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn() { throw failure } })
+  const usage = (await store.mission()).usage!
+  assert.equal(usage.costCents, 16)
+  assert.equal(usage.inputTokens, 30000)
+  assert.equal((await store.dailyUsage(Date.now())).costCents, 16)
+  assert.equal((await store.mission()).state, 'failed')
+  const types = store.events.map(event => event.type)
+  assert(types.indexOf('usage.updated') < types.indexOf('mission.failed'))
+  assert(!JSON.stringify(store.events).includes('Diagnóstico privado'))
+  assert(!JSON.stringify(store.events).includes('SDK_BUDGET'))
+  await store.patch({ state: 'queued' })
+  await run({ async restore() {}, async checkpoint() { return undefined },
+    async turn(_text, _ctx, remaining) {
+      assert.equal(remaining, 484)
+      return { model: 'claude-opus-5-5', usage: {}, text: 'Terminado.' }
+    },
+  })
+  assert.equal((await store.mission()).usage!.costCents, 16)
+})
+
+test('el consumo parcial se deduplica por mensaje aunque llegue en varios bloques', () => {
+  const usage = new TurnUsage()
+  usage.observe('a', { input_tokens: 10, output_tokens: 2 })
+  usage.observe('a', { input_tokens: 10, output_tokens: 7 })
+  usage.observe('b', { input_tokens: 20, output_tokens: 3, cache_read_input_tokens: 5 })
+  usage.observe('b', { input_tokens: NaN, output_tokens: -1, cache_read_input_tokens: Infinity })
+  assert.deepEqual(usage.total(), { input_tokens: 30, output_tokens: 10, cache_read_input_tokens: 5, cache_creation_input_tokens: 0 })
+})
+
+test('un fallo al guardar la sesión tampoco pierde el consumo ya generado', async t => {
+  const { store, run } = await fixture(t, 'Conserva el saldo si falla el guardado')
+  await run({ async restore() {}, async checkpoint() { throw new Error('Error privado de archivo') },
+    async turn() { return { model: 'claude-opus-5-5', usage: { output_tokens: 4000 }, text: 'Terminé.' } },
+  })
+  assert.equal((await store.mission()).usage!.costCents, 10)
+  assert.equal((await store.mission()).state, 'failed')
+  assert(!JSON.stringify(store.events).includes('Error privado de archivo'))
+})
+
+test('el fin de presupuesto del SDK entra en el flujo normal de presupuesto, no en fallo', async t => {
+  const { store, run } = await fixture(t, 'Presupuesto agotado', 10)
+  await run({ async restore() {}, async checkpoint() { return undefined },
+    async turn() { throw new AgentTurnFailure('SDK_BUDGET', 'claude-opus-5-5', { output_tokens: 4000 }) },
+  })
+  assert.equal((await store.mission()).usage!.costCents, 10)
+  assert.equal((await store.mission()).state, 'waiting_user')
+  assert(!store.events.some(event => event.type === 'mission.failed'))
+  assert(store.events.some(event => event.type === 'mission.paused' && event.reason === 'budget'))
 })
 
 test('el saldo diario también detiene una misión que aún tiene presupuesto propio', async t => {

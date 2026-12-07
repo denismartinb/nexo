@@ -11,6 +11,7 @@ import { definitions, executeTool, toolName, type ToolName } from './tools/index
 import { investigator } from './tools/subagent.ts'
 import type { ToolContext } from './tools/types.ts'
 import type { EventPayload } from './events.ts'
+import { AgentTurnFailure, TurnUsage, tokenCounters } from './turn-failure.ts'
 
 export type AgentTurn = { text: string; usage: Tokens; model: string }
 export interface AgentSession {
@@ -119,8 +120,10 @@ export class SdkSession implements AgentSession {
     } })
     let final: AgentTurn | undefined
     let latestText = ''
+    const observedUsage = new TurnUsage()
     try {
       for await (const frame of sdk) {
+        if (frame.type === 'assistant') observedUsage.observe(frame.message.id, frame.message.usage)
         if (frame.type === 'system' && frame.subtype === 'init') this.id = frame.session_id
         if (frame.type === 'system' && frame.subtype === 'task_started' && frame.subagent_type) {
           children.set(frame.task_id, frame.tool_use_id ?? frame.task_id)
@@ -135,13 +138,23 @@ export class SdkSession implements AgentSession {
           latestText = frame.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
         }
         if (frame.type === 'result') {
-          if (frame.is_error || frame.subtype !== 'success' || frame.result.startsWith('API Error:')) throw new Error('El modelo no completó el turno.')
+          if (frame.is_error || frame.subtype !== 'success' || frame.result.startsWith('API Error:')) {
+            const code = frame.subtype === 'error_max_budget_usd' ? 'SDK_BUDGET'
+              : frame.subtype === 'error_max_turns' ? 'SDK_TURNS'
+                : frame.subtype === 'success' ? 'SDK_API' : 'SDK_EXECUTION'
+            const known = tokenCounters(frame.usage)
+            const hasUsage = Object.values(known).some(value => typeof value === 'number' && value > 0)
+            throw new AgentTurnFailure(code, model, hasUsage ? known : observedUsage.total())
+          }
           this.id = frame.session_id
           final = { text: latestText || frame.result, usage: frame.usage, model }
         }
       }
+    } catch (error) {
+      if (error instanceof AgentTurnFailure) throw error
+      throw new AgentTurnFailure(controller.signal.aborted ? 'SDK_ABORTED' : 'SDK_TRANSPORT', model, observedUsage.total())
     } finally { sdk.close() }
-    if (!final) throw new Error('El modelo no completó el turno.')
+    if (!final) throw new AgentTurnFailure('SDK_INCOMPLETE', model, observedUsage.total())
     return final
   }
 }

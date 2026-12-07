@@ -26,7 +26,7 @@ export function addUsage(current: Usage, model: string, tokens: Tokens, extraCen
   const cost = (input_tokens * rate.input + output_tokens * rate.output +
     cache_read_input_tokens * rate.read + cache_creation_input_tokens * rate.write) / 10_000 + extraCents
   return {
-    ...current, inputTokens: current.inputTokens + input_tokens + cache_creation_input_tokens,
+    ...current, inputTokens: current.inputTokens + input_tokens + cache_creation_input_tokens + cache_read_input_tokens,
     outputTokens: current.outputTokens + output_tokens, cachedTokens: current.cachedTokens + cache_read_input_tokens,
     costCents: Math.round((current.costCents + cost) * 1_000_000) / 1_000_000,
   }

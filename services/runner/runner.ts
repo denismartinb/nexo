@@ -5,6 +5,7 @@ import type { AgentSession } from './session.ts'
 import type { Control, MissionMessage, MissionRecord, RunnerStore } from './store.ts'
 import type { DeliverableTool, ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
+import { AgentTurnFailure } from './turn-failure.ts'
 
 type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'project' | 'connector' | 'browser'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
@@ -25,6 +26,7 @@ export async function runMission({ store, session, workspace, missionId, search,
   let terminated = signal.aborted
   let usage = initial.usage ?? emptyUsage()
   let output = ''
+  let stage = 'initial'
   let warned = usage.costCents >= usage.budgetCents * 0.8
   const terminate = () => { terminated = true; controller?.abort() }
   signal.addEventListener('abort', terminate, { once: true })
@@ -104,6 +106,7 @@ export async function runMission({ store, session, workspace, missionId, search,
       const timeout = setTimeout(() => controller?.abort(), 480_000)
       let canContinue = true
       try {
+        stage = 'model'
         const turn = await session.turn([prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
           { store, workspace, missionId, search, fetchPage, project, ask, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             connector: connector && (async request => {
@@ -120,11 +123,7 @@ export async function runMission({ store, session, workspace, missionId, search,
               item => { extraCents += item.costCents })) },
           Math.max(1, Math.min(dailyLeft, missionLeft)), controller)
         usage = addUsage(usage, turn.model, turn.usage, extraCents)
-        await save()
-        for (const message of delivered) {
-          await store.deliver(message.id)
-          inbox.delete(message.id)
-        }
+        stage = 'usage'
         if (store.recordTurn) canContinue = await store.recordTurn(turn.usage)
         else {
           await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
@@ -133,6 +132,13 @@ export async function runMission({ store, session, workspace, missionId, search,
           if (daily.costCents < dailyLimit * 0.8 && updatedDaily.costCents >= dailyLimit * 0.8) {
             await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: 'Me estoy acercando al límite de presupuesto diario.' })
           }
+        }
+        stage = 'checkpoint'
+        await save()
+        stage = 'messages'
+        for (const message of delivered) {
+          await store.deliver(message.id)
+          inbox.delete(message.id)
         }
         if (!store.recordTurn && !warned && usage.costCents >= usage.budgetCents * 0.8) {
           warned = true
@@ -143,6 +149,16 @@ export async function runMission({ store, session, workspace, missionId, search,
           await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: output })
         }
       } catch (error) {
+        if (error instanceof AgentTurnFailure) {
+          usage = addUsage(usage, error.model, error.usage, extraCents)
+          if (store.recordTurn) {
+            if (!await store.recordTurn(error.usage)) return
+          } else {
+            await store.emit({ type: 'usage.updated', usage }, { usage, heartbeatAt: Date.now() })
+            const currentDaily = await store.dailyUsage(Date.now())
+            if (usage.costCents >= usage.budgetCents || currentDaily.costCents >= dailyBudgetCents + currentDaily.extraCents) continue
+          }
+        }
         if ((command as Control | undefined) !== 'cancel' && !terminated && !waiting) throw error
       } finally {
         clearTimeout(timeout)
@@ -162,8 +178,9 @@ export async function runMission({ store, session, workspace, missionId, search,
       }
       prompt = 'Continúa teniendo en cuenta la última indicación.'
     }
-  } catch {
+  } catch (error) {
     if (terminated) return
+    console.error(JSON.stringify({ event: 'runner.turn_failed', stage, code: error instanceof AgentTurnFailure ? error.code : 'RUNNER_TURN_FAILED' }))
     await store.emit({ type: 'mission.failed', message: 'No he podido terminar el objetivo. Puedes volver a intentarlo.', retryable: true }, { state: 'failed' })
   } finally {
     clearInterval(heartbeat)

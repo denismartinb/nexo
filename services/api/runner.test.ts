@@ -571,6 +571,21 @@ test('el presupuesto diario suma misiones del mismo usuario sin cobrar dos veces
   assert.equal((await runner.recordTurn(tasks[2], other.jobToken!, 'turn-3', half)).continue, true)
 })
 
+test('cobra creación de caché a su tarifa y conserva la idempotencia del turno', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, { enqueue: async task => { tasks.push(task) },
+    create: async () => {}, delete: async () => true })
+  const mission = await runner.create('cache-user', 'cached-turn', { ...input, quality: 'maxima' })
+  await runner.start(tasks[0])
+  const usage = { inputTokens: 8000, outputTokens: 2000, cachedTokens: 3000, cacheCreationTokens: 4000 }
+  const first = await runner.recordTurn(tasks[0], mission.jobToken!, 'cache-turn', usage)
+  assert.deepEqual(await runner.recordTurn(tasks[0], mission.jobToken!, 'cache-turn', usage), first)
+  assert.deepEqual((await runner.read('cache-user', mission.id))?.usage, {
+    inputTokens: 8000, outputTokens: 2000, cachedTokens: 3000, costCents: 8.15, budgetCents: 500,
+  })
+  await assert.rejects(runner.recordTurn(tasks[0], mission.jobToken!, 'invalid-cache', { ...usage, cachedTokens: 7000 }), /no es válido/)
+})
+
 test('pausa y cancelación retiran el Job y la reanudación invalida el token anterior', async () => {
   const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
   const deleted: number[] = []

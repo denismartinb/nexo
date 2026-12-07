@@ -109,6 +109,6 @@ export class HttpRunnerStore implements RunnerStore {
     const cachedTokens = usage.cache_read_input_tokens ?? 0
     return (await this.http.command<{ continue: boolean }>('turn', { turnId: randomUUID(),
       inputTokens: (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + cachedTokens,
-      outputTokens: usage.output_tokens ?? 0, cachedTokens })).continue
+      outputTokens: usage.output_tokens ?? 0, cachedTokens, cacheCreationTokens: usage.cache_creation_input_tokens ?? 0 })).continue
   }
 }

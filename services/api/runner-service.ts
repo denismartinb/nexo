@@ -617,8 +617,9 @@ export class RunnerService {
   }
 
   async recordTurn(launch: RunnerLaunch, token: string, turnId: string,
-    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number }) {
-    if (Object.values(tokens).some(value => !Number.isSafeInteger(value) || value < 0 || value > 10_000_000) || tokens.cachedTokens > tokens.inputTokens)
+    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens?: number }) {
+    const creation = tokens.cacheCreationTokens ?? 0
+    if (Object.values(tokens).some(value => !Number.isSafeInteger(value) || value < 0 || value > 10_000_000) || tokens.cachedTokens + creation > tokens.inputTokens)
       throw new Problem(400, 'El uso del turno no es válido.')
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       const turn = path + '/turns/' + turnId
@@ -627,7 +628,8 @@ export class RunnerService {
       this.authorize(m, launch.seq, token, 'checkpoint')
       const price = runnerPrices[m.model as keyof typeof runnerPrices]
       if (!price) throw new Problem(503, 'El precio del modelo no está configurado.')
-      const cost = (tokens.inputTokens - tokens.cachedTokens) * price.input + tokens.outputTokens * price.output + tokens.cachedTokens * price.cached
+      const cost = (tokens.inputTokens - tokens.cachedTokens - creation) * price.input + tokens.outputTokens * price.output +
+        tokens.cachedTokens * price.cached + creation * price.input * 1.25
       const location = this.dailyPath(launch.userId, at)
       const daily = await tx.get<DailyUsage>(location) ?? { ...dailyZero }
       daily.costMicroCents += cost

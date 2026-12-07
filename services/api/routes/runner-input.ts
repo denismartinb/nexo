@@ -53,5 +53,5 @@ export const checkpointInput = z.object({
 
 const tokens = z.number().int().min(0).max(10_000_000)
 export const turnInput = z.object({
-  turnId: segment, inputTokens: tokens, outputTokens: tokens, cachedTokens: tokens,
+  turnId: segment, inputTokens: tokens, outputTokens: tokens, cachedTokens: tokens, cacheCreationTokens: tokens.optional(),
 }).strict()

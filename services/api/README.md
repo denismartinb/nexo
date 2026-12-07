@@ -24,7 +24,7 @@ El Job recibe `USER_ID`, `MISSION_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_MODEL`, `
 | `signals` | Igual que `state` | SSE: `mission` (estado y control) y `messages` (pendientes), con listeners Firestore |
 | `checkpoint` | `{ launch, payload: { checkpointId, sessionRef?, delivered?, events? } }` | Persiste sesión, marca `deliveredAt` y registra eventos en orden |
 | `budget` | Igual que `state` | `{ continue }`: comprobar antes de cada turno |
-| `turn` | `{ launch, payload: { turnId, inputTokens, outputTokens, cachedTokens } }` | Coste del turno una sola vez; `cachedTokens` se incluye en `inputTokens`, devuelve `{ seq, continue }` |
+| `turn` | `{ launch, payload: { turnId, inputTokens, outputTokens, cachedTokens, cacheCreationTokens? } }` | Coste del turno una sola vez, también en error; caché leída/creada se incluye en `inputTokens`, creación de 5 min a 1,25× entrada, devuelve `{ seq, continue }` |
 | `effect` | `{ launch, payload: { id, result? } }` | Reserva un efecto; si ya está pendiente no se ejecuta de nuevo. Confirmar con `result: { text, error? }`. |
 | `object` | Query `userId, missionId, seq, kind, id`; cuerpo `application/gzip` para subir | Guarda perfiles y artefactos. Sin cuerpo, devuelve únicamente el perfil señalado por `sessionRef`. |
 
