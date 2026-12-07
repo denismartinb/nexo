@@ -12,6 +12,7 @@ import { investigator } from './tools/subagent.ts'
 import type { ToolContext } from './tools/types.ts'
 import type { EventPayload } from './events.ts'
 import { AgentTurnFailure, TurnUsage, tokenCounters } from './turn-failure.ts'
+import { sdkOutputTokens } from './model-limits.ts'
 
 export type AgentTurn = { text: string; usage: Tokens; model: string }
 export interface AgentSession {
@@ -82,6 +83,7 @@ export class SdkSession implements AgentSession {
       skills: [], permissionMode: 'default', mcpServers: { nexo: mcp }, persistSession: true,
       env: { PATH: process.env.PATH, HOME: profile, CLAUDE_CONFIG_DIR: profile,
         ANTHROPIC_AUTH_TOKEN: proxy.key, ANTHROPIC_BASE_URL: proxy.url,
+        CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(sdkOutputTokens),
         DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
         CLAUDE_AGENT_SDK_CLIENT_APP: 'nexo-runner/1.0.0' },
       hooks: { PreToolUse: [{ hooks: [async input => {

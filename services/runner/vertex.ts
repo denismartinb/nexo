@@ -4,6 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import type { GoogleAuth } from 'google-auth-library'
 import { maxModelRequest } from './transfer.ts'
+import { maxModelOutputTokens, modelRequestTimeoutMs } from './model-limits.ts'
 
 export const opus = 'claude-opus-5-5'
 
@@ -38,16 +39,18 @@ export async function startVertex(auth: GoogleAuth, project: string, model = opu
         chunks.push(chunk)
       }
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      if (!Number.isSafeInteger(input.max_tokens) || input.max_tokens < 1 || input.max_tokens > maxModelOutputTokens) {
+        fail(400, 'El límite de salida del modelo no es válido.'); return
+      }
       delete input.model
       delete input.context_management
       input.anthropic_version = 'vertex-2023-10-16'
       if (input.thinking?.display === 'updates') input.thinking.display = 'summarized'
       for (const message of input.messages) delete message.output_config
-      input.max_tokens = Math.min(input.max_tokens, 4096)
       const method = input.stream ? 'streamRawPredict?alt=sse' : 'rawPredict'
       const response = await client.request<Readable>({
         url: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/anthropic/models/${model}:${method}`,
-        method: 'POST', data: input, responseType: 'stream', signal: controller.signal, timeout: 90_000, retry: false,
+        method: 'POST', data: input, responseType: 'stream', signal: controller.signal, timeout: modelRequestTimeoutMs, retry: false,
       })
       res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' })
       await pipeline(response.data, res)

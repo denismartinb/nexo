@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { body, pipe } from './broker.ts'
 import type { RunnerHttp } from './remote.ts'
+import { modelRequestTimeoutMs } from './model-limits.ts'
 
 export async function startModelRelay(http: RunnerHttp) {
   const key = randomBytes(32).toString('base64url')
@@ -13,7 +14,7 @@ export async function startModelRelay(http: RunnerHttp) {
     try {
       const payload = JSON.parse((await body(req, 1_900_000)).toString())
       const response = await http.post('/internal/model', { launch: http.launch, payload },
-        AbortSignal.any([controller.signal, AbortSignal.timeout(100_000)]))
+        AbortSignal.any([controller.signal, AbortSignal.timeout(modelRequestTimeoutMs)]))
       await pipe(response, res)
     } catch {
       if (res.headersSent) res.destroy()
