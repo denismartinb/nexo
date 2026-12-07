@@ -1,3 +1,4 @@
+// Loaded by the single PWA worker so push and offline share one registration.
 self.addEventListener('push', event => {
   let payload
   try { payload = event.data?.json() } catch { return }

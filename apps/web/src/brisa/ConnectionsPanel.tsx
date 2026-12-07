@@ -43,8 +43,8 @@ export function ConnectionsPanel({ ownerAccess }: { ownerAccess?: boolean }) {
     try {
       const started = await post<{ authUrl: string }>(`connections/${provider}/start`, {})
       window.location.assign(started.authUrl)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo iniciar la conexión.')
+    } catch {
+      setError('No he podido conectar el servicio. Vuelve a intentarlo.')
       setBusyProvider(null)
     }
   }
@@ -55,8 +55,8 @@ export function ConnectionsPanel({ ownerAccess }: { ownerAccess?: boolean }) {
     try {
       await del(`connections/${provider}`)
       await cache.invalidateQueries({ queryKey })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo desconectar.')
+    } catch {
+      setError('No he podido desconectar el servicio. Vuelve a intentarlo.')
     } finally {
       setBusyProvider(null)
     }
@@ -97,12 +97,6 @@ export function ConnectionsPanel({ ownerAccess }: { ownerAccess?: boolean }) {
               <span className={`${s.badge} ${badgeClass}`}>{badgeLabel}</span>
             </div>
             <p className={s.description}>{item.description}</p>
-            {connected && item.grantedScopes.length > 0 && (
-              <ul className={s.scopes} aria-label={`Permisos concedidos a ${item.displayName}`}>
-                <li className={s.scopeHeading}>Permisos concedidos</li>
-                {item.grantedScopes.map(scope => <li key={scope.scope}>{scope.label}</li>)}
-              </ul>
-            )}
             <div className={s.permissions}>
               {item.permissions.read.length > 0 && (
                 <span>Directo: {item.permissions.read.join(', ')}.</span>

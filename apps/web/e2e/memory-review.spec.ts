@@ -1,3 +1,4 @@
+import { openSettings } from './v21-helpers'
 import { expect, test } from '@playwright/test'
 import { createMission, openMission, waitForState } from './helpers'
 
@@ -14,7 +15,7 @@ test('recuerda una preferencia en otra misión, permite editarla y convierte una
 
   const waiting = await createMission(request, 'Necesito resolver un bloqueo en la planificación')
   await waitForState(request, waiting.id, 'waiting')
-  await page.goto('/chat?ajustes=1')
+  await openSettings(page)
   await page.getByRole('button', { name: 'Editar: Siempre en inglés' }).click()
   await page.getByLabel('Editar recuerdo').fill('Prefiero informes breves')
   await page.getByRole('button', { name: 'Guardar cambios' }).click()
