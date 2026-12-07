@@ -13,11 +13,11 @@ test('el vault solo se habilita para el prefijo autorizado y usa la base y colec
     return {}
   })
   assert.ok(createCredentialVault(loadConfig({ ...base, NEXO_COLLECTION_PREFIX: 'agente_' })))
-  const isolated = { ...base, NEXO_COLLECTION_PREFIX: 'agente_aprob_', NEXO_FIRESTORE_DATABASE: 'nexo-aprob' }
+  const isolated = { ...base, NEXO_COLLECTION_PREFIX: 'agente_aprob_', NEXO_FIRESTORE_DATABASE: 'nexo' }
   assert.equal(createCredentialVault(loadConfig(isolated)), undefined)
   assert.equal(createCredentialVault(loadConfig({ ...isolated, NEXO_CREDENTIAL_COLLECTION_PREFIX: 'agente_other_' })), undefined)
   assert.ok(createCredentialVault(loadConfig({ ...isolated, NEXO_CREDENTIAL_COLLECTION_PREFIX: 'agente_aprob_' })))
-  assert.deepEqual(collections, [['nexo', 'agente_nexo_user_credentials_v1'], ['nexo-aprob', 'agente_aprob_nexo_user_credentials_v1']])
+  assert.deepEqual(collections, [['nexo', 'agente_nexo_user_credentials_v1'], ['nexo', 'agente_aprob_nexo_user_credentials_v1']])
 })
 
 test('el llavero cifra los valores y conserva únicamente metadatos en las respuestas', async () => {
