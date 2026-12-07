@@ -19,7 +19,7 @@ const coordinate = z.number().finite().min(-100000).max(100000)
 export const canvasNode = z.object({
   id, type: z.enum(['frame', 'text', 'rect', 'ellipse', 'image', 'halftone', 'group']), name: z.string().max(160), parentId: id.optional(),
   x: coordinate, y: coordinate, w: z.number().positive().max(20000), h: z.number().positive().max(20000), rotation: z.number().min(-360).max(360).optional(),
-  fill: color.optional(), opacity: z.number().min(0).max(1).optional(), radius: z.number().min(0).max(10000).optional(), locked: z.boolean().optional(),
+  fill: color.optional(), opacity: z.number().min(0).max(1).optional(), radius: z.number().min(0).max(10000).optional(), locked: z.boolean().optional(), hidden: z.boolean().optional(), zIndex: z.number().int().min(-10000).max(10000).optional(), variantOf: id.optional(),
   preset: z.enum(['a4', 'post_1_1', 'story_9_16', 'slide_16_9', 'custom']).optional(),
   text: z.object({ content: z.string().max(20000), font: z.enum(['Inter', 'Inter Tight']), size: z.number().min(4).max(1000), weight: z.union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)]), lineHeight: z.number().min(.5).max(5), letterSpacing: z.number().min(-20).max(100), color, align: z.enum(['left', 'center', 'right']) }).strict().optional(),
   image: z.object({ url: z.string().max(2048).refine(value => /^\/v1\/[\w/?.=&%-]+$/.test(value) || /^https:\/\//.test(value)), fit: z.enum(['cover', 'contain']) }).strict().optional(),

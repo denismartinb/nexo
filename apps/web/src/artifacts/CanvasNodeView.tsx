@@ -26,14 +26,14 @@ export function CanvasNodeView({ node, all, onSelect, onUpdate, onText, ink, acc
   }, [node.type, node.fill, accent])
   const select = (event: Konva.KonvaEventObject<Event>) => { event.cancelBubble = true; onSelect(node.id) }
   const common = {
-    id: node.id, x: node.x, y: node.y, width: node.w, height: node.h, rotation: node.rotation ?? 0, opacity: node.opacity ?? 1, draggable: interactive && !node.locked, listening: interactive,
+    id: node.id, x: node.x, y: node.y, width: node.w, height: node.h, rotation: node.rotation ?? 0, opacity: node.opacity ?? 1, draggable: interactive && !node.locked, listening: interactive, visible: !node.hidden,
     onClick: select, onTap: select,
     onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => { e.cancelBubble = true; onUpdate(node.id, { x: e.target.x(), y: e.target.y() }) },
     onTransformEnd: (e: Konva.KonvaEventObject<Event>) => { e.cancelBubble = true; const shape = e.target; const sx = shape.scaleX(), sy = shape.scaleY(); shape.scaleX(1); shape.scaleY(1); onUpdate(node.id, { x: shape.x(), y: shape.y(), w: Math.max(8, node.w * sx), h: Math.max(8, node.h * sy), rotation: shape.rotation() }) },
   }
   if (node.type === 'frame' || node.type === 'group') return <Group {...common}>
     {node.type === 'frame' && <><Rect width={node.w} height={node.h} fill={node.fill ?? background} cornerRadius={node.radius ?? 0} /><Text y={-25} text={node.name} fontSize={13} fill={ink} /></>}
-    {all.filter(child => child.parentId === node.id).map(child => <CanvasNodeView key={child.id} node={child} all={all} onSelect={onSelect} onUpdate={onUpdate} onText={onText} ink={ink} accent={accent} background={background} interactive={interactive && !node.locked} />)}
+    {all.filter(child => child.parentId === node.id).sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0)).map(child => <CanvasNodeView key={child.id} node={child} all={all} onSelect={onSelect} onUpdate={onUpdate} onText={onText} ink={ink} accent={accent} background={background} interactive={interactive && !node.locked} />)}
   </Group>
   if (node.type === 'text') return <Text {...common} text={node.text?.content ?? ''} fontFamily={node.text?.font ?? 'Inter Tight'} fontSize={node.text?.size ?? 26} fontStyle={(node.text?.weight ?? 600) >= 600 ? 'bold' : 'normal'} lineHeight={node.text?.lineHeight ?? 1.1} letterSpacing={node.text?.letterSpacing ?? 0} align={node.text?.align ?? 'left'} fill={node.text?.color ?? ink} onDblClick={() => onText(node.id)} onDblTap={() => onText(node.id)} />
   if (node.type === 'ellipse') return <Group {...common}><Ellipse x={node.w / 2} y={node.h / 2} radiusX={node.w / 2} radiusY={node.h / 2} fill={node.fill ?? accent} /></Group>

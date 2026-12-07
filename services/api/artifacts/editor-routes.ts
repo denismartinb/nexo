@@ -4,6 +4,7 @@ import { sheetApply, canvasPatchApply, explainCell } from '../artifact-editing.t
 import { requireUserId } from '../user-context.ts'
 import { ArtifactStore } from './store.ts'
 import { editorUpdates as updates, publishEditorEvent } from './editor-events.ts'
+import { chooseCanvasVariant } from './canvas-variants.ts'
 import { canvasContent, canvasPatch, sheetContent, sheetOps, versionInput } from './editing-schema.ts'
 
 const summary = z.string().min(1).max(500)
@@ -19,7 +20,7 @@ export function registerEditorRoutes(app: Express, artifacts: ArtifactStore) {
     req.on('close', () => { clearInterval(heartbeat); updates.off(key, send) })
   })
   app.get('/v1/artifacts/:id/sheet', async (req, res) => {
-    const artifact = await artifacts.readArtifact(String(req.params.id))
+    const artifact = await artifacts.readArtifact(String(req.params.id), z.coerce.number().int().positive().optional().parse(req.query.version))
     res.json({ artifact, content: sheetContent.parse(artifact.content) })
   })
   app.post('/v1/artifacts/:id/sheet', async (req, res) => {
@@ -32,10 +33,17 @@ export function registerEditorRoutes(app: Express, artifacts: ArtifactStore) {
     res.json(await explainCell(artifacts, String(req.params.id), tab, a1))
   })
   app.get('/v1/artifacts/:id/canvas', async (req, res) => {
-    const artifact = await artifacts.readArtifact(String(req.params.id))
+    const artifact = await artifacts.readArtifact(String(req.params.id), z.coerce.number().int().positive().optional().parse(req.query.version))
     res.json({ artifact, content: canvasContent.parse(artifact.content) })
   })
   app.post('/v1/artifacts/:id/canvas', async (req, res) => {
+    if (req.body?.useVariant !== undefined) {
+      const input = z.object({ version: versionInput, summary, useVariant: z.string().regex(/^[\w-]{1,128}$/) }).strict().parse(req.body)
+      const artifact = await artifacts.changeArtifact(String(req.params.id), input.version, input.summary, current => ({ ...current, content: chooseCanvasVariant(current.content, input.useVariant) }))
+      const patch = { summary: input.summary }
+      publishEditorEvent(String(req.params.id), { type: 'canvas.patch', patch, version: artifact.version })
+      res.json({ artifact, patch }); return
+    }
     const { version, ...patch } = canvasPatch.extend({ version: versionInput }).strict().parse(req.body)
     const result = await canvasPatchApply(artifacts, { ...patch, version, artifactId: String(req.params.id) }, 'user')
     res.json(result)
