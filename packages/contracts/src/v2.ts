@@ -140,6 +140,7 @@ export type Routine = {
   trigger: RoutineTrigger
   notify: NotifyRule
   shape: ResultShape
+  display?: import('./routine-displays.js').RoutineDisplay
   /** Solo shape='metric'. */
   metric?: { label: string; unit: string; decimals: number; deltaWindowHours: number }
   /** Solo shape='artifact': el artefacto ÚNICO al que cada ejecución añade una versión. */

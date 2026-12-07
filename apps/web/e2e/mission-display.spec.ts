@@ -2,6 +2,35 @@ import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 import type { AttentionItem } from '@nexo/contracts'
 
+test('una rutina creada desde el hilo se puede pausar y editar sin salir', async ({ page, api }) => {
+  const mission = api.seed('Vigila el precio del robot aspirador', 'running')
+  const id = crypto.randomUUID()
+  const instruction = 'Avísame si baja de 300 €'
+  const rule = { id, title: 'Precio del robot', active: true, instruction, humanSchedule: 'Vigilar cada 1440 min',
+    trigger: { kind: 'watch', url: 'https://example.com/precio', everyMinutes: 1440 },
+    action: { kind: 'mission', goal: instruction } }
+  let created = false
+  await page.route(/\/v1\/(automations|routines)$/, route => route.fulfill({ json: created ? [rule] : [] }))
+  await page.route('**/v1/automations/' + id + '/state', route => {
+    rule.active = route.request().postDataJSON().active
+    return route.fulfill({ json: rule })
+  })
+  await openMission(page, mission)
+  await expect.poll(() => api.connected).toBe(1)
+  created = true
+  api.emit(mission, { type: 'thread.item', item: { kind: 'routine_card', id: 'watch-added', routineId: id } })
+  const card = page.getByRole('article', { name: 'Precio del robot' })
+  const toggle = card.getByRole('switch')
+  await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await card.getByRole('button', { name: 'Editar rutina' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Editar rutina' })
+  await expect(dialog.getByLabel('Página HTTPS')).toHaveValue(rule.trigger.url)
+  await dialog.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page).toHaveURL('/chat?m=' + mission.id)
+})
+
 test('Mientras no estabas se puede marcar como visto y no vuelve al recargar', async ({ page, api }) => {
   const mission = api.seed('Consulta el estado de mi solicitud', 'running')
   let seen = false

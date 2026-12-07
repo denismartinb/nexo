@@ -18,6 +18,7 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   presentation?: { display: MissionDisplay; template?: MissionTemplate; index: number;
     line?: LiveLine & { index: number; startedAt: number; updatedAt: number }; suggestions?: MissionSuggestion[] }
   outputs?: { item: OutputThreadItem; index: number }[]
+  routineCards?: { routineId: string; index: number }[]
   threadPlan?: { steps: PlanStep[]; status: PlanStatus; index: number; durationMs?: number }
   ficha?: Ficha
   f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean }

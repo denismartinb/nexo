@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import type { Mission } from '../mission-types'
 import { RichResponse } from '../rich-response'
 import { richBlocks } from '../rich-content'
@@ -39,6 +39,7 @@ export type MissionActions = {
   openFicha?: () => void;
   planStep?: (id: string, action: 'skip' | 'stop') => void;
   outputAction?: (missionId: string, outputId: string, action: OutputAction) => void;
+  routineCard?: (id: string) => ReactNode;
 }
 const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
 const DeliverableCards = lazy(() => import('../brisa/Deliverables').then(module => ({ default: module.DeliverableCards })))
@@ -173,6 +174,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       <OutputCard output={item} onAction={mission.readOnly || actions.busy || !actions.outputAction ? undefined
         : action => actions.outputAction?.(mission.id, item.id, action)} />
     </Suspense>,
+  })
+  for (const { routineId, index } of mission.routineCards ?? []) inserts.push({
+    index, element: <Fragment key={routineId}>{actions.routineCard?.(routineId)}</Fragment>,
   })
   for (const item of mission.f1?.attention ?? []) {
     if (ficha?.status === 'proposed' && item.id === fichaApproval?.id) continue

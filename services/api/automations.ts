@@ -301,6 +301,7 @@ export class Automations {
         ...(notificationEmail ? { notificationEmail } : {}),
         ...(current?.running ? { running: current.running } : {}),
         ...(current?.lastRunAt !== undefined ? { lastRunAt: current.lastRunAt } : {}),
+        ...(input.display === undefined && current && 'instruction' in current && current.display ? { display: current.display } : {}),
         ...(input.trigger.kind === 'webhook' && current?.signingKey ? { signingKey: current.signingKey } : {}) }
       rule.nextAt = scheduledAt(rule, now)
       return { value: rule, rule }

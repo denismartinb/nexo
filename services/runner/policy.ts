@@ -6,7 +6,7 @@ const risks: Record<string, readonly Risk[]> = {
   connector_list: [], connector_call: [], browser_step: [],
   set_display: [], plan_set: [], line_update: [], report_progress: [], suggest: [], show: [],
   pdf_build: [], pdf_patch: [], doc_propose: [], sheet_apply: [], canvas_patch: [],
-  ficha_propose: [], section_update: [], milestone: [], wait_until: [],
+  ficha_propose: [], section_update: [], milestone: [], wait_until: [], propose_routine: [],
 }
 const alwaysAsk = new Set<Risk>(['money', 'send', 'publish', 'delete', 'credentials'])
 

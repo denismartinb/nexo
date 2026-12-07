@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Artifact, UserStreamEvent } from '@nexo/contracts'
 import { buildSince } from '@nexo/contracts/v21'
 import express, { type Express } from 'express'
@@ -18,6 +19,7 @@ import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
 import { loginBrowserTarget } from '../browser-login-intent.ts'
+import { routineInput } from '../routine-schedule.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -274,6 +276,19 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const request = z.object({ tool: z.string().min(1).max(128).optional(), input: z.record(z.string(), z.unknown()).optional() }).strict().parse(payload)
       res.json(await runnerConnector(launch, token(req.get('X-Nexo-Runner-Token')), request))
+    })
+    app.post('/internal/runner/routine', express.json({ limit: '4kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { id, input } = z.strictObject({ id: segment, input: routineInput }).parse(payload)
+      const mission = await runner.read(launch.userId, launch.missionId)
+      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      if (mission!.origin === 'routine' || !['cron', 'interval', 'watch'].includes(input.trigger.kind))
+        throw new Problem(403, 'Esta misión no puede crear esa rutina.')
+      const hash = createHash('sha256').update(JSON.stringify([launch.userId, launch.missionId, id])).digest('hex')
+      const routineId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`
+      const rule = await asUser({ uid: launch.userId, email: mission!.notificationEmail ?? '' },
+        () => automations.saveRoutine(input, routineId, 'idempotent'))
+      res.json({ routineId: rule.id, title: rule.title })
     })
     app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

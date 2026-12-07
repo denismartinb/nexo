@@ -472,6 +472,16 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   const effect = (payload: object, token: string, seq = 1) =>
     call('effect', JSON.stringify({ launch: { ...launch, seq }, payload }), token)
   const token = await readToken()
+  const routine = (payload: object, secret = token) => call('routine', JSON.stringify({ launch, payload }), secret)
+  const subscription = { id: 'invite', input: { title: 'Precio de prueba', instruction: 'Avísame si baja de 300 €.', display: 'threshold',
+    trigger: { kind: 'watch', url: 'https://example.com/precio', everyMinutes: 1440 } } }
+  assert.equal((await routine(subscription, '0'.repeat(64))).status, 403)
+  const first = await routine(subscription)
+  assert.equal(first.status, 200)
+  const created = await first.json()
+  assert.deepEqual(await (await routine(subscription)).json(), created)
+  const rules = await asUser({ uid: userId, email: '' }, () => context.automations.list())
+  assert.deepEqual(rules.map(rule => [rule.id, 'instruction' in rule && rule.display]), [[created.routineId, 'threshold']])
   const artifact = (payload: object, secret = token) => call('artifact-tool', JSON.stringify({ launch, payload }), secret)
   const pdf = { name: 'pdf_build', input: { spec: {}, title: 'Informe' } }
   assert.equal((await artifact(pdf, '0'.repeat(64))).status, 403)

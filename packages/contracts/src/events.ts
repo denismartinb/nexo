@@ -5,6 +5,7 @@ import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
 import type { z } from 'zod'
 
 export * from './mission-display.js'
+export * from './routine-displays.js'
 export { parseOutput } from './outputs.js'
 export type { OutputThreadItem } from './outputs.js'
 export type { Ficha, FichaSection } from './ficha.js'
@@ -132,6 +133,7 @@ export type MissionEvent = Base & (
   | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate; estimatedSeconds?: number }
   | { type: 'line.updated'; line: LiveLine }
   | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }
+      | { kind: 'routine_card'; id: string; routineId: string }
       | OutputThreadItem }
   | { type: 'message.delta'; messageId: string; text: string }
   | { type: 'message.completed'; messageId: string; role: 'assistant' | 'user'; text: string; sources?: { title: string; url: string }[] }

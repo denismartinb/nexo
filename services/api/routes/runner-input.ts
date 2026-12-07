@@ -47,9 +47,10 @@ const runnerEvent = z.discriminatedUnion('type', [
     z.strictObject({ kind: z.literal('suggestions'), id: segment, items: z.array(z.strictObject({
       label: z.string().trim().min(1).max(60), prompt: z.string().trim().min(1).max(1000),
     })).min(1).max(3) }),
+    z.strictObject({ kind: z.literal('routine_card'), id: segment, routineId: z.uuid() }),
     z.strictObject({ kind: z.literal('output'), id: segment, at: z.number().int().nonnegative(), component: short, props: z.record(z.string(), z.unknown()) }),
   ]).transform((item, ctx) => {
-    if (item.kind === 'suggestions') return item
+    if (item.kind !== 'output') return item
     const { kind, id, at, component, props } = item
     try { return { ...parseOutput({ component, props }), kind, id, at } }
     catch {

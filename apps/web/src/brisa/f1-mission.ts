@@ -29,6 +29,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   const attentionAt: Record<string, number> = Object.create(null)
   const chat = new Map<string, Mission['chat'][number]>()
   const outputs = new Map<string, NonNullable<Mission['outputs']>[number]>()
+  const routines = new Map<string, NonNullable<Mission['routineCards']>[number]>()
   let state = stateFor(base.state)
   let statusPhrase = base.statusPhrase, costCents = document.usage?.costCents
   let plan = document.plan ?? [], result: string | undefined, error: string | undefined
@@ -93,6 +94,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
       case 'thread.item':
         if (event.item.kind === 'output') {
           outputs.set(event.item.id, { item: event.item, index: outputs.get(event.item.id)?.index ?? chat.size })
+        } else if (event.item.kind === 'routine_card') {
+          if (!routines.has(event.item.routineId)) routines.set(event.item.routineId, { routineId: event.item.routineId, index: chat.size })
         } else if (presentation) presentation.suggestions = event.item.items
         break
       case 'attention.requested':
@@ -129,6 +132,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
     browserUrl: document.browserUrl,
     presentation: presentation ?? (document.display && { display: document.display, template: document.template, index: 1 }),
     outputs: [...outputs.values()],
+    routineCards: [...routines.values()],
     ficha,
     threadPlan: plan.length && (presentation?.display ?? document.display) === 'plan'
       ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,

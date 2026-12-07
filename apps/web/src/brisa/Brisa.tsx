@@ -15,6 +15,7 @@ import { FichaView } from '../mission/FichaView'
 import { SinceCard } from '../mission/SinceCard'
 import { CanvasPanel } from '../ui/CanvasPanel'
 import { resultText, type ResultKind } from '../ui/MissionBlock'
+import { RoutineThreadCard } from '../routines/RoutineThreadCard'
 import { readReport } from './report'
 import { useBrisaData } from './use-brisa-data'
 import { useBrisaActions } from './use-brisa-actions'
@@ -109,7 +110,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const actions = useBrisaActions({ missions, runner: data.runner, runnerQuality: theme.quality,
     draft, setDraft, project, browser, design, files,
     planContext: currentPlanContext ? currentPlanContext.step ? (ficha ? 'Sección: ' : 'Paso: ') + currentPlanContext.step.title + ' (' + currentPlanContext.step.id + ')' : ficha ? 'Ficha' : 'Plan' : undefined,
-    routine: Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
+    routine: !selected && Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
     onRoutine: rule => {
       if (rule) setRoutineSaveCount(count => count + 1)
       setRoutineForm(undefined)
@@ -186,8 +187,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   function editRoutine(rule: EditableRoutine | true) { actions.setError(''); setRoutineForm(rule) }
   const createRoutine = Array.isArray(routineCapability.data) && !actions.routineMissing ? () => editRoutine(true) : undefined
   const findEditableRoutine = (id?: string): EditableRoutine | undefined => {
-    const rule: EditableRoutine | undefined = routineCapability.data?.find(rule => rule.id === id) ?? data.rules.find(rule => rule.id === id)
-    if (!rule || !['schedule', 'interval', 'cron'].includes(rule.trigger.kind)) return
+    const rule: EditableRoutine | undefined = data.rules.find(rule => rule.id === id) ?? routineCapability.data?.find(rule => rule.id === id)
+    if (!rule || !['schedule', 'interval', 'cron', 'watch'].includes(rule.trigger.kind)) return
     return { ...rule, instruction: rule.instruction ?? (rule.action.kind === 'mission' ? rule.action.goal : rule.action.text),
       trigger: rule.trigger.kind === 'schedule' ? { kind: 'interval', everyMinutes: rule.trigger.everyMinutes } : rule.trigger }
   }
@@ -255,6 +256,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           control: activeMission?.runner && missingControl !== selected ? control : undefined, suggest: actions.send,
           approveConnectors: actions.approveConnectors,
           outputAction: actions.outputAction, planStep: actions.planStep, openFicha: () => switchFicha('ficha'),
+          routineCard: id => <RoutineThreadCard rule={data.rules.find(rule => rule.id === id)} disabled={actions.busy || !!activeMission?.readOnly}
+            edit={() => openRoutine(id)} toggle={active => actions.toggle(id, active)} />,
           editPlan: step => { setPlanContext({ mission: selected, step }); focusComposer() } }} loading={!activeMission && data.detailLoading} />
           : routine ? <RoutineHistory rule={routine} toggle={actions.toggle} busy={actions.busy} runs={data.agenda?.recent.filter(run => run.ruleId === routine.id) ?? []} open={openChat} />
             : <MissionChats missions={missions} loading={data.loading} more={!!data.more} loadingMore={data.fetchingMore} open={openChat} loadMore={data.loadMore} remove={deletion.remove} start={startNew} />}

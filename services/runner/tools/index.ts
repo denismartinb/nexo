@@ -10,6 +10,7 @@ import { fichaPropose, sectionUpdate } from './ficha.ts'
 import { listFiles, readFile, writeFile } from './files.ts'
 import { plan, planSet, reportProgress } from './plan.ts'
 import { lineUpdate, setDisplay, show, suggest } from './presentation.ts'
+import { proposeRoutine } from './routine.ts'
 import { webSearch } from './search.ts'
 import { shell } from './shell.ts'
 import { status } from './status.ts'
@@ -59,7 +60,7 @@ export const definitions = {
   status_set: status, plan_update: plan, web_search: webSearch, web_fetch: webFetch,
   set_display: setDisplay, plan_set: planSet, line_update: lineUpdate, report_progress: reportProgress, suggest, show,
   pdf_build: pdfBuild, pdf_patch: pdfPatch, doc_propose: docPropose, sheet_apply: sheetApply, canvas_patch: canvasPatchApply,
-  ficha_propose: fichaPropose, section_update: sectionUpdate, milestone, wait_until: waitUntil,
+  ficha_propose: fichaPropose, section_update: sectionUpdate, milestone, wait_until: waitUntil, propose_routine: proposeRoutine,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
   connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,

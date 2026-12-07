@@ -49,7 +49,10 @@ export function useUserStream(onRoutine: () => void, enabled: boolean) {
       catch { return }
       if (!event || typeof event !== 'object') return
       if (event.type === 'routine.fired') onRoutine()
-      else dispatch(event)
+      else {
+        if (event.type === 'thread.item' && event.item.kind === 'routine_card') onRoutine()
+        dispatch(event)
+      }
     }
     for (const name of names) source.addEventListener(name, receive as EventListener)
     return () => source.close()
