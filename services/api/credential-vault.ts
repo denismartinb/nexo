@@ -21,12 +21,13 @@ export const credentialValue = z.string().min(1).max(512).refine(value => !/[\u0
 export const credentialInput = z.strictObject({ label: z.string().trim().min(1).max(80), origin: credentialOrigin,
   username: credentialValue.optional(), password: credentialValue })
 export const credentialEdit = credentialInput.partial().omit({ origin: true })
+const credentialDestination = z.strictObject({ origin: credentialOrigin, recipientOrigin: credentialOrigin }).optional()
 export const credentialResponse = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('skip') }),
   z.strictObject({ kind: z.literal('otp'), otp: z.string().regex(/^[a-z0-9]{4,32}$/i) }),
-  z.strictObject({ kind: z.literal('saved'), id: credentialId }),
+  z.strictObject({ kind: z.literal('saved'), id: credentialId, destination: credentialDestination }),
   z.strictObject({ kind: z.literal('new'), password: credentialValue, username: credentialValue.optional(),
-    label: z.string().trim().min(1).max(80).optional() }),
+    label: z.string().trim().min(1).max(80).optional(), destination: credentialDestination }),
 ])
 type Input = z.infer<typeof credentialInput>
 type Secret = { username?: string; password: string }
@@ -55,8 +56,10 @@ function open(key: Buffer, box: Box, context: Buffer) {
   return Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()])
 }
 
-export function sealBrowserCredential(secret: Secret | { otp: string }, request: { id: string; origin: string; publicKey: string },
-  context: (string | number)[] = [request.id, request.origin]) {
+export function sealBrowserCredential(secret: Secret | { otp: string },
+  request: { id: string; origin: string; recipientOrigin?: string; publicKey: string },
+  context: (string | number)[] = request.recipientOrigin
+    ? [request.id, request.origin, request.recipientOrigin] : [request.id, request.origin]) {
   const { publicKey, privateKey } = generateKeyPairSync('x25519')
   const peer = createPublicKey({ key: Buffer.from(request.publicKey, 'base64url'), type: 'spki', format: 'der' })
   const key = diffieHellman({ privateKey, publicKey: peer })
@@ -168,7 +171,7 @@ export function createCredentialVault(config: Config) {
       async unwrap(uid, data) { return open(key, JSON.parse(data) as Box, Buffer.from(uid)) },
     })
   }
-  if (config.memoryMode || config.env.NEXO_COLLECTION_PREFIX !== 'agente_' ||
+  if (config.memoryMode || config.env.NEXO_COLLECTION_PREFIX !== config.env.NEXO_CREDENTIAL_COLLECTION_PREFIX ||
       !ring || !new RegExp('^projects/' + config.project + '/locations/[a-z0-9-]+/keyRings/[a-zA-Z0-9_-]+$').test(ring)) return
   const db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
   const collection = db.collection(firestoreCollectionName('userCredentials', config.env))

@@ -12,7 +12,7 @@ import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
-import { loginBrowserTarget } from '../browser-login-intent.ts'
+import { loginBrowserIntent } from '../browser-login-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -29,14 +29,16 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
+    let browserDiscovery: true | undefined
     const canInferTarget = body.attachments === undefined || (Array.isArray(body.attachments) && body.attachments.length === 0)
     if (browser.full && canInferTarget && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['recipe', 'design', 'project', 'projectId', 'browserUrl'].some(field => Object.hasOwn(body, field))) {
-      const inferred = loginBrowserTarget(body.goal)
-      if (inferred) body = { ...body, browserUrl: inferred }
+      const intent = loginBrowserIntent(body.goal)
+      if (intent && 'browserUrl' in intent) body = { ...body, browserUrl: intent.browserUrl }
+      else browserDiscovery = intent?.browserDiscovery
     }
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
-    const browserMission = browser.full && Object.hasOwn(body, 'browserUrl')
+    const browserMission = browser.full && (browserDiscovery || Object.hasOwn(body, 'browserUrl'))
     if (['recipe', 'design'].some(field => Object.hasOwn(body, field)) ||
         body.execution?.provider === 'claude' && !config.env.NEXO_CLAUDE_OWNER_UID || body.model === 'claude' || !browserMission && Object.hasOwn(body, 'browserUrl') ||
         !browserMission && !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
@@ -48,7 +50,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         ? 'claude-personal' : 'gemini'
     if (provider === 'claude-personal' && uid === config.env.NEXO_CLAUDE_OWNER_UID) await requireOwner(req, res)
     const mission = await createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
-      ...input, execution: { provider }, attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
+      ...input, ...(browserDiscovery ? { browserDiscovery } : {}), execution: { provider },
+      attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
       quality: selected ?? (await settings.read()).quality ?? 'equilibrada',
     })
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
@@ -129,10 +132,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     res.set({ 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no', 'Cache-Control': 'private, no-store' }).flushHeaders()
     const watches = new Map<string, () => void>()
     const snapshots = new Map<string, string>()
+    const write = (chunk: string) => {
+      if (!res.destroyed && !res.writableEnded && !res.write(chunk)) res.end()
+    }
     const send = (event: { type: string }, checkpoint?: string) => {
       const name = event.type === 'attention.reminded' || event.type === 'usage.warning' ? 'message' : event.type
-      if (!res.destroyed && !res.write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + name +
-        '\ndata: ' + JSON.stringify(event) + '\n\n')) res.end()
+      write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + name +
+        '\ndata: ' + JSON.stringify(event) + '\n\n')
     }
     const stop = () => res.end()
     let counters = ''
@@ -162,7 +168,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       for (const removed of remaining) { watches.get(removed)?.(); watches.delete(removed); snapshots.delete(removed) }
       sendCounters()
     }, stop)
-    const heartbeat = setInterval(() => { if (!res.destroyed && !res.write(': keepalive\n\n')) stop() }, 15_000)
+    const heartbeat = setInterval(() => write(': keepalive\n\n'), 15_000)
     const stopRoutines = automations.watch(uid, count => { routinesActive = count; sendCounters() }, run => {
       const event: UserStreamEvent = { type: 'routine.fired', routineId: run.ruleId,
         state: run.state === 'failed' ? 'failed' : 'started', ...(run.missionId ? { missionId: run.missionId } : {}) }
@@ -212,7 +218,10 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
-      const request = z.object({ revision: z.number().int().positive().optional(), action: fullAgentAction.optional() }).strict().parse(payload)
+      const input = z.object({ revision: z.number().int().positive().optional(), action: z.unknown().optional() }).strict().parse(payload)
+      const action = fullAgentAction.safeParse(input.action)
+      const request = { revision: input.revision, action: action.success ? action.data : undefined,
+        invalidAction: input.action !== undefined && !action.success }
       res.json(await runnerBrowser(launch, token(req.get('X-Nexo-Runner-Token')), request))
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
@@ -261,6 +270,11 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const mission = await runner.read(launch.userId, launch.missionId)
       const upload = Buffer.isBuffer(req.body)
       runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')), kind === 'sessions' && upload ? 'checkpoint' : 'none')
+      if (kind === 'sessions' && mission?.browserCredentialUsed) {
+        if (!upload) throw new Problem(404, 'Objeto inexistente.')
+        res.status(204).end()
+        return
+      }
       const path = `users/${launch.userId}/missions/${launch.missionId}/${kind}/${object}.tar.gz`
       if (upload) {
         if (req.body.length < 2 || req.body[0] !== 31 || req.body[1] !== 139) throw new Problem(400, 'El objeto debe estar comprimido.')

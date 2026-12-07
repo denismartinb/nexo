@@ -2,6 +2,12 @@ import { z } from 'zod'
 import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { authConfiguration } from './owner.ts'
 
+export const qualityModels = {
+  rapida: 'claude-haiku-5-5',
+  equilibrada: 'claude-sonnet-5-5',
+  maxima: 'claude-opus-5-5',
+} as const
+
 const optional = z.preprocess(value => value === '' ? undefined : value, z.string().optional())
 const optionalUrl = z.preprocess(value => value === '' ? undefined : value, z.url().optional())
 const count = (fallback: string, min = 0, max = Number.MAX_SAFE_INTEGER) => z.string().default(fallback)
@@ -14,7 +20,9 @@ const schema = z.object({
   NEXO_MODEL: z.literal('scripted').optional(),
   NEXO_ENGINE: z.enum(['legacy', 'runner']).optional(),
   NEXO_RUNNER_ENDPOINT: optional,
+  NEXO_RUNNER_NAMESPACE: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/).default('nexo-agente-runner'),
   NEXO_RUNNER_IMAGE: optional,
+  NEXO_RUNNER_BALANCED_MODEL: z.enum(Object.values(qualityModels)).optional(),
   NEXO_RUNNER_QUEUE: optional,
   NEXO_RUNNER_STORE_URL: optionalUrl,
   NEXO_RUNNER_PROXY_CA: optional,
@@ -54,10 +62,12 @@ const schema = z.object({
   NEXO_BROWSER_BUCKET: optional,
   NEXO_BROWSER_KMS_RING: optional,
   NEXO_CREDENTIAL_KMS_RING: optional,
+  NEXO_CREDENTIAL_COLLECTION_PREFIX: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('agente_'),
   NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
   NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
   NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),
   NEXO_BROWSER_FULL_URL: optionalUrl,
+  NEXO_BROWSER_FULL_AUDIENCE: optional,
   NEXO_BROWSER_FULL_CA_PEM: optional,
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
   NEXO_OPUS_INPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
@@ -91,6 +101,7 @@ const schema = z.object({
   NEXO_CONNECTOR_STATE_SECRET: optional,
   NEXO_OAUTH_STATE_SECRET: optional,
   NEXO_SERVICE_URL: optionalUrl,
+  NEXO_CALLBACKS_OIDC_AUDIENCE: optionalUrl,
   NEXO_TASK_INVOKER: optional,
   NEXO_TASK_QUEUE: optional,
   NEXO_MISSION_QUEUE: optional,
@@ -110,7 +121,7 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
   const scriptedMode = env.NEXO_MODEL === 'scripted'
   if (Boolean(env.NEXO_BROWSER_BUCKET) !== Boolean(env.NEXO_BROWSER_KMS_RING) ||
       (env.NEXO_BROWSER_BUCKET && !/^nexo-agente-browser-[a-z0-9-]{1,48}$/.test(env.NEXO_BROWSER_BUCKET)) ||
-      (env.NEXO_BROWSER_KMS_RING && !/^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/keyRings\/nexo-agente-browser$/.test(env.NEXO_BROWSER_KMS_RING)))
+      (env.NEXO_BROWSER_KMS_RING && !/^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/keyRings\/nexo-agente-browser(?:-[a-z0-9]+(?:-[a-z0-9]+)*)?$/.test(env.NEXO_BROWSER_KMS_RING)))
     throw new Error('Configura juntos el bucket y el llavero del navegador aislado.')
   const scriptedRemote = env.NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE === '1'
   if (scriptedRemote && (memoryMode || env.NEXO_ENGINE !== 'runner' || !env.NEXO_COLLECTION_PREFIX || env.NEXO_COLLECTION_PREFIX === 'agente_'))
@@ -129,12 +140,6 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
     memoryMode, scriptedMode, identityMode, engineMode: env.NEXO_ENGINE ?? 'legacy', localMode: memoryMode && scriptedMode, localAccess: authConfig.local, scriptedRemote }
 }
 export type Config = ReturnType<typeof loadConfig>
-
-export const qualityModels = {
-  rapida: 'claude-haiku-5-5',
-  equilibrada: 'claude-sonnet-5-5',
-  maxima: 'claude-opus-5-5',
-} as const
 
 export const runnerPrices = {
   'claude-haiku-5-5': { input: 100, output: 500, cached: 10 },

@@ -95,9 +95,12 @@ export async function startBroker(options: {
           void pending.catch(() => vertex.delete(model))
         }
         const proxy = await pending
-        await pipe(await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: {
+        const response = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: {
           'content-type': 'application/json', 'x-api-key': proxy.key,
-        }, signal: signal.signal, body: JSON.stringify(payload), redirect: 'error' }), res)
+        }, signal: signal.signal, body: JSON.stringify(payload), redirect: 'error' })
+        if (!response.ok) console.warn(JSON.stringify({ event: 'runner.vertex_failed', missionId: launch.missionId,
+          seq: launch.seq, model, status: response.status }))
+        await pipe(response, res)
       } else {
         const result = route.pathname === '/internal/search' ? await search.search(searchInput.parse(payload), signal.signal)
           : await fetchPublic(z.object({ url: z.url().max(4096) }).strict().parse(payload).url, signal.signal)
@@ -118,13 +121,18 @@ export async function startBroker(options: {
   } }
 }
 
+export async function callbackAuthentication(auth: GoogleAuth, callbacks: URL, audience = callbacks.origin) {
+  const client = await auth.getIdTokenClient(audience)
+  return () => client.idTokenProvider.fetchIdToken(audience)
+}
+
 if (import.meta.main) {
   const callbacks = new URL(process.env.NEXO_CALLBACKS_URL ?? '')
   const project = z.string().regex(/^[a-z][a-z0-9-]{4,62}$/).parse(process.env.GOOGLE_CLOUD_PROJECT)
   const local = process.env.NEXO_RUNNER_PROXY_LOCAL === '1'
   if (local ? (callbacks.protocol !== 'http:' || callbacks.hostname !== '127.0.0.1') : callbacks.protocol !== 'https:') throw new Error('Callbacks no válido.')
   const auth = new GoogleAuth({ credentials: googleCredentials(process.env.GCP_DEV19_SA_KEY), scopes: ['https://www.googleapis.com/auth/cloud-platform'] })
-  const client = local ? undefined : await auth.getIdTokenClient(callbacks.origin)
+  const authenticate = local ? undefined : await callbackAuthentication(auth, callbacks, process.env.NEXO_CALLBACKS_OIDC_AUDIENCE || undefined)
   const relayConfig = process.env.NEXO_CLAUDE_RELAY_URL
   const relayUrl = relayConfig ? new URL(relayConfig) : undefined
   if (relayUrl && (relayUrl.protocol !== 'https:' || relayUrl.username || relayUrl.password ||
@@ -133,7 +141,7 @@ if (import.meta.main) {
   const audience = process.env.NEXO_CLAUDE_RELAY_AUDIENCE || relayUrl?.origin
   const relayClient = audience ? await auth.getIdTokenClient(audience) : undefined
   await startBroker({ callbacks, project, auth, host: local ? '127.0.0.1' : '0.0.0.0', port: Number(process.env.PORT ?? 8443),
-    authenticate: client ? () => client.idTokenProvider.fetchIdToken(callbacks.origin) : undefined,
+    authenticate,
     claudePersonal: ownerUid && relayUrl && relayClient && audience ? {
       ownerUid, url: relayUrl, authenticate: () => relayClient.idTokenProvider.fetchIdToken(audience),
     } : undefined,

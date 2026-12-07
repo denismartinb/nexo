@@ -3,9 +3,12 @@ import { once } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import express from 'express'
+import { GoogleAuth } from 'google-auth-library'
 import { createApp } from './app.ts'
+import { GoogleTriggers } from './automations.ts'
 import { loadConfig } from './config.ts'
-import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
+import { MissionTasks } from './mission-tasks.ts'
+import { buildRunnerJob, CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerService } from './runner-service.ts'
 import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
@@ -19,6 +22,99 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('el Runner oculta contraseña y OTP en los eventos antes de persistirlos', async () => {
+  const password = 'secreto-ficticio-1', otp = '524823'
+  const at = 1000
+  let expired = false
+  const jobs = { enqueue: async () => {}, create: async () => {}, delete: async () => true }
+  const runner = new RunnerService(config, jobs, () => at, { async redactCredentialText(_id, values) {
+    if (expired) throw new Error('protección expirada')
+    return values.map(value => value.replaceAll(password, '••••').replaceAll(otp, '••••'))
+  } })
+  const uid = 'owner'
+  const mission = await runner.create(uid, 'credential-redaction', { ...input, browserUrl: 'https://example.com/' })
+  await runner.markBrowserCredentialUse(uid, mission.id)
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'turno-seguro', events: [
+    { type: 'message.delta', messageId: 'msg', text: password.slice(0, 6) },
+    { type: 'message.delta', messageId: 'msg', text: password.slice(6) },
+    { type: 'message.completed', messageId: 'msg', role: 'assistant', text: 'Acceso con ' + password,
+      sources: [{ title: 'Resultado ' + otp, url: 'https://example.com/' }] },
+    { type: 'tool.completed', toolUseId: 'test', tool: 'browser_step', ok: true, summary: 'Código: ' + otp },
+  ] })
+  expired = true
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'proteccion-expirada', events: [
+    { type: 'mission.completed', summary: 'Acceso con ' + password, artifactIds: [] },
+  ] })
+  const events = await runner.store.events(uid, mission.id)
+  assert.ok(!JSON.stringify(events).includes(password) && !JSON.stringify(events).includes(otp))
+  assert.ok(!events.some(event => event.type === 'message.delta'))
+  assert.equal(events.find(event => event.type === 'message.completed')?.text, 'Acceso con ••••')
+  assert.equal(events.find(event => event.type === 'tool.completed')?.summary, 'Código: ••••')
+  assert.equal(events.find(event => event.type === 'mission.completed')?.summary, '••••')
+})
+
+test('solo el perfil equilibrado de Vertex usa el modelo Runner configurado', async () => {
+  const env = { ...config.env, NEXO_MODEL: undefined, NEXO_CLAUDE_OWNER_UID: 'owner' }
+  assert.throws(() => loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'desconocido' }), /NEXO_RUNNER_BALANCED_MODEL/)
+  const balanced = { ...input, quality: 'equilibrada' as const }
+  const jobs = { enqueue: async () => {}, create: async () => {}, delete: async () => true }
+  const defaults = new RunnerService(loadConfig(env), jobs)
+  const isolated = new RunnerService(loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'claude-opus-5-5' }), jobs)
+  assert.equal((await defaults.create('owner', 'default-balanced', balanced)).model, 'claude-sonnet-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-balanced', balanced)).model, 'claude-opus-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-fast', input)).model, 'claude-haiku-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-personal', {
+    ...balanced, execution: { provider: 'claude-personal' },
+  })).model, 'claude-sonnet-5-5')
+})
+
+test('la creación y retirada de un Job Runner apuntan al namespace configurado', async t => {
+  const settings = loadConfig({ ...config.env, NEXO_RUNNER_NAMESPACE: 'nexo-agente-runner-aprob',
+    NEXO_RUNNER_ENDPOINT: 'cluster.region.gke.goog',
+    NEXO_RUNNER_IMAGE: 'region-docker.pkg.dev/test/repo/nexo-runner@sha256:' + 'a'.repeat(64) })
+  assert.throws(() => loadConfig({ ...config.env, NEXO_RUNNER_NAMESPACE: '../default' }), /NEXO_RUNNER_NAMESPACE/)
+  const mission = await new RunnerService(config).create('synthetic', 'isolated-job', input)
+  const job = buildRunnerJob({ ...mission, model: 'claude-haiku-5-5' }, settings)
+  const request = t.mock.method(GoogleAuth.prototype, 'request', async () => ({}))
+  const jobs = new CloudRunnerJobs(settings)
+  await jobs.create({ ...mission, model: 'claude-haiku-5-5' })
+  assert.equal(await jobs.delete(mission.id, mission.launchSeq), false)
+  const url = 'https://cluster.region.gke.goog/apis/batch/v1/namespaces/nexo-agente-runner-aprob/jobs'
+  assert.equal(job.metadata.namespace, 'nexo-agente-runner-aprob')
+  assert.deepEqual(request.mock.calls.map(({ arguments: [arg] }) => {
+    const { method, url, data } = arg as { method: string; url: string; data?: unknown }
+    return [method, url, data]
+  }), [['POST', url, job], ['DELETE', url + '/' + job.metadata.name, { propagationPolicy: 'Foreground' }],
+    ['GET', url + '/' + job.metadata.name, undefined]])
+})
+
+test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
+  const service = 'https://tag---callbacks.example'
+  const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',
+    NEXO_RUNNER_QUEUE: 'projects/test/locations/region/queues/runner-aprob',
+    NEXO_MISSION_QUEUE: 'projects/test/locations/region/queues/missions-aprob',
+    NEXO_TASK_QUEUE: 'projects/test/locations/region/queues/automations-aprob' }
+  type Request = { data: { task: { httpRequest: { url: string; oidcToken: { audience: string } } } } }
+  const targets: string[][] = []
+  const request = async (opts: Request) => {
+    const { url, oidcToken } = opts.data.task.httpRequest
+    targets.push([url, oidcToken.audience])
+    return {}
+  }
+  t.mock.method(GoogleAuth.prototype, 'request', request)
+  t.mock.method(GoogleAuth.prototype, 'getClient', async () => ({ request }))
+  for (const audience of [undefined, 'https://callbacks.example']) {
+    const settings = loadConfig({ ...base, NEXO_CALLBACKS_OIDC_AUDIENCE: audience })
+    const { env } = settings
+    await new CloudRunnerJobs(settings).enqueue({ userId: 'synthetic', missionId: 'test', seq: 1 })
+    await new MissionTasks(env).enqueue({ id: 'test', events: [], nextRunAt: Date.now() })
+    await new GoogleTriggers(env).enqueue({ ruleId: 'test', revision: 1, key: 'test' })
+  }
+  assert.deepEqual(targets, [service, 'https://callbacks.example'].flatMap(audience =>
+    ['/internal/runner/start', '/internal/mission', '/internal/routines/fire'].map(path => [service + path, audience])))
+})
 
 test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {
   const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_AUTH_MODE: 'local', NEXO_ENGINE: 'runner' }))
@@ -179,6 +275,12 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   assert.deepEqual(new Uint8Array(await (await call(object(2), undefined, resumed)).arrayBuffer()), archive)
   assert.deepEqual(await (await effect({ id: 'save' }, resumed, 2)).json(), { state: 'pending' })
   assert.deepEqual(await (await effect({ id: 'save', result: { text: 'Guardado' } }, resumed, 2)).json(), { state: 'done', result: { text: 'Guardado' } })
+  await runner.markBrowserCredentialUse(userId, mission.id)
+  assert.equal((await call(object(2), undefined, resumed)).status, 404)
+  assert.equal((await call(object(2), archive, resumed, 'application/gzip')).status, 204)
+  const checkpoint = { launch: { ...launch, seq: 2 }, payload: { checkpointId: 'sin-perfil', sessionRef: 'session:' + id } }
+  assert.equal((await call('checkpoint', JSON.stringify(checkpoint), resumed)).status, 200)
+  assert.equal((await runner.read(userId, mission.id))?.sessionRef, undefined)
 })
 
 test('adjuntos del compositor: el API solo los entrega al lanzamiento autorizado', async t => {
@@ -364,6 +466,30 @@ test('HTTP de misiones y stream único emiten cambios de todas las misiones y pe
   }
 })
 
+test('el stream de chat no escribe más eventos después de cerrarse por contrapresión', async t => {
+  const server = createApp(config).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const created = await fetch(origin + '/v1/missions', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(),
+  }, body: JSON.stringify(input) })
+  assert.equal(created.status, 202)
+  let writes = 0
+  server.prependListener('request', (_req, res) => {
+    const write = res.write.bind(res)
+    t.mock.method(res, 'write', (chunk: string) => {
+      writes++
+      assert.equal(res.writableEnded, false)
+      write(chunk)
+      return false
+    })
+  })
+  const stream = await fetch(origin + '/v1/stream', { signal: AbortSignal.timeout(5000) })
+  assert.match(await stream.text(), /event: mission.summary/)
+  assert.equal(writes, 1)
+})
+
 test('modelo guionizado aplica mensajes, solicita edición y se detiene al agotar el presupuesto', async () => {
   const runner = new RunnerService(config)
   const uid = 'user-a'
@@ -446,6 +572,78 @@ test('atención recuerda a las 24 h y 3 días, pausa a los 14 días y no rechaza
   const events = await runner.store.events(uid, m.id)
   assert.deepEqual(events.flatMap(event => event.type === 'attention.reminded' ? [event.afterDays] : []), [1, 3])
   assert.ok(events.some(event => event.type === 'mission.paused' && event.reason === 'no_response'))
+})
+
+test('una respuesta por chat cierra la decisión antes de relanzar y entrega el mensaje al nuevo Runner', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const jobCalls: string[] = []
+  const runner = new RunnerService(config, {
+    enqueue: async task => { tasks.push(task) },
+    create: async mission => { jobCalls.push('create:' + mission.launchSeq) },
+    delete: async (_id, seq) => { jobCalls.push('delete:' + seq); return true },
+  })
+  const uid = 'owner'
+  const m = await runner.create(uid, 'chat-decision', input)
+  await runner.start(tasks[0])
+  await runner.checkpoint(tasks[0], m.jobToken!, { checkpointId: 'pedir-decision', events: [{
+    type: 'attention.requested', item: {
+      id: 'access', missionId: m.id, kind: 'decision', title: '¿Cómo quieres continuar?', state: 'open', createdAt: 0,
+      options: [{ id: '1', label: 'Abrir el acceso', style: 'primary' }],
+    },
+  }] })
+  await runner.change(uid, m.id, async (_tx, mission) => { mission.state = 'running' })
+  const reply = { text: 'Pulsa el acceso de la cabecera.', attachments: [] }
+  const message = await runner.message(uid, m.id, reply, 'respuesta')
+  assert.equal((await runner.read(uid, m.id))?.attentionCount, 0)
+  assert.deepEqual(await runner.attention(uid), [])
+  assert.deepEqual(tasks.map(task => task.seq), [1, 2])
+  const restarted = (await runner.read(uid, m.id))!
+  await runner.start(tasks[1])
+  assert.deepEqual(jobCalls, ['create:1', 'delete:1', 'create:2'])
+  const snapshot = await runner.runnerSnapshot(tasks[1], restarted.jobToken!)
+  assert.equal(snapshot.mission.state, 'running')
+  assert.equal(snapshot.mission.pendingAttentionId, 'access')
+  assert.equal(snapshot.attention[0].state, 'resolved')
+  assert.deepEqual(snapshot.attention[0].resolution, { choice: 'chat', by: 'user' })
+  assert.deepEqual(snapshot.messages, [message])
+  assert.deepEqual(await runner.message(uid, m.id, reply, 'respuesta'), message)
+  assert.deepEqual(tasks.map(task => task.seq), [1, 2])
+  const events = await runner.store.events(uid, m.id)
+  assert.equal(events.filter(event => event.type === 'attention.resolved' && event.itemId === 'access').length, 1)
+
+  await runner.checkpoint(tasks[1], restarted.jobToken!, { checkpointId: 'elegir-portada', events: [{
+    type: 'attention.requested', item: {
+      id: 'home', missionId: m.id, kind: 'decision', title: '¿Dónde?', state: 'open', createdAt: 0,
+      options: [{ id: '1', label: 'Portada', style: 'primary' }, { id: '2', label: 'Ayuda', style: 'secondary' }],
+    },
+  }] })
+  await runner.message(uid, m.id, { text: 'PORTADA', attachments: [] })
+  assert.deepEqual(tasks.map(task => task.seq), [1, 2, 3])
+  const resolved = (await runner.store.events(uid, m.id)).find(event => event.type === 'attention.resolved' && event.itemId === 'home')
+  assert.deepEqual(resolved?.type === 'attention.resolved' && resolved.resolution, { choice: '1', by: 'user' })
+})
+
+test('responder en el chat no aprueba una acción ni resuelve una solicitud de credencial', async () => {
+  const tasks: Parameters<RunnerJobs['enqueue']>[0][] = []
+  const runner = new RunnerService(config, {
+    enqueue: async task => { tasks.push(task) }, create: async () => {}, delete: async () => true,
+  })
+  const uid = 'owner'
+  for (const kind of ['approval', 'credential'] as const) {
+    const m = await runner.create(uid, 'chat-' + kind, input)
+    const launch = tasks.at(-1)!
+    await runner.start(launch)
+    await runner.checkpoint(launch, m.jobToken!, { checkpointId: 'atencion', events: [{
+      type: 'attention.requested', item: {
+        id: kind, missionId: m.id, kind, title: 'Autoriza el paso', state: 'open', createdAt: 0,
+        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }],
+      },
+    }] })
+    await runner.message(uid, m.id, { text: 'Sí, continúa', attachments: [] })
+    assert.equal((await runner.read(uid, m.id))?.state, 'waiting_user')
+    assert.equal((await runner.attention(uid)).find(item => item.id === kind)?.state, 'open')
+    assert.equal(tasks.filter(task => task.missionId === m.id).length, 1)
+  }
 })
 
 test('el presupuesto diario suma misiones del mismo usuario sin cobrar dos veces un turno', async () => {

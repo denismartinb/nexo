@@ -44,7 +44,7 @@ import { StorageQuota } from './storage-quota.ts'
 import { asUser,currentUser,identityUidPrefix,requireUserId } from './user-context.ts'
 import { RunnerService } from './runner-service.ts'
 import type { F1Mission } from './runner-store.ts'
-import { bindBrowserApproval, bindConnectorApproval, type RunnerAction } from './runner-approvals.ts'
+import { bindConnectorApproval, matchesBrowserApproval, type RunnerAction } from './runner-approvals.ts'
 import { UsageStore } from './usage.ts'
 import { SettingsStore } from './user-settings.ts'
 import { Workspace } from './workspace.ts'
@@ -88,7 +88,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     audience: config.env.NEXO_BROWSER_AUDIENCE, delegationKey: config.env.NEXO_BROWSER_HMAC_KEY,
     capture: captures ? (id, frame) => persistBrowserCapture(captures, id, frame) : undefined,
     fullUrl: config.identityMode ? undefined : config.env.NEXO_BROWSER_FULL_URL,
-    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, local: localAccess,
+    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, fullAudience: config.env.NEXO_BROWSER_FULL_AUDIENCE, local: localAccess,
   })
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
@@ -163,17 +163,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const outputs = memoryMode ? new MemoryOutputStore() : new GcsOutputStore(outputBucket)
   const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
   const runner: RunnerService | undefined = config.engineMode === 'runner' ? new RunnerService(config, undefined, Date.now, {
+    redactCredentialText: (id, values) => browser.redactCredentialText(id, values),
     async executeApproved(uid, missionId, id, action, choice) {
       if (action.kind === 'browser') {
         if (!(await runner?.read(uid, missionId))?.browserUrl) throw new Problem(409, 'Misión sin navegador.')
         const frame = await browser.operation(missionId, 'status')
         const pending = pendingBrowserAction(frame)
-        if (!pending || pending.id !== action.id || pending.revision !== action.revision ||
-            bindBrowserApproval(pending).binding.policyId !== bindBrowserApproval(action).binding.policyId)
+        if (!pending || !matchesBrowserApproval(pending, action) || choice === 'approve_all' && !pending.canApproveAll)
           throw new Problem(409, 'La aprobación del navegador cambió.')
-        await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
+        await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: pending.revision, choice })
         await audit.write('browser.decision', missionId + '.' + action.id, choice)
-        return choice === 'approve' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
+        return choice !== 'reject' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
       }
       if (choice !== 'approve') throw new Problem(403, 'La acción no fue aprobada.')
       await connectors.invokeTool(uid, action.tool, action.input, {
@@ -208,7 +208,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }) : undefined
   const engine: Engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
-      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
+      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal, !!credentials)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
@@ -225,7 +225,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
     (input, id) => automations.saveRoutine(input, id, 'idempotent'))
 
-  const missionTasks = new MissionTasks()
+  const missionTasks = new MissionTasks(config.env)
 
   const localRuns = new Set<string>()
 
@@ -325,48 +325,89 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   function pendingBrowserAction(frame: FullBrowserView): Extract<RunnerAction, { kind: 'browser' }> | undefined {
     return frame.phase === 'approval' && frame.approval
       ? { kind: 'browser', id: frame.approval.id, revision: frame.revision, target: frame.approval.target,
-          label: frame.approval.label, fields: frame.approval.fields }
+          label: frame.approval.label, fields: frame.approval.fields, canApproveAll: frame.approval.canApproveAll }
       : undefined
   }
 
   async function recordBrowserApproval(launch: RunnerLaunch, token: string, frame: FullBrowserView) {
     const action = pendingBrowserAction(frame)
     if (!runner || !action) throw new Problem(409, 'No hay una aprobación pendiente.')
+    const scope = '«Aprobar todo» solo cubre enlaces del mismo origen en esta sesión. Un inicio de sesión en otro origen requiere otra aprobación.'
     return runner.requestApproval(launch, token, action, {
       title: '¿Confirmas esta acción en el navegador?',
-      preview: { type: 'text', content: JSON.stringify({ destino: action.target, acción: action.label, campos: action.fields }, null, 2), editable: false },
+      preview: { type: 'text', content: scope + '\n\n' +
+        JSON.stringify({ destino: action.target, acción: action.label, campos: action.fields }, null, 2), editable: false },
     }, Math.min(frame.expiresAt, frame.approval?.expiresAt ?? Date.now() + 180_000))
   }
 
-  async function runnerBrowser(launch: RunnerLaunch, token: string, request: { revision?: number; action?: z.infer<typeof fullAgentAction> }) {
+  async function runnerBrowser(launch: RunnerLaunch, token: string, request: {
+    revision?: number; action?: z.infer<typeof fullAgentAction>; invalidAction?: boolean
+  }) {
     if (!runner || !browser.full) throw new Problem(404, 'Navegador aislado no disponible.')
     const mission = await runner.read(launch.userId, launch.missionId)
     runner.authorize(mission, launch.seq, token, 'checkpoint')
-    if (!mission?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
+    if (!mission || !mission.browserUrl && !mission.browserDiscovery) throw new Problem(404, 'Misión sin navegador.')
     if (mission.state === 'waiting_user') return { state: 'pending' }
     runner.authorize(mission, launch.seq, token)
+    if (request.action?.kind === 'close') return { actionApplied: false,
+      reason: 'Solo el usuario puede cerrar este navegador. Si el encargo terminó, responde sin cerrar la sesión.' }
+    let target = mission.browserUrl
+    const opening = !target
+    if (!target) {
+      const candidate = request.action?.kind === 'navigate' && browserUrl.safeParse(request.action.url)
+      if (!candidate || !candidate.success || candidate.data.includes('#'))
+        return { untrusted: true, actionApplied: false, reason: 'Indica la portada HTTPS pública del sitio oficial con navigate.' }
+      target = new URL('/', candidate.data).href
+      await runner.bindBrowserTarget(launch, token, target)
+    }
     try {
-      let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
-      if (request.action && frame.phase === 'agent') {
-        if (request.revision !== frame.revision) throw new Problem(409, 'La vista del navegador cambió.')
-        if (request.action.kind === 'request_credential' && !credentials)
+      let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: target })
+      let actionApplied = !request.invalidAction
+      const wasVerifyingLogin = frame.verifyingLogin
+      if (wasVerifyingLogin) {
+        const deadline = Date.now() + 46_000
+        do {
+          await delay(1000)
+          frame = await browser.operation(mission.id, 'observe')
+        } while (frame.verifyingLogin && Date.now() < deadline)
+        if (frame.verifyingLogin) return { phase: 'preparing', untrusted: true }
+        actionApplied &&= !request.action
+      }
+      const homepage = mission.browserDiscovery && !mission.browserCredentialUsed ? new URL('/', target).href : undefined
+      const guidance = homepage && 'Para iniciar sesión, sigue por clic (ref) el enlace de acceso a la cuenta visible en la portada. ' +
+        'Usa accountControls, extraído del árbol completo y ordenado: prueba primero el acceso directo; si no lo hay, abre el menú y vuelve a observar. ' +
+        'Si solo queda un enlace de registro del área cliente, síguelo para buscar el acceso, sin crear una cuenta. ' +
+        'Si la página de acceso está en blanco o no muestra formulario, vuelve con navigate a ' + homepage +
+        ' y sigue otro enlace de acceso de la portada. No abras directamente URLs de login. ' +
+        'Si no ves un acceso útil, vuelve a observar sin action antes de pedir ayuda; pide ayuda solo si agotaste las alternativas.'
+      if (!opening && !wasVerifyingLogin && request.action && frame.phase === 'agent') {
+        if (request.revision !== frame.revision) actionApplied = false
+        else if (homepage && request.action.kind === 'navigate' && new URL(request.action.url).href !== homepage) actionApplied = false
+        else if (request.action.kind === 'request_credential' && !credentials)
           return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }
-        try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
-        catch (error) {
-          if (request.action.kind === 'request_credential' && error instanceof Problem && error.status === 422)
-            return { unavailable: true, reason: 'Este formulario necesita que uses request_user.' }
-          throw error
+        else {
+          try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
+          catch (error) {
+            if (request.action.kind === 'request_credential' && error instanceof Problem && error.status === 422)
+              return { unavailable: true, reason: 'Este formulario necesita que uses request_user.' }
+            if (!(error instanceof Problem) || error.status !== 409) throw error
+            actionApplied = false
+          }
+          if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
+          else if (frame.phase === 'manual' && request.action.kind === 'request_user')
+            return runner.waitForBrowserControl(launch, token)
         }
       }
-      if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id, credentialOrigin.parse(frame.credential.origin))
+      if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id,
+        credentialOrigin.parse(frame.credential.origin), credentialOrigin.optional().parse(frame.credential.recipientOrigin),
+        frame.credential.recoveryUrl)
       if (frame.phase === 'approval') {
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)
       }
-      if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
-      if (frame.phase === 'approval') return recordBrowserApproval(launch, token, await browser.operation(mission.id, 'approval'))
-      const { phase, revision, title, url, tree, tabs, summary } = frame
-      return { untrusted: true, phase, revision, title, url, tree, tabs, summary }
+      const { phase, revision, title, url, tree, tabs, summary, accountControls } = frame
+      return { untrusted: true, phase, revision, title, url, ...(homepage ? { accountControls } : {}), tree, tabs, summary,
+        ...(guidance ? { guidance } : {}), ...(!actionApplied ? { actionApplied } : {}) }
     } catch (error) {
       if (error instanceof Problem && error.status === 425) return { phase: 'preparing', untrusted: true }
       throw error
@@ -396,7 +437,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await notifications.capture(mission)
     } else await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors), undefined, Date.now, {
+  } }, memoryMode ? localTriggers : new GoogleTriggers(config.env), new ConnectorEmailProvider(connectors), undefined, Date.now, {
     signingMaster: config.env.NEXO_ROUTINE_WEBHOOK_SECRET ?? (memoryMode ? randomBytes(32).toString('hex') : undefined),
     readMission: async id => (runner && await runner.read(requireUserId(), id)) ?? await store.read(id) ?? undefined,
     watch: (rule, previous, current) => routineWatchNotice(scripted ?? gemini, rule.instruction, previous, current),

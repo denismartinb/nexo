@@ -30,7 +30,8 @@ export function ResultCanvas({ mission, kind }: { mission: Mission; kind: Result
   const html = resultHtml(mission)
   const artifact = latestWebArtifact(mission.events)
   return <Suspense fallback={<p role="status">Abriendo el lienzo…</p>}>
-    {kind === 'browser' ? <Browser id={mission.id} post={post} active={mission.state === 'running' || mission.state === 'waiting'} />
+    {kind === 'browser' ? <Browser id={mission.id} post={post} active={!mission.readOnly && (mission.state === 'running' ||
+      mission.state === 'waiting' || !!mission.f1 && mission.state === 'completed')} />
       : kind === 'design' ? <Design mission={mission} />
       : kind === 'web' && artifact ? <VersionedProject key={artifact.artifact.id} id={artifact.artifact.id} updated={artifact.seq} />
       : kind === 'web' && mission.projectBuild ? <Project id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />

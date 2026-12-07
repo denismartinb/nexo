@@ -4,7 +4,46 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { GoogleAuth } from 'google-auth-library'
-import { body, startBroker } from './broker.ts'
+import { body, callbackAuthentication, startBroker } from './broker.ts'
+import { RunnerHttp } from './remote.ts'
+
+test('el Runner recupera la vista del navegador sin repetir una acción de resultado incierto', async t => {
+  const launch = { userId: 'owner', missionId: 'mission', seq: 1 }
+  const payloads: unknown[] = []
+  const warn = t.mock.method(console, 'warn', () => {})
+  t.mock.method(globalThis, 'fetch', async (_url: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(typeof init?.body, 'string')
+    const envelope = JSON.parse(init!.body as string)
+    assert.deepEqual(envelope.launch, launch)
+    payloads.push(envelope.payload)
+    if (payloads.length === 1) return new Response('detalle interno privado', { status: 503 })
+    return Response.json({ phase: 'agent', revision: 8, tree: 'Vista recuperada' })
+  })
+  const http = new RunnerHttp(new URL('https://runner.example'), launch, 'a'.repeat(64))
+  const action = { revision: 7, action: { kind: 'click', ref: 42 } }
+  const frame = await http.browser(action, new AbortController().signal)
+  assert.deepEqual(frame, { phase: 'agent', revision: 8, tree: 'Vista recuperada', actionConfirmation: 'unknown' })
+  assert.deepEqual(payloads, [action, {}])
+  assert.deepEqual(warn.mock.calls.map(call => call.arguments), [
+    [JSON.stringify({ event: 'runner.browser_retry', status: 503 })],
+  ])
+})
+
+test('el broker obtiene el ID token para una audiencia distinta del destino, o usa el origen por defecto', async t => {
+  const auth = new GoogleAuth()
+  const audiences: string[] = []
+  t.mock.method(auth, 'getIdTokenClient', async (audience: string) => {
+    audiences.push(audience)
+    return { idTokenProvider: { fetchIdToken: async (target: string) => {
+      assert.equal(target, audience)
+      return 'synthetic-token'
+    } } }
+  })
+  const callbacks = new URL('https://qa---callbacks.example')
+  assert.equal(await (await callbackAuthentication(auth, callbacks, 'https://callbacks.example'))(), 'synthetic-token')
+  assert.equal(await (await callbackAuthentication(auth, callbacks))(), 'synthetic-token')
+  assert.deepEqual(audiences, ['https://callbacks.example', callbacks.origin])
+})
 
 test('el broker reenvía los puentes F2 con el token del lanzamiento y solo por las rutas permitidas', async t => {
   const token = 'a'.repeat(64)
@@ -37,6 +76,34 @@ test('el broker reenvía los puentes F2 con el token del lanzamiento y solo por 
   assert.equal((await call('browser', 'invalid')).status, 403)
   assert.equal((await call('unlisted')).status, 404)
   assert.deepEqual(seen, ['/internal/runner/inputs', '/internal/runner/connector', '/internal/runner/browser'])
+})
+
+test('registra el estado HTTP de Vertex sin incluir el error ni la carga del turno', async t => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  const auth = new GoogleAuth()
+  t.mock.method(auth, 'getClient', async () => ({ request: async () => {
+    throw Object.assign(new Error('detalle privado upstream'), { response: { status: 404 } })
+  } }))
+  const callbacks = createServer((_, res) => {
+    res.end(JSON.stringify({ mission: { model: 'claude-sonnet-5-5', execution: { provider: 'gemini' } } }))
+  }).listen(0, '127.0.0.1')
+  await once(callbacks, 'listening')
+  t.after(() => { callbacks.closeAllConnections(); callbacks.close() })
+  const broker = await startBroker({
+    callbacks: new URL('http://127.0.0.1:' + (callbacks.address() as AddressInfo).port),
+    project: 'test-project', auth, host: '127.0.0.1', port: 0,
+  })
+  t.after(broker.close)
+  const response = await fetch('http://127.0.0.1:' + broker.port + '/internal/model', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-nexo-runner-token': 'a'.repeat(64) },
+    body: JSON.stringify({ launch: { userId: 'owner', missionId: 'mission', seq: 1 },
+      payload: { max_tokens: 512, messages: [{ role: 'user', content: 'prompt privado' }] } }),
+  })
+  assert.equal(response.status, 404)
+  await response.body?.cancel()
+  assert.deepEqual(warn.mock.calls.map(call => JSON.parse(call.arguments[0])), [
+    { event: 'runner.vertex_failed', missionId: 'mission', seq: 1, model: 'claude-sonnet-5-5', status: 404 },
+  ])
 })
 
 test('Claude personal transmite SSE y herramientas al relay, solo para el UID autenticado por callbacks', async t => {

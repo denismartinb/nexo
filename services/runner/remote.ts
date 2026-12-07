@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { AttentionItem, RunnerLaunch } from '../../packages/contracts/src/events.ts'
 import type { Tokens } from './budget.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 import type { Claim, MissionMessage, MissionRecord, RunnerStore, ToolResult } from './store.ts'
 
 type Snapshot = { mission: MissionRecord & { sessionRef?: string }; context?: string; messages: MissionMessage[]; attention: AttentionItem[]; artifactIds: string[] }
+
+class RunnerHttpError extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super('El servicio interno rechazó la solicitud (' + status + ').')
+    this.status = status
+  }
+}
 
 export class RunnerHttp {
   readonly base: URL
@@ -23,12 +32,36 @@ export class RunnerHttp {
   async command<T>(path: string, payload?: unknown): Promise<T> {
     return (await this.post('/internal/runner/' + path, payload === undefined ? undefined : { launch: this.launch, payload })).json() as Promise<T>
   }
+  async browser(request: { revision?: number; action?: Record<string, unknown> }, signal: AbortSignal) {
+    let payload = request
+    let actionSkipped = false
+    for (const pause of [0, 1_000, 2_000]) {
+      if (pause) await delay(pause, undefined, { signal })
+      try {
+        const response = await this.post('/internal/runner/browser', { launch: this.launch, payload },
+          AbortSignal.any([signal, AbortSignal.timeout(105_000)]))
+        const result = await response.json() as { state?: string; phase?: string } & Record<string, unknown>
+        if (result.phase !== 'preparing') return { ...result, ...(actionSkipped ? { actionConfirmation: 'unknown' } : {}) }
+        payload = request.action ? {} : payload
+        actionSkipped ||= !!request.action
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof RunnerHttpError && ![409, 425, 500, 502, 503, 504].includes(error.status)) throw error
+        if (payload.action) {
+          payload = {}
+          actionSkipped = true
+        }
+        console.warn(JSON.stringify({ event: 'runner.browser_retry', ...(error instanceof RunnerHttpError ? { status: error.status } : {}) }))
+      }
+    }
+    return { untrusted: true, phase: 'preparing', ...(actionSkipped ? { actionConfirmation: 'unknown' } : {}) }
+  }
   async request(path: string, body?: BodyInit, contentType?: string, signal?: AbortSignal) {
     const response = await fetch(new URL(path, this.base), { method: 'POST', redirect: 'error', body,
       headers: { 'x-nexo-runner-token': this.token, ...(contentType ? { 'content-type': contentType } : {}) },
       signal: signal ?? AbortSignal.timeout(17_000),
     })
-    if (!response.ok) { await response.body?.cancel(); throw new Error('El servicio interno rechazó la solicitud (' + response.status + ').') }
+    if (!response.ok) { await response.body?.cancel(); throw new RunnerHttpError(response.status) }
     return response
   }
 }

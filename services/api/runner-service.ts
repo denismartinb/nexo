@@ -3,26 +3,29 @@ import type { Artifact, AttentionItem, MissionEvent, MissionMessage, MissionQual
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, runnerPrices, type Config } from './config.ts'
 import type { MissionInputs } from './mission-inputs.ts'
-import { signRunnerApproval, verifyRunnerApproval } from './approval-signature.ts'
+import { signRunnerApproval, verifyRunnerApproval, type RunnerApprovalChoice } from './approval-signature.ts'
 import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPolicy } from './runner-action.ts'
-import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
+import { bindExternalApproval, matchesBrowserApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
 import { Problem } from './mission.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
+import { credentialSafeEvents, credentialSafeText } from './runner-credential-redaction.ts'
 
 const day = 86_400_000
 const stale = 180_000
 const active = (mission: F1Mission) => mission.state === 'queued' || mission.state === 'running'
+const decisionText = (value: string) => value.normalize('NFKC').trim().toLocaleLowerCase('es')
 type WithoutBase<E> = E extends MissionEvent ? Omit<E, 'seq' | 'at' | 'missionId'> : never
 export type EventInput = WithoutBase<MissionEvent>
-type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string }
+type MissionInput = { execution?: RunnerExecution; goal: string; quality: MissionQuality; attachments: string[]; projectId?: string; files?: MissionInputs; browserUrl?: string; browserDiscovery?: true }
 type F2Hooks = {
   context?: (mission: F1Mission) => Promise<string>
   remember?: (uid: string, text: string) => Promise<void>
   notify?: (mission: F1Mission) => Promise<void>
-  executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: 'approve' | 'reject') => Promise<string>
+  redactCredentialText?: (missionId: string, values: string[]) => Promise<string[]>
+  executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: RunnerApprovalChoice) => Promise<string>
 }
 const micro = 1_000_000
 const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
@@ -34,7 +37,8 @@ export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl
 }
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, ...mission }: F1Mission) { return mission }
+  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, browserCredentialUsed,
+  browserCredentialRecovery, browserCredentialSubmission, browserControlPending, ...mission }: F1Mission) { return mission }
 
 const uncertainResult = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.'
 
@@ -45,6 +49,7 @@ export class RunnerService {
   private jobs: RunnerJobs
   private now: () => number
   private scripted: boolean
+  private balancedModel: Config['env']['NEXO_RUNNER_BALANCED_MODEL']
   private claudeOwner?: string
   private runLocally: boolean
   private f2: F2Hooks
@@ -57,6 +62,7 @@ export class RunnerService {
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
     this.now = now
     this.scripted = config.scriptedMode || config.scriptedRemote
+    this.balancedModel = config.env.NEXO_RUNNER_BALANCED_MODEL
     this.claudeOwner = config.env.NEXO_CLAUDE_OWNER_UID
     this.runLocally = config.localMode && !jobs
     this.jobs = jobs ?? (config.memoryMode ? {
@@ -65,6 +71,26 @@ export class RunnerService {
   }
 
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
+
+  async markBrowserCredentialUse(uid: string, id: string, request?: string) {
+    await this.change(uid, id, async (_tx, mission) => {
+      if (request && (mission.state !== 'waiting_user' || mission.pendingAttentionId !== request ||
+          mission.browserCredentialSubmission !== request))
+        throw new Problem(410, 'La página caducó. Vuelve a abrirla para iniciar sesión.')
+      mission.browserCredentialUsed = true
+      delete mission.sessionRef
+    })
+  }
+
+  async claimBrowserCredential(uid: string, id: string, request: string) {
+    await this.change(uid, id, async (_tx, mission) => {
+      if (mission.state !== 'waiting_user' || mission.pendingAttentionId !== request)
+        throw new Problem(409, 'Esta solicitud ya no está pendiente.')
+      if (mission.browserCredentialSubmission === request)
+        throw new Problem(423, 'Este envío ya se está procesando o no se pudo confirmar.')
+      mission.browserCredentialSubmission = request
+    })
+  }
 
   async change<T>(uid: string, id: string, update: (tx: RunnerTransaction, m: F1Mission, path: string, at: number) => Promise<T>) {
     const { result, pending } = await this.store.change(async tx => {
@@ -114,6 +140,7 @@ export class RunnerService {
     m.jobToken = randomBytes(32).toString('hex')
     delete m.control
     delete m.controlId
+    delete m.browserControlPending
     m.state = 'queued'
     m.heartbeatAt = m.updatedAt = at
   }
@@ -130,13 +157,14 @@ export class RunnerService {
     const execution = input.execution ?? { provider: 'gemini' }
     if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))
       throw new Problem(403, 'Claude personal no está habilitado para este usuario.')
+    const override = execution.provider === 'gemini' && input.quality === 'equilibrada' ? this.balancedModel : undefined
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
       const current = await tx.get<F1Mission>(path)
       if (current) {
         if (current.goal !== input.goal || (current.execution?.provider ?? 'gemini') !== execution.provider || (current.requestedQuality ?? current.quality) !== input.quality || current.projectId !== input.projectId ||
-          current.browserUrl !== request.browserUrl || current.origin !== origin ||
+          current.browserDiscovery !== request.browserDiscovery || !current.browserDiscovery && current.browserUrl !== request.browserUrl || current.origin !== origin ||
           current.routineContext !== f2.routineContext || current.routineNotice !== f2.routineNotice ||
           JSON.stringify(current.attachments) !== JSON.stringify(attachments)) throw new Problem(409, 'Esa clave ya corresponde a otra solicitud.')
         return current
@@ -144,7 +172,7 @@ export class RunnerService {
       const at = this.now()
       const mission: F1Mission = {
         ...request, execution, attachments, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
-        model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
+        model: this.scripted ? 'scripted' : override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
@@ -210,12 +238,26 @@ export class RunnerService {
         return { m, message: existing }
       }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
-      if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
+      const pending = await tx.children<StoredAttention>(path + '/attention', 'state', 'open')
+      if (pending.some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
-      if (!active(m) && m.externalApprovalSweepAt === undefined) { m.restartCount = 0; this.nextLaunch(m, at) }
+      const decision = pending.find(item => item.id === m.pendingAttentionId && item.kind === 'decision')
+      if (decision) {
+        const matches = decision.options.filter(option => decisionText(option.label) === decisionText(input.text))
+        const resolution = { choice: matches.length === 1 ? matches[0].id : 'chat', by: 'user' as const }
+        tx.set(path + '/attention/' + decision.id, { ...decision, state: 'resolved', resolvedAt: at, resolution } satisfies StoredAttention)
+        m.attentionCount = Math.max(0, m.attentionCount - 1)
+        if (!m.attentionCount) delete m.attentionSweepAt
+        this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: decision.id, resolution })
+      }
+      if (pending.length === Number(Boolean(decision)) && m.externalApprovalSweepAt === undefined && (!active(m) || decision)) {
+        if (m.state === 'running') m.deleteSeq ??= m.launchSeq
+        m.restartCount = 0
+        this.nextLaunch(m, at)
+      }
       return { m, message }
     })
     await this.f2.remember?.(uid, input.text)
@@ -261,11 +303,14 @@ export class RunnerService {
     return m
   }
 
-  openAttention(tx: RunnerTransaction, path: string, m: F1Mission, at: number, item: StoredAttention) {
+  openAttention(tx: RunnerTransaction, path: string, m: F1Mission, at: number, item: StoredAttention, primary = true) {
     tx.set(path + '/attention/' + item.id, item)
     tx.set(this.store.user(m.userId) + '/attention/' + item.id, { missionId: m.id })
     m.attentionCount++
-    m.pendingAttentionId = item.id
+    if (primary) {
+      m.pendingAttentionId = item.id
+      if (m.externalApprovalSweepAt === undefined) delete m.externalApprovalId
+    }
     m.attentionSweepAt = Math.min(m.attentionSweepAt ?? Infinity, at + day)
     m.state = 'waiting_user'
     this.emit(tx, path, m, at, { type: 'attention.requested', item })
@@ -278,16 +323,49 @@ export class RunnerService {
     return items.flat().sort((a, b) => b.createdAt - a.createdAt)
   }
 
-  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string) {
+  async bindBrowserTarget(launch: RunnerLaunch, token: string, url: string) {
+    await this.change(launch.userId, launch.missionId, async (_tx, m, _path, at) => {
+      this.authorize(m, launch.seq, token)
+      if (!m.browserDiscovery || m.browserUrl && m.browserUrl !== url) throw new Problem(409, 'El navegador ya tiene un destino.')
+      if (!m.browserUrl) {
+        m.browserUrl = url
+        m.updatedAt = at
+      }
+    })
+  }
+
+  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string, recipientOrigin?: string, recoveryUrl?: string) {
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       this.authorize(m, launch.seq, token, 'checkpoint')
       if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede pedir una credencial ahora.')
+      if (recoveryUrl) m.browserCredentialRecovery = { id, url: recoveryUrl }
+      else delete m.browserCredentialRecovery
       this.openAttention(tx, path, m, at, { kind: 'credential', id, missionId: m.id, state: 'open', createdAt: at,
         title: 'Necesito que autorices el inicio de sesión', credentialOrigin: origin,
+        ...(recipientOrigin ? { credentialRecipientOrigin: recipientOrigin } : {}),
         options: [{ id: 'submitted', label: 'Enviado al sitio', style: 'primary' },
           { id: 'submitted-unsaved', label: 'Enviado sin guardar', style: 'secondary' }, { id: 'skip', label: 'Omitir', style: 'secondary' }] })
       return { state: 'pending' as const }
     })
+  }
+
+  async waitForBrowserControl(launch: RunnerLaunch, token: string) {
+    return this.change(launch.userId, launch.missionId, async (_tx, m, _path, at) => {
+      this.authorize(m, launch.seq, token, 'checkpoint')
+      if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede esperar el control del navegador ahora.')
+      m.state = 'waiting_user'
+      m.browserControlPending = true
+      m.updatedAt = at
+      return { state: 'pending' as const }
+    })
+  }
+
+  async resumeBrowser(uid: string, id: string) {
+    const mission = await this.change(uid, id, async (_tx, m, _path, at) => {
+      if (m.state === 'waiting_user' && m.browserControlPending && !m.attentionCount) this.nextLaunch(m, at)
+      return m
+    })
+    await this.schedule(mission)
   }
 
   async requestApproval(launch: RunnerLaunch, token: string, action: RunnerAction, preview: RunnerApprovalPreview, expiresAt?: number) {
@@ -296,22 +374,31 @@ export class RunnerService {
     const encoded = JSON.stringify(action)
     const effectId = (...args: (string | number)[]) =>
       'effect-' + createHash('sha256').update(JSON.stringify([launch.missionId, ...args])).digest('hex')
-    const id = action.kind === 'browser' ? effectId(binding.policyId, action.id, action.revision) : effectId(binding.policyId)
+    const id = action.kind === 'browser' ? effectId(binding.policyId, action.id) : effectId(binding.policyId)
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       this.authorize(m, launch.seq, token, 'checkpoint')
       const approvalPath = path + '/externalApprovals/' + id
       const previous = await tx.get<RunnerApproval>(approvalPath)
       if (previous) return { id, state: previous.state, ...(previous.result ? { result: previous.result } : {}) }
+      const currentId = m.externalApprovalId ?? m.pendingAttentionId
+      if (action.kind === 'browser' && currentId && currentId !== id) {
+        const current = await tx.get<RunnerApproval>(path + '/externalApprovals/' + currentId)
+        if (current && matchesBrowserApproval(JSON.parse(current.action) as RunnerAction, action))
+          return { id: currentId, state: current.state, ...(current.result ? { result: current.result } : {}) }
+      }
       const legacyId = effectId(encoded)
       const legacy = await tx.get<RunnerApproval>(path + '/externalApprovals/' + legacyId)
       if (legacy) return { id: legacyId, state: legacy.state, ...(legacy.result ? { result: legacy.result } : {}) }
-      if (!active(m)) throw new Problem(409, 'La misión ya tiene una atención pendiente.')
+      if (m.externalApprovalSweepAt !== undefined || !active(m) && !(action.kind === 'browser' && m.state === 'waiting_user'))
+        throw new Problem(409, 'La misión ya tiene una atención pendiente.')
       const deadline = Math.min(at + 600_000, expiresAt ?? Infinity)
       if (deadline <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
+      m.externalApprovalId = id
       m.externalApprovalSweepAt = deadline
       tx.set(approvalPath, { action: encoded, expiresAt: deadline, state: 'pending' } satisfies RunnerApproval)
       this.openAttention(tx, path, m, at, { ...preview, action: binding.action, kind: 'approval', id, missionId: m.id, createdAt: at, state: 'open',
-        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' }] })
+        options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' },
+          ...(action.kind === 'browser' && action.canApproveAll ? [{ id: 'approve_all', label: 'Aprobar todo', style: 'secondary' as const }] : [])] }, active(m))
       return { id, state: 'pending' as const }
     })
   }
@@ -369,18 +456,19 @@ export class RunnerService {
       if (external) {
         const action = JSON.parse(external.action) as RunnerAction
         if (input.edit !== undefined || input.remember && (action.kind !== 'connector' || input.choice !== 'approve') ||
-            !['approve', 'reject'].includes(input.choice))
+            input.choice !== 'approve' && input.choice !== 'reject' &&
+              !(input.choice === 'approve_all' && action.kind === 'browser' && action.canApproveAll))
           throw new Problem(400, 'La acción debe decidirse tal como se mostró.')
         const actor = requireUserId()
         if (actor !== uid) throw new Problem(403, 'Identidad de aprobación no autorizada.')
-        if (external.state !== 'pending' || m.state !== 'waiting_user' || m.pendingAttentionId !== id)
+        if (external.state !== 'pending' || m.state !== 'waiting_user' || (m.externalApprovalId ?? m.pendingAttentionId) !== id)
           throw new Problem(409, 'La solicitud ya no está pendiente.')
         const browser = action.kind === 'browser'
-        if (input.choice === 'approve' || browser && external.expiresAt > at) {
+        if (input.choice !== 'reject' || browser && external.expiresAt > at) {
           if (!this.approvalKey || !this.f2.executeApproved) throw new Problem(503, 'Las aprobaciones del Runner no están configuradas.')
           if (external.expiresAt <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
           if (input.remember) await this.rememberAction(tx, uid, at, bindExternalApproval(action).binding)
-          const choice = input.choice === 'approve' ? 'approve' : 'reject'
+          const choice = input.choice === 'approve_all' ? 'approve_all' : input.choice === 'approve' ? 'approve' : 'reject'
           execution = { ...external, state: 'executing', choice,
             proof: signRunnerApproval(this.approvalKey, uid, m.id, id, external.action, external.expiresAt, actor, choice) }
           tx.set(approvalPath, execution)
@@ -407,6 +495,7 @@ export class RunnerService {
       const resolved: StoredAttention = { ...item, state: 'resolved', resolvedAt: at, resolution }
       tx.set(location, resolved)
       m.attentionCount = Math.max(0, m.attentionCount - 1)
+      if (credential && m.browserCredentialRecovery?.id === id) delete m.browserCredentialRecovery
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
       if (!m.attentionCount) delete m.attentionSweepAt
       if (credential && nextCredential) {
@@ -419,7 +508,8 @@ export class RunnerService {
       }
       const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
         .some(other => other.id !== id && other.budgetScope)
-      if (!execution && !active(m) && m.state !== 'cancelled' && !otherBudget) {
+      if (!execution && m.externalApprovalSweepAt === undefined && !active(m) && m.state !== 'cancelled' &&
+          (m.state !== 'waiting_user' || m.attentionCount === 0) && !otherBudget) {
         m.restartCount = 0
         this.nextLaunch(m, at)
       }
@@ -448,7 +538,7 @@ export class RunnerService {
       const action = JSON.parse(approval.action) as RunnerAction
       this.emit(tx, path, m, at, { type: 'tool.completed', toolUseId: id,
         tool: action.kind === 'connector' ? action.tool : 'browser.decision', ok: state !== 'uncertain', summary: result })
-      if (m.state === 'waiting_user' && m.pendingAttentionId === id && m.attentionCount === 0) this.nextLaunch(m, at)
+      if (m.state === 'waiting_user' && m.attentionCount === 0) this.nextLaunch(m, at)
       return m
     })
     await this.schedule(mission)
@@ -499,7 +589,8 @@ export class RunnerService {
     ])
     const mission = runnerPublicMission(m)
     const context = await this.f2.context?.(m)
-    const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
+    const approvalId = m.externalApprovalId ?? m.pendingAttentionId
+    const approved = approvalId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + approvalId)
     return { mission, context: [context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
       messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
   }
@@ -519,7 +610,9 @@ export class RunnerService {
       if (previous?.state === 'done') return previous
       if (result) {
         if (!previous) throw new Problem(409, 'No existe una reserva para la herramienta.')
-        const saved = { state: 'done', result } as const
+        const safe = m.browserCredentialUsed ? { ...result, text: await credentialSafeText(result.text,
+          values => this.f2.redactCredentialText?.(m.id, values)) } : result
+        const saved = { state: 'done', result: safe } as const
         tx.set(key, saved)
         return saved
       }
@@ -537,21 +630,30 @@ export class RunnerService {
       const saved = await tx.get<{ eventSeq: number; at: number }>(receipt)
       if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
       this.authorize(m, launch.seq, token, 'checkpoint')
+      const events = m.browserCredentialUsed && input.events?.length
+        ? await credentialSafeEvents(input.events, values => this.f2.redactCredentialText?.(m.id, values))
+        : input.events ?? []
+      const [event] = events
+      const approvalId = m.externalApprovalId ?? m.pendingAttentionId
+      const approval = m.state === 'waiting_user' && m.attentionCount === 1 && approvalId &&
+        events.length === 1 && event?.type === 'attention.requested' && event.item.kind === 'decision'
+        ? await tx.get<RunnerApproval>(path + '/externalApprovals/' + approvalId) : undefined
+      const concurrentDecision = approval?.state === 'pending' && (JSON.parse(approval.action) as RunnerAction).kind === 'browser'
       m.heartbeatAt = at
-      if (input.sessionRef !== undefined) m.sessionRef = input.sessionRef
+      if (!m.browserCredentialUsed && input.sessionRef !== undefined) m.sessionRef = input.sessionRef
       for (const id of input.delivered ?? []) {
         const location = path + '/messages/' + id
         const message = await tx.get<MissionMessage>(location)
         if (message && message.deliveredAt === undefined) tx.set(location, { ...message, deliveredAt: at })
       }
-      if (!active(m)) {
-        if (input.events?.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
+      if (!active(m) && !concurrentDecision) {
+        if (events.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         const result = { eventSeq: m.eventSeq, at }
         tx.set(receipt, result)
         return result
       }
-      for (const event of input.events ?? []) {
-        if (!active(m)) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
+      for (const event of events) {
+        if (!active(m) && !concurrentDecision) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         switch (event.type) {
           case 'mission.started':
           case 'mission.resumed': m.state = 'running'; break
@@ -634,8 +736,8 @@ export class RunnerService {
   async sweep() {
     await eachConcurrent(await this.store.sweepCandidates(this.now()), 4, async candidate => {
       const m = await this.change(candidate.userId, candidate.id, async (tx, m, path, at) => {
-        if (m.pendingAttentionId && m.externalApprovalSweepAt !== undefined && m.externalApprovalSweepAt <= at) {
-          const id = m.pendingAttentionId
+        const id = m.externalApprovalId ?? m.pendingAttentionId
+        if (id && m.externalApprovalSweepAt !== undefined && m.externalApprovalSweepAt <= at) {
           const approvalPath = path + '/externalApprovals/' + id
           const approval = await tx.get<RunnerApproval>(approvalPath)
           delete m.externalApprovalSweepAt
