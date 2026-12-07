@@ -60,7 +60,7 @@ export async function verifyProject(
     auditScript?: string
     startRound?: number
     onRound?(round: number): void
-    revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void>
+    revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void | 'applied' | 'incomplete'>
   },
 ) {
   const { cwd, template, title, review, revise } = options
@@ -139,7 +139,9 @@ export async function verifyProject(
       await workspace.writeFile(cwd + '/.nexo-audit/verification.json', JSON.stringify({ round, reports, problems }))
       return { ok: false as const, reports, problems }
     }
-    await revise({ round, problems, ...(screenshots ? { screenshots } : {}) })
+    // Sin corrección aplicada no tiene sentido otra ronda a ciegas: el agente recibe los problemas reales.
+    if (await revise({ round, problems, ...(screenshots ? { screenshots } : {}) }) === 'incomplete')
+      return { ok: false as const, reports, problems, reason: 'revision_incomplete' as const }
   }
   throw new Error('Estado de verificación no alcanzable.')
 }

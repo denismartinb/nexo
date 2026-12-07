@@ -6,9 +6,9 @@ type Screenshots = { desktop: string; mobile: string }
 export type ProjectVerification = {
   cwd: string; template: 'web' | 'static'; title: string
   review(input: { round: number; screenshots: Screenshots; checklist: readonly string[] }): Promise<string[]>
-  revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void>
+  revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void | 'applied' | 'incomplete'>
 }
-type Verified = { ok: true; artifact: Awaited<ReturnType<RunnerWorkspace['uploadArtifact']>>; committed?: Artifact } | { ok: false; problems: string[] }
+type Verified = { ok: true; artifact: Awaited<ReturnType<RunnerWorkspace['uploadArtifact']>>; committed?: Artifact } | { ok: false; problems: string[]; reason?: 'revision_incomplete' }
 
 export type ProjectTooling = {
   instructions: string
