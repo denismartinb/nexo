@@ -134,6 +134,24 @@ test('el fin de presupuesto del SDK entra en el flujo normal de presupuesto, no 
   assert(store.events.some(event => event.type === 'mission.paused' && event.reason === 'budget'))
 })
 
+test('admite un turno largo pero no lo da por completado tras agotar los treinta minutos', async t => {
+  const { store, run } = await fixture(t, 'Construye y verifica una web')
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const started = Promise.withResolvers<AbortSignal>()
+  const finish = Promise.withResolvers<Awaited<ReturnType<AgentSession['turn']>>>()
+  const running = run({ async restore() {}, async checkpoint() { return undefined },
+    async turn(_text, ctx) { started.resolve(ctx.signal); return finish.promise },
+  })
+  const signal = await started.promise
+  t.mock.timers.tick(9 * 60_000)
+  assert.equal(signal.aborted, false)
+  t.mock.timers.tick(21 * 60_000)
+  assert.equal(signal.aborted, true)
+  finish.resolve({ text: 'Terminado.', model: 'claude-opus-5-5', usage: {} })
+  await running
+  assert.equal((await store.mission()).state, 'failed')
+})
+
 test('el saldo diario también detiene una misión que aún tiene presupuesto propio', async t => {
   const { store, run } = await fixture(t, 'Prueba con tope de presupuesto', 500, 20)
   await run()

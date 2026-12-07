@@ -103,7 +103,7 @@ export async function runMission({ store, session, workspace, missionId, search,
       controller = new AbortController()
       let extraCents = 0
       const childSignal = controller.signal
-      const timeout = setTimeout(() => controller?.abort(), 480_000)
+      const timeout = setTimeout(() => controller?.abort(), 1_800_000)
       let canContinue = true
       try {
         stage = 'model'
@@ -132,6 +132,10 @@ export async function runMission({ store, session, workspace, missionId, search,
           if (daily.costCents < dailyLimit * 0.8 && updatedDaily.costCents >= dailyLimit * 0.8) {
             await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant', text: 'Me estoy acercando al límite de presupuesto diario.' })
           }
+        }
+        if (childSignal.aborted && !command && !waiting && !listeningFailed && !terminated) {
+          stage = 'deadline'
+          throw new Error('El turno ha agotado su tiempo máximo.')
         }
         stage = 'checkpoint'
         await save()

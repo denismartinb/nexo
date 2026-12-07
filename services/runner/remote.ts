@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { AttentionItem, RunnerLaunch } from '../../packages/contracts/src/events.ts'
 import type { Tokens } from './budget.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 import type { Claim, MissionMessage, MissionRecord, RunnerStore, ToolResult } from './store.ts'
 
 type Snapshot = { mission: MissionRecord & { sessionRef?: string }; context?: string; messages: MissionMessage[]; attention: AttentionItem[]; artifactIds: string[] }
+
+export class RunnerHttpError extends Error {
+  readonly status: number
+  constructor(status: number) {
+    super('El servicio interno rechazó la solicitud (' + status + ').')
+    this.status = status
+  }
+}
 
 export class RunnerHttp {
   readonly base: URL
@@ -28,14 +37,14 @@ export class RunnerHttp {
       headers: { 'x-nexo-runner-token': this.token, ...(contentType ? { 'content-type': contentType } : {}) },
       signal: signal ?? AbortSignal.timeout(17_000),
     })
-    if (!response.ok) { await response.body?.cancel(); throw new Error('El servicio interno rechazó la solicitud (' + response.status + ').') }
+    if (!response.ok) { await response.body?.cancel(); throw new RunnerHttpError(response.status) }
     return response
   }
 }
 
 export class HttpRunnerStore implements RunnerStore {
-  private messagesHandlers = new Set<(rows: MissionMessage[]) => void>()
-  private missionHandlers = new Set<(row: MissionRecord) => void>()
+  private messagesHandlers = new Map<(rows: MissionMessage[]) => void, (error: Error) => void>()
+  private missionHandlers = new Map<(row: MissionRecord) => void, (error: Error) => void>()
   private controller?: AbortController
   private snapshot() { return this.http.command<Snapshot>('state') }
   private readonly http: RunnerHttp
@@ -57,43 +66,86 @@ export class HttpRunnerStore implements RunnerStore {
     return missionEvent(this.http.launch.missionId, eventSeq, payload, at)
   }
   async messages() { return (await this.snapshot()).messages }
-  private watch(error: (error: Error) => void) {
+  private watch() {
     if (this.controller) return
-    const { signal } = (this.controller = new AbortController())
-    void (async () => {
-      const response = await this.http.post('/internal/runner/signals', undefined, signal)
-      if (!response.body) throw new Error('El canal de señales no está disponible.')
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer = ''
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += value
-        let index
-        while ((index = buffer.indexOf('\n\n')) >= 0) {
-          const frame = buffer.slice(0, index)
-          buffer = buffer.slice(index + 2)
-          const [event, data] = frame.split('\n')
-          if (!data?.startsWith('data: ')) continue
-          if (event === 'event: mission') {
-            const mission = JSON.parse(data.slice(6)) as MissionRecord
-            for (const handle of this.missionHandlers) handle(mission)
-            if (!['queued', 'running'].includes(mission.state)) { await reader.cancel(); return }
-          } else if (event === 'event: messages') {
-            for (const handle of this.messagesHandlers) handle(JSON.parse(data.slice(6)) as MissionMessage[])
-          }
-        }
+    const controller = (this.controller = new AbortController())
+    const { signal } = controller
+    void this.followSignals(signal).catch(error => {
+      if (!signal.aborted) {
+        for (const handle of new Set([...this.messagesHandlers.values(), ...this.missionHandlers.values()])) handle(error)
       }
-      if (!signal.aborted) throw new Error('El canal de señales se cerró.')
-    })().catch(err => { if (!signal.aborted) error(err) })
+    }).finally(() => { if (this.controller === controller) this.controller = undefined })
   }
-  private unwatch() { if (!this.messagesHandlers.size && !this.missionHandlers.size) this.controller?.abort() }
+  private async followSignals(signal: AbortSignal) {
+    let failedSince = Date.now()
+    let failures = 0
+    while (!signal.aborted) {
+      const connection = new AbortController()
+      const remaining = Math.max(1, 30_000 - (Date.now() - failedSince))
+      const deadline = setTimeout(() => connection.abort(), Math.min(17_000, remaining))
+      const link = AbortSignal.any([signal, connection.signal])
+      let idle: ReturnType<typeof setTimeout> | undefined
+      let received = false
+      let lastError: unknown = new Error('El canal de señales no está disponible.')
+      try {
+        const response = await this.http.post('/internal/runner/signals', undefined, link)
+        if (!response.body) throw lastError
+        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+        try {
+          let buffer = ''
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            clearTimeout(idle)
+            idle = setTimeout(() => connection.abort(), 45_000)
+            buffer = (buffer + value).replaceAll('\r\n', '\n')
+            let index
+            while ((index = buffer.indexOf('\n\n')) >= 0) {
+              const frame = buffer.slice(0, index)
+              buffer = buffer.slice(index + 2)
+              const [event, data] = frame.split('\n')
+              if (!data?.startsWith('data: ')) continue
+              if (event === 'event: mission') {
+                const mission = JSON.parse(data.slice(6)) as MissionRecord
+                received = true
+                failures = 0
+                clearTimeout(deadline)
+                for (const handle of this.missionHandlers.keys()) handle(mission)
+                if (!['queued', 'running'].includes(mission.state)) return
+              } else if (event === 'event: messages') {
+                for (const handle of this.messagesHandlers.keys()) handle(JSON.parse(data.slice(6)) as MissionMessage[])
+              }
+            }
+          }
+        } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
+      } catch (error) {
+        if (signal.aborted) return
+        if (error instanceof RunnerHttpError && error.status >= 400 && error.status < 500 && error.status !== 429) throw error
+        lastError = error
+      } finally {
+        clearTimeout(deadline)
+        clearTimeout(idle)
+        connection.abort()
+      }
+      // Cloud Run cierra conexiones largas: la siguiente empieza con snapshots completos.
+      if (received) failedSince = Date.now()
+      if (++failures > 4 || Date.now() - failedSince >= 30_000) throw lastError
+      await delay(Math.min(500 * 2 ** (failures - 1), 4000, Math.max(1, 30_000 - (Date.now() - failedSince))), undefined, { signal })
+    }
+  }
+  private unwatch() {
+    if (!this.messagesHandlers.size && !this.missionHandlers.size) {
+      const controller = this.controller
+      this.controller = undefined
+      controller?.abort()
+    }
+  }
   watchMessages(handle: (rows: MissionMessage[]) => void, error: (error: Error) => void) {
-    this.messagesHandlers.add(handle); this.watch(error)
+    this.messagesHandlers.set(handle, error); this.watch()
     return () => { this.messagesHandlers.delete(handle); this.unwatch() }
   }
   watchMission(handle: (row: MissionRecord) => void, error: (error: Error) => void) {
-    this.missionHandlers.add(handle); this.watch(error)
+    this.missionHandlers.set(handle, error); this.watch()
     return () => { this.missionHandlers.delete(handle); this.unwatch() }
   }
   async deliver(id: string) { await this.checkpoint({ delivered: [id] }) }
