@@ -168,7 +168,7 @@ export function createCredentialVault(config: Config) {
       async unwrap(uid, data) { return open(key, JSON.parse(data) as Box, Buffer.from(uid)) },
     })
   }
-  if (config.memoryMode || config.env.NEXO_COLLECTION_PREFIX !== 'agente_' ||
+  if (config.memoryMode || config.env.NEXO_COLLECTION_PREFIX !== config.env.NEXO_CREDENTIAL_COLLECTION_PREFIX ||
       !ring || !new RegExp('^projects/' + config.project + '/locations/[a-z0-9-]+/keyRings/[a-zA-Z0-9_-]+$').test(ring)) return
   const db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
   const collection = db.collection(firestoreCollectionName('userCredentials', config.env))

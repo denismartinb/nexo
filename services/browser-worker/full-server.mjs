@@ -69,7 +69,8 @@ async function handle(req, res) {
     const match = /^\/operations\/([a-f0-9]{64})\/(open|observe|status|approval|agent|control)$/.exec(req.url ?? '')
     if (!match || req.method !== (['observe', 'status', 'approval'].includes(match[2]) ? 'GET' : 'POST')) throw new Rejected(404, 'Ruta inexistente.')
     const [, id, endpoint] = match
-    const caller = mode === 'broker' ? await verifiedBrowserCaller(req.headers.authorization, identities) : undefined
+    const caller = mode === 'broker'
+      ? await verifiedBrowserCaller(req.headers.authorization, identities, env.NEXO_BROWSER_FULL_AUDIENCE || undefined) : undefined
     if (caller && endpoint === 'status' && caller !== identities.web) throw new Rejected(403, 'Identidad no autorizada.')
     const data = req.method === 'POST' ? await readBody(req) : undefined
     const action = endpoint === 'control' ? data?.action : data

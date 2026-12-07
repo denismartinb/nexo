@@ -3,9 +3,12 @@ import { once } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import express from 'express'
+import { GoogleAuth } from 'google-auth-library'
 import { createApp } from './app.ts'
+import { GoogleTriggers } from './automations.ts'
 import { loadConfig } from './config.ts'
-import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
+import { MissionTasks } from './mission-tasks.ts'
+import { buildRunnerJob, CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerService } from './runner-service.ts'
 import { createServices } from './services.ts'
 import { registerRunner } from './routes/runner.ts'
@@ -19,6 +22,52 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('la creación y retirada de un Job Runner apuntan al namespace configurado', async t => {
+  const settings = loadConfig({ ...config.env, NEXO_RUNNER_NAMESPACE: 'nexo-agente-runner-aprob',
+    NEXO_RUNNER_ENDPOINT: 'cluster.region.gke.goog',
+    NEXO_RUNNER_IMAGE: 'region-docker.pkg.dev/test/repo/nexo-runner@sha256:' + 'a'.repeat(64) })
+  assert.throws(() => loadConfig({ ...config.env, NEXO_RUNNER_NAMESPACE: '../default' }), /NEXO_RUNNER_NAMESPACE/)
+  const mission = await new RunnerService(config).create('synthetic', 'isolated-job', input)
+  const job = buildRunnerJob({ ...mission, model: 'claude-haiku-5-5' }, settings)
+  const request = t.mock.method(GoogleAuth.prototype, 'request', async () => ({}))
+  const jobs = new CloudRunnerJobs(settings)
+  await jobs.create({ ...mission, model: 'claude-haiku-5-5' })
+  assert.equal(await jobs.delete(mission.id, mission.launchSeq), false)
+  const url = 'https://cluster.region.gke.goog/apis/batch/v1/namespaces/nexo-agente-runner-aprob/jobs'
+  assert.equal(job.metadata.namespace, 'nexo-agente-runner-aprob')
+  assert.deepEqual(request.mock.calls.map(({ arguments: [arg] }) => {
+    const { method, url, data } = arg as { method: string; url: string; data?: unknown }
+    return [method, url, data]
+  }), [['POST', url, job], ['DELETE', url + '/' + job.metadata.name, { propagationPolicy: 'Foreground' }],
+    ['GET', url + '/' + job.metadata.name, undefined]])
+})
+
+test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
+  const service = 'https://tag---callbacks.example'
+  const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',
+    NEXO_RUNNER_QUEUE: 'projects/test/locations/region/queues/runner-aprob',
+    NEXO_MISSION_QUEUE: 'projects/test/locations/region/queues/missions-aprob',
+    NEXO_TASK_QUEUE: 'projects/test/locations/region/queues/automations-aprob' }
+  type Request = { data: { task: { httpRequest: { url: string; oidcToken: { audience: string } } } } }
+  const targets: string[][] = []
+  const request = async (opts: Request) => {
+    const { url, oidcToken } = opts.data.task.httpRequest
+    targets.push([url, oidcToken.audience])
+    return {}
+  }
+  t.mock.method(GoogleAuth.prototype, 'request', request)
+  t.mock.method(GoogleAuth.prototype, 'getClient', async () => ({ request }))
+  for (const audience of [undefined, 'https://callbacks.example']) {
+    const settings = loadConfig({ ...base, NEXO_CALLBACKS_OIDC_AUDIENCE: audience })
+    const { env } = settings
+    await new CloudRunnerJobs(settings).enqueue({ userId: 'synthetic', missionId: 'test', seq: 1 })
+    await new MissionTasks(env).enqueue({ id: 'test', events: [], nextRunAt: Date.now() })
+    await new GoogleTriggers(env).enqueue({ ruleId: 'test', revision: 1, key: 'test' })
+  }
+  assert.deepEqual(targets, [service, 'https://callbacks.example'].flatMap(audience =>
+    ['/internal/runner/start', '/internal/mission', '/internal/routines/fire'].map(path => [service + path, audience])))
+})
 
 test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {
   const context = createServices(loadConfig({ NEXO_STORE: 'memory', NEXO_AUTH_MODE: 'local', NEXO_ENGINE: 'runner' }))

@@ -5,6 +5,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import WebSocket from 'ws'
+import { GoogleAuth } from 'google-auth-library'
 import { createApp } from './app.ts'
 import { signBrowserDelegation } from './browser-delegation.ts'
 import { BrowserWaiting, operateFull, type FullBrowserView } from './browser.ts'
@@ -15,6 +16,21 @@ import { createServices } from './services.ts'
 import { verifyRunnerApproval } from './approval-signature.ts'
 import type { RunnerApproval } from './runner-approvals.ts'
 import { loginBrowserTarget } from './browser-login-intent.ts'
+
+test('FULL pide el ID token con la audiencia configurada sin cambiar la audiencia por defecto', async t => {
+  const audiences: string[] = []
+  const stop = new Error('Fin de la prueba antes de usar la red')
+  t.mock.method(GoogleAuth.prototype, 'getIdTokenClient', async (audience: string) => {
+    audiences.push(audience)
+    throw stop
+  })
+  for (const audience of [undefined, 'nexo-agente-browser-worker-aprob']) {
+    const { browser } = createServices(loadConfig({ NEXO_ENTRYPOINT: 'callbacks', NEXO_STORE: 'memory',
+      NEXO_BROWSER_FULL_URL: 'https://browser.example', NEXO_BROWSER_FULL_AUDIENCE: audience }))
+    await assert.rejects(browser.operation('a'.repeat(64), 'status'), stop)
+  }
+  assert.deepEqual(audiences, ['nexo-agente-browser-worker', 'nexo-agente-browser-worker-aprob'])
+})
 
 async function start(server: Server) {
   server.listen(0, '127.0.0.1')

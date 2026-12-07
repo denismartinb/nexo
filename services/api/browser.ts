@@ -53,16 +53,18 @@ export class BrowserWorker {
   private delegationKey?: string
   private capture?: (id: string, frame: BrowserView) => Promise<void>
   private fullAuth?: Promise<IdTokenClient>
+  private fullAudience: string
   private fullUrl?: string
   private fullRoot?: string
   private local: boolean
   private fullKey?: string
   constructor(url?: string, root?: string, options: {
     audience?: string; delegationKey?: string; capture?: (id: string, frame: BrowserView) => Promise<void>;
-    fullUrl?: string; fullRoot?: string; local?: boolean;
+    fullUrl?: string; fullRoot?: string; fullAudience?: string; local?: boolean;
   } = {}) {
     this.url = url; this.root = root
     this.audience = options.audience ?? 'nexo-browser-worker'
+    this.fullAudience = options.fullAudience ?? 'nexo-agente-browser-worker'
     this.delegationKey = options.delegationKey; this.fullKey = options.delegationKey
     this.capture = options.capture; this.fullUrl = options.fullUrl; this.fullRoot = options.fullRoot
     this.local = options.local ?? false
@@ -82,7 +84,7 @@ export class BrowserWorker {
       return response.json()
     }
     if (address.protocol !== 'https:') throw new Error('El operador requiere HTTPS.')
-    const auth = full ? (this.fullAuth ??= new GoogleAuth().getIdTokenClient('nexo-agente-browser-worker'))
+    const auth = full ? (this.fullAuth ??= new GoogleAuth().getIdTokenClient(this.fullAudience))
       : (this.auth ??= new GoogleAuth().getIdTokenClient(this.audience))
     const client = await auth.catch(error => { if (full) this.fullAuth = undefined; else this.auth = undefined; throw error })
     const header = (await client.getRequestHeaders()).get('authorization')

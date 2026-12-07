@@ -1,6 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CredentialVault, credentialInput } from './credential-vault.ts'
+import { Firestore } from '@google-cloud/firestore'
+import { loadConfig } from './config.ts'
+import { CredentialVault, createCredentialVault, credentialInput } from './credential-vault.ts'
+
+test('el vault solo se habilita para el prefijo autorizado y usa la base y colección configuradas', t => {
+  const base = { NEXO_ENTRYPOINT: 'callbacks', GOOGLE_CLOUD_PROJECT: 'test',
+    NEXO_CREDENTIAL_KMS_RING: 'projects/test/locations/europe-west1/keyRings/nexo-agente-aprob-credentials' }
+  const collections: string[][] = []
+  t.mock.method(Firestore.prototype, 'collection', function (this: Firestore, name: string) {
+    collections.push([this.databaseId, name])
+    return {}
+  })
+  assert.ok(createCredentialVault(loadConfig({ ...base, NEXO_COLLECTION_PREFIX: 'agente_' })))
+  const isolated = { ...base, NEXO_COLLECTION_PREFIX: 'agente_aprob_', NEXO_FIRESTORE_DATABASE: 'nexo-aprob' }
+  assert.equal(createCredentialVault(loadConfig(isolated)), undefined)
+  assert.equal(createCredentialVault(loadConfig({ ...isolated, NEXO_CREDENTIAL_COLLECTION_PREFIX: 'agente_other_' })), undefined)
+  assert.ok(createCredentialVault(loadConfig({ ...isolated, NEXO_CREDENTIAL_COLLECTION_PREFIX: 'agente_aprob_' })))
+  assert.deepEqual(collections, [['nexo', 'agente_nexo_user_credentials_v1'], ['nexo-aprob', 'agente_aprob_nexo_user_credentials_v1']])
+})
 
 test('el llavero cifra los valores y conserva únicamente metadatos en las respuestas', async () => {
   type Entries = Awaited<ReturnType<ConstructorParameters<typeof CredentialVault>[0]['read']>>

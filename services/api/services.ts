@@ -88,7 +88,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     audience: config.env.NEXO_BROWSER_AUDIENCE, delegationKey: config.env.NEXO_BROWSER_HMAC_KEY,
     capture: captures ? (id, frame) => persistBrowserCapture(captures, id, frame) : undefined,
     fullUrl: config.identityMode ? undefined : config.env.NEXO_BROWSER_FULL_URL,
-    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, local: localAccess,
+    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, fullAudience: config.env.NEXO_BROWSER_FULL_AUDIENCE, local: localAccess,
   })
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
@@ -225,7 +225,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
     (input, id) => automations.saveRoutine(input, id, 'idempotent'))
 
-  const missionTasks = new MissionTasks()
+  const missionTasks = new MissionTasks(config.env)
 
   const localRuns = new Set<string>()
 
@@ -396,7 +396,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await notifications.capture(mission)
     } else await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors), undefined, Date.now, {
+  } }, memoryMode ? localTriggers : new GoogleTriggers(config.env), new ConnectorEmailProvider(connectors), undefined, Date.now, {
     signingMaster: config.env.NEXO_ROUTINE_WEBHOOK_SECRET ?? (memoryMode ? randomBytes(32).toString('hex') : undefined),
     readMission: async id => (runner && await runner.read(requireUserId(), id)) ?? await store.read(id) ?? undefined,
     watch: (rule, previous, current) => routineWatchNotice(scripted ?? gemini, rule.instruction, previous, current),
