@@ -31,6 +31,7 @@ import { Glass } from '../ui/Glass'
 import { useNativeNavigation, haptic } from './use-native-navigation'
 import { useOfflineMissions } from './use-offline-missions'
 import { usePullRefresh } from './use-pull-refresh'
+import { EdgeTab } from '../edge/EdgeTab'
 import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
@@ -250,6 +251,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
     {!selected && !routineOpen && <Glass as="nav" className={s.bottomNav} aria-label="Navegación principal"><button className={!chat ? 'lens' : undefined} onClick={() => { haptic(); navigate('/', { viewTransition: true }) }} aria-current={!chat ? 'page' : undefined}><House size={16} />{copy.home}</button><button className={chat ? 'lens' : undefined} onClick={() => { haptic(); openChat() }} aria-current={chat ? 'page' : undefined}><Layers2 size={16} />{copy.v21.missions}{pending ? <span>{pending}</span> : null}</button></Glass>}
+    {!selected && !routineOpen && !hasPanel && !sessionExpired && <EdgeTab missions={missions} route={location.pathname} open={openChat} />}
   </div>{!!deletion.pending.length && <div className="nx-toast" role="status">{copy.v21.deleteDone}<button onClick={() => deletion.undo(deletion.pending.at(-1)!)}>{copy.v21.undo}</button></div>}
   {deletion.error && <div className="nx-toast" role="status">{deletion.error}<button onClick={deletion.dismissError}>Cerrar</button></div>}
   {hasPanel && <CanvasPanel anchor={canvasAnchor} design={canvasKind === 'design'}

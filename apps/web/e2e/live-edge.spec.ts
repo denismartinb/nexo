@@ -1,0 +1,20 @@
+import { expect, test } from './f1-fixture'
+
+test('el borde muestra las misiones activas y se oculta al abrir una', async ({ api, page }) => {
+  const mission = api.seed('Preparar el viaje', 'running')
+  await page.goto('/')
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  const ring = edge.getByRole('button', { name: 'Preparar el viaje, En curso' })
+  await ring.click()
+  const bubble = edge.getByRole('dialog', { name: mission.goal })
+  await expect(bubble).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ring).toBeFocused()
+  await expect(bubble).toHaveCount(0)
+  await ring.click()
+  await bubble.getByRole('button', { name: 'Abrir la misión' }).click()
+  await expect(page.getByRole('article', { name: mission.goal, exact: true })).toBeVisible()
+  await expect(edge).toHaveCount(0)
+  await page.goto('/misiones')
+  await expect(ring).toBeVisible()
+})
