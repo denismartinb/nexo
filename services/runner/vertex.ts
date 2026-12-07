@@ -4,7 +4,9 @@ import { pipeline } from 'node:stream/promises'
 import type { Readable } from 'node:stream'
 import type { GoogleAuth } from 'google-auth-library'
 import { maxModelRequest } from './transfer.ts'
+import { setTimeout as delay } from 'node:timers/promises'
 import { maxModelOutputTokens, modelRequestTimeoutMs } from './model-limits.ts'
+import { RETRYABLE, backoffMs } from './reliability.ts'
 
 export const opus = 'claude-opus-5-5'
 
@@ -13,7 +15,7 @@ export function googleCredentials(raw?: string) {
   return JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'))
 }
 
-export async function startVertex(auth: GoogleAuth, project: string, model = opus, betas: Set<string> = new Set()) {
+export async function startVertex(auth: GoogleAuth, project: string, model = opus, betas: Set<string> = new Set(), retries = 3) {
   const client = await auth.getClient()
   const key = randomBytes(32).toString('base64url')
   const server = createServer(async (req, res) => {
@@ -50,10 +52,27 @@ export async function startVertex(auth: GoogleAuth, project: string, model = opu
       if (input.thinking?.display === 'updates') input.thinking.display = 'summarized'
       for (const message of input.messages) delete message.output_config
       const method = input.stream ? 'streamRawPredict?alt=sse' : 'rawPredict'
-      const response = await client.request<Readable>({
-        url: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/anthropic/models/${model}:${method}`,
-        method: 'POST', data: input, responseType: 'stream', ...(header.length ? { headers: { 'anthropic-beta': header.join(',') } } : {}), signal: controller.signal, timeout: modelRequestTimeoutMs, retry: false,
-      })
+      // P07: 429/503/529 se reintentan con el mismo modelo (hasta 3 veces, con espera) antes de devolver nada al SDK.
+      let response!: Awaited<ReturnType<typeof client.request<Readable>>>
+      for (let attempt = 0; ; attempt++) {
+        try {
+          response = await client.request<Readable>({
+            url: `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/anthropic/models/${model}:${method}`,
+            method: 'POST', data: input, responseType: 'stream', ...(header.length ? { headers: { 'anthropic-beta': header.join(',') } } : {}),
+            signal: controller.signal, timeout: modelRequestTimeoutMs, retry: false,
+          })
+          break
+        } catch (error) {
+          const failed = (error as { response?: { status?: number; data?: Readable; headers?: Headers | Record<string, string> } }).response
+          if (!failed?.status || !RETRYABLE.has(failed.status) || attempt >= retries || controller.signal.aborted) throw error
+          failed.data?.destroy?.()
+          const headers = failed.headers
+          const retryAfter = headers instanceof Headers ? headers.get('retry-after') : headers?.['retry-after']
+          const wait = backoffMs(attempt + 1, retryAfter)
+          console.log(JSON.stringify({ event: 'model.retry', model, status: failed.status, attempt: attempt + 1, waitMs: wait }))
+          await delay(wait, undefined, { signal: controller.signal })
+        }
+      }
       res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' })
       await pipeline(response.data, res)
     } catch (error) {

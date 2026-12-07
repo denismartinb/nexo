@@ -71,6 +71,10 @@ export class SdkSession implements AgentSession {
     this.id = checkpoint.id === projectOnlyCheckpointId ? undefined : checkpoint.id
   }
 
+  /** P07: cambio de modelo = hilo nuevo (sin `resume`). El traspaso escrito lo pone el runner en el siguiente mensaje. */
+  switchModel(model: string) { this.options.model = model; this.id = undefined }
+  get model() { return this.options.model ?? opus }
+
   async checkpoint() {
     if (!this.id) return
     await saveProjectCheckpoint(this.options.profile, this.options.cwd)

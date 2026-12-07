@@ -5,6 +5,7 @@ import type { AgentSession } from './session.ts'
 import type { Control, MissionMessage, MissionRecord, RunnerStore } from './store.ts'
 import type { DeliverableTool, ToolContext } from './tools/types.ts'
 import type { LocalRunnerWorkspace } from './workspace.ts'
+import { handoffPrompt } from './reliability.ts'
 import { AgentTurnFailure } from './turn-failure.ts'
 import { RunnerHttpError } from './remote.ts'
 import type { ModelReceipts } from './usage-receipts.ts'
@@ -16,9 +17,11 @@ type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage'
   receipts?: ModelReceipts; checkpointEveryMs?: number
   review?: (goal: string, result: string, deliveries: NonNullable<MissionRecord['deliveries']>, signal: AbortSignal) =>
     Promise<{ ok: boolean; reason: string }>
+  /** P07: si el modelo sigue saturado tras los reintentos, abre un hilo nuevo con el siguiente (o undefined si no hay). */
+  fallback?: () => Promise<{ from: string; to: string } | undefined>
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000 }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback }: Settings) {
   const initial = await store.mission()
   if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -39,6 +42,7 @@ export async function runMission({ store, session, workspace, missionId, search,
   let projectAttempted = false
   let projectVerified = false
   let turnLimitResumes = 0
+  let modelSwitches = 0
   let deliveryResumes = 0
   let deliveryProblem: 'slides' | 'attachments' | 'result' = 'result'
   const slidesRequested = !!deliverable && /\b(?:presentaci[oó]n|diapositivas|slides)\b/i.test(initial.goal)
@@ -291,6 +295,17 @@ export async function runMission({ store, session, workspace, missionId, search,
             console.info(JSON.stringify({ event: 'runner.turn_resumed', reason: 'SDK_TURNS', attempt: turnLimitResumes }))
             prompt = 'Continúa desde el trabajo y las entregas guardadas. No regeneres lo ya terminado; completa solo lo pendiente y cierra el objetivo cuando esté verificado.'
             continue
+          }
+          // P07: saturación persistente → hilo nuevo con el modelo de reserva y traspaso escrito. Como mucho dos cambios.
+          if (error.code === 'SDK_API' && fallback && modelSwitches < 2 && !childSignal.aborted &&
+              !command && !waiting && !listeningFailed && !terminated) {
+            const change = await fallback()
+            if (change) {
+              modelSwitches++
+              console.info(JSON.stringify({ event: 'runner.model_fallback', from: change.from, to: change.to, attempt: modelSwitches }))
+              prompt = handoffPrompt(initial.goal, change.from, change.to, output)
+              continue
+            }
           }
         }
         if ((command as Control | undefined) !== 'cancel' && !terminated) throw error

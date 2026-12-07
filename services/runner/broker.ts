@@ -11,6 +11,7 @@ import { fetchPublic } from './tools/web-fetch.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 import { chooseModel, effortFor, type BrokerPolicy } from './model-choice.ts'
 import { callGemini, geminiInput } from './gemini.ts'
+import { ModelLimiter, parseConcurrency } from './reliability.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
 const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine'])
@@ -50,7 +51,10 @@ export async function startBroker(options: {
   claudePersonal?: { ownerUid: string; url: URL; authenticate: () => Promise<string> };
   betas?: Set<string>;
   gemini?: typeof callGemini;
+  limiter?: ModelLimiter;
+  retries?: number;
 }) {
+  const limiter = options.limiter ?? new ModelLimiter()
   const betasAllowed = options.betas ?? new Set<string>()
   const gemini = options.gemini ?? callGemini
   const { callbacks, project, auth, authenticate } = options
@@ -111,11 +115,20 @@ export async function startBroker(options: {
         const beta = live ? forwardedBetas(betas, betasAllowed) : []
         let pending = vertex.get(model)
         if (!pending) {
-          pending = startVertex(auth, project, model, betasAllowed)
+          pending = startVertex(auth, project, model, betasAllowed, options.retries)
           vertex.set(model, pending)
           void pending.catch(() => vertex.delete(model))
         }
         const proxy = await pending
+        // P07: limitador por modelo. Si la cola no avanza en 60 s, 429 al SDK (que reintenta) en vez de saturar Vertex.
+        const release = await limiter.acquire(model, 60_000, signal.signal)
+        if (!release) {
+          console.log(JSON.stringify({ event: 'model.throttled', model, missionId: launch.missionId }))
+          if (!res.headersSent) res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '5' })
+            .end('{"type":"error","error":{"type":"rate_limit_error","message":"Demasiadas llamadas a este modelo."}}')
+          return
+        }
+        res.once('close', release)
         await pipe(await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: {
           'content-type': 'application/json', 'x-api-key': proxy.key, ...(beta.length ? { 'anthropic-beta': beta.join(',') } : {}),
         }, signal: signal.signal, body: JSON.stringify(forwarded), redirect: 'error' }), res)
@@ -171,5 +184,6 @@ if (import.meta.main) {
     } : undefined,
     tls: local ? undefined : { key: await readFile('/tls/tls.key'), cert: await readFile('/tls/tls.crt') },
     betas: parseBetas(process.env.NEXO_VERTEX_BETAS),
+    limiter: new ModelLimiter(parseConcurrency(process.env.NEXO_MODEL_CONCURRENCY), Number(process.env.NEXO_MODEL_CONCURRENCY_DEFAULT) || 32),
   })
 }

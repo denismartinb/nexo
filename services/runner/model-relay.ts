@@ -8,7 +8,7 @@ import { ResponseUsage, type CallMeta, type ModelReceipts } from './usage-receip
 const blockedBody = '{"type":"error","error":{"type":"invalid_request_error","message":"Consumo no confirmado o presupuesto agotado."}}'
 
 // Reenvía la respuesta y retiene message_stop hasta que su recibo esté confirmado.
-async function meter(response: Response, res: ServerResponse, receipts: ModelReceipts, meta: CallMeta) {
+async function meter(response: Response, res: ServerResponse, receipts: ModelReceipts, meta: CallMeta, onStop?: (reason?: string) => void) {
   const usage = new ResponseUsage()
   usage.meta = meta
   const type = response.headers.get('content-type') ?? 'application/json'
@@ -27,6 +27,7 @@ async function meter(response: Response, res: ServerResponse, receipts: ModelRec
       settled = true
       await receipts.confirm(usage)
       res.end(bytes)
+      onStop?.(usage.stopReason)
       return
     }
     for (;;) {
@@ -39,6 +40,7 @@ async function meter(response: Response, res: ServerResponse, receipts: ModelRec
       await write(value)
     }
     res.end()
+    onStop?.(usage.stopReason)
   } catch (error) {
     if (!settled) {
       settled = true
@@ -59,8 +61,12 @@ export function callMeta(payload: unknown, retryHeader: string | string[] | unde
   return { effort: typeof effort === 'string' ? effort : 'default', retries: Number.isSafeInteger(retries) && retries >= 0 ? retries : 0, status, latencyMs }
 }
 
+/** P07: lo que el relay ha visto del modelo en el turno en curso. El runner lo usa para decidir la reserva. */
+export type RelayHealth = { overloaded?: number; refusals: number }
+
 export async function startModelRelay(http: RunnerHttp, receipts?: ModelReceipts) {
   const key = randomBytes(32).toString('base64url')
+  const health: RelayHealth = { refusals: 0 }
   const server = createServer(async (req, res) => {
     if (req.headers['x-api-key'] !== key && req.headers.authorization !== 'Bearer ' + key) { res.writeHead(401).end(); return }
     if (req.method !== 'POST' || new URL(req.url ?? '/', 'http://localhost').pathname !== '/v1/messages') { res.writeHead(404).end(); return }
@@ -79,7 +85,15 @@ export async function startModelRelay(http: RunnerHttp, receipts?: ModelReceipts
       const meta = callMeta(payload, req.headers['x-stainless-retry-count'], response.status, Date.now() - started)
       // Las llamadas fallidas no tienen recibo (no hay tokens), pero sí registro.
       if (!response.ok) console.log(JSON.stringify({ event: 'model.call', missionId: http.launch.missionId, ok: false, ...meta }))
-      if (receipts) await meter(response, res, receipts, meta)
+      // Tras los reintentos del broker, un 429/503/529 aquí es saturación persistente; un 2xx la despeja.
+      if ([429, 503, 529].includes(response.status)) health.overloaded = response.status
+      else if (response.ok) health.overloaded = undefined
+      const onStop = (reason?: string) => {
+        if (reason !== 'refusal') return
+        health.refusals++
+        console.log(JSON.stringify({ event: 'model.refusal', missionId: http.launch.missionId }))
+      }
+      if (receipts) await meter(response, res, receipts, meta, onStop)
       else await pipe(response, res)
     } catch {
       if (res.headersSent) res.destroy()
@@ -91,5 +105,5 @@ export async function startModelRelay(http: RunnerHttp, receipts?: ModelReceipts
   })
   const addr = server.address()
   if (!addr || typeof addr === 'string') throw new Error('Modelo no disponible.')
-  return { key, url: 'http://127.0.0.1:' + addr.port, close: () => { server.closeAllConnections(); server.close() } }
+  return { key, url: 'http://127.0.0.1:' + addr.port, health, close: () => { server.closeAllConnections(); server.close() } }
 }
