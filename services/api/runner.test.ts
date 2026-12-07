@@ -21,6 +21,21 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
+test('solo el perfil equilibrado de Vertex usa el modelo Runner configurado', async () => {
+  const env = { ...config.env, NEXO_MODEL: undefined, NEXO_CLAUDE_OWNER_UID: 'owner' }
+  assert.throws(() => loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'desconocido' }), /NEXO_RUNNER_BALANCED_MODEL/)
+  const balanced = { ...input, quality: 'equilibrada' as const }
+  const jobs = { enqueue: async () => {}, create: async () => {}, delete: async () => true }
+  const defaults = new RunnerService(loadConfig(env), jobs)
+  const isolated = new RunnerService(loadConfig({ ...env, NEXO_RUNNER_BALANCED_MODEL: 'claude-opus-5-5' }), jobs)
+  assert.equal((await defaults.create('owner', 'default-balanced', balanced)).model, 'claude-sonnet-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-balanced', balanced)).model, 'claude-opus-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-fast', input)).model, 'claude-haiku-5-5')
+  assert.equal((await isolated.create('owner', 'isolated-personal', {
+    ...balanced, execution: { provider: 'claude-personal' },
+  })).model, 'claude-sonnet-5-5')
+})
+
 test('la papelera runner aísla por UID y solo purga después de parar el Job y cerrar las escrituras', async () => {
   let now = 1, stopped = false
   const cancelled: number[] = []

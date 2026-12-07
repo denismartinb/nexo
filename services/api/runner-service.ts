@@ -45,6 +45,7 @@ export class RunnerService {
   private jobs: RunnerJobs
   private now: () => number
   private scripted: boolean
+  private balancedModel: Config['env']['NEXO_RUNNER_BALANCED_MODEL']
   private claudeOwner?: string
   private runLocally: boolean
   private f2: F2Hooks
@@ -57,6 +58,7 @@ export class RunnerService {
     this.dailyBudget = Number(config.env.NEXO_RUNNER_DAILY_BUDGET_CENTS)
     this.now = now
     this.scripted = config.scriptedMode || config.scriptedRemote
+    this.balancedModel = config.env.NEXO_RUNNER_BALANCED_MODEL
     this.claudeOwner = config.env.NEXO_CLAUDE_OWNER_UID
     this.runLocally = config.localMode && !jobs
     this.jobs = jobs ?? (config.memoryMode ? {
@@ -169,6 +171,7 @@ export class RunnerService {
     const execution = input.execution ?? { provider: 'gemini' }
     if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))
       throw new Problem(403, 'Claude personal no está habilitado para este usuario.')
+    const override = execution.provider === 'gemini' && input.quality === 'equilibrada' ? this.balancedModel : undefined
     const id = createHash('sha256').update(JSON.stringify([uid, key])).digest('hex')
     const path = this.store.mission(uid, id)
     const m = await this.store.change(async tx => {
@@ -184,7 +187,7 @@ export class RunnerService {
       const at = this.now()
       const mission: F1Mission = {
         ...request, execution, attachments, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
-        model: this.scripted ? 'scripted' : qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
+        model: this.scripted ? 'scripted' : override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },

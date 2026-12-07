@@ -2,6 +2,12 @@ import { z } from 'zod'
 import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { authConfiguration } from './owner.ts'
 
+export const qualityModels = {
+  rapida: 'claude-haiku-5-5',
+  equilibrada: 'claude-sonnet-5-5',
+  maxima: 'claude-opus-5-5',
+} as const
+
 const optional = z.preprocess(value => value === '' ? undefined : value, z.string().optional())
 const optionalUrl = z.preprocess(value => value === '' ? undefined : value, z.url().optional())
 const count = (fallback: string, min = 0, max = Number.MAX_SAFE_INTEGER) => z.string().default(fallback)
@@ -15,6 +21,7 @@ const schema = z.object({
   NEXO_ENGINE: z.enum(['legacy', 'runner']).optional(),
   NEXO_RUNNER_ENDPOINT: optional,
   NEXO_RUNNER_IMAGE: optional,
+  NEXO_RUNNER_BALANCED_MODEL: z.enum(Object.values(qualityModels)).optional(),
   NEXO_RUNNER_QUEUE: optional,
   NEXO_RUNNER_STORE_URL: optionalUrl,
   NEXO_RUNNER_PROXY_CA: optional,
@@ -133,12 +140,6 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
     memoryMode, scriptedMode, identityMode, engineMode: env.NEXO_ENGINE ?? 'legacy', localMode: memoryMode && scriptedMode, localAccess: authConfig.local, scriptedRemote }
 }
 export type Config = ReturnType<typeof loadConfig>
-
-export const qualityModels = {
-  rapida: 'claude-haiku-5-5',
-  equilibrada: 'claude-sonnet-5-5',
-  maxima: 'claude-opus-5-5',
-} as const
 
 export const runnerPrices = {
   'claude-haiku-5-5': { input: 100, output: 500, cached: 10 },
