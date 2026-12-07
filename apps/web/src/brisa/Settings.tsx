@@ -51,12 +51,13 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
           onClick={() => void theme.changeModel({ provider: value })}>{label}</button>)}
       </div></div>
       {theme.provider === 'vertex' && <fieldset className="stack" disabled={theme.loading || theme.modelPending || theme.unavailable} aria-busy={runner && nativeModels.isFetching}>
-        <legend>Modelo Vertex</legend>
+        <legend>{runner ? 'Modelo preferido' : 'Modelo Vertex'}</legend>
         {runner && nativeModels.isPending ? <p role="status">Cargando los modelos disponibles…</p>
           : runner && nativeModels.isError ? <div role="alert"><p>No he podido cargar los modelos.</p><button className="button" type="button" onClick={() => void nativeModels.refetch()}>Reintentar modelos</button></div>
           : !vertexModels.length ? <div role="status"><p>No hay modelos Vertex compatibles disponibles.</p>{runner && <button className="button" type="button" onClick={() => void nativeModels.refetch()}>Actualizar modelos</button>}</div> : null}
         {vertexModels.map(model => <label className="inline" key={model.id}><input type="radio" name="vertex-model"
           checked={model.id === (theme.vertexModel ?? 'claude-opus-5-5')} onChange={() => void theme.changeModel({ vertexModel: model.id })} /> {model.label}{!theme.vertexModel && model.id === 'claude-opus-5-5' && <span className="muted"> · Predeterminado</span>}</label>)}
+        {runner && <p className="muted">La calidad elegida para las próximas tareas tiene prioridad sobre el modelo preferido.</p>}
       </fieldset>}
       {theme.modelError && <p role="alert">{theme.modelError}</p>}
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section>
