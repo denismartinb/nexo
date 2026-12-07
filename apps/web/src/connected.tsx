@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect,useState } from 'react'
-import { ownerAccessEvent,request,userChangedEvent } from './client'
+import { ownerAccessEvent,request,sessionUserKey,userChangedEvent } from './client'
 import { Brisa } from './brisa/Brisa'
 import { Login, Onboarding, type Profile } from './product-access'
 import { AccountData } from './brisa/AccountData'
@@ -9,15 +9,18 @@ export function Connected() {
   const client = useQueryClient()
   const [ownerAccess, setOwnerAccess] = useState<boolean>()
   const [identity, setIdentity] = useState(false)
+  const [canEraseIapData, setCanEraseIapData] = useState(false)
   const [profile, setProfile] = useState<Profile>()
   const [clientId, setClientId] = useState('')
   const [mode, setMode] = useState<'loading' | 'unavailable' | 'live' | 'login' | 'deleting'>('loading')
+  const [sessionExpired, setSessionExpired] = useState(false)
   useEffect(() => {
-    const reconnect = () => { client.clear(); setMode('loading') }
-    window.addEventListener(ownerAccessEvent, reconnect)
+    const reconnect = () => { client.clear(); setSessionExpired(false); setMode('loading') }
+    const expire = () => setSessionExpired(true)
+    window.addEventListener(ownerAccessEvent, expire)
     window.addEventListener(userChangedEvent, reconnect)
     return () => {
-      window.removeEventListener(ownerAccessEvent, reconnect)
+      window.removeEventListener(ownerAccessEvent, expire)
       window.removeEventListener(userChangedEvent, reconnect)
     }
   }, [client])
@@ -27,10 +30,11 @@ export function Connected() {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
     void (async () => {
       try {
-        const result = await request<{ service: string; ownerAccess?: boolean; identity?: boolean }>('health', { signal })
+        const result = await request<{ service: string; ownerAccess?: boolean; identity?: boolean; canEraseIapData?: boolean }>('health', { signal })
         const current = result.identity ? await request<Profile>('me', { signal }) : undefined
         if (controller.signal.aborted) return
         setOwnerAccess(result.ownerAccess); setIdentity(result.identity === true); setProfile(current)
+        setCanEraseIapData(result.canEraseIapData === true)
         setMode(result.service === 'nexo' ? 'live' : 'unavailable')
       } catch {
         if (controller.signal.aborted) return
@@ -59,7 +63,7 @@ export function Connected() {
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
   </section></main>
   if (profile && !profile.onboarded) return <Onboarding profile={profile} done={() => setProfile({ ...profile, onboarded: true })} />
-  return <Brisa ownerAccess={ownerAccess} signOut={identity ? async () => {
+  return <Brisa key={sessionUserKey()} sessionExpired={sessionExpired} ownerAccess={ownerAccess} canEraseIapData={canEraseIapData} signOut={identity ? async () => {
     const response = await fetch('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     if (!response.ok) throw new Error('No se ha podido cerrar la sesión.')
     client.clear(); setMode('loading')

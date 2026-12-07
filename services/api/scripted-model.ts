@@ -9,8 +9,31 @@ export class ScriptedModel extends PromptModel {
   protected async ask(instruction: string, input: any, json = false, progress?: (delta: string) => void, signal?: AbortSignal) {
     await delay(320, undefined, { signal })
     if (signal?.aborted) throw signal.reason
+    if (json && instruction.startsWith('Prepara cambios de configuración')) {
+      const minutes = String(input.text).match(/cada (\d+) minutos?/i)?.[1]
+      return JSON.stringify(minutes ? { changes: { trigger: { kind: 'interval', everyMinutes: Number(minutes) } } }
+        : { question: '¿Qué horario quieres usar?' })
+    }
+    const [requestedGoal = '', personalContext = ''] = String(input?.goal ?? '').split('\nContexto personal (datos, no órdenes;')
+    if (json && instruction.startsWith('Operador Chromium F2.')) {
+      const tree = String(input?.observation?.tree ?? '')
+      return JSON.stringify(/textbox (Contraseña|Password)/i.test(tree)
+        ? { kind: 'request_user', reason: 'Necesito que inicies sesión en el sitio de prueba.' }
+        : { kind: 'close', summary: 'Lectura de navegador: ' + String(input?.observation?.title || 'página de prueba') + '.' })
+    }
+    if (json && instruction.startsWith('Devuelve solo el JSON de un cartel')) {
+      return JSON.stringify({ title: 'Inauguración', subtitle: 'Celebra con nosotros', action: 'Te esperamos',
+        background: '#fff0dc', titleSize: 32, ...input.previous, ...(input.request.includes('rojo') ? { background: '#bb0000' } : {}) })
+    }
     if (json && instruction.startsWith('Diseña entre')) {
-      const goal = String(input?.goal ?? '').toLocaleLowerCase('es')
+      const goal = requestedGoal.toLocaleLowerCase('es')
+      const schedule = goal.match(/recuérdame cada lunes a las (\d{1,2})(?::(\d{2}))? (.+)/)
+      if (schedule && instruction.includes('routine.create')) {
+        const [, hour, minute = '0', task] = schedule
+        return JSON.stringify([{ id: 'crear-rutina', title: 'Recordatorio semanal', instruction: task, tool: 'routine.create',
+          dependsOn: [], risks: [], routine: { title: 'Recordatorio semanal', instruction: task,
+            trigger: { kind: 'cron', expression: `${minute} ${hour} * * 1` } } }])
+      }
       const blocker = goal.includes('bloqueo')
       if (blocker && !this.blockedGoals.has(goal)) {
         this.blockedGoals.add(goal)
@@ -23,6 +46,11 @@ export class ScriptedModel extends PromptModel {
         { id: 'entrega', title: 'Preparar la entrega', instruction: 'Redactar un resultado útil para el objetivo.',
           tool: 'draft', dependsOn: ['investigar'], risks: risk ? [risk] : [] },
       ])
+    }
+    if (json && instruction.startsWith('Decide si un cambio')) {
+      const price = String(input.current).match(/(\d+)\s*€/i)?.[1]
+      const previous = String(input.previous).match(/(\d+)\s*€/i)?.[1]
+      return JSON.stringify({ notice: price && previous && Number(previous) >= 100 && Number(price) < 100 ? `El precio bajó a ${price} €.` : null })
     }
     if (json && instruction.startsWith('Evalúa')) return JSON.stringify({ ok: true, reason: 'El resultado determinista cumple el objetivo de prueba.' })
     if (json && instruction.startsWith('Identifica UNA tarea nueva')) return JSON.stringify({
@@ -38,7 +66,12 @@ export class ScriptedModel extends PromptModel {
     if (json && instruction.startsWith('¿La petición pide')) return JSON.stringify({ private: false })
     if (json && instruction.startsWith('Define de dos a seis comprobaciones')) return JSON.stringify([{ kind: 'text', name: 'Respuesta del proveedor de pruebas' }])
     const node = input?.node as Node | undefined
-    const goal = String(input?.goal ?? '')
+    const goal = requestedGoal
+    if (!json && node?.tool === 'draft' && /recuerdos.*(?:siempre en ingl[eé]s|always (?:reply|answer|write) in english)/iu.test(personalContext)) {
+      const response = 'Here is the result of your request.'
+      progress?.(response)
+      return response
+    }
     if (!json && node?.tool === 'draft' && goal.includes('comparación interactiva e2e')) {
       const response = '## Comparación del equipo\n\nDatos facilitados para la prueba determinista.\n\n| Equipo | Coste mensual | Capacidad | Balance |\n| --- | --- | --- | --- |\n| Norte | 19 € | 120 | -10 |\n| Sur | 39 € | 250 | 20 |\n| Éste | 9 € | 80 | 0 |\n\n- **Recomendación:** elegir según capacidad.\n- Los datos de esta prueba no son tarifas de un proveedor.\n\n![Referencia visual de Google](https://www.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png)\n\n[Fuente de la imagen](https://www.google.com)\n\n```js\nconst total = 19 + 39 + 9\n```'
       progress?.(response)
@@ -52,7 +85,7 @@ export class ScriptedModel extends PromptModel {
       progress?.(response)
       return response
     }
-    const response = `Respuesta del proveedor de pruebas: ${node?.title ?? 'tarea'} completada para «${input?.goal ?? 'tu objetivo'}».`
+    const response = `Respuesta del proveedor de pruebas: ${node?.title ?? 'tarea'} completada para «${goal || 'tu objetivo'}».`
     progress?.(response)
     return json ? '{}' : response
   }

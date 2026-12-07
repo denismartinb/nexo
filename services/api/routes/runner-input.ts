@@ -1,0 +1,57 @@
+import { z } from 'zod'
+
+export const segment = z.string().regex(/^[a-zA-Z0-9_.:-]{1,256}$/).refine(value => value !== '.' && value !== '..')
+const short = z.string().min(1).max(240)
+const text = z.string().max(65_000)
+const link = z.string().max(2048)
+const risk = z.enum(['money', 'send', 'publish', 'delete', 'credentials', 'personal_data'])
+const sources = z.array(z.object({ title: short, url: link })).max(40)
+const planStep = z.object({ id: segment, title: short, state: z.enum(['pending', 'active', 'done', 'skipped']) })
+const artifact = z.object({
+  id: segment, kind: z.enum(['document', 'table', 'chart', 'web', 'slides', 'file']),
+  title: short, version: z.number().int().positive(), href: link, previewHref: link.optional(), publicUrl: link.optional(),
+})
+const attention = z.object({
+  id: segment, missionId: segment, kind: z.enum(['approval', 'decision', 'blocker']), title: short,
+  action: z.object({ verb: short, target: short, summary: z.string().max(2000), risks: z.array(risk).max(6) }).optional(),
+  preview: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('text'), content: text, editable: z.boolean() }),
+    z.object({ type: z.literal('image'), href: link }),
+    z.object({ type: z.literal('diff'), before: text, after: text }),
+    z.object({ type: z.literal('link'), url: link, label: short }),
+  ]).optional(),
+  options: z.array(z.object({ id: segment, label: short, style: z.enum(['primary', 'secondary', 'danger']) })).min(1).max(8),
+  state: z.literal('open'), createdAt: z.number().int().nonnegative(),
+})
+const event = <const T extends string, S extends z.ZodRawShape>(type: T, fields: S) =>
+  z.object({ type: z.literal(type), parentId: segment.optional(), ...fields }).strict()
+
+const runnerEvent = z.discriminatedUnion('type', [
+  event('mission.started', {}), event('mission.resumed', {}),
+  event('status.changed', { phrase: z.string().min(1).max(80) }),
+  event('plan.updated', { steps: z.array(planStep).max(40) }),
+  event('message.delta', { messageId: segment, text }),
+  event('message.completed', { messageId: segment, role: z.literal('assistant'), text, sources: sources.optional() }),
+  event('tool.started', { toolUseId: segment, tool: short, summary: short }),
+  event('tool.completed', { toolUseId: segment, tool: short, ok: z.boolean(), summary: z.string().max(2000) }),
+  event('browser.frame', { href: link, url: link, title: short, mode: z.enum(['agent', 'user']) }),
+  event('artifact.created', { artifact }), event('artifact.updated', { artifact }),
+  event('attention.requested', { item: attention }),
+  event('subagent.started', { subagentId: segment, title: short }),
+  event('subagent.completed', { subagentId: segment, summary: short }),
+  event('memory.written', { memoryId: segment, text }),
+  event('mission.completed', { summary: text, artifactIds: z.array(segment).max(100) }),
+  event('mission.failed', { message: short, retryable: z.boolean() }),
+])
+
+export const checkpointInput = z.object({
+  checkpointId: segment,
+  sessionRef: z.string().min(1).max(2048).optional(),
+  delivered: z.array(segment).max(100).optional(),
+  events: z.array(runnerEvent).max(50).optional(),
+}).strict()
+
+const tokens = z.number().int().min(0).max(10_000_000)
+export const turnInput = z.object({
+  turnId: segment, inputTokens: tokens, outputTokens: tokens, cachedTokens: tokens, cacheCreationTokens: tokens.optional(),
+}).strict()

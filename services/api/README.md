@@ -2,6 +2,42 @@
 
 La entrada web sirve Brisa y la API del mismo origen; callbacks es una entrada privada separada para tareas y webhooks. La imagen se construye desde la raíz con `docker build -f services/api/Dockerfile .`. La configuración de la beta no se aplica al servicio legado `nexo-api`.
 
+## Runner F1
+
+Con `NEXO_ENGINE=runner NEXO_STORE=memory NEXO_MODEL=scripted NEXO_AUTH_MODE=local`, el ciclo de misiones se ejecuta localmente sin tráfico de nube. `NEXO_ENGINE=legacy` mantiene el motor anterior; legacy se conserva por defecto. En runner, las misiones antiguas permanecen consultables, pero no se ejecutan ni admiten cambios.
+
+La API escribe en `{NEXO_COLLECTION_PREFIX}users/{uid}/missions/{id}` y sus subcolecciones `events`, `messages`, `artifacts` y `attention`. El documento de misión guarda el contador `eventSeq`; cada evento lo registra como `seq`, y `launchSeq` identifica una ejecución distinta. El stream público multiplexa todas las misiones del titular; al reconectar se reanuda la misión del último evento y las demás pueden reenviarse (deduplicar por `missionId, seq`).
+
+### Purga de chats Runner
+
+`DELETE /v1/missions/:id` comprueba el UID y retira el documento de misión en la misma transacción que guarda un recibo con `deletedAt` en `<prefijo>runnerMissionPurges`. El recibo impide que un reintento con la misma clave recree la misión. El barrido existente de callbacks retira el Job y espera las escrituras registradas antes de borrar mensajes, decisiones, eventos, entregables y el índice de atención. No borra versiones publicadas como proyectos independientes.
+
+Para purgar sesiones y entregables de GCS, la cuenta de servicio `google_service_account.callbacks` necesita `storage.objects.list` en `NEXO_RUNNER_ARTIFACT_BUCKET` y `storage.objects.delete` para objetos bajo `users/<uid>/missions/<id>/` del mismo bucket. La política Terraform `callbacks_outputs` ya concede ambos en el bucket predeterminado mediante `roles/storage.objectUser`; si se cambia el bucket, verificar el grant sobre el destino. Las escrituras quedan registradas en la subcolección `writers`; si un proceso muere, no se debe retirar su marcador hasta confirmar que ya no puede escribir. Si falla la purga de GCS, el recibo sigue pendiente y el chat no reaparece.
+
+## Protocolo interno del Job
+
+El Job recibe `USER_ID`, `MISSION_ID`, `NEXO_RUNNER_SEQ`, `NEXO_RUNNER_MODEL`, `NEXO_RUNNER_STORE_URL` y `NEXO_RUNNER_TOKEN`. El prefijo de la API es `/internal/runner`; toda llamada del Job requiere la cabecera `X-Nexo-Runner-Token` de su ejecución. No se concede acceso directo a Firestore al pod. El proxy interno autentica las llamadas a Cloud Run mediante IAM y conserva el token de ejecución; no debe retransmitir rutas arbitrarias.
+
+| POST | Cuerpo | Resultado |
+|---|---|---|
+| `state` | `{ userId, missionId, seq }` | Misión, mensajes sin entregar, atención, políticas e identificadores de artefactos |
+| `signals` | Igual que `state` | SSE: `mission` (estado y control) y `messages` (pendientes), con listeners Firestore |
+| `checkpoint` | `{ launch, payload: { checkpointId, sessionRef?, delivered?, events? } }` | Persiste sesión, marca `deliveredAt` y registra eventos en orden |
+| `budget` | Igual que `state` | `{ continue }`: comprobar antes de cada turno |
+| `turn` | `{ launch, payload: { turnId, inputTokens, outputTokens, cachedTokens, cacheCreationTokens? } }` | Coste del turno una sola vez, también en error; caché leída/creada se incluye en `inputTokens`, creación de 5 min a 1,25× entrada, devuelve `{ seq, continue }` |
+| `effect` | `{ launch, payload: { id, result? } }` | Reserva un efecto; si ya está pendiente no se ejecuta de nuevo. Confirmar con `result: { text, error? }`. |
+| `object` | Query `userId, missionId, seq, kind, id`; cuerpo `application/gzip` para subir | Guarda perfiles y artefactos. Sin cuerpo, devuelve únicamente el perfil señalado por `sessionRef`. |
+
+Los presupuestos por misión y día UTC se configuran en céntimos USD. El Job debe detenerse al recibir `continue: false` y finalizar tras guardar el contexto; resolver «Ampliar presupuesto» concede otro tramo del presupuesto configurado. Los precios en `config.ts` son estimaciones en céntimos USD por millón de tokens.
+
+## Notificaciones de misión y adjuntos
+
+Solo en `nexo-agente`: configura `NEXO_NOTIFICATION_ORIGIN` (origen HTTPS público protegido por IAP) tanto en la entrada web como en el proceso de callbacks. Configura el mismo par VAPID en ambos mediante referencias de Cloud Run a Secret Manager (`NEXO_VAPID_PUBLIC_KEY=nexo-agente-vapid-public`, `NEXO_VAPID_PRIVATE_KEY=nexo-agente-vapid-private`), y `NEXO_VAPID_SUBJECT` (por ejemplo, un contacto `mailto:`). Concede acceso a los secretos únicamente a las cuentas de ejecución. No guardes el material VAPID en el repositorio.
+
+Configura `NEXO_EMAIL_SECRET` con la ruta de un secreto `nexo-agente-` compatible con `ProjectEmail` en el proceso que despacha las notificaciones; sin credenciales, el correo solo registra una simulación. El barrido reutiliza el tick interno de misiones. El perfil y la bandeja se guardan en Firestore con el prefijo configurado de Nexo.
+
+Los adjuntos del compositor inician un encargo de workspace y admiten hasta cinco archivos (70 KiB en total). Para recibirlos en `/work/inputs`, publica una imagen nueva de `services/workspace/Dockerfile` y usa su digest en `NEXO_WORKSPACE_IMAGE`. El pod conserva la política de entrada, red y permisos existente.
+
 ## Lienzo privado y configuración guiada
 
 En **Inicio**, Nexo responde en streaming con el proveedor seleccionado y guarda el hilo en Firestore. Las respuestas pueden incluir tablas, un gráfico de barras validado y fuentes cuando Vertex devuelve referencias. Un diseño conceptual abre un Lienzo lateral y muestra el borrador conforme llegan componentes completos. El HTML admite desplegables, selectores y diagramas con SVG de plantilla, sin JavaScript. Solo la versión completa se guarda; se puede iterar en el hilo, comparar con la primera versión, restaurar una anterior y descargar el HTML. La vista usa un iframe sin permisos adicionales y CSP; no ejecuta React ni código arbitrario.
@@ -28,7 +64,7 @@ La beta usa el plan gratuito: 3 encargos simultáneos (se incluyen los que esper
 
 El exportador y el borrado de la beta usan las colecciones prefijadas de Nexo Agente y los objetos de las misiones en sus buckets de resultados y workspace. Antes de activar la web pública, comprueba que no utiliza buckets compartidos y concede a su cuenta de servicio `storage.objects.list/get/delete` en dichos buckets. Si hay una misión con concesión vigente, el borrado bloquea la cuenta y pide reintentar al expirar la concesión. Se conserva una marca irreversiblemente derivada del UID para impedir reanudar trabajo en segundo plano. El acceso público no usa el worker de sesiones compartido, la cuenta personal de Claude ni guarda secretos de conectores.
 
-Si se instala el navegador aislado, configura en la web el mismo `NEXO_BROWSER_BUCKET` y `NEXO_BROWSER_KMS_RING` del broker. La exportación no lee el perfil cifrado. El borrado elimina sus generaciones en GCS y programa la destrucción de las versiones KMS dedicadas al UID. La SA web necesita `storage.objects.list` en ese bucket, `storage.objects.delete` limitado a los perfiles y `cloudkms.cryptoKeyVersions.list` y `cloudkms.cryptoKeyVersions.destroy` en las claves de perfil de ese llavero. No necesita descifrar ni leer los perfiles.
+Si se instala el navegador aislado, configura en la web el mismo `NEXO_BROWSER_BUCKET` y `NEXO_BROWSER_KMS_RING` del broker. La exportación no lee el perfil cifrado. El borrado elimina las generaciones del perfil y las capturas del UID en GCS y programa la destrucción de sus versiones KMS. La SA web necesita `storage.objects.list` y `storage.objects.delete` en el bucket dedicado, y `cloudkms.cryptoKeyVersions.list` y `cloudkms.cryptoKeyVersions.destroy` en las claves de perfil de ese llavero. No necesita descifrar ni leer los perfiles.
 
 ## Acceso local
 
@@ -56,7 +92,7 @@ Sigue el [arranque local](../../README.md#arranque-local). Ejecuta `npm run chec
 
 Gemini 2.5 Flash genera el plan JSON y ejecuta herramientas textuales acotadas; Nexo valida dependencias y herramientas antes de ejecutarlas. Una receta YAML incluida, `review-brief` (parámetro `topic`), permite comprobar el replanteo y la aprobación de principio a fin. El historial de versiones y los resultados se confirman en Firestore (`NEXO_FIRESTORE_DATABASE`, predeterminada a `nexo`) con transacciones; `NEXO_COLLECTION_PREFIX` permite aislar las colecciones sin cambiar sus nombres predeterminados. Un job autenticado de Cloud Scheduler revisa la cola cada minuto; los leases vencidos se recuperan después de un reinicio, sin volver a ejecutar pasos ya confirmados. Una llamada al modelo que no llegó a confirmarse puede repetirse.
 
-## Automatizaciones
+## Automatizaciones en el despliegue anterior (nexo-api)
 
 Una regla de fase 2 define `title`, `trigger` y `action`. El disparador es `schedule` con `everyMinutes`, `monitor` con intervalo, URL HTTPS y condición, o `webhook`. La acción es `mission` con `goal`, o `notice` con `text` y `email` opcional. Los intervalos van de 1 a 10.080 minutos; tras una interrupción se dispara una vez y no se recupera cada turno omitido. Un monitor JSON compara un valor escalar en una ruta con puntos, y HTML busca una subcadena literal (no ejecuta JS). El disparo ocurre al pasar a verdadero; un error de consulta no vuelve a armar el monitor. No se entrega al modelo el contenido de la URL o del webhook.
 
@@ -67,6 +103,19 @@ El envío de correos queda sujeto a aprobación incluso con credenciales configu
 Tras desplegar la fase 2, ejecuta `node services/api/smoke-proactivity.mjs` desde la raíz con `NEXO_RUN_URL` y un `ID_TOKEN` para un invocador autorizado en el entorno local. El script crea tres reglas temporales, verifica la agenda y las misiones creadas, y pausa las reglas al terminar. No envía correo.
 
 **Límites:** espacio de un único titular, sin compras ni publicación pública. Los monitores aceptan HTTPS público IPv4, sin redirecciones, autenticación, ni acceso a redes internas. Los intervalos frecuentes, el chat y las misiones consumen Cloud Run, Firestore y el modelo elegido. La API web y los callbacks mantienen una instancia mínima.
+
+## Rutinas F2-05
+
+Inicio muestra **Recordatorios** con el último resultado completado por rutina periódica (`schedule`, `interval` o `cron`), independientemente del envío por email o push. La agenda añade `reminders` sin limitarse a sus 40 entradas de historial: conserva el aviso anterior durante la siguiente ejecución, ignora solapes y fallos, y mantiene todos los chats. Antes de desplegar esta versión en Firestore debe estar listo el índice `agente_routine_reminders` de `infra/terraform/reminder-index.tf`.
+
+- `POST /v1/routines` acepta `{text}` (devuelve la misión donde se aprueba el horario propuesto) o los campos `title`, `instruction`, `timezone` y `trigger` para la creación explícita. Ejemplo: `{"title":"Presupuesto","instruction":"Revisa el presupuesto","timezone":"Europe/Madrid","trigger":{"kind":"cron","expression":"0 9 * * 1"}}`.
+- `GET /v1/routines` devuelve `humanSchedule` en español y `nextRunAt` en milisegundos UTC. `PATCH /v1/routines/:id` acepta `{active}` o la definición completa; `DELETE`, `POST .../run` y `GET .../runs` permiten borrar, disparar y consultar actividad. Los endpoints antiguos siguen siendo compatibles: el motor interpreta `schedule` como intervalo y `monitor` como vigilancia.
+- `watch` sondea una URL HTTPS pública cada 15 min salvo que se indique otro intervalo. La primera lectura fija la referencia; en lecturas posteriores el modelo compara los dos textos como datos no fiables. El aviso queda en la tarjeta y en el historial. El límite diario se reinicia a medianoche UTC; si hay una misión de esa rutina sin terminar, se registra el solape sin disparar otra.
+- El webhook entrante `POST /hooks/:id` acepta JSON de hasta 16 KiB. Conserva la firma existente: `sha256=` seguido del HMAC SHA-256 en hex de `<X-Nexo-Timestamp>.<X-Nexo-Event>.<cuerpo bruto>`, con timestamp UNIX en segundos. La clave derivada se obtiene al crear el webhook o con `POST /v1/routines/:id/webhook-key` con `{}`. El cuerpo se entrega a la misión como datos no fiables; no envíes credenciales ni secretos en él.
+- El adaptador de eventos de Gmail o Calendar debe verificar la notificación del proveedor y aplicar el filtro de la rutina antes de enviar `{userId, ruleId, source, eventId, data}` a `POST /internal/routines/connector-event` en callbacks con Cloud Run IAM. El receptor verifica la conexión activa, la titularidad y el origen y encola una entrega deduplicada por rutina y revisión. La suscripción a Gmail Pub/Sub y el alta de canales Calendar no forman parte del receptor. No hay una ruta pública para inyectar eventos de conectores.
+- Configura `NEXO_OAUTH_STATE_SECRET` desde `nexo-agente-oauth-state` (la variable anterior, `NEXO_CONNECTOR_STATE_SECRET`, sigue admitida). Los callbacks OAuth requieren la URL web de `nexo-agente`, no la URL IAM de callbacks. El estado pendiente de OAuth sigue siendo local a la instancia hasta acabar el intercambio.
+
+En **nexo-agente**, configura `NEXO_TASK_QUEUE` con la cola existente `nexo-agente-automations`, `NEXO_SERVICE_URL` con la URL autenticada de callbacks y `NEXO_TASK_INVOKER` con su identidad OIDC. Para firmar webhooks nuevos, inyecta `NEXO_ROUTINE_WEBHOOK_SECRET` desde el secreto `nexo-agente-routine-webhook` de Secret Manager; no se guardan claves nuevas en Firestore. Conserva la versión del secreto entre despliegues para no invalidar las firmas existentes. Programa un job OIDC `*/15 * * * *` a `POST /internal/routines/sweep`, que repara rutinas y misiones vencidas. Tras verificarlo en callbacks se pueden retirar los dos jobs por minuto **del agente**; las rutas antiguas se mantienen durante la transición. La programación ordinaria usa `POST /internal/routines/fire` con Cloud Tasks. Las fechas fuera del horizonte de programación inmediata se incorporan cuando el barrido se aproxima a su vencimiento.
 
 ## Smoke del entregable privado
 

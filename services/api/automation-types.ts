@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
+import { cronNext, defaultTimezone, humanSchedule, type RoutineInput } from './routine-schedule.ts'
 
 export const ruleId = z.uuid()
 export const eventId = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/)
@@ -21,24 +22,45 @@ export const actionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('notice'), text: z.string().trim().min(1).max(900), email: z.email().max(254).optional() }).strict(),
 ])
 export const ruleInput = z.object({ title: z.string().trim().min(1).max(100), trigger: triggerSchema, action: actionSchema }).strict()
-export type Rule = z.infer<typeof ruleInput> & {
+export type Observation = { at: number; value: number | string | boolean }
+export type Rule = (z.infer<typeof ruleInput> | (RoutineInput & { action: z.infer<typeof actionSchema> })) & {
   userId: string;
+  notificationEmail?: string;
   id: string; revision: number; createdAt: number; active: boolean; nextAt: number | null; signingKey?: string; matched?: boolean;
+  lastRunAt?: number; lastNotice?: string; snapshot?: string; running?: { id: string; until: number; missionId?: string };
+  observations?: Observation[];
 }
 export type Occurrence = {
   userId: string;
   id: string; ruleId: string; title: string; kind: Rule['trigger']['kind']; at: number;
-  state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
+  state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string; reason?: 'overlap' | 'daily-limit';
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' };
 }
 
 export function exposedRule(rule: Rule) {
-  const { signingKey: _key, matched: _matched, ...visible } = rule
-  return visible
+  const { signingKey: _key, matched: _matched, snapshot: _snapshot, running: _running, notificationEmail: _email, ...visible } = rule
+  const schedule = 'instruction' in rule ? humanSchedule(rule) : rule.trigger.kind === 'schedule'
+    ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor'
+      ? `Vigilar cada ${rule.trigger.everyMinutes} min` : 'Al recibir un webhook'
+  return { ...visible, nextRunAt: rule.nextAt, humanSchedule: schedule }
+}
+
+export function asRoutine(rule: Rule): Rule & RoutineInput {
+  if ('instruction' in rule) return rule
+  const instruction = rule.action.kind === 'mission' ? rule.action.goal : rule.action.text
+  const trigger = rule.trigger.kind === 'schedule' ? { kind: 'interval', everyMinutes: rule.trigger.everyMinutes } as const
+    : rule.trigger.kind === 'monitor' ? { kind: 'watch', everyMinutes: rule.trigger.everyMinutes, url: rule.trigger.url } as const
+      : rule.trigger
+  const task = rule.trigger.kind === 'monitor'
+    ? `Avisa solo si el contenido pasa a ${rule.trigger.format === 'json' ? `tener «${rule.trigger.expected}» en ${rule.trigger.path || 'la raíz'}` : `contener «${rule.trigger.expected}»`}. ${instruction}`
+    : instruction
+  return { ...rule, timezone: defaultTimezone, trigger, instruction: task }
 }
 
 export function scheduledAt(rule: Rule, after: number) {
-  if (rule.trigger.kind === 'webhook' || !rule.active) return null
+  if (rule.trigger.kind === 'webhook' || rule.trigger.kind === 'event' || !rule.active) return null
+  if (rule.trigger.kind === 'cron' && 'timezone' in rule) return cronNext(rule.trigger.expression, rule.timezone, after)
+  if (rule.trigger.kind === 'cron') return null
   const interval = rule.trigger.everyMinutes * 60_000
   const base = rule.nextAt ?? after
   return base + (Math.floor(Math.max(0, after - base) / interval) + 1) * interval

@@ -8,7 +8,7 @@ export function richBlocks(text: string): Block[] {
   const blocks: Block[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim()
-    if (!line) continue
+    if (!line || line === '<!-- nexo:chart -->') continue
     const fence = /^```([\w-]*)\s*$/.exec(line)
     if (fence) {
       const code: string[] = []
@@ -17,7 +17,7 @@ export function richBlocks(text: string): Block[] {
       blocks.push({ kind: 'code', language: fence[1], text: code.join('\n') })
       continue
     }
-    const image = /^!\[([^\]]*)\]\((https:\/\/[^\s)]+)\)\s*$/.exec(line)
+    const image = /^!\[([^\]]*)\]\(((?:https:\/\/[^\s)]+|\/v1\/missions\/[a-zA-Z0-9_-]{1,128}\/images\/[a-f0-9]{64}))\)\s*$/.exec(line)
     if (image) { blocks.push({ kind: 'image', alt: image[1], url: image[2] }); continue }
     const list = /^(?:([-*])|\d+[.)])\s+(.+)$/.exec(line)
     if (list) {

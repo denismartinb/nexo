@@ -5,8 +5,16 @@ import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { currentUser, requireUserId } from './user-context.ts'
 import type { Config } from './config.ts'
+import { profileInitials, validatePhoto } from './profile-photo.ts'
 
-export const settingsInput = z.object({ theme: z.enum(['system', 'light', 'dark']) }).strict()
+const settings = z.object({
+  theme: z.enum(['system', 'light', 'dark']).optional(),
+  quality: z.enum(['rapida', 'equilibrada', 'maxima']).optional(),
+  provider: z.enum(['vertex', 'claude']).optional(),
+  vertexModel: z.string().min(1).max(100).optional(),
+}).strict()
+export const settingsInput = settings.refine(value => Object.values(value).some(item => item !== undefined))
+export const accountInput = z.object({ memory: z.string().trim().max(1500) }).strict()
 export type UserSettings = z.infer<typeof settingsInput>
 export const onboardingInput = z.object({
   name: z.string().trim().min(1).max(100),
@@ -15,8 +23,10 @@ export const onboardingInput = z.object({
   }),
 }).strict()
 type Onboarding = z.infer<typeof onboardingInput>
+type StoredSettings = Partial<UserSettings & { profile: Onboarding; photo: string | null }>
 export class SettingsStore {
-  private memory = new Map<string, Partial<UserSettings & { profile: Onboarding }>>()
+  private memory = new Map<string, StoredSettings>()
+  private account = new Map<string, z.infer<typeof accountInput>>()
   private collection?: FirebaseFirestore.CollectionReference
   constructor(config: Config) {
     if (!config.memoryMode) this.collection = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
@@ -24,9 +34,12 @@ export class SettingsStore {
   }
   async read() {
     const stored = await this.stored()
-    const theme = settingsInput.safeParse(stored && { theme: stored.theme }).data?.theme ?? 'system'
+    const saved = settings.safeParse(stored && { theme: stored.theme, quality: stored.quality,
+      provider: stored.provider, vertexModel: stored.vertexModel }).data
     const firstName = (onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name)?.trim().split(/\s+/)[0]
-    return { theme, ...(firstName ? { firstName } : {}) }
+    return { theme: saved?.theme ?? 'system', ...(saved?.quality ? { quality: saved.quality } : {}),
+      ...(saved?.provider ? { provider: saved.provider } : {}), ...(saved?.vertexModel ? { vertexModel: saved.vertexModel } : {}),
+      ...(firstName ? { firstName } : {}) }
   }
   async save(input: UserSettings) {
     await this.update(settingsInput.parse(input))
@@ -40,15 +53,36 @@ export class SettingsStore {
     await this.update({ profile: onboardingInput.parse(profile) })
     return this.profile()
   }
-  eraseMemory(uid: string) { this.memory.delete(uid) }
+  async avatar() {
+    const stored = await this.stored()
+    const user = currentUser()
+    const name = onboardingInput.safeParse(stored?.profile).data?.name ?? user?.name
+    return { initials: profileInitials(name, user?.email), photo: typeof stored?.photo === 'string' ? stored.photo : null }
+  }
+  async saveAvatar(photo: string | null) {
+    await this.update({ photo: photo === null ? null : validatePhoto(photo) })
+    return this.avatar()
+  }
+  eraseMemory(uid: string) { this.memory.delete(uid); this.account.delete(uid) }
   private async stored() {
     const uid = requireUserId()
     return this.collection ? (await this.collection.doc(this.key(uid)).get()).data() : this.memory.get(uid)
   }
-  private async update(data: Partial<UserSettings & { profile: Onboarding }>) {
+  private async update(data: StoredSettings) {
     const uid = requireUserId()
     if (this.collection) await this.collection.doc(this.key(uid)).set({ ...data, userId: uid }, { merge: true })
     else this.memory.set(uid, { ...this.memory.get(uid), ...data })
+  }
+  async readAccount() {
+    const uid = requireUserId()
+    const stored = this.collection ? (await this.collection.doc(this.key(uid)).get()).data()?.account : this.account.get(uid)
+    return accountInput.safeParse(stored).data ?? { memory: '' }
+  }
+  async saveAccount(input: z.infer<typeof accountInput>) {
+    const uid = requireUserId()
+    if (this.collection) await this.collection.doc(this.key(uid)).set({ account: input, userId: uid }, { merge: true })
+    else this.account.set(uid, input)
+    return input
   }
   private key(uid: string) { return createHash('sha256').update(uid).digest('hex') }
 }

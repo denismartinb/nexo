@@ -3,23 +3,36 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node server.ts",
+    "local": "NEXO_MODEL=scripted node local.ts",
+    "local:vertex": "NEXO_MODEL= node local.ts",
     "test": "node --test *.test.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {
     "@google-cloud/firestore": "^7.11.0",
+    "@nexo/contracts": "file:../../packages/contracts",
+    "@resvg/resvg-js": "^2.6.2",
+    "cron-parser": "^5.10.7",
+    "cronstrue": "^3.64.0",
     "express": "^5.1.0",
     "google-auth-library": "^10.0.0",
     "image-size": "^2.0.4",
+    "tldts": "^7.6.6",
     "typescript": "^5.8.3",
+    "web-push": "^4.0.0",
+    "ws": "^8.18.3",
     "yaml": "^2.8.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "@types/web-push": "^3.6.4",
+    "@types/ws": "^8.18.1"
   }
 }

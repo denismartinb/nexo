@@ -68,6 +68,7 @@ test('solo un rechazo explícito rechaza; una versión obsoleta nunca aprueba', 
   setDay(20)
   const version = (await store.read(id))!.decisions[0].version
   await assert.rejects(engine.resolve(id, 'send', version + 1, 'approve'), /La decisión cambió/)
+  await assert.rejects(engine.resolve(id, 'send', version, 'approve', true), /Revisa esta decisión en Nexo/)
   await engine.resolve(id, 'send', version, 'reject')
   const rejected = (await store.read(id))!
   assert.equal(rejected.state, 'failed')

@@ -4,7 +4,7 @@ import { test } from './test-fixture.ts'
 import { type Occurrence, type Rule, exposedRule } from './automation-types.ts'
 import { Automations, type AutomationStore, type TriggerJob } from './automations.ts'
 import type { Mission } from './mission.ts'
-import { condition, monitorUrl, publicAddress } from './monitor.ts'
+import { condition, monitorUrl, observe, publicAddress } from './monitor.ts'
 
 function fixture() {
   const rules = new Map<string, Rule>(), runs = new Map<string, Occurrence>()
@@ -15,6 +15,7 @@ function fixture() {
     list: async () => [...rules.values()],
     upcoming: async at => [...rules.values()].filter(rule => rule.nextAt !== null && rule.nextAt <= at),
     history: async () => [...runs.values()],
+    async *reminderCandidates(ruleId) { yield* [...runs.values()].filter(run => run.ruleId === ruleId && run.state === 'fired').sort((a, b) => b.at - a.at) },
     pendingEmail: async () => [...runs.values()].filter(run => run.delivery?.state === 'pending'),
     read: async id => rules.get(id),
     async change(id, key, update) {
@@ -75,7 +76,7 @@ test('el horario dispara una sola misión por turno y pausar invalida tareas en 
 
 test('el monitor dispara solo al pasar a verdadero y vuelve a armarse al pasar a falso', async () => {
   const f = fixture()
-  await f.automations.save({ title: 'Estado', trigger: monitor, action })
+  const { rule } = await f.automations.save({ title: 'Estado', trigger: monitor, action })
   for (const value of [true, true, false, true]) {
     f.matches(value); f.advance()
     await f.automations.sweep()
@@ -83,6 +84,8 @@ test('el monitor dispara solo al pasar a verdadero y vuelve a armarse al pasar a
   }
   assert.deepEqual((await f.store.history()).map(run => run.state), ['fired', 'ignored', 'ignored', 'fired'])
   assert.equal(f.missions.size, 2)
+  assert.deepEqual((await f.store.read(rule.id))?.observations?.map(point => point.value), [true, true, false, true])
+  assert.deepEqual(observe(monitor, '{"status":{"ok":0}}'), { matched: false, value: 0 })
   assert.equal(condition(monitor, '{"status":{"ok":true}}'), true)
   assert.equal(condition({ ...monitor, format: 'html' }, '<p>true</p>'), true)
 })

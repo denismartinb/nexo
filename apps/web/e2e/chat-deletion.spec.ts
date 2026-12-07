@@ -1,0 +1,26 @@
+import { expect, test } from '@playwright/test'
+import { createMission, waitForState } from './helpers'
+
+test('la papelera no borra al cancelar y elimina permanentemente al confirmar', async ({ page, request }) => {
+  const goal = 'Chat para borrar ' + crypto.randomUUID()
+  const mission = await createMission(request, goal)
+  await waitForState(request, mission.id, 'completed')
+  await page.goto('/chat')
+  await expect(page.getByRole('button', { name: 'Ajustes', exact: true })).toHaveCount(0)
+  const trash = page.getByRole('button', { name: 'Borrar chat: ' + goal, exact: true })
+  await trash.click()
+  const confirmation = page.getByRole('dialog', { name: 'Borrar chat' })
+  await expect(confirmation).toContainText('No se puede deshacer.')
+  await confirmation.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  await expect(trash).toBeVisible()
+  expect((await request.get('/v1/missions/' + mission.id)).status()).toBe(200)
+  await trash.click()
+  const deleted = page.waitForResponse(res => res.request().method() === 'DELETE' && res.url().endsWith('/v1/missions/' + mission.id))
+  await confirmation.getByRole('button', { name: 'Borrar permanentemente', exact: true }).click()
+  expect(await (await deleted).json()).toEqual({ deleted: true })
+  await expect(trash).toHaveCount(0)
+  expect((await request.get('/v1/missions/' + mission.id)).status()).toBe(404)
+  await page.reload()
+  await expect(page.getByRole('region', { name: 'Chats de tus misiones' })).toBeVisible()
+  await expect(trash).toHaveCount(0)
+})

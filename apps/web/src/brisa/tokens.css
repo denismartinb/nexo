@@ -19,6 +19,7 @@
   --nx-ink-inverse: #FFFFFF;
   --nx-ink-inverse-soft: #FFFFFE;
   --nx-muted: #5E5A52;
+  --nx-placeholder: #757575;
   --nx-hero-word: rgba(255, 255, 255, .88);
 
   --nx-accent: #FF4A1C;
@@ -35,6 +36,8 @@
   --nx-badge: #8A2A0E;
   --nx-status-wait: #9A5300;
   --nx-select: #2F5BFF;
+  --nx-design-dark: #141414;
+  --nx-design-light: #FFFFFF;
   --nx-orb-halo-default-rgb: 194, 106, 0;
 
   --nx-line-06: rgba(20, 20, 20, .06);
@@ -147,7 +150,7 @@
   --nx-space-30: 30px;
 
   --nx-app-min-height: 760px;
-  --nx-hero-height: 520px;
+  --nx-hero-height: 420px;
   --nx-hero-margin: 12px;
   --nx-hero-pad-x: 28px;
   --nx-composer-home-width: min(760px, calc(100% - 48px));
@@ -217,7 +220,6 @@
   --nx-z-hero-word: 1;
   --nx-z-hero-canvas: 2;
   --nx-z-hero-ui: 3;
-  --nx-z-hero-flash: 4;
   --nx-z-composer: 5;
   --nx-z-m-composer: 2;
   --nx-z-m-nav: 4;
@@ -243,7 +245,6 @@
   --nx-dur-shimmer: 2.6s;
   --nx-dur-sweep: 1.5s;
   --nx-dur-dot: 1.2s;
-  --nx-dur-flash: .7s;
   --nx-dur-breathe: 5s;
   --nx-dur-glow: 3s;
   --nx-dur-drift: 24s;

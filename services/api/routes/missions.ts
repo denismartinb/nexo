@@ -1,13 +1,16 @@
 import type { Express } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { Problem,summary } from '../mission.ts'
+import { event,Problem,summary } from '../mission.ts'
+import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
+import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
+import { browserTarget } from '../browser-intent.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
-  const { config, store, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit } = context
+  const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
@@ -39,8 +42,13 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions', async (req, res) => {
     const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
     const config = input.parse(req.body)
-    const defaultModel = publicModel?.id ?? (await modelCatalog.list()).default
-    const modelId = config.model ?? (config.execution?.provider === 'claude' ? 'claude' : defaultModel)
+    if (!config.browserUrl && !config.recipe && !config.project && !config.design && !config.attachments && browser.available) {
+      config.browserUrl = browserTarget(config.goal)
+    }
+    const saved = await settings.read()
+    const defaultModel = publicModel?.id ?? (context.scriptedMode ? 'scripted' : saved.vertexModel ?? 'claude-opus-5-5')
+    const modelId = config.model ?? (config.execution?.provider === 'claude' ||
+      (!config.execution && !config.browserUrl && !publicModel && saved.provider === 'claude') ? 'claude' : defaultModel)
     if (publicModel && modelId !== publicModel.id) throw new Problem(400, 'Nexo selecciona el modelo del encargo.')
     const selected = publicModel ?? await modelCatalog.resolve(modelId)
     if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {
@@ -56,13 +64,16 @@ export function registerMissions(app: Express, context: ApiContext) {
       const status = await claude.status()
       if (!status.canSubmit || !['connected', 'quota_exhausted'].includes(status.state)) throw new Problem(409, 'Conecta Claude antes de crear la misión.')
     }
-    const mission = await engine.create(key, {
+    const created = await engine.create(key, {
       ...config,
+      notificationEmail: context.config.env.NEXO_NOTIFICATION_ORIGIN ? currentUser()?.email : undefined,
+      preferences: (await settings.readAccount()).memory,
       model: modelId,
       execution: selected.provider === 'claude'
         ? config.execution?.provider === 'claude' ? config.execution : { provider: 'claude' }
         : { provider: 'gemini' },
     })
+    const mission = await engine.rememberUserMessage(created, config.goal)
     await schedule(mission)
     res.status(202).set('Location', '/v1/missions/' + mission.id).json(summary(mission))
   })
@@ -71,6 +82,13 @@ export function registerMissions(app: Express, context: ApiContext) {
     const mission = await store.read(id.parse(req.params.id))
     if (!mission) throw new Problem(404, 'Misión inexistente.')
     res.set('Cache-Control', 'private, no-store').json(summary(mission))
+  })
+
+  app.delete('/v1/missions/:id', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    await engine.erase(missionId)
+    await context.purgeMission(missionId)
+    res.json({ deleted: true })
   })
 
   app.get('/v1/missions/:id/preview', async (req, res) => {
@@ -97,7 +115,23 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.type).send(image.data)
   })
 
-  app.post('/v1/missions/:id/cancel', async (req, res) => { res.json(summary(await engine.cancel(id.parse(req.params.id)))) })
+  app.get('/v1/missions/:id/images/:sha256', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    const sha256 = z.string().regex(/^[a-f0-9]{64}$/).parse(req.params.sha256)
+    const image = await engine.readImage(missionId, sha256)
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.mimeType).send(image.data)
+  })
+
+  app.post('/v1/missions/:id/cancel', async (req, res) => {
+    const key = id.parse(req.params.id)
+    const mission = await engine.cancel(key)
+    if (browser.full && mission.browserUrl) {
+      await browser.operation(key, 'status')
+        .then(frame => browser.operation(key, 'control', { kind: 'close', revision: frame.revision }))
+        .catch(() => {})
+    }
+    res.json(summary(mission))
+  })
 
   app.get('/v1/missions/:id/outputs/:sha256', async (req, res) => {
     await requireOwner(req, res)
@@ -114,17 +148,37 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/missions/:id/chat', async (req, res) => {
     const key = id.parse(req.params.id)
-    if ((await store.read(key))?.execution?.provider === 'claude') await requireOwner(req, res)
+    const mission = await store.read(key)
+    if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
     const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
+    if (mission?.design && mission.state === 'completed') {
+      const previous = mission.designs?.at(-1)
+      const next = await composeDesign(selectModel(mission), mission, text, previous)
+      const updated = await store.change(key, current => {
+        if (!current?.design) throw new Problem(404, 'Diseño inexistente.')
+        if (current.chat.filter(item => item.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+        const revision = saveDesign(current, previous?.version ?? 0, next)
+        current.chat.push({ role: 'user', text }, { role: 'assistant', text: 'He guardado la versión ' + revision.version + ' del cartel.' })
+        event(current, 'chat.updated')
+        return { value: current, mission: current }
+      })
+      res.json(summary(updated))
+      return
+    }
     res.json(summary(await engine.chat(key, text)))
   })
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {
     const [missionId, step] = decisionId.parse(req.params.id).split('.')
-    const { choice, version } = z.object({ choice: z.enum(['approve', 'reject']), version: z.number().int().positive() }).strict().parse(req.body)
-    const mission = await engine.resolve(missionId, step, version, choice)
+    const { choice, version, fromNotification } = z.object({
+      choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
+    }).strict().parse(req.body)
+    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
     await audit.write('mission.decision', missionId + '.' + step, choice)
+    if (mission.state === 'completed' || mission.state === 'failed') {
+      await context.notifications.capture(mission).catch(() => console.warn(JSON.stringify({ event: 'notification.capture_failed' })))
+    }
     res.json(summary(mission))
   })
 

@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import WebSocket from 'ws'
+import { createApp } from './app.ts'
+import { signBrowserDelegation } from './browser-delegation.ts'
+import { BrowserWaiting, operateFull, type FullBrowserView } from './browser.ts'
+import { loadConfig } from './config.ts'
+import { registerBrowserSocket } from './routes/browser.ts'
+import { createServices } from './services.ts'
+import { verifyRunnerApproval } from './approval-signature.ts'
+import type { RunnerApproval } from './runner-approvals.ts'
+
+async function start(server: Server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+}
+
+test('el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
+  const signingKey = 'delegación de prueba para navegador aislado'
+  const approvalKey = 'firma F5 de prueba para decisiones y efectos'
+  const approvalId = '89e0487a-4c34-417d-ad22-fc1855107ea5'
+  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar',
+    fields: [{ name: 'Mensaje', value: 'Confirmo' }] }
+  let applied = 0
+  let revision = 2
+  const worker = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const payload = raw ? JSON.parse(raw) : {}
+    const [, , id, endpoint] = (req.url ?? '').split('/')
+    if (endpoint === 'open') assert.equal(payload.url, 'https://www.example.com/acceso')
+    if (endpoint === 'control') {
+      assert.deepEqual(payload.action, { kind: 'decision', id: approvalId, revision: 2, choice: 'approve' })
+      assert.deepEqual(payload.delegation, signBrowserDelegation(signingKey, id, 'local-owner', payload.action, payload.delegation.expires - 30_000))
+      const path = context.runner!.store.mission('local-owner', id)
+      const [record] = await context.runner!.store.list<RunnerApproval>(path + '/externalApprovals')
+      const item = (await context.runner!.store.events('local-owner', id)).find(event => event.type === 'attention.resolved')
+      assert.ok(item?.type === 'attention.resolved')
+      assert.equal(record.state, 'executing')
+      assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action, record.expiresAt, 'approve', record.proof), true)
+      assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action + ' ', record.expiresAt, 'approve', record.proof), false)
+      applied++
+      revision++
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision, phase: applied ? 'finished' : 'approval', frameSequence: 1,
+      width: 960, height: 600, title: 'Prueba', url: 'https://example.com/', expiresAt: Date.now() + 60_000,
+      reference: 'gs://browser-test/frame.jpg',
+      ...(!applied && endpoint !== 'open' ? { approval } : {}) }))
+  })
+  const full = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_ENGINE: 'runner', NEXO_LOCAL_OWNER: '1',
+    NEXO_BROWSER_FULL_URL: full, NEXO_BROWSER_HMAC_KEY: signingKey, NEXO_APPROVAL_HMAC_KEY: approvalKey })
+  const context = createServices(config)
+  context.browser.resolveRedirects = async url => {
+    assert.equal(url, 'https://example.com/')
+    return 'https://www.example.com/acceso'
+  }
+  const api = createServer(createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const result = await fetch(base + '/v1/missions', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'runner-browser-integration',
+  }, body: JSON.stringify({ goal: 'Haz login en example.com siguiendo la guía de https://other.example' }) })
+  assert.equal(result.status, 202)
+  const { id, browserUrl } = await result.json()
+  assert.equal(browserUrl, 'https://example.com/')
+  const create = (goal: string, attachments?: string[]) => fetch(base + '/v1/missions', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ goal, attachments }) })
+  assert.equal((await create('Haz login donde indica https://other.example')).status, 400)
+  assert.equal((await create('Haz login en example.com/#acceso')).status, 400)
+  const withFile = await create('Haz login en example.com', ['guia.txt'])
+  assert.equal(withFile.status, 202)
+  assert.equal((await withFile.json()).browserUrl, undefined)
+  const stored = (await context.runner!.read('local-owner', id))!
+  assert.equal(await context.store.read(id), undefined)
+  const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  const waiting = await context.runnerBrowser(launch, stored.jobToken!, {})
+  assert.equal(waiting.state, 'pending')
+  const [item] = await context.runner!.attention('local-owner')
+  assert.match(item.preview?.type === 'text' ? item.preview.content : '', /Confirmo/)
+  const endpoint = base + '/v1/missions/' + id + '/browser'
+  const decide = (revision: number) => fetch(endpoint + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision, kind: 'decision', id: approvalId, choice: 'approve' }) })
+  assert.equal((await fetch(endpoint)).status, 200)
+  assert.equal((await fetch(endpoint)).status, 200)
+  assert.equal((await context.runner!.store.events('local-owner', id)).filter(event => event.type === 'browser.frame').length, 1)
+  assert.equal((await decide(1)).status, 409)
+  assert.equal(applied, 0)
+  assert.equal((await decide(2)).status, 200)
+  assert.equal((await decide(2)).status, 409)
+  assert.equal(applied, 1)
+})
+
+test('el operador interpreta las referencias numéricas del modelo al rellenar un formulario', async () => {
+  const view = { phase: 'agent', revision: 2, tree: 'textbox Nombre [ref=37]' } as FullBrowserView
+  const actions: unknown[] = []
+  const worker = { async operation(_id: string, endpoint: string, action: unknown) {
+    if (endpoint === 'agent') actions.push(action)
+    return view
+  } }
+  await assert.rejects(operateFull(worker, { async prompt() { return '{"kind":"type","ref":"37","text":"Alba Ejemplo"}' } },
+    'mission', 'owner', 'https://example.org/', 'Rellena el nombre'), BrowserWaiting)
+  assert.deepEqual(actions, [{ kind: 'type', ref: 37, text: 'Alba Ejemplo', revision: 2 }])
+})
+
+test('las rutas de misión y el visor autorizan solo entradas manuales y registran antes de ejecutar', async t => {
+  let phase = 'manual', revision = 1
+  const signingKey = 'delegación local de prueba con más de 32 caracteres'
+  const approvalId = '89e0487a-4c34-417d-ad22-fc1855107ea5'
+  let observedAudit = false, missionUrl = ''
+  const worker = createServer(async (req, res) => {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const payload = raw ? JSON.parse(raw) : {}
+    const action = payload.action ?? payload
+    const id = (req.url ?? '').split('/')[2]
+    if (payload.action) {
+      assert.equal(payload.delegation.user, 'local-owner')
+      assert.deepEqual(payload.delegation, signBrowserDelegation(signingKey, id, 'local-owner', action, payload.delegation.expires - 30_000))
+    }
+    if (action.kind === 'input') {
+      assert.deepEqual(action, { kind: 'input', revision: 1, event: 'text', text: 'ficticio' })
+      phase = 'approval'; revision++
+    }
+    if (action.kind === 'decision') {
+      assert.ok(action.actor === undefined)
+      const mission = await (await fetch(missionUrl)).json()
+      observedAudit = mission.events.some((event: { type: string; detail: string }) =>
+        event.type === 'attention.resolved' && event.detail === 'browser:' + approvalId + ':approve')
+      phase = 'finished'; revision++
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, phase, revision, frameSequence: 1, width: 960, height: 600, title: 'Prueba',
+      url: 'https://example.com/', expiresAt: Date.now() + 60_000, ...(phase === 'approval'
+        ? { approval: { id: approvalId, target: 'https://example.com/', label: 'POST', fields: [] } } : {}) }))
+  })
+  const workerUrl = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_LOCAL_OWNER: '1',
+    NEXO_BROWSER_FULL_URL: workerUrl, NEXO_BROWSER_HMAC_KEY: signingKey })
+  const api = createServer()
+  const context = createServices(config)
+  registerBrowserSocket(api, context)
+  api.on('request', createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const result = await fetch(base + '/v1/missions', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'browser-full-integration',
+  }, body: JSON.stringify({ goal: 'Abrir el navegador', browserUrl: 'https://example.com/' }) })
+  assert.equal(result.status, 202)
+  const { id } = await result.json()
+  missionUrl = base + '/v1/missions/' + id
+  const browserUrl = missionUrl + '/browser'
+  assert.equal((await fetch(browserUrl)).status, 200)
+  assert.equal((await fetch(base + '/v1/missions/' + '0'.repeat(64) + '/browser')).status, 404)
+  const socketUrl = browserUrl.replace('http:', 'ws:') + '/socket'
+  const foreign = new WebSocket(socketUrl, { origin: 'https://other.example' })
+  await once(foreign, 'error')
+  const socket = new WebSocket(socketUrl, { origin: base })
+  t.after(() => socket.terminate())
+  await once(socket, 'open')
+  socket.send(JSON.stringify({ revision: 1, input: { event: 'text', text: 'ficticio' } }))
+  const [message] = await once(socket, 'message')
+  assert.equal(JSON.parse(message.toString()).frame.approval.id, approvalId)
+  const decision = await fetch(browserUrl + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision, kind: 'decision', id: approvalId, choice: 'approve' }) })
+  assert.equal(decision.status, 200)
+  assert.equal(observedAudit, true)
+  socket.close()
+})

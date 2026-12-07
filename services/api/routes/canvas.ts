@@ -5,6 +5,7 @@ import { event,Problem,terminal } from '../mission.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
+import { composeDesign, designProperties, saveDesign } from '../design.ts'
 
 export function registerCanvas(app: Express, context: ApiContext) {
   const { store, audit, browser, selectModel, canvases, projectWorkspace, projectDelivery, requireOwner, id } = context
@@ -12,11 +13,37 @@ export function registerCanvas(app: Express, context: ApiContext) {
     await requireOwner(req, res)
     next()
   })
+  if (context.runner) app.post(['/v1/projects/:id/rollback', '/v1/canvas/:id/generate', '/v1/canvas/:id/request', '/v1/canvas/:id/resolve'], () => {
+    throw new Problem(409, 'Esta misión antigua es de solo lectura.')
+  })
 
   app.get('/v1/canvas', (_req, res) => { res.json({ available: true }) })
 
   app.get('/v1/canvas/:id', async (req, res) => {
     res.json(await canvases.read(id.parse(req.params.id)))
+  })
+
+  app.get('/v1/missions/:id/design', async (req, res) => {
+    const mission = await store.read(id.parse(req.params.id))
+    if (!mission?.design) throw new Problem(404, 'Diseño inexistente.')
+    res.set('Cache-Control', 'private, no-store').json({ revisions: mission.designs ?? [] })
+  })
+
+  app.post('/v1/missions/:id/design', async (req, res) => {
+    await requireOwner(req, res)
+    const key = id.parse(req.params.id)
+    const mission = await store.read(key)
+    if (!mission?.design || mission.state !== 'completed') throw new Problem(409, 'El encargo aún no tiene un diseño disponible.')
+    const current = mission.designs?.at(-1)
+    const patch = designProperties.partial().extend({ version: z.number().int().nonnegative() }).strict().parse(req.body)
+    if ((current?.version ?? 0) !== patch.version) throw new Problem(409, 'El diseño ha cambiado. Vuelve a intentarlo.')
+    const { version, ...properties } = patch
+    const design = current ?? await composeDesign(selectModel(mission), mission, 'Prepara el primer cartel según el encargo.')
+    const revision = await store.change(key, saved => {
+      if (!saved?.design) throw new Problem(404, 'Diseño inexistente.')
+      return { value: saveDesign(saved, version, { ...design, ...properties }), mission: saved }
+    })
+    res.status(201).json(revision)
   })
 
   app.get('/v1/projects/:id/build', async (req, res) => {
@@ -59,7 +86,10 @@ export function registerCanvas(app: Express, context: ApiContext) {
     const mission = await store.read(target)
     if (!mission || !projectDelivery || !terminal(mission)) throw new Problem(409, 'El proyecto no admite cambiar de versión ahora.')
     if (mission.projectRelease?.generation !== generation) throw new Problem(409, 'La versión activa ha cambiado.')
-    await projectDelivery.release(mission, version)
+    if (!await store.withWrites(target, async () => {
+      await projectDelivery.release(mission, version)
+      return true
+    })) throw new Problem(404, 'Misión inexistente.')
     const release = await store.change(target, current => {
       if (!current || !terminal(current) || current.projectRelease?.generation !== generation) {
         throw new Problem(409, 'La versión activa ha cambiado.')

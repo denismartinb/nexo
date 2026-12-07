@@ -1,0 +1,22 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nexo-agente-runner-cleanup
+  namespace: nexo-agente-runner
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nexo-agente-runner-cleanup
+  namespace: nexo-agente-runner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nexo-agente-runner-cleanup
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: nexo-agente-api@mov-dev19.iam.gserviceaccount.com}
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "116354558946166495315"}

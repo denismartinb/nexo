@@ -1,5 +1,12 @@
 import { z } from 'zod'
+import { isRunnerUserId } from '../claude-worker/runner-user-id.mjs'
 import { authConfiguration } from './owner.ts'
+
+export const qualityModels = {
+  rapida: 'claude-haiku-5-5',
+  equilibrada: 'claude-sonnet-5-5',
+  maxima: 'claude-opus-5-5',
+} as const
 
 const optional = z.preprocess(value => value === '' ? undefined : value, z.string().optional())
 const optionalUrl = z.preprocess(value => value === '' ? undefined : value, z.url().optional())
@@ -11,6 +18,30 @@ const schema = z.object({
   PORT: count('8080', 1, 65535),
   NEXO_STORE: z.enum(['memory', 'firestore']).default('firestore'),
   NEXO_MODEL: z.literal('scripted').optional(),
+  NEXO_ENGINE: z.enum(['legacy', 'runner']).optional(),
+  NEXO_RUNNER_ENDPOINT: optional,
+  NEXO_RUNNER_IMAGE: optional,
+  NEXO_RUNNER_BALANCED_MODEL: z.enum(Object.values(qualityModels)).optional(),
+  NEXO_RUNNER_QUEUE: optional,
+  NEXO_RUNNER_STORE_URL: optionalUrl,
+  NEXO_RUNNER_PROXY_CA: optional,
+  NEXO_RUNNER_ARTIFACT_BUCKET: optional,
+  NEXO_PROJECT_BUILDS_BUCKET: optional,
+  NEXO_APP_ORIGIN: optionalUrl,
+  NEXO_PREVIEW_ORIGIN: optionalUrl,
+  NEXO_PREVIEW_SIGNING_KEY: optional,
+  NEXO_SITES_DOMAIN: optional,
+  NEXO_SITES_ORIGIN: optional,
+  NEXO_SITES_CAPTCHA_AUTH: z.enum(['api-key', 'iam']).optional(),
+  NEXO_SITES_CAPTCHA_SITE_KEY: optional,
+  NEXO_SITES_CAPTCHA_API_KEY: optional,
+  NEXO_SITES_CAPTCHA_SECRET: optional,
+  NEXO_SITES_BUCKET: optional,
+  NEXO_SITES_URL_MAP: optional,
+  NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE: z.literal('1').optional(),
+  NPM_REGISTRY: optionalUrl,
+  NEXO_RUNNER_MISSION_BUDGET_CENTS: count('500', 1),
+  NEXO_RUNNER_DAILY_BUDGET_CENTS: count('2500', 1),
   NEXO_AUTH_MODE: z.enum(['iap', 'local', 'identity']).optional(),
   NEXO_IDENTITY_API_KEY: optional,
   NEXO_GOOGLE_CLIENT_ID: optional,
@@ -25,6 +56,7 @@ const schema = z.object({
   NEXO_FIRESTORE_DATABASE: optional,
   NEXO_CLAUDE_URL: optionalUrl,
   NEXO_CLAUDE_AUDIENCE: optional,
+  NEXO_CLAUDE_OWNER_UID: z.string().refine(isRunnerUserId).optional(),
   NEXO_CLAUDE_CA_PEM: optional,
   NEXO_ENABLE_CLAUDE_CODES: z.enum(['true', 'false', '1']).default('false'),
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),
@@ -36,6 +68,8 @@ const schema = z.object({
   NEXO_BROWSER_AUDIENCE: z.enum(['nexo-browser-worker', 'nexo-agente-browser-worker']).default('nexo-browser-worker'),
   NEXO_BROWSER_HMAC_KEY: z.string().min(32).optional(),
   NEXO_APPROVAL_HMAC_KEY: z.string().min(32).optional(),
+  NEXO_BROWSER_FULL_URL: optionalUrl,
+  NEXO_BROWSER_FULL_CA_PEM: optional,
   NEXO_ANTHROPIC_VERTEX_LOCATION: z.string().default('global'),
   NEXO_OPUS_INPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
   NEXO_OPUS_OUTPUT_MICROS_PER_TOKEN: count('0', 0, 10000),
@@ -51,14 +85,28 @@ const schema = z.object({
   NEXO_WORKSPACE_BUCKET: optional,
   NEXO_WORKSPACE_ENDPOINT: optional,
   NEXO_WORKSPACE_IMAGE: optional,
+  NEXO_WORKSPACE_NAMESPACE: optional,
   NEXO_PROJECT_DELIVERY: z.enum(['true', 'false']).default('false'),
   NEXO_OUTPUT_BUCKET: optional,
   NEXO_EMAIL_SECRET: optional,
+  NEXO_NOTIFICATION_ORIGIN: optionalUrl,
+  NEXO_VAPID_PUBLIC_KEY: optional,
+  NEXO_VAPID_PRIVATE_KEY: optional,
+  NEXO_VAPID_SUBJECT: optional,
+  NEXO_GOOGLE_OAUTH_CLIENT_ID: optional,
+  NEXO_GOOGLE_OAUTH_CLIENT_SECRET: optional,
+  NEXO_GOOGLE_OAUTH_REDIRECT_URI: optionalUrl,
+  NEXO_SLACK_OAUTH_CLIENT_ID: optional,
+  NEXO_SLACK_OAUTH_CLIENT_SECRET: optional,
+  NEXO_SLACK_OAUTH_REDIRECT_URI: optionalUrl,
+  NEXO_CONNECTOR_STATE_SECRET: optional,
+  NEXO_OAUTH_STATE_SECRET: optional,
   NEXO_SERVICE_URL: optionalUrl,
   NEXO_TASK_INVOKER: optional,
   NEXO_TASK_QUEUE: optional,
   NEXO_MISSION_QUEUE: optional,
   NEXO_WEBHOOK_TOPIC: optional,
+  NEXO_ROUTINE_WEBHOOK_SECRET: optional,
   NEXO_ENABLE_SITE_RELEASE: z.enum(['true', 'false']).default('false'),
   NEXO_WEB_DIR: z.string().default('web'),
   NEXO_MAX_OUTPUT_TOKENS: count('16000', 1),
@@ -75,11 +123,27 @@ export function loadConfig(values: NodeJS.ProcessEnv = process.env) {
       (env.NEXO_BROWSER_BUCKET && !/^nexo-agente-browser-[a-z0-9-]{1,48}$/.test(env.NEXO_BROWSER_BUCKET)) ||
       (env.NEXO_BROWSER_KMS_RING && !/^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/keyRings\/nexo-agente-browser$/.test(env.NEXO_BROWSER_KMS_RING)))
     throw new Error('Configura juntos el bucket y el llavero del navegador aislado.')
+  const scriptedRemote = env.NEXO_RUNNER_ALLOW_SCRIPTED_REMOTE === '1'
+  if (scriptedRemote && (memoryMode || env.NEXO_ENGINE !== 'runner' || !env.NEXO_COLLECTION_PREFIX || env.NEXO_COLLECTION_PREFIX === 'agente_'))
+    throw new Error('Scripted remoto requiere runner, Firestore y un prefijo aislado.')
   if (env.NODE_ENV === 'production' && (memoryMode || scriptedMode)) throw new Error('Memoria y scripted no están permitidos en producción.')
   if (env.NODE_ENV === 'production' && !env.NEXO_ENTRYPOINT) throw new Error('Producción requiere NEXO_ENTRYPOINT=web o callbacks.')
   if (callbacks && env.NODE_ENV === 'production' && !env.NEXO_APPROVAL_HMAC_KEY) throw new Error('Callbacks requiere NEXO_APPROVAL_HMAC_KEY.')
+  if (env.NODE_ENV === 'production' && env.NEXO_ENTRYPOINT === 'web' && env.NEXO_BROWSER_FULL_URL && !env.NEXO_BROWSER_HMAC_KEY) {
+    throw new Error('El navegador aislado requiere la delegación HMAC de F5.')
+  }
   if (scriptedMode && !memoryMode) throw new Error('NEXO_MODEL=scripted requiere NEXO_STORE=memory.')
+  if (env.NEXO_ENTRYPOINT === 'web' && env.NEXO_ENGINE === 'runner' && env.NEXO_PROJECT_BUILDS_BUCKET &&
+      (!env.NEXO_COLLECTION_PREFIX.startsWith('agente_') || !env.NEXO_APP_ORIGIN || !env.NEXO_PREVIEW_ORIGIN ||
+       !env.NEXO_PREVIEW_SIGNING_KEY || !env.NEXO_RUNNER_ARTIFACT_BUCKET)) throw new Error('La configuración de proyectos del Runner está incompleta.')
   return { env, vertexRates, authConfig, project: env.GOOGLE_CLOUD_PROJECT, storeMode: env.NEXO_STORE, modelMode: env.NEXO_MODEL,
-    memoryMode, scriptedMode, identityMode, localMode: memoryMode && scriptedMode, localAccess: authConfig.local }
+    memoryMode, scriptedMode, identityMode, engineMode: env.NEXO_ENGINE ?? 'legacy', localMode: memoryMode && scriptedMode, localAccess: authConfig.local, scriptedRemote }
 }
 export type Config = ReturnType<typeof loadConfig>
+
+export const runnerPrices = {
+  'claude-haiku-5-5': { input: 100, output: 500, cached: 10 },
+  'claude-sonnet-5-5': { input: 300, output: 1500, cached: 30 },
+  'claude-opus-5-5': { input: 500, output: 2500, cached: 50 },
+  scripted: { input: 500, output: 2500, cached: 50 },
+} as const

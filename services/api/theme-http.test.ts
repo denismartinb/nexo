@@ -27,6 +27,26 @@ test('PATCH de apariencia valida identidad/origen/JSON; perfiles y previews HTTP
     assert.deepEqual(await (await call('me/settings', 'alice', patch('dark'))).json(), { theme: 'dark' })
     assert.deepEqual(await (await call('me/settings', 'bob')).json(), { theme: 'system' })
     assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark' })
+    const photo = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/wAALCAEAAQABAREA/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/9oACAEBAAA/ALM' +
+      'A'.repeat(341) + '/9k='
+    const avatar = (value: string | null) => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photo: value }) })
+    assert.equal((await call('me/avatar', undefined, avatar(photo))).status, 403)
+    assert.equal((await call('me/avatar', 'alice', avatar(Buffer.from('<svg/>').toString('base64')))).status, 422)
+    assert.equal((await call('me/avatar', 'alice', avatar(Buffer.alloc(65 * 1024).toString('base64')))).status, 413)
+    const wrongSize = Buffer.from(photo, 'base64')
+    wrongSize[wrongSize.indexOf(Buffer.from([0xff, 0xc0])) + 5] = 2
+    assert.equal((await call('me/avatar', 'alice', avatar(wrongSize.toString('base64')))).status, 422)
+    assert.deepEqual(await (await call('me/avatar', 'alice', avatar(photo))).json(), { initials: 'A', photo })
+    assert.deepEqual(await (await call('me/avatar', 'bob')).json(), { initials: 'B', photo: null })
+    assert.deepEqual(await (await call('me/avatar', 'alice')).json(), { initials: 'A', photo })
+    assert.deepEqual(await (await call('me/avatar', 'alice', avatar(null))).json(), { initials: 'A', photo: null })
+    assert.deepEqual(await (await call('me/avatar', 'alice')).json(), { initials: 'A', photo: null })
+    assert.deepEqual(await (await call('me/settings', 'alice')).json(), { theme: 'dark' })
+    assert.equal((await call('me/preferences')).status, 403)
+    const saveMemory = (memory: string) => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memory }) })
+    assert.deepEqual(await (await call('me/preferences', 'alice', saveMemory('Prefiero respuestas breves.'))).json(), { memory: 'Prefiero respuestas breves.' })
+    assert.deepEqual(await (await call('me/preferences', 'bob')).json(), { memory: '' })
+    assert.deepEqual(await (await call('me/preferences', 'alice', saveMemory(''))).json(), { memory: '' })
     const response = await call('missions', 'alice', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'theme-preview-http-test' }, body: JSON.stringify({ goal: 'Prepara una web HTML de ejemplo' }) })
     assert.equal(response.status, 202)
     const mission = await response.json() as { id: string }

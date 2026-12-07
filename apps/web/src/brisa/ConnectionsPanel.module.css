@@ -1,0 +1,110 @@
+.list {
+  display: grid;
+  gap: var(--br-12);
+}
+
+.card {
+  display: grid;
+  gap: var(--br-12);
+  padding: var(--br-16);
+  background: var(--nx-surface);
+  border: var(--br-frost-border);
+  border-radius: var(--nx-radius-16);
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--br-12);
+}
+
+.titleGroup {
+  display: grid;
+  gap: var(--br-4);
+}
+
+.title {
+  font-size: var(--nx-text-15);
+  font-weight: var(--nx-weight-semibold);
+  color: var(--nx-ink);
+}
+
+.account {
+  font-size: var(--nx-text-12);
+  color: var(--nx-muted);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--br-6);
+  padding: var(--br-4) var(--br-10);
+  border-radius: var(--nx-radius-pill);
+  font-size: var(--nx-text-12);
+  font-weight: var(--nx-weight-medium);
+  white-space: nowrap;
+}
+
+.connected {
+  background: var(--nx-ok-bg);
+  color: var(--nx-ink);
+}
+
+.disconnected {
+  background: var(--nx-inset);
+  color: var(--nx-muted);
+}
+
+.unconfigured {
+  background: var(--nx-gate-bg);
+  color: var(--nx-accent-ink);
+}
+
+.description {
+  font-size: var(--nx-text-13);
+  color: var(--nx-muted);
+  line-height: var(--nx-leading-body);
+}
+
+.scopes {
+  display: grid;
+  gap: var(--br-6);
+  margin: 0;
+  padding: var(--br-10) var(--br-12);
+  list-style: none;
+  background: var(--nx-inset);
+  border-radius: var(--nx-radius-10);
+  font-size: var(--nx-text-12);
+  color: var(--nx-ink);
+}
+
+.scopeHeading {
+  font-size: var(--nx-text-11);
+  font-weight: var(--nx-weight-semibold);
+  color: var(--nx-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.permissions {
+  display: grid;
+  gap: var(--br-4);
+  font-size: var(--nx-text-12);
+  color: var(--nx-muted);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--br-8);
+}
+
+.banner {
+  padding: var(--br-12);
+  border-radius: var(--nx-radius-12);
+  background: var(--nx-ok-bg);
+  color: var(--nx-ink);
+  font-size: var(--nx-text-13);
+}

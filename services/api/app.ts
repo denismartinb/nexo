@@ -17,16 +17,25 @@ import { registerAuth } from './routes/auth.ts'
 import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
+import { registerConnections } from './routes/connections.ts'
 import { registerInternal } from './routes/internal.ts'
+import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
+import { registerRunner } from './routes/runner.ts'
+import { registerSites } from './routes/sites.ts'
+import { projectsMiddleware } from './routes/projects.ts'
 import { registerModels } from './routes/models.ts'
+import { registerNotifications } from './routes/notifications.ts'
+import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerThreads } from './routes/threads.ts'
-import { createServices } from './services.ts'
+import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
 import { webDocumentPolicy } from './web-policy.ts'
+import { photoBodyLimit } from './profile-photo.ts'
 
-export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3], context = createServices(config)) {
+export function createApp(config: Config = loadConfig(), identity?: Parameters<typeof registerIdentity>[3] | Parameters<typeof projectsMiddleware>[1], context = createServices(config),
+  createProjects?: Parameters<typeof projectsMiddleware>[1]) {
   const { project, memoryMode, localAccess, owner } = context
   const app = express()
 
@@ -35,8 +44,9 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
     app.use((req, _res, next) => traceRequest(req.get('traceparent'), req.get('X-Cloud-Trace-Context'), next))
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
+  const projectHost = entrypoint === 'web' && config.engineMode === 'runner' && !!config.env.NEXO_PROJECT_BUILDS_BUCKET
 
-  if (config.identityMode) registerIdentity(app, config, context.accounts, identity)
+  if (config.identityMode) registerIdentity(app, config, context.accounts, typeof identity === 'function' ? undefined : identity)
   else app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
     ...(!memoryMode && config.env.NEXO_LEGACY_OWNER_EMAIL ? { prepare: legacyOwnerMigration(
       new Firestore({ projectId: project, databaseId: firestoreDatabaseId() }), config.env.NEXO_LEGACY_OWNER_EMAIL) } : {}),
@@ -51,6 +61,9 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
     next()
   })
 
+  const regularBody = express.json({ limit: '16kb' })
+  const missionBody = express.json({ limit: '100kb' })
+  const photoBody = express.json({ limit: photoBodyLimit })
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
@@ -59,23 +72,36 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
       ? origin !== config.env.NEXO_PUBLIC_ORIGIN
       : origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site')))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
-  }, express.json({ limit: '16kb' }))
+  })
+  if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined)))
+  app.use('/v1', (req, res, next) => {
+    const parser = req.method === 'PATCH' && /^\/me\/avatar\/?$/i.test(req.path) ? photoBody
+      : req.method === 'POST' && /^\/missions\/?$/i.test(req.path) ? missionBody : regularBody
+    parser(req, res, next)
+  })
 
   registerModels(app, context)
   registerSettings(app, context)
   registerAudit(app, context.audit)
+  registerNotifications(app, context)
+  registerMemory(app, context)
+  registerReview(app, context)
+  if (context.runner) registerRunner(app, context.runner, context)
+  registerSites(app, config)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)
   registerAutomations(app, context)
   registerCanvas(app, context)
   registerBrowser(app, context)
+  registerConnections(app, context)
   if (!config.identityMode) registerAuth(app, context)
   registerInternal(app, context)
 
   let policy: string | undefined
   app.use((_req, res, next) => {
     if (!policy) { try { policy = webDocumentPolicy(readFileSync(resolve(config.env.NEXO_WEB_DIR, 'index.html'), 'utf8'), config.identityMode) } catch {} }
-    if (policy) res.set('Content-Security-Policy', policy)
+    if (policy) res.set('Content-Security-Policy', projectHost
+      ? policy.replace("frame-src 'self'", "frame-src 'self' " + new URL(config.env.NEXO_PREVIEW_ORIGIN!).origin) : policy)
     if (config.identityMode) res.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
     next()
   })

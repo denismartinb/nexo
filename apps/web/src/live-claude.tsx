@@ -54,8 +54,8 @@ export function LiveClaude({ status, setStatus, post, compact = false }: {
       onClick={() => void perform(async () => setStatus(await post<ClaudeStatus>('claude/disconnect', {})))}>{connecting ? 'Cancelar intento' : 'Desconectar Claude'}</button>}
   </>
   return compact ? <div className="nx-claude-actions">{controls}</div> : <section className="surface stack">
-    <div className="card-top"><h2>Cuenta de Claude</h2><span className="badge" role="status">{states[status.state]}</span></div>
-    <p>Inicia sesión con tu cuenta de Claude mediante el CLI oficial. Gemini 2.5 Flash es el modelo predeterminado mientras no haya una cuenta conectada.</p>
+    <div className="card-top"><h2>Mi cuenta personal</h2><span className="badge" role="status">{states[status.state]}</span></div>
+    <p>Inicia sesión con tu cuenta de Claude para conectarla. Si no la conectas, Nexo seguirá atendiendo tus tareas.</p>
     {controls}
   </section>
 }

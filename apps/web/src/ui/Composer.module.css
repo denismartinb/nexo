@@ -3,12 +3,21 @@
 .chat { padding:var(--br-composer-chat-pad); box-shadow:var(--nx-shadow-composer-chat); }
 .composer:focus-within { box-shadow:var(--nx-shadow-composer-focus); outline:var(--br-focus); outline-offset:var(--br-2); }
 .composer textarea { flex:1; width:100%; min-width:0; resize:none; border:0; outline:none; background:transparent; color:var(--nx-ink); font:inherit; font-size:var(--br-17); line-height:var(--br-text-line); padding:0; max-height:var(--br-draft-max); overflow-y:auto; }
-.composer textarea::placeholder { color:var(--nx-muted); opacity:1; }
+.composer textarea::placeholder { color:var(--nx-placeholder); opacity:1; }
 .chat textarea { font-size:var(--br-15); }
 .composer button { flex:none; display:flex; align-items:center; justify-content:center; min-height:var(--br-48); padding:var(--br-submit-home-pad); border:0; border-radius:var(--nx-radius-pill); background:var(--nx-ink); color:var(--nx-ink-inverse); font-weight:600; }
 .chat button { min-height:var(--br-44); padding:var(--br-submit-chat-pad); }
 .composer button:disabled { opacity:var(--br-disabled); cursor:default; }
 .composer svg { display:none; width:var(--br-18); height:var(--br-18); fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.composer .tool { background:transparent; color:var(--nx-ink); padding:0; width:32px; }
+.composer .tool[aria-pressed=true] { background:var(--nx-ink); color:var(--nx-ink-inverse); }
+.composer .tool svg { display:block; }
+.files { display:flex; flex-wrap:wrap; gap:var(--br-8); padding:0; list-style:none; }
+.files li { display:flex; align-items:center; gap:var(--br-8); overflow-wrap:anywhere; }
+@media (min-width:768px) {
+  .chat textarea { padding-inline-start:var(--br-2); }
+  .composer textarea:placeholder-shown ~ button[type=submit]:disabled[aria-busy=false] { opacity:1; }
+}
 @media (max-width:767px) {
   .composer { gap:var(--br-8); border:var(--br-frost-border); box-shadow:var(--nx-shadow-composer-home-mobile); padding:var(--br-composer-mobile-pad); }
   .chat { padding:var(--br-composer-chat-mobile-pad); box-shadow:var(--nx-shadow-frost-mobile); }
@@ -16,4 +25,5 @@
   .composer button,.chat button { padding:0; width:var(--br-44); height:var(--br-44); min-height:var(--br-44); }
   .composer button span { display:none; }
   .composer svg { display:block; }
+  .composer textarea:placeholder-shown ~ button[type=submit]:disabled[aria-busy=false] { opacity:1; }
 }

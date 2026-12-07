@@ -1,10 +1,12 @@
 import { z } from 'zod'
 import type { Canvas } from './canvas.ts'
-import type { OutputReference } from './outputs.ts'
+import type { BinaryOutputReference, OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
+import { routineInput } from './routine-schedule.ts'
+import type { DesignRevision } from './design.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release', 'routine.create', 'image'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -14,6 +16,8 @@ export const nodeSchema = z.object({
   tool: capability,
   dependsOn: z.array(id).max(12),
   risks: z.array(z.enum(risks)).max(4),
+  routine: routineInput.optional(),
+  url: z.string().trim().url().max(800).optional(),
 }).strict()
 export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
@@ -27,16 +31,27 @@ export type Activity = {
   phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;
   stepIds: string[]; previews?: Record<string, string>;
 }
+export type MissionImage = BinaryOutputReference & { alt: string }
 export type Mission = {
   userId: string
   id: string; goal: string; requestHash: string; recipe?: string; state: State; createdAt: number; nextRunAt: number | null;
   model?: string;
+  routineRequest?: true;
+  routineRun?: true;
+  routineContext?: string;
   execution?: { provider: 'gemini' } | { provider: 'claude'; fallbackCents?: number };
   browserUrl?: string;
   threadId?: string;
   routineId?: string;
   firstResponseRecorded?: boolean;
   project?: 'web';
+  attachments?: import('./mission-inputs.ts').MissionInputs;
+  notificationEmail?: string;
+  design?: true;
+  preferences?: string;
+  designs?: DesignRevision[];
+  images?: MissionImage[];
+  webSearched?: boolean;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
   projectRepair?: string;
@@ -79,6 +94,7 @@ export function checkedPlan(value: unknown): Node[] {
   }
   for (const node of nodes) {
     if (node.tool === 'authorize' && !node.risks.length) throw new Error('Autorización sin riesgo')
+    if ((node.tool === 'routine.create') !== !!node.routine) throw new Error('Parámetros de rutina no válidos')
     visit(node.id, new Set())
   }
   if (nodes.filter(node => node.tool === 'expand').length > 1) throw new Error('Solo se permite un paso de replanteo')
@@ -99,11 +115,14 @@ export function finalOutput(m: Mission) {
 }
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }
 export function dependencies(m: Mission, node: Node) { return node.dependsOn.every(dep => m.steps[dep].state === 'done') }
-export function needsDecision(node: Node) { return node.risks.length > 0 }
+export function needsDecision(node: Node) { return node.tool === 'routine.create' || node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
-    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures, decisions, ...visible } = m
-  return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision) }
+    projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
+    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
+  return { ...visible, decisions: decisions.map(({ proof: _proof, ...decision }) => decision),
+    ...(images?.length ? { images: images.map(({ sha256, mimeType, bytes, alt }) => ({ sha256, mimeType, bytes, alt })) } : {}),
+    ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
 }
 
 export function settle(m: Mission, now: number) {

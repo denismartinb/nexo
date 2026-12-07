@@ -2,13 +2,17 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Glyph, IconTile } from './glyph'
 
-type Trigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } |
+type LegacyTrigger = { kind: 'schedule'; everyMinutes: number } | { kind: 'webhook' } |
   { kind: 'monitor'; everyMinutes: number; url: string; format: 'json' | 'html'; path: string; expected: string }
+type Trigger = LegacyTrigger | { kind: 'cron'; expression: string } | { kind: 'interval'; everyMinutes: number } |
+  { kind: 'watch'; everyMinutes: number; url: string } | { kind: 'event'; source: 'gmail' | 'calendar'; filter?: string }
 type Action = { kind: 'mission'; goal: string } | { kind: 'notice'; text: string; email?: string }
-export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; trigger: Trigger; action: Action }
+export type Observation = { at: number; value: number | string | boolean }
+export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action; observations?: Observation[] }
 type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
-export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[] }
+export type Reminder = Run & { preview: string }
+export type Agenda = { next: Rule[]; recent: Run[]; pendingEmail: Run[]; reminders?: Reminder[]; remindersUpdating?: boolean }
 type Mutate = <T>(path: string, data: unknown) => Promise<T>
 
 const triggers = { schedule: 'Horario', webhook: 'Webhook', monitor: 'Monitor' }
@@ -44,13 +48,14 @@ export function LiveAutomations({ rules, runs, post, perform, busy, prefillGoal 
   const [editing, edit] = useState<Rule | undefined>()
   const [formOpen, setFormOpen] = useState(false)
   const [nonce, increment] = useState(0)
-  const [trigger, chooseTrigger] = useState<Trigger['kind']>('schedule')
+  const [trigger, chooseTrigger] = useState<LegacyTrigger['kind']>('schedule')
   const [action, chooseAction] = useState<Action['kind']>('mission')
   const [format, chooseFormat] = useState<'json' | 'html'>('json')
   const [secret, setSecret] = useState<{ id: string; key: string }>()
   function reset(rule?: Rule) {
     edit(rule); increment(n => n + 1)
-    chooseTrigger(rule?.trigger.kind ?? 'schedule'); chooseAction(rule?.action.kind ?? 'mission')
+    const kind = rule?.trigger.kind
+    chooseTrigger(kind === 'monitor' || kind === 'webhook' ? kind : 'schedule'); chooseAction(rule?.action.kind ?? 'mission')
     chooseFormat(rule?.trigger.kind === 'monitor' ? rule.trigger.format : 'json')
   }
   function save(event: FormEvent<HTMLFormElement>) {
@@ -58,7 +63,7 @@ export function LiveAutomations({ rules, runs, post, perform, busy, prefillGoal 
     const data = new FormData(event.currentTarget)
     const text = (field: string) => String(data.get(field) ?? '').trim()
     const everyMinutes = Number(data.get('interval'))
-    const source: Trigger = trigger === 'monitor' ? { kind: trigger, everyMinutes, url: text('url'), format, path: text('path'), expected: text('expected') }
+    const source: LegacyTrigger = trigger === 'monitor' ? { kind: trigger, everyMinutes, url: text('url'), format, path: text('path'), expected: text('expected') }
       : trigger === 'schedule' ? { kind: trigger, everyMinutes } : { kind: trigger }
     const target: Action = action === 'mission' ? { kind: action, goal: text('goal') }
       : { kind: action, text: text('notice'), ...(text('email') ? { email: text('email') } : {}) }
@@ -82,7 +87,7 @@ export function LiveAutomations({ rules, runs, post, perform, busy, prefillGoal 
     {formOpen && <form key={nonce} className="surface form-stack" onSubmit={save}>
       <h2>{editing ? 'Editar automatización' : 'Nueva automatización'}</h2>
       <label>Nombre<input name="title" maxLength={100} defaultValue={editing?.title} required /></label>
-      <label>Disparador<select value={trigger} onChange={e => chooseTrigger(e.target.value as Trigger['kind'])}>
+      <label>Disparador<select value={trigger} onChange={e => chooseTrigger(e.target.value as LegacyTrigger['kind'])}>
         {Object.entries(triggers).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       {trigger !== 'webhook' && <label>Intervalo en minutos<input type="number" name="interval" min={1} max={10080} defaultValue={current && 'everyMinutes' in current ? current.everyMinutes : 15} required /></label>}
@@ -105,15 +110,17 @@ export function LiveAutomations({ rules, runs, post, perform, busy, prefillGoal 
       {!rules.length && <p>Aún no hay automatizaciones.</p>}
       {rules.map(rule => {
         const lastRun = runs.find(run => run.ruleId === rule.id)
-        const schedule = rule.trigger.kind === 'schedule' ? `Cada ${rule.trigger.everyMinutes} min` : rule.trigger.kind === 'monitor'
-          ? `Cada ${rule.trigger.everyMinutes} min · ${rule.trigger.url}` : `/hooks/v1/${rule.id}`
+        const kind = rule.trigger.kind
+        const schedule = kind === 'webhook' ? `/hooks/v1/${rule.id}` : rule.humanSchedule
         return <article className="nx-automation-card" key={rule.id}>
-        <header><span className="eyebrow">{rule.trigger.kind === 'schedule' ? 'HORARIO' : rule.trigger.kind === 'monitor' ? 'MONITOR' : 'EVENTO'}</span>
+        <header><span className="eyebrow">{kind === 'schedule' || kind === 'cron' || kind === 'interval' ? 'HORARIO' : kind === 'monitor' || kind === 'watch' ? 'MONITOR' : 'EVENTO'}</span>
           <button className="nx-rule-toggle" role="switch" aria-checked={rule.active} aria-label={`Activar ${rule.title}`} disabled={busy}
             onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Activa' : 'Pausada'}</button></header>
         <h3>{rule.title}</h3><p>{rule.action.kind === 'mission' ? rule.action.goal : rule.action.text}</p>
         <code>{schedule}</code><small>{lastRun ? `Última ejecución · ${at(lastRun.at)}` : 'Sin ejecuciones todavía'}</small>
-        <div className="card-top"><button className="button secondary compact" onClick={() => { reset(rule); setFormOpen(true) }}>Editar</button>
+        {rule.lastNotice && <p>{rule.lastNotice}</p>}
+        <div className="card-top">{(kind === 'schedule' || kind === 'monitor' || kind === 'webhook') &&
+          <button className="button secondary compact" onClick={() => { reset(rule); setFormOpen(true) }}>Editar</button>}
           <button className="button secondary compact" disabled={busy} onClick={() => perform(async () => { await post('automations/' + rule.id + '/state', { active: !rule.active }) })}>{rule.active ? 'Pausar' : 'Reactivar'}</button>
           <button className="button secondary compact" disabled={busy} onClick={() => {
             if (!window.confirm(`¿Borrar «${rule.title}»? Se conservará su historial.`)) return

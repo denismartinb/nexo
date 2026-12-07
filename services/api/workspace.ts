@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { Problem } from './mission.ts'
 import { runnerTraceEnv, traceHeaders } from './observability.ts'
 
-const namespace = 'nexo-workspace'
+const legacyNamespace = 'nexo-workspace'
+export const workspaceNamespacePattern = /^(?:nexo-workspace|nexo-agente-[a-z0-9](?:[a-z0-9-]{0,49}[a-z0-9])?)$/
 const resources = { cpu: '1', memory: '2Gi', 'ephemeral-storage': '1Gi' }
 export const workspacePath = z.string().regex(/^(?:src\/[a-zA-Z0-9_-]+\.(?:jsx|js|css)|test\/app\.test\.js)$/)
 export const workspaceFiles = z.record(workspacePath, z.string().trim().min(1).max(18_000)).refine(files =>
@@ -21,7 +22,7 @@ const result = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), html: z.string().min(1).max(350_000), logs: z.string().max(4000) }).strict(),
 ])
 const knownStages = ['Archivos escritos. Compilando React sin red.', 'Compilación lista. Ejecutando las pruebas unitarias.']
-const imagePattern = /^europe-west1-docker\.pkg\.dev\/mov-dev19\/nexo\/nexo-workspace@sha256:[a-f0-9]{64}$/
+const imagePattern = /^([a-z0-9-]+)-docker\.pkg\.dev\/([a-z][a-z0-9-]+)\/(?:nexo|nexo-agente)\/nexo-workspace@sha256:[a-f0-9]{64}$/
 
 const safeReasons = new Set(['Unauthorized', 'Forbidden', 'Invalid', 'NotFound', 'AlreadyExists', 'Conflict',
   'TooManyRequests', 'BadRequest', 'ServiceUnavailable', 'InternalError', 'Timeout', 'ServerTimeout', 'PERMISSION_DENIED',
@@ -45,7 +46,7 @@ const admissionChecks = [
   [/El workspace debe ser efímero/, 'limits'],
 ] as const
 
-export function gkeDiagnostic(response: { status?: unknown; data?: unknown } | undefined) {
+export function gkeDiagnostic(response: { status?: unknown; data?: unknown } | undefined, namespace = legacyNamespace) {
   const status = typeof response?.status === 'number' && Number.isInteger(response.status) &&
     response.status >= 100 && response.status <= 599 ? response.status : null
   let data = response?.data
@@ -79,16 +80,16 @@ export function gkeDiagnostic(response: { status?: unknown; data?: unknown } | u
   return { status, reason, message, ...(details ? { details } : {}) }
 }
 
-export function workspaceJob(name: string, image: string, files: WorkspaceFiles) {
+export function workspaceJob(name: string, image: string, files: WorkspaceFiles, attachments?: import('./mission-inputs.ts').MissionInputs, namespace = legacyNamespace) {
   return {
     apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace },
     spec: {
       backoffLimit: 0, activeDeadlineSeconds: 180, ttlSecondsAfterFinished: 120,
       template: { spec: {
-        runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: 'nexo-workspace-runner', automountServiceAccountToken: false,
+        runtimeClassName: 'gvisor', restartPolicy: 'Never', serviceAccountName: namespace + '-runner', automountServiceAccountToken: false,
         securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
         containers: [{
-          name: 'workspace', image, env: [{ name: 'NEXO_PROJECT_INPUT', value: JSON.stringify(files) }, ...runnerTraceEnv()],
+          name: 'workspace', image, env: [{ name: 'NEXO_PROJECT_INPUT', value: JSON.stringify(attachments ? { files, attachments } : files) }, ...runnerTraceEnv()],
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
           resources: { requests: resources, limits: resources },
           volumeMounts: [{ name: 'workspace', mountPath: '/workspace' }],
@@ -103,8 +104,12 @@ export class Workspace {
   private auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] })
   private url?: string
   private image?: string
-  constructor(endpoint?: string, image?: string) {
-    if (endpoint && image && /^[a-z0-9-]+\.europe-west1\.gke\.goog$/.test(endpoint) && imagePattern.test(image)) {
+  private namespace: string
+  constructor(endpoint?: string, image?: string, namespace = legacyNamespace, project = 'mov-dev19') {
+    this.namespace = namespace
+    const digestImage = image && imagePattern.exec(image)
+    if (endpoint && digestImage && digestImage[2] === project && workspaceNamespacePattern.test(namespace) &&
+      /^[a-z0-9-]+\.[a-z0-9-]+\.gke\.goog$/.test(endpoint) && endpoint.split('.')[1] === digestImage[1]) {
       this.url = 'https://' + endpoint
       this.image = image
     }
@@ -115,7 +120,7 @@ export class Workspace {
       return (await this.auth.request<T>({ url: this.url + path, method, data, retry: false, timeout: 10_000, headers: traceHeaders(),
         ...(logs ? { responseType: 'text' } : {}) })).data
     } catch (error) {
-      const diagnostic = gkeDiagnostic((error as { response?: { status?: number; data?: unknown } })?.response)
+      const diagnostic = gkeDiagnostic((error as { response?: { status?: number; data?: unknown } })?.response, this.namespace)
       const operation = logs ? 'read_pod_log' : method === 'POST' ? 'create_job' : method === 'DELETE' ? 'delete_job'
         : path.startsWith('/api/v1/') ? 'list_pods' : 'read_job'
       console.warn(JSON.stringify({ event: 'workspace.gke_request_failed', operation, ...diagnostic }))
@@ -133,16 +138,16 @@ export class Workspace {
       throw new Problem(502, 'GKE no confirmó la operación del workspace.')
     }
   }
-  async run(files: WorkspaceFiles, progress: (text: string) => void): Promise<z.infer<typeof result>> {
+  async run(files: WorkspaceFiles, progress: (text: string) => void, attachments?: import('./mission-inputs.ts').MissionInputs): Promise<z.infer<typeof result>> {
     if (!this.available) throw new Problem(403, 'El workspace de desarrollo no está habilitado.')
     const name = 'nexo-build-' + randomUUID()
-    const jobs = '/apis/batch/v1/namespaces/' + namespace + '/jobs'
-    const pods = '/api/v1/namespaces/' + namespace + '/pods'
+    const jobs = '/apis/batch/v1/namespaces/' + this.namespace + '/jobs'
+    const pods = '/api/v1/namespaces/' + this.namespace + '/pods'
     let created = false
     let shown = 0
     const deadline = Date.now() + 196_000
     try {
-      await this.request(jobs, 'POST', workspaceJob(name, this.image!, workspaceFiles.parse(files)))
+      await this.request(jobs, 'POST', workspaceJob(name, this.image!, workspaceFiles.parse(files), attachments, this.namespace))
       created = true
       progress('Workspace efímero solicitado a GKE.\n')
       while (Date.now() < deadline) {
