@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
-test('la tarjeta legacy reserva las instrucciones completas para la revisión', async ({ page }) => {
+for (const narrow of [false, true]) test('la tarjeta legacy reserva las instrucciones completas para la revisión' + (narrow ? ' a 320 px' : ''), async ({ page }) => {
+  if (narrow) await page.setViewportSize({ width: 320, height: 844 })
   const id = '2'.repeat(64), instruction = 'Redacta un mensaje breve para pedir las fotos del viaje y sus preferencias. '.repeat(20)
   const mission = { id, goal: 'Hazme un vídeo del viaje. ' + 'No accedas a mis cuentas ni publiques nada. '.repeat(15), state: 'waiting',
     plan: [{ version: 1, reason: 'Preparar un borrador', nodes: [{ id: 'draft', title: 'Preparar el vídeo del viaje', instruction, tool: 'draft', risks: [], dependsOn: [] }] }],
@@ -10,6 +11,8 @@ test('la tarjeta legacy reserva las instrucciones completas para la revisión', 
   await page.goto('/')
   const pending = page.getByRole('region', { name: 'Necesita tu OK', exact: true })
   await expect(pending.getByRole('heading', { name: 'Preparar el vídeo del viaje' })).toBeVisible()
+  const count = (await pending.getByText('1 pendiente', { exact: true }).boundingBox())!
+  expect(count.x + count.width).toBeLessThanOrEqual(page.viewportSize()!.width - 24)
   await expect(pending.getByText(instruction, { exact: true })).not.toBeVisible()
   const box = (await pending.getByRole('article').boundingBox())!
   expect(box.height).toBeLessThan(280)
