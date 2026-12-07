@@ -3,7 +3,7 @@ import { publicDeliverable } from './deliverable-text.ts'
 import { z } from 'zod'
 import type { Audit } from './audit.ts'
 import { signApproval, verifyApproval } from './approval-signature.ts'
-import { BrowserWaiting } from './browser.ts'
+import { browserUrl as browserUrlSchema, BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
@@ -476,12 +476,19 @@ export class Engine {
           await this.promptedGoal(m, m.recoveries ? '\nPropón un plan mínimo de hasta tres pasos. Devuelve solo el array JSON solicitado, sin explicaciones adicionales.' : ''),
           {
             missionId: m.id, kind: 'plan', signal,
-            webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator,
+            webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator, browser: !!this.visit,
             ...(this.createRoutine && !m.routineRun ? { routine: m.routineRequest ? 'required' : 'available' } : {}),
           },
         ))
-        if (!project && nodes.some(node => ['browser', 'workspace', 'project-preview', 'project-release'].includes(node.tool))) {
+        if (!project && nodes.some(node => ['workspace', 'project-preview', 'project-release'].includes(node.tool))) {
           throw new Error('La herramienta requiere una solicitud explícita.')
+        }
+        const browserNode = nodes.find(node => node.tool === 'browser')
+        if (browserNode) {
+          if (!this.visit) throw new Error('El operador de navegador no está habilitado en este entorno.')
+          const candidateUrl = browserNode.url ?? m.browserUrl
+          if (!candidateUrl) throw new Error('El paso de navegador requiere una URL HTTPS pública.')
+          m.browserUrl = browserUrlSchema.parse(candidateUrl)
         }
         if (!this.imageGenerator && nodes.some(node => node.tool === 'image')) {
           throw new Error('La generación de imágenes no está habilitada en este entorno.')
