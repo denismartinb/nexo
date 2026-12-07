@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { firestoreProjectEvents } from '../projects/events.mjs'
 import { privatePreview, previewTokens, projectsApi, publicSites } from '../projects/http.mjs'
-import { Projects, RunnerUploads } from '../projects/projects.mjs'
+import { FirestoreProjects, Projects, RunnerUploads } from '../projects/projects.mjs'
 import { Publications, SiteForms, verifyCaptcha } from '../projects/publication.mjs'
 import { publicationAsk, restoreProject, uploadProject, verifyAndUploadProject } from '../projects/runner.ts'
 import { LocalRunnerWorkspace } from '../runner/workspace.ts'
@@ -105,6 +105,54 @@ test('solo el lanzamiento vigente puede registrar versiones y eventos del proyec
   assert.equal((await f.db.get(root + '/events/0000000000000001')).type, 'artifact.created')
   assert.equal((await f.db.get(root + '/events/0000000000000002')).type, 'artifact.updated')
   assert.equal((await f.db.get(root)).eventSeq, 2)
+})
+
+test('un sitio run.app conserva consentimiento, assets, formulario, versiones y rollback sin dominio propio', async () => {
+  const f = await fixture(null)
+  const sitesOrigin = 'https://sites-dev19.a.run.app'
+  const publications = new Publications({ projects: f.projects, publicObjects: f.publicObjects, sitesOrigin })
+  const notices = []
+  const handler = publicSites({ publications, forms: new SiteForms({ db: f.db, publications,
+    captcha: ({ token }) => token === 'valid-site-token', clientKey: () => 'test-client',
+    notify: item => { notices.push(item) } }) })
+  const get = path => handler(new Request(sitesOrigin + path))
+  const publish = async (version, action = 'publish') => {
+    const receipt = await publications.propose({ uid: 'ana', id: 'estudio', slug: 'estudio', version, action })
+    assert.equal(receipt.url, sitesOrigin + '/sites/estudio/')
+    await assert.rejects(publications.publish('ana', 'estudio', receipt), { status: 409 })
+    await publications.approve('ana', 'estudio', receipt)
+    await publications.publish('ana', 'estudio', receipt)
+  }
+  await f.upload('m1', 'site-v1', 'Primera')
+  await publish(1)
+  assert.equal((await get('/sites/estudio')).status, 308)
+  assert.equal((await get('/sites/estudio')).headers.get('Location'), '/sites/estudio/')
+  assert.equal(await (await get('/sites/estudio/')).text(), 'Primera')
+  assert.equal(await (await get('/sites/estudio/assets/main.js')).text(), 'document.body.textContent += "!"')
+  assert.equal((await get('/sites/otro/')).status, 404)
+  assert.equal((await handler(new Request('https://untrusted.example/sites/estudio/'))).status, 404)
+  assert.equal((await get('/users/ana/projects/estudio/')).status, 404)
+  const submit = await handler(new Request(sitesOrigin + '/sites/estudio/forms/contacto', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'valid-site-token', fields: { nombre: 'Prueba' } }),
+  }))
+  assert.equal(submit.status, 202)
+  assert.equal(notices.length, 1)
+  await f.upload('m2', 'site-v2', 'Segunda')
+  await publish(2)
+  assert.equal(await (await get('/sites/estudio/')).text(), 'Segunda')
+  await publish(1, 'rollback')
+  assert.equal(await (await get('/sites/estudio/')).text(), 'Primera')
+})
+
+test('el namespace de Firestore aísla también sitios, formularios y recibos; un origen público no puede tener ruta ni credenciales', () => {
+  const db = new FirestoreProjects({}, 'agente_canary_users')
+  assert.equal(db.path('nexo_sites_v1/estudio/formSubmissions/one'), 'agente_canary_nexo_sites_v1/estudio/formSubmissions/one')
+  assert.equal(db.path('users/ana/projects/one/publicationRequests/id'), 'agente_canary_users/ana/projects/one/publicationRequests/id')
+  assert.equal(new FirestoreProjects({}).path('nexo_sites_v1/site'), 'nexo_sites_v1/site')
+  for (const sitesOrigin of ['http://sites.example', 'https://a:b@sites.example', 'https://sites.example/', 'https://sites.example/path', 'https://sites.example?query']) {
+    assert.throws(() => new Publications({ projects: { db }, sitesOrigin }))
+  }
 })
 
 test('proyectos y eventos conservan el UID IAP como un único segmento de la clave', async () => {

@@ -8,13 +8,19 @@ const wasRemoved = (receipt, site) => receipt.removed === true ||
   (site?.release === receipt.id && (!site.prefix || site.withdrawn))
 
 export class Publications {
-  constructor({ projects, publicObjects, sitesDomain, ask, purge, now = Date.now }) {
+  constructor({ projects, publicObjects, sitesDomain, sitesOrigin, ask, purge, now = Date.now }) {
     requireValue(!sitesDomain || hostName.test(sitesDomain), 500, 'Dominio público no válido.')
-    Object.assign(this, { db: projects.db, projects, publicObjects, sitesDomain, ask, purge, now })
+    if (sitesOrigin) {
+      const origin = new URL(sitesOrigin)
+      requireValue(origin.protocol === 'https:' && origin.origin === sitesOrigin, 500, 'Origen público no válido.')
+    }
+    Object.assign(this, { db: projects.db, projects, publicObjects, sitesDomain, sitesOrigin, ask, purge, now })
+    // El modo por ruta sirve directamente desde Cloud Run: no tiene una CDN que purgar.
+    if (!sitesDomain && sitesOrigin && !purge) this.purge = async () => {}
   }
 
   enabled() {
-    requireValue(this.sitesDomain, 503, 'No hay dominio público configurado. Solo está disponible la vista privada.')
+    requireValue(this.sitesDomain || this.sitesOrigin, 503, 'No hay destino público configurado. Solo está disponible la vista privada.')
   }
 
   async propose({ uid, id, version, slug, action = 'publish', missionId }) {
@@ -29,7 +35,7 @@ export class Publications {
     const site = await this.db.get(siteKey(name))
     requireValue(!site || (site.project === key && !site.withdrawn), 409, 'El sitio no está disponible.')
     const idRequest = newId()
-    const url = 'https://' + name + '.' + this.sitesDomain
+    const url = this.sitesDomain ? 'https://' + name + '.' + this.sitesDomain : this.sitesOrigin + '/sites/' + name + '/'
     const approval = { id: idRequest, uid, project: key, version, digest: build.digest, slug: name, url, action,
       previous: project.public?.release ?? null, state: 'requested', expiresAt: this.now() + 24 * 60 * 60 * 1000 }
     await this.db.transaction(async tx => tx.set(receiptKey(key, idRequest), approval))
@@ -216,5 +222,19 @@ export function verifyCaptcha(secret, fetcher = fetch) {
     if (!result.ok) return false
     const data = await result.json()
     return data.success === true && data.hostname === hostname && data.action === action && data.score >= 0.5
+  }
+}
+
+export function verifyEnterpriseCaptcha({ project, siteKey, apiKey }, fetcher = fetch) {
+  return async ({ token, hostname, action }) => {
+    if (!project || !siteKey || !apiKey) return false
+    const result = await fetcher('https://recaptchaenterprise.googleapis.com/v1/projects/' + encodeURIComponent(project) + '/assessments', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': apiKey },
+      body: JSON.stringify({ event: { token, siteKey, expectedAction: action } }), signal: AbortSignal.timeout(5000),
+    })
+    if (!result.ok) return false
+    const data = await result.json()
+    return data.tokenProperties?.valid === true && data.tokenProperties.hostname === hostname &&
+      data.tokenProperties.action === action && data.riskAnalysis?.score >= 0.5
   }
 }

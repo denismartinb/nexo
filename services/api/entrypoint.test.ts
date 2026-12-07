@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { allowedEntrypoint, requiresWebOwner } from './entrypoint.ts'
 
 test('la entrada IAM sirve únicamente callbacks y webhooks firmados', () => {
-  for (const path of ['/internal/tick', '/internal/mission', '/internal/runner/project', '/internal/automation/tick', '/internal/automation/pubsub', '/internal/automation/task', '/hooks/v1/id', '/internal/routines/fire', '/internal/routines/sweep', '/hooks/id']) {
+  for (const path of ['/internal/tick', '/internal/mission', '/internal/sites/serve', '/internal/runner/project', '/internal/automation/tick', '/internal/automation/pubsub', '/internal/automation/task', '/hooks/v1/id', '/internal/routines/fire', '/internal/routines/sweep', '/hooks/id']) {
     assert.equal(allowedEntrypoint('callbacks', path), true)
     assert.equal(allowedEntrypoint('web', path), false)
     assert.equal(allowedEntrypoint('migration', path), true)

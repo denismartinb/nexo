@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { formNotification } from '../projects/form-notification.mjs'
+import { publicRelay } from '../projects/public-relay.mjs'
+import { verifyEnterpriseCaptcha } from '../projects/publication.mjs'
+
+test('el relay solo publica sitios o capacidades firmadas; no transmite cookies, UID ni cabeceras privadas', async () => {
+  const calls = []
+  const relay = publicRelay({ origin: 'https://sites.run.app', callbacks: 'https://callbacks.run.app',
+    authenticate: async () => 'Bearer test-oidc', fetcher: async (url, options) => {
+      calls.push({ url: String(url), options })
+      return new Response('web', { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=15',
+        'Set-Cookie': 'must-not-escape=1', 'X-Nexo-User': 'private' } })
+    } })
+  const result = await relay(new Request('https://sites.run.app/sites/estudio/', { headers: { Cookie: 'private=1' } }), '192.0.2.10')
+  assert.equal(await result.text(), 'web')
+  assert.equal(result.headers.get('Set-Cookie'), null)
+  assert.equal(result.headers.get('X-Nexo-User'), null)
+  assert.equal(result.headers.get('Cache-Control'), 'public, max-age=15')
+  assert.equal(calls[0].url, 'https://callbacks.run.app/internal/sites/serve')
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer test-oidc')
+  const payload = JSON.parse(calls[0].options.body)
+  assert.deepEqual(payload, { path: '/sites/estudio/', method: 'GET', clientIp: '192.0.2.10', contentType: '', body: '' })
+  assert.equal(calls[0].options.headers.Cookie, undefined)
+  for (const url of ['https://sites.run.app/v1/missions', 'https://other.run.app/sites/estudio/', 'https://sites.run.app/internal/runner/state']) {
+    assert.equal((await relay(new Request(url), '192.0.2.10')).status, 404)
+  }
+  assert.equal((await relay(new Request('https://sites.run.app/sites/estudio/'), 'spoof')).status, 503)
+  assert.equal((await relay(new Request('https://sites.run.app/sites/estudio/forms/contact', { method: 'POST', body: 'x'.repeat(32769) }), '192.0.2.10')).status, 413)
+  assert.equal(calls.length, 1)
+})
+
+test('reCAPTCHA Enterprise exige token válido, acción, host y puntuación; la clave no va en la URL', async () => {
+  let response = { tokenProperties: { valid: true, hostname: 'sites.run.app', action: 'contact' }, riskAnalysis: { score: 0.9 } }
+  const verifier = verifyEnterpriseCaptcha({ project: 'dev19-test', siteKey: 'public-key', apiKey: 'server-test-key' }, async (url, options) => {
+    assert.equal(url, 'https://recaptchaenterprise.googleapis.com/v1/projects/dev19-test/assessments')
+    assert.equal(options.headers['X-Goog-Api-Key'], 'server-test-key')
+    assert.deepEqual(JSON.parse(options.body), { event: { token: 'test-token', siteKey: 'public-key', expectedAction: 'contact' } })
+    return Response.json(response)
+  })
+  const input = { token: 'test-token', hostname: 'sites.run.app', action: 'contact' }
+  assert.equal(await verifier(input), true)
+  assert.equal(await verifier({ ...input, hostname: 'other.run.app' }), false)
+  response = { ...response, tokenProperties: { ...response.tokenProperties, valid: false } }
+  assert.equal(await verifier(input), false)
+  response = { tokenProperties: { valid: true, hostname: 'sites.run.app', action: 'contact' }, riskAnalysis: { score: 0.1 } }
+  assert.equal(await verifier(input), false)
+  assert.equal(await verifyEnterpriseCaptcha({ project: 'dev19-test', siteKey: 'public-key' })(input), false)
+})
+
+test('un contacto se entrega una sola vez al chat de su dueño, sin arrancar un agente ni aceptar otro UID', async () => {
+  const records = new Map([['users/ana/missions/estudio', { userId: 'ana', state: 'completed', eventSeq: 0 }]])
+  const db = { transaction: async work => work({ get: async key => records.get(key), set: (key, value) => records.set(key, value) }) }
+  const publications = { site: async () => ({ uid: 'ana', project: 'users/ana/projects/estudio' }) }
+  const notify = formNotification({ db, publications, now: () => 1234 })
+  const contact = { id: 'a'.repeat(64), uid: 'ana', slug: 'estudio', fields: { nombre: 'Prueba', mensaje: '<script>texto ajeno</script>' } }
+  await notify(contact)
+  await notify(contact)
+  assert.equal(records.get('users/ana/missions/estudio').eventSeq, 1)
+  assert.equal(records.get('users/ana/missions/estudio').state, 'completed')
+  assert.equal(records.get('users/ana/missions/estudio/events/0000000000000001').type, 'message.completed')
+  const message = records.get('users/ana/missions/estudio/messages/contact-' + contact.id)
+  assert.equal(message.role, 'assistant')
+  assert.match(message.text, /persona externa/)
+  assert.match(message.text, /<script>texto ajeno<\/script>/)
+  await assert.rejects(notify({ ...contact, uid: 'otro' }), { status: 403 })
+  assert.equal(records.size, 4)
+})

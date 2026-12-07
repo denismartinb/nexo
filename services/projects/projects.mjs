@@ -41,7 +41,9 @@ const artifactRef = (id, version) => `/v1/projects/${id}/versions/${version}`
 export class FirestoreProjects {
   constructor(firestore, usersCollection = 'users') {
     this.firestore = firestore
-    this.path = key => key.startsWith('users/') ? usersCollection + key.slice('users'.length) : key
+    const sitesCollection = (usersCollection.endsWith('users') ? usersCollection.slice(0, -5) : '') + 'nexo_sites_v1'
+    this.path = key => key.startsWith('users/') ? usersCollection + key.slice('users'.length)
+      : key.startsWith('nexo_sites_v1/') ? sitesCollection + key.slice('nexo_sites_v1'.length) : key
   }
   async get(key) { return (await this.firestore.doc(this.path(key)).get()).data() }
   async list(key) { return (await this.firestore.collection(this.path(key)).get()).docs.map(doc => doc.data()) }

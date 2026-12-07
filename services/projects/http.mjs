@@ -98,7 +98,7 @@ export function projectsApi({ projects, publications, tokens, authenticate, appO
       return json(await projects.create(uid, { title, id: request.headers.get('Idempotency-Key') ?? newId() }), 201)
     }
     if (resource === 'projects' && id && get && !action) {
-      return json({ ...await projects.detail(uid, id), canPublish: !!publications.sitesDomain })
+      return json({ ...await projects.detail(uid, id), canPublish: !!(publications.sitesDomain || publications.sitesOrigin) })
     }
     if (action === 'versions' && get && /^[1-9][0-9]*$/.test(versionId)) {
       const version = Number(versionId)
@@ -156,12 +156,16 @@ const notice = '<!doctype html><html lang="es"><meta charset="utf-8"><title>Siti
 export function publicSites({ publications, forms, onError }) {
   return async request => handle(async () => {
     const url = new URL(request.url)
+    const pathSite = url.origin === publications.sitesOrigin && /^\/sites\/([^/]+)(?:\/(.*))?$/.exec(url.pathname)
     const suffix = '.' + publications.sitesDomain
-    const slug = url.hostname.slice(0, -suffix.length)
-    requireValue(url.hostname.endsWith(suffix) && validSlug(slug), 404, 'Sitio no encontrado.')
+    const slug = pathSite ? pathSite[1] : url.hostname.slice(0, -suffix.length)
+    requireValue((pathSite || publications.sitesDomain && url.hostname.endsWith(suffix)) && validSlug(slug), 404, 'Sitio no encontrado.')
     const site = await publications.site(slug)
     if (site.withdrawn) return response(notice, 410, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" })
     requireValue(site.prefix, 404, 'Sitio no encontrado.')
+    if (pathSite && pathSite[2] === undefined && ['GET', 'HEAD'].includes(request.method)) {
+      return response(null, 308, { Location: url.pathname + '/' + url.search })
+    }
     if (request.method === 'POST') {
       const match = /^\/sites\/([^/]+)\/forms\/([^/]+)$/.exec(url.pathname)
       if (match?.[1] === slug) await forms.submit(slug, match[2], await parseJson(request), request)
@@ -170,7 +174,7 @@ export function publicSites({ publications, forms, onError }) {
       return json({ ok: true }, 202)
     }
     requireValue(['GET', 'HEAD'].includes(request.method), 404, 'Ruta no encontrada.')
-    const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
+    const name = pathSite ? pathSite[2] || 'index.html' : url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
     requireValue(/^[\w@./-]+$/.test(name) && !name.split('/').some(part => !part || part === '.' || part === '..'), 404, 'Archivo no encontrado.')
     const asset = await publications.publicObjects.read(site.prefix + name)
     requireValue(asset, 404, 'Archivo no encontrado.')

@@ -22,10 +22,11 @@ export function projectApplication({ authenticate, allowedUploadPrefix, env = pr
     uploads: new RunnerUploads({ objects: new GcsObjects(uploadsBucket, auth), allowedPrefix: allowedUploadPrefix }),
     appendArtifact: events.appendArtifact })
   const sitesDomain = env.NEXO_SITES_DOMAIN
-  const publications = new Publications({ projects, sitesDomain, ask: publicationAsk(events.appendAttention),
-    ...(sitesDomain ? {
+  const sitesOrigin = env.NEXO_SITES_ORIGIN
+  const publications = new Publications({ projects, sitesDomain, sitesOrigin, ask: publicationAsk(events.appendAttention),
+    ...(sitesDomain || sitesOrigin ? {
       publicObjects: new GcsObjects(env.NEXO_SITES_BUCKET, auth),
-      purge: cdnPurge({ auth, project: env.GOOGLE_CLOUD_PROJECT, urlMap: env.NEXO_SITES_URL_MAP || 'nexo-public-sites', sitesDomain }),
+      ...(sitesDomain ? { purge: cdnPurge({ auth, project: env.GOOGLE_CLOUD_PROJECT, urlMap: env.NEXO_SITES_URL_MAP || 'nexo-public-sites', sitesDomain }) } : {}),
     } : {}),
   })
   const handleProjects = projectsApi({ projects, publications, authenticate, appOrigin: env.NEXO_APP_ORIGIN,

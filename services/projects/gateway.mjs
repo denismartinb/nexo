@@ -17,8 +17,9 @@ if (env.NEXO_PROJECT_GATEWAY === 'preview') {
   if (!env.NEXO_COLLECTION_PREFIX?.startsWith('agente_')) throw new Error('La vista previa requiere el prefijo aislado de nexo-agente.')
   const projects = new Projects({ db, objects: new GcsObjects(env.NEXO_PROJECT_BUILDS_BUCKET) })
   handler = privatePreview({ projects, tokens: previewTokens({ secret: env.NEXO_PREVIEW_SIGNING_KEY }), appOrigin: env.NEXO_APP_ORIGIN, onError })
-} else if (env.NEXO_PROJECT_GATEWAY === 'public' && env.NEXO_SITES_DOMAIN) {
-  const publications = new Publications({ projects: { db }, publicObjects: new GcsObjects(env.NEXO_SITES_BUCKET), sitesDomain: env.NEXO_SITES_DOMAIN })
+} else if (env.NEXO_PROJECT_GATEWAY === 'public' && (env.NEXO_SITES_DOMAIN || env.NEXO_SITES_ORIGIN)) {
+  const publications = new Publications({ projects: { db }, publicObjects: new GcsObjects(env.NEXO_SITES_BUCKET),
+    sitesDomain: env.NEXO_SITES_DOMAIN, sitesOrigin: env.NEXO_SITES_ORIGIN })
   const auth = new GoogleAuth()
   const forms = new SiteForms({ db, publications,
     captcha: verifyCaptcha(env.NEXO_SITES_CAPTCHA_SECRET),
