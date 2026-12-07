@@ -8,7 +8,7 @@ import { MemoryOutputStore } from './outputs.ts'
 import { MemoryStore } from './store.ts'
 import { asUser } from './user-context.ts'
 import { VertexWebSearch, type WebSearcher } from './web-search.ts'
-import { buildInfographicSvg, renderInfographicPng } from './infographic-render.ts'
+import { buildInfographicSvg, infographicSchema, renderInfographicPng } from './infographic-render.ts'
 import { browserTarget } from './browser-intent.ts'
 
 const owner = { uid: 'test-owner', email: 'test@example.com' }
@@ -178,7 +178,7 @@ test('renderInfographicPng renderiza texto exacto en español y produce un PNG v
   const svg = buildInfographicSvg(spec)
   assert.ok(svg.includes('de 2026'), 'El título completo debe aparecer sin truncarse antes de tiempo')
   assert.ok(svg.includes('Jonathan Reynolds'))
-  assert.ok(svg.includes('50.000 M$'))
+  assert.match(svg, /50\.000[\s\u00A0]M\$/)
   const png = renderInfographicPng(spec)
   assert.deepEqual(png.subarray(0, 8), pngHeader.subarray(0, 8))
   assert.ok(png.length > 10_000)
@@ -244,4 +244,76 @@ test('normalizeModelPlan no trunca silenciosamente una instrucción larga con co
   assert.equal(normalized[0]?.instruction, longInstruction)
   assert.ok(normalized[0]?.instruction.endsWith(trailingCondition))
   assert.throws(() => checkedPlan(normalized))
+})
+
+test('el chat de seguimiento durante una misión en curso informa del paso image activo y las capacidades reales', async () => {
+  const store = new MemoryStore()
+  const outputs = new MemoryOutputStore()
+  const { clock } = makeClock()
+  let receivedContext: string[] = []
+  let receivedCallContext: Record<string, unknown> | undefined
+  const imageGenerator: ImageGenerator = {
+    async generate(_prompt, alt) { return { data: pngHeader, mimeType: 'image/png', alt } },
+  }
+  const model: Model = {
+    async plan() {
+      return [
+        { id: 'buscar', title: 'Buscar noticias de IA', instruction: 'Recopila titulares.', tool: 'research', dependsOn: [], risks: [] },
+        { id: 'infografia', title: 'Generar la infografía', instruction: 'Crea el PNG.', tool: 'image', dependsOn: ['buscar'], risks: [] },
+      ]
+    },
+    async run() { return 'ok' },
+    async expand() { throw new Error('unexpected') },
+    async reply(_goal, _question, context, callContext) {
+      receivedContext = context
+      receivedCallContext = callContext as Record<string, unknown> | undefined
+      return 'La generación de la infografía PNG ya está en curso y se entregará aquí en cuanto termine.'
+    },
+    async verify() { return { ok: true, reason: 'ok' } },
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, outputs, undefined, undefined, undefined, undefined, undefined, imageGenerator)
+  const created = await asUser(owner, () => engine.create('reply-in-progress-01', { goal: 'Resumen de noticias de IA en una imagen' }))
+  await asUser(owner, () => store.change(created.id, current => {
+    if (!current) throw new Error('missing')
+    current.state = 'running'
+    current.plan = [{
+      version: 1,
+      reason: 'initial',
+      nodes: [
+        { id: 'buscar', title: 'Buscar noticias de IA', instruction: 'Recopila titulares.', tool: 'research', dependsOn: [], risks: [] },
+        { id: 'infografia', title: 'Generar la infografía', instruction: 'Crea el PNG.', tool: 'image', dependsOn: ['buscar'], risks: [] },
+      ],
+    }]
+    current.steps = {
+      buscar: { state: 'done', output: 'Titulares listos' },
+      infografia: { state: 'queued' },
+    }
+    return { value: current, mission: current }
+  }))
+
+  await asUser(owner, () => engine.chat(created.id, 'Incluye también precios y fuentes en la infografía PNG.'))
+  assert.ok(receivedContext[0]?.includes('Estado de la misión: running'))
+  assert.ok(receivedContext[0]?.includes('[queued] Generar la infografía (image)'))
+  assert.equal(receivedCallContext?.imageGeneration, true)
+})
+
+test('renderInfographicPng no corta fuentes largas en mitad de palabra ni parte porcentajes en dos líneas', () => {
+  const longFooter = 'Fuentes verificadas: Reuters, Bloomberg, TechCrunch, El País Tecnología, Expansión Digital, Xataka IA, MIT Technology Review, IA Cluster España.'
+  const svg = buildInfographicSvg(infographicSchema.parse({
+    title: 'Resumen verificado de IA',
+    highlights: [{ value: '43 %', label: 'Ahorro medio validado en despliegues 2026' }],
+    cards: [
+      {
+        tag: 'Actualidad',
+        date: '7 dic 2026',
+        headline: 'Dos noticias verificadas en fecha',
+        summary: 'Se reportan únicamente las fuentes contrastadas dentro de la ventana temporal pedida.',
+        source: 'Reuters',
+        accent: 'blue',
+      },
+    ],
+    footer: longFooter,
+  }))
+  assert.ok(svg.includes('IA Cluster España.'), 'El pie de fuentes debe renderizarse íntegro sin truncar palabras')
+  assert.ok(svg.includes('43\u00A0%'), 'El número y el símbolo % deben mantenerse unidos en la misma línea')
 })
