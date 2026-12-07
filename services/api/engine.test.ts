@@ -781,11 +781,56 @@ test('un guion no completa una misión legacy que pide entregar un vídeo reprod
   model.run = async () => 'Este es el guion de un vídeo de 30 segundos.'
   model.verify = async () => ({ ok: true })
   const engine = new Engine(store, model, clock)
-  const { id } = await engine.create('verify-video-delivery', { goal: 'Hazme un vídeo de 30 s con fotos del viaje' })
+  const { id } = await engine.create('verify-video-delivery', { goal: 'Hazme un vídeo de 30 s con fotos del viaje',
+    attachments: [{ name: 'foto.png', data: 'aW1n' }] })
   for (let i = 0; i < 5; i++) await engine.work(id)
   const mission = (await store.read(id))!
   assert.equal(mission.block?.message, 'No pude entregar el vídeo reproducible solicitado.')
   assert(!mission.events.some(event => event.type === 'mission.completed'))
+})
+
+test('una lista de correos empresariales públicos no espera permiso para buscar', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => assert.fail('No debe delegar el plan de búsqueda pública')
+  const queries: string[] = []
+  model.run = async (_, step, inputs) => {
+    assert.equal(step.id, 'public-comparison')
+    assert.equal(inputs.filter(input => input.includes('Ejemplo Público')).length, 8)
+    return 'Ejemplo Público — info@ejemplo.test'
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, {
+    async search(query) {
+      queries.push(query)
+      return { summary: 'Ejemplo Público', sources: [{ title: 'Contacto', url: 'https://ejemplo.test/' }], queries: [query], searchedAt: '2026-01-01' }
+    },
+  })
+  const { id } = await engine.create('public-businesses', { goal: 'Hazme una lista de tiendas con correos empresariales publicados. No contactes con nadie.' })
+  for (let i = 0; i < 8; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.deepEqual(mission.decisions, [])
+  assert.equal(new Set(queries).size, 8)
+  assert.equal(mission.events.filter(event => event.type === 'web.searched').length, 8)
+})
+
+test('genera y guarda el MP4 con las fotos que llegan en el seguimiento', async () => {
+  const { store, model, clock } = fixture()
+  const file = { name: 'foto.png', data: 'aW1n' }
+  const mp4 = Buffer.from('....ftyp........moov........mdat........')
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, { async generate(_, photos) {
+      assert.deepEqual(photos, [{ mimeType: 'image/png', data: file.data }])
+      return mp4
+    } })
+  const { id } = await engine.create('deliver-video', { goal: 'Hazme un vídeo de 30 s con fotos del viaje' })
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, 'Adjunto la foto.', [file])
+  for (let i = 0; i < 5; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.video?.mimeType, 'video/mp4')
+  assert.deepEqual(await engine.readVideo(id, mission.video.sha256), mp4)
+  assert.match(mission.result!, /\/videos\/[a-f0-9]{64}/)
 })
 
 test('acepta y conecta los identificadores descriptivos que devuelve Vertex', () => {

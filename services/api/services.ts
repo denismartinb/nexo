@@ -28,6 +28,7 @@ import { evaluateConnectorPolicy } from './connectors/manifest.ts'
 import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
 import { VertexImageGenerator } from './image-generator.ts'
+import { VertexVideoGenerator } from './video-generator.ts'
 import { VertexWebSearch } from './web-search.ts'
 import { startInProcessMissionTick } from './local-scheduler.ts'
 import { explicitPreference,LocalEmbeddings,Memories,safeMemoryText,VertexEmbeddings } from './memory.ts'
@@ -260,7 +261,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       get mcp() { return connectors.mcp },
       authorizeMissionTool: (uid, tool) => connectors.authorizeMissionTool(uid, tool),
       invokeMissionTool: (uid, tool, args, approval) => connectors.invokeMissionTool(uid, tool, args, approval),
-    })
+    }, !scriptedMode && project ? new VertexVideoGenerator({ project }) : undefined)
 
   const missionTasks = new MissionTasks(config.env)
 

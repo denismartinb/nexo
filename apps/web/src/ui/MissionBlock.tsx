@@ -65,6 +65,7 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
   const hasPreview = !!html || !!mission.projectBuild || !!artifact
   const report = hasPreview ? undefined : readReport(text, mission.goal)
   const series = useMemo(() => hasPreview || report ? undefined : insightSeries(text), [hasPreview, report, text])
+  if (richBlocks(text).some(block => block.kind === 'video')) return null
   if (!text && !hasPreview) return null
   return <article className={s.result}>
     {hasPreview ? <><div className={s.url}><span aria-hidden="true" />Vista previa · privada</div><div className={s.thumbnail}>

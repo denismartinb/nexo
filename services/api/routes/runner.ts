@@ -20,7 +20,7 @@ import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
 import { loginBrowserTarget } from '../browser-login-intent.ts'
 import { routineInput } from '../routine-schedule.ts'
-import { wantsInteractiveProject } from '../mission-intent.ts'
+import { publicComparison, wantsInteractiveProject, wantsVideo } from '../mission-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -41,6 +41,15 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
+    if (!config.scriptedMode && config.project && typeof body.goal === 'string' && body.goal.length <= 2000 &&
+        !['browserUrl', 'project', 'projectId', 'recipe', 'design', 'execution', 'model'].some(field => Object.hasOwn(body, field)) &&
+        (wantsVideo(body.goal) || publicComparison(body.goal))) {
+      const { goal, attachments } = createInput.parse(body)
+      if (!attachments.length || typeof attachments[0] !== 'string') {
+        req.body = { goal, ...(attachments.length ? { attachments } : {}) }
+        return next()
+      }
+    }
     if (projectWorkspace.available && typeof body.goal === 'string' && body.goal.length <= 2000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field)) &&
         withoutAttachments && wantsInteractiveProject(body.goal)) {

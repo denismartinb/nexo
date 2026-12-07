@@ -61,6 +61,7 @@ export type Mission = {
   preferences?: string;
   designs?: DesignRevision[];
   images?: MissionImage[];
+  video?: BinaryOutputReference;
   webSearched?: boolean;
   projectBuild?: { digest: string; at: number };
   projectDraft?: string;
@@ -139,7 +140,7 @@ export function needsDecision(node: Node) { return node.tool === 'routine.create
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    attachments, documentReply: _documentReply, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
+    attachments, documentReply: _documentReply, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, video: _video, ...visible } = m
   const needsDocument = awaitingDocument(m)
   return { ...visible, ...(needsDocument ? { state: 'waiting' as const, needsDocument: true as const, result: undefined } : {}),
     plan: m.plan.map(plan => ({ ...plan, nodes: plan.nodes.filter(node => !node.id.startsWith('correction-')).map(({ connector: _connector, ...node }) => node) })),

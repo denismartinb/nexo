@@ -124,6 +124,14 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" }).type(image.mimeType).send(image.data)
   })
 
+  app.get('/v1/missions/:id/videos/:sha256', async (req, res) => {
+    const missionId = id.parse(req.params.id)
+    const sha256 = z.string().regex(/^[a-f0-9]{64}$/).parse(req.params.sha256)
+    const video = await engine.readVideo(missionId, sha256)
+    res.set({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" })
+      .type('video/mp4').send(video)
+  })
+
   app.post('/v1/missions/:id/cancel', async (req, res) => {
     const key = id.parse(req.params.id)
     const mission = await engine.cancel(key)

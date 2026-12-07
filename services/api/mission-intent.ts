@@ -1,5 +1,9 @@
 const normalize = (goal: string) => goal.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim()
 
+export function wantsVideo(goal: string) {
+  return /\b(?:crea(?:me)?|genera(?:me)?|haz(?:me)?|entrega(?:me)?)\s+(?:(?:un|el)\s+)?video\b/.test(normalize(goal))
+}
+
 export function needsPublicResearch(goal: string) {
   const text = normalize(goal)
   return !/\b(?:sin (?:consultar|usar) fuentes externas|no (?:busques|consultes|uses) (?:en )?(?:internet|la web|fuentes externas))\b/.test(text) &&
@@ -22,6 +26,7 @@ export function missingDocumentQuestion(goal: string) {
 
 export function missingInputQuestion(goal: string) {
   const text = normalize(goal)
+  if (wantsVideo(goal) && /\bfotos\b/.test(text)) return '¿Puedes adjuntar las fotos que quieres incluir en el vídeo?'
   if (needsPublicResearch(goal) && /\bmis (?:precios|tarifas)\b/.test(text) &&
       /\b(?:pideme|preguntame)\b[^.!?]{0,80}\bsi faltan\b/.test(text) &&
       !/(?:\d\s*(?:€|eur|euros?\b)|€\s*\d)/.test(text))
@@ -31,4 +36,14 @@ export function missingInputQuestion(goal: string) {
 
 export function wantsImageEdit(goal: string) {
   return /^(?:ensename|muestrame|visualiza) como (?:quedaria|se veria)\b/.test(normalize(goal))
+}
+
+export function publicComparison(goal: string) {
+  if (!needsPublicResearch(goal)) return
+  const text = normalize(goal)
+  if (/\b(?:lista|directorio|listado)\b/.test(text) &&
+      /\b(?:correos?|emails?)\b[^.!?]{0,40}\b(?:publicad[oa]s?|public[oa]s?|empresariales)\b/.test(text) &&
+      /\b(?:no contactes|sin contactar)\b/.test(text)) return 'businesses'
+  if (/\bmis (?:precios|tarifas)\b/.test(text) && /\b(?:compara|comparame|comparativa)\b/.test(text) &&
+      /\b(?:no accedas a|sin acceder a)\b[^.!?]{0,60}\b(?:cuentas|personales)\b/.test(text)) return 'rates'
 }
