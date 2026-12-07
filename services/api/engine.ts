@@ -591,17 +591,18 @@ export class Engine {
               const goal = await this.promptedGoal(m)
               const useInfographic = !!model.prompt && (m.webSearched || infographicIntentPattern.test(m.goal + ' ' + safeNode.title + ' ' + safeNode.instruction))
               let generated: { data: Buffer; mimeType: string; alt: string } | undefined
+              let renderedSpec: ReturnType<typeof infographicSchema.parse> | undefined
               if (useInfographic && model.prompt) {
                 const rawJson = await model.prompt(
-                  'Genera exclusivamente un objeto JSON válido para renderizar una infografía editorial PNG con texto exacto y verificado. Estructura: {kicker?, title, subtitle?, highlights?: [{value, label}] (0 a 3 métricas exactas verificadas en las entradas; omite si no hay cifras verificadas), cards: [{tag, date?, headline, summary, source, accent?: "blue"|"violet"|"emerald"|"amber"|"rose"|"slate"}] (entre 4 y 6 tarjetas), footer?}. Reglas estrictas: usa SOLO hechos, fechas, cifras y nombres de medios presentes en las entradas; verifica cada cifra y nombre propio antes de escribirlo; ortografía perfecta en castellano natural sin palabras repetidas; titulares breves y resúmenes claros de 1-2 frases.',
+                  'Genera exclusivamente un objeto JSON válido para renderizar una infografía editorial PNG con texto exacto y verificado. Estructura: {kicker?, title, subtitle?, highlights?: [{value, label}] (0 a 3 métricas exactas con cifra literal verificada en las entradas; omite si no hay cifras con fuente directa), cards: [{tag, date?, headline, summary, source, accent?: "blue"|"violet"|"emerald"|"amber"|"rose"|"slate"}] (entre 1 y 6 tarjetas), footer?}. Reglas estrictas de integridad: incluye ÚNICAMENTE hechos, noticias, fechas, cifras y medios presentes literalmente en las entradas con fuente directa y dentro de la ventana temporal solicitada; NUNCA rellenes tarjetas para llegar a un mínimo ni incluyas elementos fuera de fecha, descartados o sin fuente verificada; si solo hay 2 noticias verificadas en fecha, devuelve exactamente 2 tarjetas; ortografía perfecta en castellano natural sin palabras repetidas; titulares breves y resúmenes claros de 1-2 frases.',
                   { goal, node: safeNode, inputs },
                   true,
                   undefined,
                   signal,
                   { missionId: m.id, kind: 'step', webSearch: !!this.webSearch, imageGeneration: true },
                 )
-                const spec = infographicSchema.parse(parseModelJson(rawJson))
-                generated = { data: renderInfographicPng(spec), mimeType: 'image/png', alt: spec.title }
+                renderedSpec = infographicSchema.parse(parseModelJson(rawJson))
+                generated = { data: renderInfographicPng(renderedSpec), mimeType: 'image/png', alt: renderedSpec.title }
               } else {
                 if (!this.imageGenerator) throw new Error('La generación de imágenes no está configurada.')
                 const brief = await model.run(
@@ -621,14 +622,21 @@ export class Engine {
               event(m, 'image.generated', stored.sha256)
               const links = extractVerifiedLinks(inputs)
               const imageMarkdown = `![${generated.alt}](/v1/missions/${m.id}/images/${stored.sha256})`
-              if (!isFinalNode) return imageMarkdown
+              if (!isFinalNode) {
+                if (!renderedSpec) return imageMarkdown
+                const specDigest = renderedSpec.cards.map(card => `- ${card.headline}${card.date ? ` (${card.date})` : ''} — ${card.source}`).join('\n')
+                return `${imageMarkdown}\n\nContenido exacto incluido en la infografía:\n${specDigest}`
+              }
+              const summaryInputs = renderedSpec
+                ? [`Contenido exacto de la infografía PNG ya generada (tu texto debe coincidir exactamente con estos elementos, sin añadir ni omitir noticias ni cifras):\n${JSON.stringify(renderedSpec)}`, ...inputs]
+                : inputs
               const summaryText = await model.run(
                 goal,
                 {
                   ...safeNode,
-                  instruction: 'Redacta un breve resumen en castellano natural (máximo 5 puntos clave) que acompañe a la imagen ya generada, usando únicamente los hechos, cifras verificadas y enlaces HTTPS reales de las entradas. No menciones el proceso de generación ni limitaciones internas.',
+                  instruction: 'Redacta un breve resumen en castellano natural que acompañe a la imagen ya generada, coincidiendo exactamente con los mismos hechos, noticias, cifras verificadas y fuentes HTTPS presentes en la infografía (no añadas ni descartes elementos distintos a los de la imagen). No menciones el proceso de generación ni limitaciones internas.',
                 },
-                inputs,
+                summaryInputs,
                 progress(node.id),
                 { missionId: m.id, signal, kind: 'step', final: true, webSearch: !!this.webSearch, imageGeneration: true },
               )
@@ -868,7 +876,11 @@ export class Engine {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
-    const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
+    const activeNodes = m.plan.at(-1)?.nodes ?? []
+    const stepsSummary = activeNodes.length
+      ? `Estado de la misión: ${m.state}. Pasos: ${activeNodes.map(node => `[${m.steps[node.id]?.state ?? 'queued'}] ${node.title} (${node.tool})`).join('; ')}.${m.images?.length ? ` Imágenes ya generadas: ${m.images.length}.` : ''}`
+      : `Estado de la misión: ${m.state}.`
+    const context = [stepsSummary, ...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
     const saved = await this.store.change(id, current => {
       if (!current) throw new Problem(404, 'Misión inexistente.')
       if (current.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
@@ -880,7 +892,14 @@ export class Engine {
     const cancellation = this.controller(id)
     try {
     await this.rememberUserMessage(saved, question)
-    const response = await this.selectModel(saved).reply(await this.promptedGoal(saved), question, context, { missionId: id, kind: 'step', signal: cancellation.signal })
+    const response = await this.selectModel(saved).reply(await this.promptedGoal(saved), question, context, {
+      missionId: id,
+      kind: 'step',
+      signal: cancellation.signal,
+      webSearch: !!this.webSearch,
+      imageGeneration: !!this.imageGenerator,
+      browser: !!this.visit,
+    })
     cancellation.signal.throwIfAborted()
     const packed = await this.packOutput(id, 'chat-' + saved.chat.length, response)
     return await this.store.change(id, current => {
