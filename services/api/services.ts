@@ -1,4 +1,7 @@
 import type { Response } from 'express'
+import { ArtifactStore } from './artifacts/store.ts'
+import { ArtifactCollaboration } from './artifacts/collaboration.ts'
+import { RunnerStore } from './runner-store.ts'
 import type { RunnerLaunch } from '@nexo/contracts'
 import { createHash } from 'node:crypto'
 import express from 'express'
@@ -511,6 +514,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  const artifacts=new ArtifactStore(runner?.store??new RunnerStore(config))
+  const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
+  return { artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>
