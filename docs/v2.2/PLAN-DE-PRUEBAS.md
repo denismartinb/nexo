@@ -32,9 +32,9 @@ Regla que corrige el fallo del corte r2 (600 pruebas en verde y 0/3 encargos): *
 ### L1 · Unitarias (nuevas, además de las 386 actuales)
 | Id | Prueba |
 |---|---|
-| U-R1 | `router.test.mts`: los 3 equipos y los 7 casos de continuación |
+| U-R1 | `packages/contracts/router.test.mjs`: los 3 equipos y los 7 casos de continuación |
 | U-R2 | Conjunto etiquetado de **≥ 300** casos (texto + misiones abiertas): fusiones erróneas ≤ 1 %, continuaciones acertadas ≥ 80 %, preguntas ≤ 15 %. Incluye: títulos reales y generados, rutinas, misiones canceladas o en espera, 0, 1 y 50 candidatas, catalán e inglés, «ok» y «gracias», solo una URL, respuesta a una pregunta abierta, dos misiones del mismo tema, misiones de hace 13 y 15 días, con embeddings, sin ellos y con el servicio caído |
-| U-R3 | Propiedades (ya en `router.test.mts`): `pickModel` nunca devuelve un modelo fuera de `available`; nunca un modelo sin bucle de agente para código, navegador o verificación; el esfuerzo existe en ese modelo; la escalada nunca baja de nivel; extraer, medir, redactar, vigilar e investigar nunca llegan a Fable; el presupuesto justo nunca abarata riesgo alto, plan, código, diseño ni análisis; el verificador tiene nivel ≥ ejecutor; la misma entrada da siempre la misma decisión |
+| U-R3 | Propiedades (ya en `packages/contracts/router.test.mjs`): `pickModel` nunca devuelve un modelo fuera de `available`; nunca un modelo sin bucle de agente para código, navegador o verificación; el esfuerzo existe en ese modelo; la escalada nunca baja de nivel; extraer, medir, redactar, vigilar e investigar nunca llegan a Fable; el presupuesto justo nunca abarata riesgo alto, plan, código, diseño ni análisis; el verificador tiene nivel ≥ ejecutor; la misma entrada da siempre la misma decisión |
 | U-R4 | Perfil: 60 objetivos etiquetados, contra la pista instantánea y contra el perfil de Haiku. «Envíame un email» ⇒ email propio; «envía un email a mi jefe» y «app que avise a mis clientes» ⇒ a terceros, con OK; «resume mis correos» ⇒ buzón; «programa una reunión» ⇒ calendario y no software; «crea un script» ⇒ complejidad 2; «avísame si baja» ⇒ recurrente; mismos casos en inglés |
 | U-C1 | `costOf` con caché y con el tramo largo de Haiku; presupuesto por perfil |
 | U-V1 | Verificador: 2, 3 y 4 rechazos ⇒ la misión **nunca** queda `completed`; pasa a escalada y luego a «Necesito algo» |
@@ -224,7 +224,7 @@ Identificadores de PR de `PLAN-DE-ACCION.md`.
    - M2: ≤ 15 $ y ≤ 45 min.
    - M3: ≤ 3 $ y ≤ 5 min.
 2. **QA20** ≥ 16 PASS; 0 misiones «detenidas»; 0 misiones «hechas» con el verificador en contra.
-3. **Enrutador**: fusiones erróneas ≤ 1 % en el conjunto etiquetado y 0 en los casos de `router.test.mts`.
+3. **Enrutador**: fusiones erróneas ≤ 1 % en el conjunto etiquetado y 0 en los casos de `packages/contracts/router.test.mjs`.
 4. **Seguridad**: S-1 a S-8 sin fallos.
 5. **Rutina de 7 días** sin huecos ni duplicados.
 6. L0–L3 en verde; 0 fallos graves de accesibilidad; comparación visual aprobada.

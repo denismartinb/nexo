@@ -1,6 +1,6 @@
 # 17 · Enrutador de Inicio y equipo de modelos
 
-**Contrato:** `contracts/router.ts` v2 (pruebas: `contracts/router.test.mts`) · **PR:** P13–P15 (enrutador), P06, P08 y P25–P27 (equipo) · **Origen:** `AUDITORIA-R2.md` A2 y A3.
+**Contrato:** `packages/contracts/src/router.ts` v2 (pruebas: `packages/contracts/router.test.mjs`) · **PR:** P13–P15 (enrutador), P06, P08 y P25–P27 (equipo) · **Origen:** `AUDITORIA-R2.md` A2 y A3.
 
 ## Para qué
 
@@ -66,7 +66,7 @@ Reglas:
 
 ## Aceptación
 
-- `node --experimental-strip-types contracts/router.test.mts` imprime `OK`.
+- `npm test --prefix packages/contracts` pasa.
 - E2E: M3 y después «Y si en vez de 3 somos 4 personas…» ⇒ **una** misión con dos turnos y el chip. «Es otra cosa» ⇒ dos misiones.
 - E2E: «Busca vuelos de Madrid a Oviedo el 12» con *Hoteles en Oviedo* abierta ⇒ hoja de duda, sin temporizador.
 - E2E: «Cambia la hora del informe a las 7» ⇒ cambia la rutina.

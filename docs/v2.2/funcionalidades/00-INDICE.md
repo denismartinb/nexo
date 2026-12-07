@@ -27,7 +27,7 @@ Cada ficha tiene la misma estructura:
 | 14 | [Lo que se retira de v2](14-retirado.md) | V21-C | — |
 | 15 | [Misiones largas (horas o días)](15-misiones-largas.md) | V21-L | `flujos/17-mision-larga.png` |
 | 16 | [Misiones en una web: navegador en directo y toma de control](16-navegador-en-vivo.md) | V21-M | `flujos/18-mision-web-navegador.png`, `actual/*` |
-| 17 | [Enrutador de Inicio y equipo de modelos](17-enrutador-y-equipo.md) | V22-3, V22-4 | `auditoria/01-e2e-tres-misiones.png` · contrato `contracts/router.ts` |
+| 17 | [Enrutador de Inicio y equipo de modelos](17-enrutador-y-equipo.md) | V22-3, V22-4 | `auditoria/01-e2e-tres-misiones.png` · contrato `packages/contracts/src/router.ts` |
 
 Orden recomendado: A → B → C → D → E → **L** → **M** → F → G → H → I → J → K (L va justo después de E porque cambia el bucle del agente a turnos con checkpoints; cuanto antes, menos se rehace). A, B y F no dependen del backend nuevo y se pueden empezar en paralelo con C.
 

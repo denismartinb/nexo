@@ -76,7 +76,7 @@ Lectura: con el modelo real el texto es bueno y honesto, pero el producto no **a
 6. **Rutinas con estado.** Plan congelado, configuración de herramientas, serie de mediciones y último informe. Cada ejecución no es una misión nueva en la lista.
 7. **Email propio.** Remitente de Nexo con dominio y firma, destinatario fijado en el servidor, sin OK. A cualquier otro destinatario, con OK.
 8. **Apps con datos.** Local primero (datos en el navegador) y, después, backend gestionado por app.
-9. **Campeones por evaluación.** Cada papel tiene candidatos ordenados (`contracts/router.ts`). La batería real decide quién gana y lo escribe en `evals/roles.json`.
+9. **Campeones por evaluación.** Cada papel tiene candidatos ordenados (`packages/contracts/src/router.ts`). La batería real decide quién gana y lo escribe en `evals/roles.json`.
 
 ## 4 · Hitos
 
@@ -101,7 +101,7 @@ Tamaño: S ≤ 1 día de Devin · M 2–3 días · L una semana. «Bandera» = s
 
 | PR | Qué hace | Dónde | Depende | Bandera | Tam. |
 |---|---|---|---|---|---|
-| **P00 Base** | Rama de integración desde el tag r2 **más** los PR #58, #60 y #61 (arreglos del Runner y de móvil que el corte no lleva). `npm run setup` único. Node 24 fijado. `contracts/router.ts` y su prueba dentro de `packages/contracts` y del CI. Tabla del estado real de cada PR v2.1 frente al corte | raíz, `.github`, `packages/contracts` | — | — | S |
+| **P00 Base** | Rama de integración desde el tag r2 **más** los PR #58, #60 y #61 (arreglos del Runner y de móvil que el corte no lleva). `npm run setup` único. Node 24 fijado. `packages/contracts/src/router.ts` y su prueba dentro de `packages/contracts` y del CI. Tabla del estado real de cada PR v2.1 frente al corte | raíz, `.github`, `packages/contracts` | — | — | S |
 | **P01 Evaluación real** | Batería que ejecuta encargos contra dev19 3 veces, con comprobadores deterministas, evaluador con rúbrica, coste y capturas. Entorno de pruebas: web con rendimiento controlable, repo, sitio de alojamientos con trampas, buzón de pruebas, reloj inyectable. **Línea base del Runner** | `evals/`, `infra/terraform` (entorno de pruebas) | P00 | — | L |
 | **P02 Banderas** | Banderas por entorno y por usuario en Firestore, con apagado inmediato y modo sombra (calcular y registrar sin actuar) | `services/api/config.ts`, nuevo `flags.ts` | P00 | — | S |
 | **P03 Registro y precios** | Evento `model.call` por llamada (hilo, modelo, esfuerzo, tokens, caché, latencia, parada, reintentos, coste). **Una** tabla de precios (`MODELS`) en lugar de las dos actuales. Recibos por modelo. Panel de coste | `runner/budget.ts`, `api/config.ts:152`, `runner-service.ts:929`, `runner.ts:206` | P00 | — | M |

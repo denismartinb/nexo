@@ -8,19 +8,18 @@ Lienzo de diseño original: https://claude.ai/artifact/NqRovNPrrn2McTkUJtnngK
 | `AUDITORIA-R2.md` | **Nuevo.** Auditoría crítica del corte `fable-v21-r2-2026-12-07`: e2e, hallazgos con archivo:línea, enrutador de misión y modelos, y primer plan v2.2 (sustituido por `PLAN-DE-ACCION.md`) |
 | `PLAN-DE-ACCION.md` | **Plan de construcción v2.2**: decisiones, estado real medido en dev19, arquitectura de destino, 8 hitos y 33 PR con dependencias, banderas y tamaño |
 | `PLAN-DE-PRUEBAS.md` | **Plan de pruebas v2.2**: 9 capas, casos por encargo (M1, M2, M3), qué prueba cada PR y criterios de salida |
-| `PROMPT-DEVIN.md` | Mensaje para pegar a Devin: contexto, orden de trabajo y reglas |
+| `PROMPT-OPUS.md` · `ESTADO.md` | Mensaje de arranque para la sesión que implementa y tablero del avance PR a PR |
 | `PLAN-DE-TRABAJO.md` | **Empieza aquí para implementar**: los 18 PR en orden, dependencias, qué entrega cada uno y la definición de hecho |
 | `funcionalidades/` | **Nuevo en v2.1.** 17 fichas, una por funcionalidad: experiencia detallada + cómo desarrollarla. Empieza por `00-INDICE.md` |
 | `SPEC-V2.md` | Pantallas y componentes base: medidas, tokens y comportamiento (algunas secciones sustituidas: ver nota al principio) |
 | `FUNCIONALIDADES.md` | Backend v2: principal + subagentes internos, rutinas y resultados, recordatorios, artefactos versionados, perfil |
-| `contracts/v2.ts` · `contracts/v21.ts` · `contracts/router.ts` | Tipos y funciones puras compartidas (v21 amplía v2; `tsc --strict`) |
+| `contracts/v2.ts` · `contracts/v21.ts` · `packages/contracts/src/router.ts` (en el código) | Tipos y funciones puras compartidas (v21 amplía v2; `tsc --strict`) |
 | `tokens-v2.css` | Color de las 6 combinaciones (Brisa, Grafito, Musgo × claro/oscuro) + vidrio y borde vivo |
 | `ACEPTACION.md` | Pruebas visuales (36 pantallas + 16 flujos), e2e, accesibilidad, rendimiento y unitarias |
 | `PREGUNTAS-ABIERTAS.md` | Decisiones pendientes, cada una con valor por defecto |
 | `capturas/pantallas/` | Referencia pixel perfect: `{Pantalla}-{paleta}-{modo}.png`, 390 px de ancho, 1× (6 pantallas × 6 temas) |
 | `capturas/flujos/` | 18 láminas de experiencia: los 6 tipos de misión, misiones largas, misiones en una web, los 4 artefactos, PDF A4, Liquid Glass, borde vivo y galerías |
 | `capturas/actual/` | Capturas de la app hoy (misión en una web) con los problemas que corrige la ficha 16 |
-| `capturas/v2-anteriores/` | Capturas de la v2 original, solo como histórico |
 | `fuente/` | Artboards del prototipo (`.dc.html`) con los estilos exactos; `fuente/retirado/` = pantallas que **no** se implementan |
 
 Pantallas (captura → fuente → ruta):

@@ -39,6 +39,7 @@ jobs:
             services/api/package-lock.json
       - run: npm ci
       - run: npm ci --prefix ../../packages/contracts
+      - run: npm test --prefix ../../packages/contracts
       - run: npm ci --prefix ../api
       - run: npm run check
       - run: npm test

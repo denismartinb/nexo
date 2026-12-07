@@ -154,7 +154,7 @@ P0 = impide los encargos objetivo · P1 = limita la potencia o la calidad · P2 
 
 ## Enrutador: qué misión y qué modelos
 
-Contrato en `contracts/router.ts` (versión 2, con 17 casos de continuación y las propiedades de la política en `router.test.mts`) y ficha `funcionalidades/17-enrutador-y-equipo.md`.
+Contrato en `packages/contracts/src/router.ts` (versión 2, con 17 casos de continuación y las propiedades de la política en `packages/contracts/router.test.mjs`) y ficha `funcionalidades/17-enrutador-y-equipo.md`.
 
 La primera versión del contrato tenía errores que encontró la segunda revisión, ya corregidos:
 - mandaba a la última misión cualquier frase que empezara por «ahora», «pero» o «mejor»;
