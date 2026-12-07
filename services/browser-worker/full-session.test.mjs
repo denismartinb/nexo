@@ -348,6 +348,7 @@ test('Chromium ejecuta JS y autoriza el envío del formulario una sola vez', asy
 
 test('Chromium espera el logout retenido del agente y el clic manual no crea una aprobación', async t => {
   const work = await mkdtemp('/tmp/nexo-test-logout-')
+  const info = t.mock.method(console, 'info', () => {})
   let logouts = 0
   const session = new FullSession({ id: 'logout', user: 'owner', work, sandbox: false,
     fetcher: async url => {
@@ -379,12 +380,20 @@ test('Chromium espera el logout retenido del agente y el clic manual no crea una
   assert.equal(logouts, 1)
   slowClick.mock.restore()
   await action(session, 'user', 'navigate', { url: site + 'secure' })
+  info.mock.resetCalls()
   const box = await page.getByRole('link', { name: 'Logout' }).boundingBox()
   const manual = await action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
   assert.equal(manual.phase, 'manual')
   assert.equal(manual.approval, undefined)
   await page.waitForURL(site + 'login')
   assert.equal(logouts, 2)
+  const traces = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
+  const origin = new URL(site).origin
+  for (const trace of [
+    { outcome: 'click' }, { outcome: 'response', status: 302 },
+    { outcome: 'response', status: 200 }, { outcome: 'committed' },
+  ]) assert.deepEqual(traces.find(entry => Object.entries(trace).every(([key, value]) => entry[key] === value)),
+    { event: 'browser.manual_navigation', ...trace, origin })
 
   await action(session, 'user', 'navigate', { url: site + 'secure' })
   await action(session, 'user', 'resume')
@@ -450,8 +459,9 @@ test('la autorización de sesión cubre enlaces del agente en el origen, no form
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
-test('el clic aprobado permite el XHR de login y la telemetría; el beacon de fondo se bloquea sin tarjeta', async () => {
+test('el clic aprobado permite el XHR de login y la telemetría; el beacon de fondo se bloquea sin tarjeta', async t => {
   const work = await mkdtemp('/tmp/nexo-test-telemetry-')
+  const info = t.mock.method(console, 'info', () => {})
   const calls = []
   const session = new FullSession({ id: 'telemetry', user: 'owner', work, sandbox: false,
     fetcher: async (url, options) => {
@@ -475,6 +485,11 @@ test('el clic aprobado permite el XHR de login y la telemetría; el beacon de fo
     })
     await session.page.evaluate(() => { navigator.sendBeacon('https://other.example/bf', 'evento') })
     await background
+    const traces = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
+    assert.deepEqual(traces.find(entry => entry.origin === 'https://other.example'),
+      { event: 'browser.request_blocked', type: 'ping', origin: 'https://other.example', reason: 'no_interaction' })
+    assert.deepEqual(traces.find(entry => entry.origin === new URL(site).origin),
+      { event: 'browser.request_blocked', type: 'fetch', origin: new URL(site).origin, reason: 'no_interaction' })
     assert.equal(session.view().approval, undefined)
     assert.deepEqual(calls, [[site, 'GET'], [site + 'banner.png', 'GET']])
     await action(session, 'agent', 'click', { ref: ref(observation.tree, 'Acceder') })

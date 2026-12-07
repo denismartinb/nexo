@@ -27,6 +27,8 @@ export class FullSession {
   tabs = new Map()
   downloads = new Map()
   refs = new Set()
+  blockedRequests = new Set()
+  manualNavigationLogs = 0
   constructor({ id, user, work = '/work', blocked, artifacts, sandbox = true, fetcher = fetchPinned,
     idle = 900_000, onClose = () => {} }) {
     Object.assign(this, { id, user, work, blocked, artifacts, sandbox, fetcher, idle, onClose })
@@ -82,7 +84,11 @@ export class FullSession {
     page.setDefaultTimeout(3500)
     if (this.tabs.size > 12) { void page.close().catch(() => {}); return }
     page.on('framenavigated', frame => {
-      if (page === this.page && frame === page.mainFrame()) { this.refs.clear(); this.revision++ }
+      if (page === this.page && frame === page.mainFrame()) {
+        this.refs.clear()
+        this.revision++
+        if (this.phase === 'manual') this.logManualNavigation('committed', frame.url())
+      }
     })
     page.on('close', () => {
       this.tabs.delete(key)
@@ -96,28 +102,52 @@ export class FullSession {
       void download.saveAs(path).then(() => this.downloads.set(id, { id, name, path })).catch(() => {})
     })
   }
+  logManualNavigation(outcome, url, status) {
+    if (this.manualNavigationLogs >= 80) return
+    this.manualNavigationLogs++
+    console.info(JSON.stringify({ event: 'browser.manual_navigation', outcome,
+      origin: this.externalText(safeUrl(url, true)), ...(status === undefined ? {} : { status }) }))
+  }
   async route(route) {
+    const req = route.request()
+    const address = req.url()
+    const type = req.resourceType()
+    let manual = false
+    if (this.phase === 'manual' && req.isNavigationRequest()) {
+      try { manual = req.frame() === this.page?.mainFrame() } catch {}
+    }
+    const abort = reason => {
+      const origin = this.externalText(safeUrl(address, true))
+      if (manual) this.logManualNavigation(reason, address)
+      const key = JSON.stringify({ event: 'browser.request_blocked', type, origin, reason })
+      if (this.blockedRequests.size < 80 && !this.blockedRequests.has(key)) {
+        this.blockedRequests.add(key)
+        console.info(key)
+      }
+      return route.abort().catch(() => {})
+    }
+    let reason = 'destination_policy'
     try {
-      if (this.protectedPage) return await route.abort()
-      const req = route.request()
-      let url = publicTarget(req.url(), this.blocked)
+      if (this.protectedPage) return await abort('protected_page')
+      let url = publicTarget(address, this.blocked)
       let method = req.method()
-      const type = req.resourceType()
       const credential = this.credentialNavigation
       if (credential) {
-        if (url.origin !== credential.origin) return await route.abort()
+        if (url.origin !== credential.origin) return await abort('credential_scope')
         if (!read.has(method)) {
           if (!credential.submitting || req.frame() !== credential.page.mainFrame() ||
-              method !== 'POST' || url.href !== credential.target || credential.sent) return await route.abort()
+              method !== 'POST' || url.href !== credential.target || credential.sent) return await abort('credential_scope')
           credential.sent = true
         }
       } else if ((!read.has(method) || ['fetch', 'xhr', 'ping', 'beacon'].includes(type)) && !this.isInteractionRequest(req))
-        return await route.abort()
+        return await abort('no_interaction')
+      reason = 'network_error'
       const headers = await req.allHeaders()
       let body = req.postDataBuffer()
-      if (body && body.length > 24 * 1024 * 1024) return await route.abort()
+      if (body && body.length > 24 * 1024 * 1024) return await abort('body_limit')
       for (let hop = 0; hop <= 8; hop++) {
         const response = await this.fetcher(url, { method, headers, body, budget: this.budget })
+        if (manual) this.logManualNavigation('response', url.href, response.status)
         const credentialResponse = credential?.sent && (req.isNavigationRequest() || req.method() === 'POST')
         if (!redirects.has(response.status) || !response.headers.location) {
           if (credentialResponse) credential.status = response.status
@@ -125,10 +155,11 @@ export class FullSession {
             reportBrowserFailure('navigate', { status: response.status })
           return await route.fulfill(response)
         }
+        reason = 'redirect_policy'
         const next = publicTarget(new URL(response.headers.location, url).href, this.blocked)
         if (credential && next.origin !== credential.origin) {
           credential.blocked = true
-          return await route.abort()
+          return await abort('credential_scope')
         }
         if (response.status === 303 || ([301, 302].includes(response.status) && method === 'POST')) {
           method = 'GET'; body = null; delete headers['content-type']
@@ -136,9 +167,9 @@ export class FullSession {
         if (req.isNavigationRequest() && method === 'GET') {
           // A browser redirect would skip Playwright's route on the next hop.
           // Refresh starts a new, intercepted navigation and lets Chromium apply Set-Cookie.
-          if (next.href === url.href) return await route.abort()
+          if (next.href === url.href) return await abort('redirect_limit')
           const hopBudget = this.navigationHops ?? 0
-          if (hopBudget >= 8) return await route.abort()
+          if (hopBudget >= 8) return await abort('redirect_limit')
           this.navigationHops = hopBudget + 1
           return await route.fulfill({ status: 200, body: '', headers: {
             'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'",
@@ -149,12 +180,13 @@ export class FullSession {
         // Do not fulfill a cross-origin response under the original URL's origin.
         if (next.origin !== url.origin || !read.has(method)) {
           if (credential) credential.blocked = true
-          return await route.abort()
+          return await abort('redirect_policy')
         }
         url = next
+        reason = 'network_error'
       }
-      await route.abort()
-    } catch { await route.abort().catch(() => {}) }
+      await abort('redirect_limit')
+    } catch { await abort(reason) }
   }
   isInteractionRequest(request) {
     if (!this.interaction || performance.now() > this.interaction.until) return false
@@ -737,6 +769,7 @@ export class FullSession {
       case 'input':
         if (actor !== 'user') break
         if (action.event === 'click') {
+          this.logManualNavigation('click', this.page.url())
           this.beginInteraction()
           return this.page.mouse.click(action.x, action.y)
         }
