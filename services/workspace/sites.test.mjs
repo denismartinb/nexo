@@ -4,6 +4,19 @@ import { formNotification } from '../projects/form-notification.mjs'
 import { publicRelay } from '../projects/public-relay.mjs'
 import { verifyEnterpriseCaptcha } from '../projects/publication.mjs'
 import { publicSites } from '../projects/http.mjs'
+import { siteServer } from '../projects/site-server.mjs'
+
+test('IAM publica la configuración sin clave de API ni acceso a credenciales al cargarla', async () => {
+  const env = { NEXO_COLLECTION_PREFIX: 'agente_test_', NEXO_PROJECT_BUILDS_BUCKET: 'builds', NEXO_SITES_BUCKET: 'sites',
+    GOOGLE_CLOUD_PROJECT: 'dev19-test', NEXO_SITES_CAPTCHA_SITE_KEY: 'public-key', NEXO_SITES_CAPTCHA_AUTH: 'iam' }
+  const publications = { sitesOrigin: 'https://sites.run.app', site: async () => ({ prefix: 'published/site/' }) }
+  const options = { db: {}, projects: {}, publications, getAccessToken: () => assert.fail('La configuración pública no solicita credenciales.') }
+  const handler = siteServer(env, options)
+  const result = await handler(new Request('https://sites.run.app/sites/estudio/forms/config'))
+  assert.equal(result.status, 200)
+  assert.deepEqual(await result.json(), { provider: 'recaptcha-enterprise', siteKey: 'public-key', action: 'contact' })
+  assert.throws(() => siteServer({ ...env, NEXO_SITES_CAPTCHA_AUTH: 'unsupported' }, options), /autenticación del captcha/)
+})
 
 test('la configuración pública del formulario solo revela la clave pública y respeta la retirada', async () => {
   const site = { prefix: 'published/site/' }
@@ -73,6 +86,61 @@ test('reCAPTCHA Enterprise exige token válido, acción, host y puntuación; la 
   response = { tokenProperties: { valid: true, hostname: 'sites.run.app', action: 'contact' }, riskAnalysis: { score: 0.1 } }
   assert.equal(await verifier(input), false)
   assert.equal(await verifyEnterpriseCaptcha({ project: 'dev19-test', siteKey: 'public-key' })(input), false)
+})
+
+test('el diagnóstico de captcha distingue el upstream sin revelar credenciales, cuerpos ni campos ajenos', async () => {
+  const events = []
+  const input = { token: 'token-private-sentinel', hostname: 'hostname-private-sentinel', action: 'contact' }
+  const config = { project: 'project-private-sentinel', siteKey: 'sitekey-private-sentinel', apiKey: 'apikey-private-sentinel',
+    onFailure: event => events.push(event) }
+  const error = { error: { message: input.token, details: [{ reason: 'API_KEY_SERVICE_BLOCKED', metadata: config }] } }
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(error, { status: 403 }))(input), false)
+  assert.deepEqual(events, [{ stage: 'upstream', status: 403, reason: 'API_KEY_SERVICE_BLOCKED' }])
+  const assessment = { tokenProperties: { valid: true, hostname: input.hostname, action: input.action,
+    invalidReason: input.token }, riskAnalysis: { score: 0.1 }, event: { token: input.token } }
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(assessment))(input), false)
+  assert.deepEqual(events[1], { stage: 'assessment', checks: { valid: true, hostname: true, action: true, score: false }, invalidReason: 'UNKNOWN' })
+  assert.doesNotMatch(JSON.stringify(events), /private-sentinel/)
+  assert.equal(await verifyEnterpriseCaptcha({ ...config, onFailure: () => { throw Error('logger') } },
+    async () => Response.json(error, { status: 403 }))(input), false)
+  error.error.details[0].reason = input.token
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(error, { status: 403 }))(input), false)
+  assert.deepEqual(events[2], { stage: 'upstream', status: 403, reason: 'UNKNOWN' })
+})
+
+test('la identidad IAM sustituye la clave sin relajar token, acción, host ni puntuación', async () => {
+  const input = { token: 'unit-captcha-token', hostname: 'sites.run.app', action: 'contact' }
+  const config = { project: 'dev19-test', siteKey: 'public-key', apiKey: 'unused-unit-key',
+    getAccessToken: async () => 'unit-iam-token' }
+  const fetcher = async (url, options) => {
+    assert.equal(new URL(url).search, '')
+    assert.equal(options.headers.Authorization, 'Bearer unit-iam-token')
+    assert.equal(options.headers['X-Goog-Api-Key'], undefined)
+    assert.deepEqual(JSON.parse(options.body), { event: { token: input.token, siteKey: config.siteKey, expectedAction: input.action } })
+    return Response.json({ tokenProperties: { valid: true, hostname: input.hostname, action: input.action }, riskAnalysis: { score: 0.9 } })
+  }
+  assert.equal(await verifyEnterpriseCaptcha(config, fetcher)(input), true)
+  assert.equal(await verifyEnterpriseCaptcha({ ...config, apiKey: undefined }, fetcher)(input), true)
+  assert.equal(await verifyEnterpriseCaptcha(config, fetcher)({ ...input, hostname: 'other.run.app' }), false)
+  assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json({
+    tokenProperties: { valid: true, hostname: input.hostname, action: input.action }, riskAnalysis: { score: 0.9 },
+  }))({ ...input, action: 'other' }), false)
+  for (const assessment of [
+    { tokenProperties: { valid: false, hostname: input.hostname, action: input.action }, riskAnalysis: { score: 0.9 } },
+    { tokenProperties: { valid: true, hostname: input.hostname, action: input.action }, riskAnalysis: { score: 0.49 } },
+  ]) assert.equal(await verifyEnterpriseCaptcha(config, async () => Response.json(assessment))(input), false)
+})
+
+test('un fallo de credenciales IAM rechaza sin fallback a la clave ni filtrar errores', async () => {
+  const events = []
+  for (const getAccessToken of [async () => { throw Error('private-auth-sentinel') }, async () => null]) {
+    const config = { project: 'dev19-test', siteKey: 'public-key', apiKey: 'private-api-sentinel', getAccessToken,
+      onFailure: event => events.push(event) }
+    assert.equal(await verifyEnterpriseCaptcha(config, () => assert.fail('No debe llamar al upstream sin identidad.'))(
+      { token: 'private-token-sentinel', hostname: 'private-host-sentinel', action: 'contact' }), false)
+  }
+  assert.deepEqual(events, [{ stage: 'authentication' }, { stage: 'authentication' }])
+  assert.doesNotMatch(JSON.stringify(events), /private-/)
 })
 
 test('un contacto se entrega una sola vez al chat de su dueño, sin arrancar un agente ni aceptar otro UID', async () => {
