@@ -5,7 +5,7 @@ import { post, request, sessionUserKey } from '../client'
 import type { CredentialEntry } from '../brisa/CredentialSettings'
 import s from './Thread.module.css'
 
-export function CredentialCard({ item }: { item: AttentionItem }) {
+export function CredentialCard({ item }: { item: Pick<AttentionItem, 'id' | 'missionId' | 'title' | 'credentialOrigin' | 'credentialField'> }) {
   const [selection, setSelection] = useState('new')
   const [save, setSave] = useState(false)
   const [busy, setBusy] = useState(false)

@@ -9,6 +9,7 @@ import { createApp } from './app.ts'
 import { signBrowserDelegation } from './browser-delegation.ts'
 import { BrowserWaiting, operateFull, type FullBrowserView } from './browser.ts'
 import { loadConfig } from './config.ts'
+import { Problem } from './mission.ts'
 import { registerBrowserSocket } from './routes/browser.ts'
 import { createServices } from './services.ts'
 import { verifyRunnerApproval } from './approval-signature.ts'
@@ -151,11 +152,14 @@ test('solo una orden de iniciar sesión con un destino público activa el flujo 
   }
 })
 
-test('el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
+for (const asynchronous of [false, true]) test(asynchronous
+  ? 'el feed registra una aprobación asíncrona y el Runner firma Aprobar todo'
+  : 'el Runner registra la acción exacta del broker y solo la aplica tras la decisión firmada', async t => {
   const signingKey = 'delegación de prueba para navegador aislado'
   const approvalKey = 'firma F5 de prueba para decisiones y efectos'
   const approvalId = '89e0487a-4c34-417d-ad22-fc1855107ea5'
-  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar',
+  const choice = asynchronous ? 'approve_all' : 'approve'
+  const approval = { id: approvalId, target: 'https://example.com/', label: 'Enviar', canApproveAll: asynchronous,
     fields: [{ name: 'Mensaje', value: 'Confirmo' }] }
   let applied = 0
   let revision = 2
@@ -165,15 +169,15 @@ test('el Runner registra la acción exacta del broker y solo la aplica tras la d
     const payload = raw ? JSON.parse(raw) : {}
     const [, , id, endpoint] = (req.url ?? '').split('/')
     if (endpoint === 'control') {
-      assert.deepEqual(payload.action, { kind: 'decision', id: approvalId, revision: 2, choice: 'approve' })
+      assert.deepEqual(payload.action, { kind: 'decision', id: approvalId, revision: 2, choice })
       assert.deepEqual(payload.delegation, signBrowserDelegation(signingKey, id, 'local-owner', payload.action, payload.delegation.expires - 30_000))
       const path = context.runner!.store.mission('local-owner', id)
       const [record] = await context.runner!.store.list<RunnerApproval>(path + '/externalApprovals')
       const item = (await context.runner!.store.events('local-owner', id)).find(event => event.type === 'attention.resolved')
       assert.ok(item?.type === 'attention.resolved')
       assert.equal(record.state, 'executing')
-      assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action, record.expiresAt, 'approve', record.proof), true)
-      assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action + ' ', record.expiresAt, 'approve', record.proof), false)
+      assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action, record.expiresAt, choice, record.proof), true)
+      assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action + ' ', record.expiresAt, choice, record.proof), false)
       applied++
       revision++
     }
@@ -200,13 +204,28 @@ test('el Runner registra la acción exacta del broker y solo la aplica tras la d
   const stored = (await context.runner!.read('local-owner', id))!
   assert.equal(await context.store.read(id), undefined)
   const launch = { userId: 'local-owner', missionId: id, seq: 1 }
-  const waiting = await context.runnerBrowser(launch, stored.jobToken!, {})
-  assert.equal(waiting.state, 'pending')
+  if (asynchronous) {
+    const controller = new AbortController()
+    try {
+      const response = await fetch(base + '/v1/browser/' + id + '/frames', { signal: controller.signal })
+      const stream = response.body!.getReader()
+      let received = ''
+      while (!received.includes('event: frame\n')) {
+        const { value, done } = await stream.read()
+        assert.equal(done, false)
+        received += new TextDecoder().decode(value)
+      }
+      assert.match(received, new RegExp(approvalId))
+    } finally { controller.abort() }
+  } else {
+    const waiting = await context.runnerBrowser(launch, stored.jobToken!, {})
+    assert.equal(waiting.state, 'pending')
+  }
   const [item] = await context.runner!.attention('local-owner')
   assert.match(item.preview?.type === 'text' ? item.preview.content : '', /Confirmo/)
   const endpoint = base + '/v1/missions/' + id + '/browser'
   const decide = (revision: number) => fetch(endpoint + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ revision, kind: 'decision', id: approvalId, choice: 'approve' }) })
+    body: JSON.stringify({ revision, kind: 'decision', id: approvalId, choice }) })
   assert.equal((await fetch(endpoint)).status, 200)
   assert.equal((await fetch(endpoint)).status, 200)
   assert.equal((await context.runner!.store.events('local-owner', id)).filter(event => event.type === 'browser.frame').length, 1)
@@ -227,6 +246,70 @@ test('el operador interpreta las referencias numéricas del modelo al rellenar u
   await assert.rejects(operateFull(worker, { async prompt() { return '{"kind":"type","ref":"37","text":"Alba Ejemplo"}' } },
     'mission', 'owner', 'https://example.org/', 'Rellena el nombre'), BrowserWaiting)
   assert.deepEqual(actions, [{ kind: 'type', ref: 37, text: 'Alba Ejemplo', revision: 2 }])
+})
+
+test('el operador legacy solicita una credencial y pasa a manual si FULL rechaza el formulario', async () => {
+  const view = { phase: 'agent', revision: 2, tree: 'textbox Clave [ref=37]' } as FullBrowserView
+  for (const supported of [true, false]) {
+    const actions: Record<string, unknown>[] = []
+    const worker = { async operation(_id: string, endpoint: string, action: unknown) {
+      if (endpoint === 'agent') {
+        const request = action as Record<string, unknown>
+        actions.push(request)
+        if (!supported && request.kind === 'request_credential') throw new Problem(422, 'Formulario no compatible')
+      }
+      return view
+    } }
+    await assert.rejects(operateFull(worker, { async prompt(instruction) {
+      assert.match(instruction, /usa request_credential/)
+      return '{"kind":"request_credential","ref":37}'
+    } }, 'mission', 'owner', 'https://example.org/', 'Inicia sesión', undefined, true), BrowserWaiting)
+    assert.deepEqual(actions.map(action => [action.kind, action.revision]), supported
+      ? [['request_credential', 2]] : [['request_credential', 2], ['request_user', 2]])
+  }
+})
+
+test('la tarjeta legacy resuelve únicamente el reto FULL activo y omitir devuelve el control manual', async t => {
+  const request = randomUUID(), origin = 'https://example.org'
+  const { publicKey } = generateKeyPairSync('x25519')
+  const credential = { id: request, origin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  let skipped = false
+  const worker = createServer(async (req, res) => {
+    const [, , id, endpoint] = (req.url ?? '').split('/')
+    if (endpoint === 'control') {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      assert.deepEqual(JSON.parse(raw).action, { kind: 'skip_credential', id: request, revision: 2, manual: true })
+      skipped = true
+    }
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ id, revision: skipped ? 3 : 2, phase: 'manual', frameSequence: 1,
+      width: 960, height: 600, title: 'Prueba', url: origin, expiresAt: Date.now() + 60_000,
+      ...(!skipped ? { credential } : {}) }))
+  })
+  const full = await start(worker)
+  t.after(() => { worker.closeAllConnections(); worker.close() })
+  const config = loadConfig({ NODE_ENV: 'test', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_LOCAL_OWNER: '1',
+    NEXO_BROWSER_FULL_URL: full })
+  const context = createServices(config)
+  const api = createServer(createApp(config, undefined, context))
+  const base = await start(api)
+  t.after(() => { api.closeAllConnections(); api.close() })
+  const created = await fetch(base + '/v1/missions', { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'legacy-browser-credential',
+  }, body: JSON.stringify({ goal: 'Abrir el navegador', browserUrl: origin }) })
+  assert.equal(created.status, 202)
+  const { id } = await created.json()
+  await context.credentials!.add('local-owner', { label: 'Prueba', origin, password: 'sintético' })
+  const path = base + '/v1/missions/' + id + '/browser/credentials/'
+  assert.equal((await fetch(path + randomUUID())).status, 409)
+  const active = await fetch(path + request)
+  assert.equal(active.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual((await active.json()).entries.map((entry: object) => Object.keys(entry).sort()), [['id', 'label', 'origin']])
+  assert.equal((await fetch(path + request, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'skip' }) })).status, 204)
+  assert.equal(skipped, true)
+  assert.equal((await fetch(path + request)).status, 409)
 })
 
 test('las rutas de misión y el visor autorizan solo entradas manuales y registran antes de ejecutar', async t => {

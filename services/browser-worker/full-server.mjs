@@ -17,7 +17,7 @@ if (mode === 'broker' && (!identities.web || !identities.callbacks || identities
     (env.NEXO_BROWSER_HMAC_KEY?.length ?? 0) < 32)) throw Error('Identidades y delegación del navegador obligatorias.')
 const blocked = new Set((env.NEXO_BROWSER_BLOCKED ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean))
 const agent = new Set(['navigate', 'snapshot', 'click', 'type', 'press', 'select', 'scroll', 'wait', 'tabs', 'download', 'upload', 'request_user', 'request_credential', 'close'])
-const user = new Set(['take', 'resume', 'input', 'decision', 'navigate', 'scroll', 'close', 'submit_credential', 'skip_credential', 'fillCredential'])
+const user = new Set(['take', 'resume', 'input', 'decision', 'revoke_approval', 'navigate', 'scroll', 'close', 'submit_credential', 'skip_credential', 'fillCredential'])
 
 function send(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
@@ -38,10 +38,10 @@ function checkAction(action, endpoint) {
   if (!action || Object.hasOwn(action, 'actor') || !(endpoint === 'control' ? user : agent).has(action.kind) ||
       !num(action.revision, 1, Number.MAX_SAFE_INTEGER)) return false
   switch (action.kind) {
-    case 'snapshot': case 'download': case 'take': case 'resume': return true
+    case 'snapshot': case 'download': case 'take': case 'resume': case 'revoke_approval': return true
     case 'navigate': return str(action.url, 4096)
     case 'click': case 'request_credential': return num(action.ref, 1, Number.MAX_SAFE_INTEGER)
-    case 'skip_credential': return str(action.id, 36)
+    case 'skip_credential': return str(action.id, 36) && (action.manual === undefined || action.manual === true)
     case 'fillCredential':
       if (action.field !== 'otp' || !str(action.fieldRef, 36)) return false
       // fall through
@@ -57,7 +57,7 @@ function checkAction(action, endpoint) {
     case 'upload': return num(action.ref, 1, Number.MAX_SAFE_INTEGER) && str(action.path, 300)
     case 'request_user': return str(action.reason, 250)
     case 'close': return action.summary === undefined || str(action.summary, 1200)
-    case 'decision': return str(action.id, 36) && ['approve', 'reject'].includes(action.choice)
+    case 'decision': return str(action.id, 36) && ['approve', 'reject', 'approve_all'].includes(action.choice)
     case 'input':
       return action.event === 'click' && num(action.x, 0, 959) && num(action.y, 0, 599) ||
         action.event === 'key' && str(action.key, 15) || action.event === 'text' && str(action.text, 1000)

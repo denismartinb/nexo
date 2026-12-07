@@ -284,6 +284,80 @@ test('Chromium ejecuta JS y exige autorización por interacción y por solicitud
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
+test('la autorización de sesión cubre enlaces del origen, no los POST ni otros orígenes, y se puede revocar', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-session-approval-')
+  const calls = []
+  const session = new FullSession({ id: 'session-policy', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => {
+      calls.push([url.href, options.method])
+      return { ...html('<label>Usuario <input name="user"></label><a href="/next">Siguiente</a>' +
+        '<a href="https://login.example/">Otro origen</a><form action="/login" method="post" ' +
+        'onsubmit="event.preventDefault(); fetch(this.action, { method: this.method }).catch(() => {})"><button>Acceder</button></form>'),
+        headers: { 'content-type': 'text/html; charset=utf-8' } }
+    } })
+  const click = async locator => {
+    const box = await locator.boundingBox()
+    return action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+  }
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    await click(session.page.getByText('Siguiente'))
+    const first = session.view()
+    assert.equal(first.approval.canApproveAll, true)
+    assert.equal(first.manualControl, true)
+    await click(session.page.locator('input'))
+    await action(session, 'user', 'input', { event: 'text', text: 'usuario-sintetico' })
+    assert.equal(await session.page.locator('input').inputValue(), 'usuario-sintetico')
+    assert.equal(session.view().revision, first.revision)
+    assert.equal(session.view().approval.id, first.approval.id)
+    await assert.rejects(action(session, 'agent', 'decision', { id: first.approval.id, choice: 'approve_all' }), { status: 409 })
+    await action(session, 'user', 'decision', { id: first.approval.id, choice: 'approve_all' })
+    await until(() => session.page.url(), url => url === site + 'next')
+    await click(session.page.getByText('Siguiente'))
+    assert.equal(session.view().approval, undefined)
+    await click(session.page.getByText('Otro origen'))
+    const foreign = session.view().approval
+    assert.equal(foreign.canApproveAll, false)
+    await assert.rejects(action(session, 'user', 'decision', { id: foreign.id, choice: 'approve_all' }), { status: 409 })
+    await action(session, 'user', 'decision', { id: foreign.id, choice: 'reject' })
+    await click(session.page.getByText('Acceder'))
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve' })
+    const post = await until(() => session.view().approval, item => item?.label === 'POST')
+    assert.equal(calls.some(([, method]) => method === 'POST'), false)
+    await action(session, 'user', 'decision', { id: post.id, choice: 'reject' })
+    await action(session, 'user', 'revoke_approval')
+    assert.equal(session.view().sessionApproval, undefined)
+    await click(session.page.getByText('Siguiente'))
+    assert.equal(session.view().approval.canApproveAll, true)
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve_all' })
+    await session.close()
+    assert.equal(session.view().sessionApproval, undefined)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('las peticiones de telemetría se abortan sin aprobación y el POST normal sigue requiriéndola', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-telemetry-')
+  const calls = []
+  const session = new FullSession({ id: 'telemetry', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => { calls.push([url.href, options.method]); return html('<title>Inicio</title>') } })
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    await session.page.evaluate(async () => {
+      await fetch('https://a.live.dynatrace.com/bf', { method: 'POST', mode: 'no-cors', body: 'evento' }).catch(() => {})
+    })
+    await session.page.evaluate(() => { navigator.sendBeacon('https://other.example/bf', 'evento') })
+    await session.page.evaluate(() => { void fetch('/normal', { method: 'POST', body: 'normal' }).catch(() => {}) })
+    const approval = await until(() => session.view().approval, item => !!item)
+    assert.equal(approval.target, site + 'normal')
+    assert.equal(calls.length, 1)
+    await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
+    await until(() => calls, requests => requests.length === 2)
+    assert.deepEqual(calls, [[site, 'GET'], [site + 'normal', 'POST']])
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
 test('la observación indica que el campo está relleno sin exponer su valor', async () => {
   const work = await mkdtemp('/tmp/nexo-test-filled-')
   const session = new FullSession({ id: 'form', user: 'a', work, sandbox: false,

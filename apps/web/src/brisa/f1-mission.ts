@@ -3,6 +3,7 @@ import type { Mission } from '../mission-types'
 
 export type MissionDocument = MissionSummary & {
   goal?: string
+  browserUrl?: string
   events?: MissionEvent[]
   plan?: PlanStep[]
   usage?: Pick<Usage, 'costCents'>
@@ -59,8 +60,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
           const choice = event.resolution.choice
           chat.set('attention:' + event.itemId, { role: 'assistant', text: choice === 'skip' ? 'No se enviará la credencial.'
             : choice === 'submitted-unsaved' ? 'Recibí tu autorización, pero no pude guardar la credencial en el llavero.' : 'Recibí tu autorización para usar la credencial.' })
-        } else if (event.resolution.choice === 'approve' || event.resolution.choice === 'reject') {
-          chat.set('attention:' + event.itemId, { role: 'assistant', text: event.resolution.choice === 'approve'
+        } else if (['approve', 'approve_all', 'reject'].includes(event.resolution.choice)) {
+          chat.set('attention:' + event.itemId, { role: 'assistant', text: event.resolution.choice !== 'reject'
             ? 'Autorizado. Sigo con ello.' : 'De acuerdo. Ese paso no se hará.' })
         }
         break
@@ -76,6 +77,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   const items = [...attention.values()].filter(item => item.state === 'open')
   return {
     id: base.id, goal: document.goal ?? base.title, state, createdAt: base.createdAt, runner: true,
+    browserUrl: document.browserUrl,
     f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),

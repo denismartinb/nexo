@@ -7,6 +7,7 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
+const telemetry = /(?:^|\.)(?:dynatrace\.com|google-analytics\.com|analytics\.google\.com|stats\.g\.doubleclick\.net)\.?$/i
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
 const safeUrl = (value, origin = false) => {
   try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
@@ -100,10 +101,12 @@ export class FullSession {
       const req = route.request()
       let url = publicTarget(req.url(), this.blocked)
       let method = req.method()
+      const background = ['ping', 'beacon'].includes(req.resourceType())
       const headers = await req.allHeaders()
       let body = req.postDataBuffer()
       if (body && body.length > 24 * 1024 * 1024) return await route.abort()
       for (let hop = 0; hop <= 8; hop++) {
+        if (background || telemetry.test(url.hostname) && !req.isNavigationRequest()) return await route.abort()
         if (!read.has(method)) {
           const approved = await this.ask({
             target: safeUrl(url.href), label: method,
@@ -143,8 +146,11 @@ export class FullSession {
       .slice(0, 20).map(([name, value]) => ({ name: text(name, 80), value: /pass|pwd|secret|token|auth|csrf|otp|card|cvc|cvv|iban/i.test(name)
         ? '••••' : text(value, 160) }))
   }
-  ask(details) {
+  ask(details, sessionEligible = false) {
     if (this.pending || this.closing || !['agent', 'manual'].includes(this.phase)) return Promise.resolve(false)
+    const origin = safeUrl(this.page?.url(), true)
+    const scope = origin && origin === safeUrl(details.target, true) ? origin : undefined
+    if (sessionEligible && scope && this.approvedOrigin === scope) return Promise.resolve(true)
     return new Promise(resolve => {
       const timer = setTimeout(() => {
         if (this.pending?.resolve === done) {
@@ -154,7 +160,7 @@ export class FullSession {
         }
       }, 180_000).unref()
       const done = approved => { clearTimeout(timer); resolve(approved) }
-      this.pending = { ...details, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done }
+      this.pending = { ...details, scope, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done }
       this.revision++
       this.notifyPending?.()
     })
@@ -201,7 +207,7 @@ export class FullSession {
   }
   view(agent = false) {
     const { jpeg, reference, title, url, manual } = this.frame ?? {}
-    const { resolve: _resolve, ...approval } = this.pending ?? {}
+    const { resolve: _resolve, scope, ...approval } = this.pending ?? {}
     const phase = this.pending ? 'approval' : this.phase
     const credential = this.credentialRequest
     return { id: this.id, revision: this.revision, frameSequence: this.frameSequence, phase, expiresAt: this.expiresAt,
@@ -210,7 +216,8 @@ export class FullSession {
       ...(reference && !agent && !credential && !this.protectedPage ? { reference } : {}),
       ...(credential ? { credential: { id: credential.id, origin: credential.origin, publicKey: credential.publicKey,
         ...(credential.fieldRef ? { fieldRef: credential.fieldRef, expiresAt: credential.expiresAt } : {}) } } : {}),
-      ...(approval.id && !agent ? { approval } : {}),
+      ...(!agent ? { manualControl: this.phase === 'manual', sessionApproval: this.approvedOrigin,
+        ...(approval.id ? { approval: { ...approval, canApproveAll: !!scope && scope !== this.approvedOrigin } } : {}) } : {}),
       ...(this.reason && !agent ? { reason: this.reason } : {}),
       ...(this.summary ? { summary: this.summary } : {}),
     }
@@ -269,7 +276,8 @@ export class FullSession {
       const target = hit?.closest('button,a,input,select,textarea,[role=button],[contenteditable]') ?? hit
       const form = target?.form ?? target?.closest('form')
       const editable = !!target && target.matches('textarea,select,[contenteditable],input:not([type=button]):not([type=submit]):not([type=image]):not([type=reset]):not([type=file])')
-      return { editable, label: target?.getAttribute('aria-label') || target?.innerText || target?.getAttribute('value') || target?.tagName,
+      return { editable, navigation: target?.matches('a[href]') && !form && !target.hasAttribute('download'),
+        label: target?.getAttribute('aria-label') || target?.innerText || target?.getAttribute('value') || target?.tagName,
         target: form?.action || target?.href || location.href,
         fields: form && !editable ? [...form.elements].slice(0, 20).filter(el => el.name && !el.disabled).map(el => ({
           name: el.name,
@@ -280,7 +288,8 @@ export class FullSession {
   async click(x, y) {
     const details = await this.describeAt(x, y)
     if (!details.editable && !await this.ask({ label: text(details.label), target: safeUrl(details.target),
-      fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) })) return
+      fields: this.phase === 'manual' ? [] : details.fields.map(field => ({ name: text(field.name, 80), value: text(field.value, 160) })) },
+    details.navigation)) return
     // A pending page can change while the user is deciding; don't click a different target.
     if (JSON.stringify(details) === JSON.stringify(await this.describeAt(x, y))) await this.page.mouse.click(x, y)
   }
@@ -495,6 +504,11 @@ export class FullSession {
     this.touch()
     this.busy = true
     try {
+      if (actor === 'user' && action.kind === 'revoke_approval') {
+        delete this.approvedOrigin
+        if (!this.pending && !this.credentialRequest) this.revision++
+        return this.view()
+      }
       if (this.credentialRequest) {
         const request = this.credentialRequest
         if (actor !== 'user' || action.id !== request.id ||
@@ -503,18 +517,32 @@ export class FullSession {
         if (action.kind === 'submit_credential') await this.submitCredential(action, request)
         else if (action.kind === 'fillCredential') await this.fillCredential(action, request)
         else if (request.fieldRef) await this.close({ save: false })
-        else this.phase = 'agent'
+        else this.phase = action.manual ? 'manual' : 'agent'
         if (this.credentialRequest === request) delete this.credentialRequest
       }
       else if (action.kind === 'close' && actor === 'user') await this.close()
       else if (action.kind === 'decision' && actor === 'user') {
         const pending = this.pending
         if (pending?.id !== action.id) throw new Rejected(409, 'La aprobación ya no está pendiente.')
+        if (action.choice === 'approve_all') {
+          if (!pending.scope || pending.scope !== safeUrl(this.page?.url(), true))
+            throw new Rejected(409, 'El origen de la sesión cambió.')
+          this.approvedOrigin = pending.scope
+        }
         delete this.pending
         const operation = this.operation
-        pending.resolve(action.choice === 'approve')
+        pending.resolve(action.choice !== 'reject')
         await this.run(() => Promise.race([operation?.catch(() => {}), delay(400)]))
-      } else if (this.pending) throw new Rejected(409, 'El navegador está esperando aprobación.')
+      } else if (this.pending) {
+        if (actor === 'user' && action.kind === 'take' && this.phase === 'agent') this.phase = 'manual'
+        else if (actor === 'user' && this.phase === 'manual' && action.kind === 'input' &&
+            (action.event === 'text' || action.event === 'key' && !['Enter', 'Space'].includes(action.key) ||
+              action.event === 'click' && (await this.describeAt(action.x, action.y)).editable)) {
+          await this.execute(actor, action)
+        } else throw new Rejected(409, 'El navegador está esperando aprobación.')
+        await this.capture(true).catch(() => {})
+        return this.view()
+      }
       else if (action.kind === 'take' && actor === 'user' && this.phase === 'agent') this.phase = 'manual'
       else if (action.kind === 'resume' && actor === 'user' && this.phase === 'manual') {
         await this.saveProfile()
@@ -620,6 +648,7 @@ export class FullSession {
     this.pending?.resolve(false)
     delete this.pending
     delete this.credentialRequest
+    delete this.approvedOrigin
     try { if (save) await this.saveProfile() }
     finally {
       this.phase = 'finished'

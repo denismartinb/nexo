@@ -173,7 +173,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
           throw new Problem(409, 'La aprobación del navegador cambió.')
         await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
         await audit.write('browser.decision', missionId + '.' + action.id, choice)
-        return choice === 'approve' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
+        return choice !== 'reject' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
       }
       if (choice !== 'approve') throw new Problem(403, 'La acción no fue aprobada.')
       await connectors.invokeTool(uid, action.tool, action.input, {
@@ -208,7 +208,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }) : undefined
   const engine: Engine = new Engine(store, selectModel,
     Date.now, (mission, signal) => {
-      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
+      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal, !!credentials)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
@@ -325,7 +325,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   function pendingBrowserAction(frame: FullBrowserView): Extract<RunnerAction, { kind: 'browser' }> | undefined {
     return frame.phase === 'approval' && frame.approval
       ? { kind: 'browser', id: frame.approval.id, revision: frame.revision, target: frame.approval.target,
-          label: frame.approval.label, fields: frame.approval.fields }
+          label: frame.approval.label, fields: frame.approval.fields, canApproveAll: frame.approval.canApproveAll }
       : undefined
   }
 

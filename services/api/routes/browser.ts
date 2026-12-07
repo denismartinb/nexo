@@ -27,18 +27,25 @@ async function browserMission(context: ApiContext, key: string, active = false) 
 const input = z.object({ revision: z.number().int().positive(), input: browserInput }).strict()
 async function pendingCredential(context: ApiContext, key: string, request: string) {
   const mission = await browserMission(context, key, true)
-  if (!mission || mission.state !== 'waiting_user' || mission.pendingAttentionId !== request || !context.runner)
+  if (!mission) {
+    const frame = await context.browser.operation(key, 'status')
+    if (frame.id !== key || frame.credential?.id !== request)
+      throw new Problem(409, 'La solicitud ya no está pendiente.')
+    return { origin: credentialOrigin.parse(frame.credential.origin), field: frame.credential.fieldRef ? 'otp' as const : undefined, frame }
+  }
+  if (mission.state !== 'waiting_user' || mission.pendingAttentionId !== request || !context.runner)
     throw new Problem(409, 'La solicitud ya no está pendiente.')
   const item = await context.runner.store.get<{ kind: string; state: string; credentialOrigin?: string; credentialField?: 'otp' }>(
     context.runner.store.mission(mission.userId, key) + '/attention/' + request)
   if (item?.kind !== 'credential' || item.state !== 'open') throw new Problem(409, 'La solicitud ya no está pendiente.')
-  return { origin: credentialOrigin.parse(item.credentialOrigin), field: item.credentialField }
+  return { origin: credentialOrigin.parse(item.credentialOrigin), field: item.credentialField, runner: context.runner }
 }
 
 function registerBrowserCredentials(app: Express, context: ApiContext) {
-  const { browser, credentials, id, runner } = context
-  if (!credentials || !runner) return
+  const { browser, credentials, id } = context
+  if (!credentials) return
   const path = '/v1/missions/:id/browser/credentials/:request'
+  app.use(path, (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() })
   app.get(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request)
     const { origin, field } = await pendingCredential(context, key, request)
@@ -47,17 +54,19 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
   app.post(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request), uid = requireUserId()
     const input = credentialResponse.parse(req.body)
-    const { origin, field } = await pendingCredential(context, key, request)
+    const { origin, field, runner, frame: legacyFrame } = await pendingCredential(context, key, request)
     if (input.kind !== 'skip' && (input.kind === 'otp') !== (field === 'otp'))
       throw new Problem(400, 'Usa el formulario de esta solicitud.')
-    const frame = await browser.operation(key, 'status').catch(error => {
+    const frame = legacyFrame ?? await browser.operation(key, 'status').catch(error => {
       if (input.kind === 'skip' && error instanceof Problem && error.status === 404) return undefined
       throw error
     })
     const pending = frame?.credential
     if (input.kind === 'skip') {
-      if (frame && pending?.id === request) await browser.operation(key, 'control', { kind: 'skip_credential', id: request, revision: frame.revision })
-      await runner.resolve(uid, request, { choice: 'skip' }, true)
+      if (frame && pending?.id === request) await browser.operation(key, 'control', {
+        kind: 'skip_credential', id: request, revision: frame.revision, ...(!runner ? { manual: true } : {}),
+      })
+      await runner?.resolve(uid, request, { choice: 'skip' }, true)
       res.status(204).end(); return
     }
     if (!frame || frame.id !== key || !pending || pending.id !== request || pending.origin !== origin)
@@ -68,7 +77,7 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       const { revision } = frame
       const box = sealBrowserCredential({ otp: input.otp }, pending, [request, origin, uid, key, revision, fieldRef, expiresAt, 'otp'])
       const result = await browser.operation(key, 'control', { kind: 'fillCredential', field: 'otp', id: request, origin, revision, fieldRef, box })
-      await runner.resolve(uid, request, { choice: 'submitted' }, true)
+      await runner?.resolve(uid, request, { choice: 'submitted' }, true)
       res.json({ summary: result.summary }); return
     }
     if (pending.fieldRef) throw new Problem(409, 'El formulario cambió.')
@@ -82,7 +91,7 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       catch { saved = false }
     }
     const next = result.credential
-    await runner.resolve(uid, request, { choice: saved ? 'submitted' : 'submitted-unsaved' }, true,
+    await runner?.resolve(uid, request, { choice: saved ? 'submitted' : 'submitted-unsaved' }, true,
       next?.fieldRef && next.expiresAt && next.origin === origin && next.id !== request && result.id === key
         ? { id: next.id, origin } : undefined)
     res.json({ summary: result.summary })
@@ -103,7 +112,8 @@ async function browserControl(context: ApiContext, key: string, body: unknown) {
   const action = fullBrowserControl.parse(body)
   if (action.kind === 'decision') {
     const frame = await context.browser.operation(key, 'status')
-    if (frame.approval?.id !== action.id || frame.revision !== action.revision) throw new Problem(409, 'La aprobación ya no está pendiente.')
+    if (frame.approval?.id !== action.id || frame.revision !== action.revision ||
+        action.choice === 'approve_all' && !frame.approval.canApproveAll) throw new Problem(409, 'La aprobación ya no está pendiente.')
     if (runner) {
       if (!runner.jobToken || !context.runner) throw new Problem(409, 'Misión de navegador no activa.')
       const pending = await context.recordBrowserApproval(
@@ -205,6 +215,10 @@ export function registerBrowser(app: Express, context: ApiContext) {
             if (!emit(res, 'browser.frame', { sequence: frame.frameSequence, reference: frame.reference })) break
           }
           if (frame.revision !== revision || frame.frameSequence !== frameSequence) {
+            if (mission?.jobToken && frame.approval && frame.revision !== revision) {
+              await context.recordBrowserApproval({ userId: mission.userId, missionId: key, seq: mission.launchSeq }, mission.jobToken, frame)
+                .catch(error => { if (!(error instanceof Problem) || ![403, 409].includes(error.status)) throw error })
+            }
             if (!emit(res, 'frame', frame)) break
             revision = frame.revision
             frameSequence = frame.frameSequence

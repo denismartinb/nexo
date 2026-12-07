@@ -96,7 +96,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
           <small className={s.designDesktopHint}>Lienzo · 5 capas · edítalo como en Figma</small></span><b>Abrir lienzo</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Abrir lienzo de diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
-      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
+      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} active={active && !mission.readOnly} legacy={!mission.f1}
+        open={() => actions.openResult(mission, 'browser')} />}
       {mission.f1 && <Suspense fallback={null}><DeliverableCards missionId={mission.id} revision={artifactRevision(mission.events)}
         open={ref => actions.openResult(mission, `artifact/${ref.id}`)} /></Suspense>}
       {pending.map(decision => mission.readOnly ? <section className={s.approval} key={decision.id}><p>Esta misión anterior es de solo lectura.</p></section>
@@ -106,11 +107,14 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.state === 'failed' && !declined && <p className={s.failure}>{mission.f1?.error ?? 'No he podido terminar este encargo.'}{!mission.readOnly && (!mission.f1 || mission.f1.retryable) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
-  for (const item of mission.f1?.attention ?? []) inserts.push({
-    index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
-    element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item} />
-      : <ApprovalCard key={item.id} item={item} actions={actions} />,
-  })
+  for (const item of mission.f1?.attention ?? []) {
+    if (mission.browserUrl && item.kind === 'approval' && item.action?.verb === 'submit') continue
+    inserts.push({
+      index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
+      element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item} />
+        : <ApprovalCard key={item.id} item={item} actions={actions} />,
+    })
+  }
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
     <div className={s.bubble}>{mission.goal}</div>
