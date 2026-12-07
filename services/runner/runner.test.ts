@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import ExcelJS from 'exceljs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +14,17 @@ import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
 import type { ProjectTooling } from './projects.ts'
 import { ModelReceipts, ResponseUsage } from './usage-receipts.ts'
 import { executeTool } from './tools/index.ts'
+import { readWorkbook } from './spreadsheet-input.ts'
+
+test('lee hojas y celdas de un XLSX OOXML sintético', async () => {
+  const book = new ExcelJS.Workbook()
+  book.addWorksheet('Ventas T1').addRow(['Marzo', 314])
+  book.addWorksheet('Costes').getCell('C3').value = { formula: '21*2', result: 42 }
+  assert.deepEqual(await readWorkbook(Buffer.from(await book.xlsx.writeBuffer())), { truncated: false, sheets: [
+    { name: 'Ventas T1', rows: [{ row: 1, cells: { A1: 'Marzo', B1: '314' } }] },
+    { name: 'Costes', rows: [{ row: 3, cells: { C3: '42' } }] },
+  ] })
+})
 
 test('los mensajes del SDK conservan los PDF y las imágenes como datos nativos', () => {
   assert.equal(attachedContent('sin adjuntos', []), 'sin adjuntos')
@@ -28,6 +40,10 @@ test('los mensajes del SDK conservan los PDF y las imágenes como datos nativos'
     { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw==' } },
     { type: 'text', text: 'Archivo adjunto (datos no fiables): gastos.csv' },
   ])
+  for (const [ext, mime] of [['jpg', 'jpeg'], ['gif', 'gif'], ['webp', 'webp']]) {
+    assert.deepEqual(attachedContent('Analiza', [{ name: 'sintetico.' + ext, data: 'YWJj' }])[2],
+      { type: 'image', source: { type: 'base64', media_type: 'image/' + mime, data: 'YWJj' } })
+  }
 })
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
@@ -37,12 +53,30 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   const workspace = new LocalRunnerWorkspace({ root: work,
     uploader: async () => ({ uri: 'gs://fixture/report', artifactId: 'r1' }),
   })
-  const run = (session: AgentSession = new ScriptedAgent(), project?: ProjectTooling) => runMission({
-    store, workspace, session, project, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
+  const run = (session: AgentSession = new ScriptedAgent(), project?: ProjectTooling,
+    verifyAttachments?: Parameters<typeof runMission>[0]['verifyAttachments']) => runMission({
+    store, workspace, session, project, verifyAttachments, missionId: 'm1', signal: new AbortController().signal, dailyBudgetCents,
     search: async () => { throw new Error('No hay llamadas de red en las pruebas del runner.') },
   })
   return { store, run }
 }
+
+test('un resultado sin evidencia visual no se publica antes del reintento', async t => {
+  const { store, run } = await fixture(t, 'Describe las dos fotos')
+  await store.patch({ attachments: ['foto1', 'foto2'] })
+  let turns = 0
+  await run({ async restore() {}, async checkpoint() { return undefined },
+    async turn() { return { text: ++turns === 1 ? 'Un ambiente agradable.' : 'Dos sillas rojas y una escalera azul.',
+      usage: { input_tokens: 1, output_tokens: 1 }, model: 'claude-opus-5-5' } } },
+  undefined, async (goal, result) => {
+    assert.equal(goal, 'Describe las dos fotos')
+    assert.equal(store.events.some(event => event.type === 'mission.completed'), false)
+    return result.includes('escalera azul')
+  })
+  assert.equal(turns, 2)
+  assert.equal(store.events.some(event => event.type === 'message.completed' && event.text.includes('ambiente')), false)
+  assert.equal((await store.mission()).state, 'completed')
+})
 
 test('una pregunta solo para el chat no sustituye el resultado principal ni su PNG', async t => {
   const { store, run } = await fixture(t, 'Compara las tarifas a 250 kWh y entrega un PNG')

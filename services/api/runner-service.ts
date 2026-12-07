@@ -236,14 +236,14 @@ export class RunnerService {
       files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], file))
       const immediate = f2.routineNotice ?? clarification
       if (immediate !== undefined) {
-        mission.state = 'completed'
+        mission.state = clarification ? 'waiting_user' : 'completed'
         if (clarification) mission.needsDocument = true
         delete mission.jobToken
         const messageId = clarification ? 'document-missing' : 'routine-notice'
         tx.set(path + '/messages/' + messageId, { id: messageId, role: 'assistant',
           text: immediate, attachments: [], createdAt: at, deliveredAt: at })
         this.emit(tx, path, mission, at, { type: 'message.completed', messageId, role: 'assistant', text: immediate })
-        this.emit(tx, path, mission, at, { type: 'mission.completed', summary: immediate, artifactIds: [] })
+        if (!clarification) this.emit(tx, path, mission, at, { type: 'mission.completed', summary: immediate, artifactIds: [] })
       }
       tx.set(path, mission)
       return mission
@@ -336,9 +336,7 @@ export class RunnerService {
       const existing = await tx.get<MissionMessage>(messagePath)
       if (existing) return { m, message: replay(existing), added: false }
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
-      if (files?.length && (active(m) || m.state === 'waiting_external' || m.externalApprovalSweepAt !== undefined ||
-          m.deferredAttention || m.attentionCount > 0 || m.browserUrl))
-        throw new Problem(409, 'Espera a que termine la ejecución o resuelve la acción pendiente antes de adjuntar archivos.')
+      if (files?.length && m.browserUrl) throw new Problem(409, 'Este encargo de navegador no admite adjuntos.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
       if ((m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-') ||
@@ -740,7 +738,7 @@ export class RunnerService {
       this.store.policies(userId),
       this.store.list<Artifact>(path + '/artifacts'),
     ])
-    const mission = runnerPublicMission(m)
+    const mission = { ...runnerPublicMission(m), artifactKinds: artifacts.map(artifact => artifact.kind) }
     const context = await this.f2.context?.(m)
     const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
     return { mission, context: [context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,

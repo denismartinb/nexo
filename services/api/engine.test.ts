@@ -48,8 +48,16 @@ test('solicita el extracto o el PDF ausentes antes de invocar el planificador', 
     await engine.work(mission.id)
     const saved = (await store.read(mission.id))!
     assert.match(saved.chat.at(-1)!.text, /adjuntar el documento o pegar/)
+    assert.equal(saved.state, 'waiting')
+    assert.equal(saved.events.some(event => event.type === 'mission.completed'), false)
     assert.deepEqual(saved.plan, [])
     assert.deepEqual(saved.decisions, [])
+    const files = [{ name: 'sintetico.txt', data: 'YWJjCg==' }]
+    const resumed = await engine.chat(mission.id, 'Adjunto el documento.', files, 'synthetic-document')
+    assert.equal(resumed.state, 'queued')
+    assert.equal(resumed.needsDocument, undefined)
+    assert.deepEqual(resumed.attachments, files)
+    assert.deepEqual(await engine.chat(mission.id, 'Adjunto el documento.', files, 'synthetic-document'), resumed)
   }
 })
 

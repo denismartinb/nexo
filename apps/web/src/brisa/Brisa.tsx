@@ -174,8 +174,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const showChatComposer = !!selected && !activeMission?.readOnly
   const composer = <Composer value={draft} onChange={setDraft} onSubmit={() => actions.send()} busy={actions.busy} chat={chat} typing={typing}
     placeholder={showFicha ? 'Pide un cambio…' : undefined}
-    {...(!chat && !browser && !design || chat && activeMission?.f1 && !activeMission.browserUrl &&
-      ['completed', 'failed', 'paused'].includes(activeMission.state) ? { files, onFiles: setFiles } : {})}
+    {...(!chat && !browser && !design || chat && activeMission && !activeMission.readOnly && !activeMission.browserUrl && !activeMission.design
+      ? { files, onFiles: setFiles } : {})}
     ready={!sessionExpired && (online || data.runner) && (chat ? !!activeMission && !activeMission.readOnly : data.ready && (data.runner || !!data.models?.models.some(model => model.available)))} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
@@ -269,8 +269,6 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
         {showChatComposer && <div className={s.chatComposer}>
-          {activeMission?.f1?.needsDocument && <button className="button secondary" disabled={actions.busy}
-            onClick={() => document.getElementById('chat-attachments')?.click()}>Adjuntar</button>}
           {currentPlanContext && <button className="button secondary" aria-label="Quitar contexto del plan"
             onClick={() => { setPlanContext(undefined); focusComposer() }}>{currentPlanContext.step ? (ficha ? '' : 'Paso: ') + currentPlanContext.step.title : ficha ? 'Ficha' : 'Plan'} ×</button>}
           {composer}</div>}

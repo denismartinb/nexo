@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { missingDocumentQuestion } from './mission-intent.ts'
 import type { Canvas } from './canvas.ts'
 import type { BinaryOutputReference, OutputReference } from './outputs.ts'
 import type { ProjectChecks } from './browser.ts'
@@ -53,6 +54,8 @@ export type Mission = {
   firstResponseRecorded?: boolean;
   project?: 'web';
   attachments?: import('./mission-inputs.ts').MissionInputs;
+  needsDocument?: true;
+  documentReply?: { key: string; input: string };
   notificationEmail?: string;
   design?: true;
   preferences?: string;
@@ -136,11 +139,19 @@ export function needsDecision(node: Node) { return node.tool === 'routine.create
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,
-    attachments, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
-  return { ...visible, plan: m.plan.map(plan => ({ ...plan, nodes: plan.nodes.map(({ connector: _connector, ...node }) => node) })),
+    attachments, documentReply: _documentReply, notificationEmail: _notificationEmail, routineContext: _routineContext, preferences: _preferences, decisions, images, ...visible } = m
+  const needsDocument = awaitingDocument(m)
+  return { ...visible, ...(needsDocument ? { state: 'waiting' as const, needsDocument: true as const, result: undefined } : {}),
+    plan: m.plan.map(plan => ({ ...plan, nodes: plan.nodes.filter(node => !node.id.startsWith('correction-')).map(({ connector: _connector, ...node }) => node) })),
     decisions: decisions.map(({ proof: _proof, consumedAt: _consumedAt, ...decision }) => decision),
     ...(images?.length ? { images: images.map(({ sha256, mimeType, bytes, alt }) => ({ sha256, mimeType, bytes, alt })) } : {}),
     ...(attachments ? { attachments: attachments.map(({ name }) => ({ name })) } : {}) }
+}
+
+export function awaitingDocument(m: Mission) {
+  return !!m.needsDocument && m.state === 'waiting' ||
+    m.state === 'completed' && !m.plan.length && !m.attachments?.length &&
+    m.result === missingDocumentQuestion(m.goal) && m.result !== undefined
 }
 
 export function settle(m: Mission, now: number) {

@@ -29,7 +29,11 @@ export type ModelCallContext = {
   attachments?: import('./mission-inputs.ts').MissionInputs
 }
 
-function modelAttachment(file: NonNullable<ModelCallContext['attachments']>[number]) {
+async function modelAttachment(file: NonNullable<ModelCallContext['attachments']>[number]) {
+  if (/\.xlsx$/i.test(file.name)) {
+    const { readWorkbook } = await import('../runner/spreadsheet-input.ts')
+    return { text: JSON.stringify({ name: file.name, ...await readWorkbook(Buffer.from(file.data, 'base64')) }) }
+  }
   const mimeType = ({ pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
     gif: 'image/gif', webp: 'image/webp' } as Record<string, string>)[file.name.split('.').at(-1)!.toLowerCase()]
   return mimeType ? { mimeType, data: file.data } : { text: /\.(?:csv|tsv|txt|md)$/i.test(file.name)
@@ -317,7 +321,7 @@ export class Vertex extends PromptModel {
       data: {
         systemInstruction: { parts: [{ text: instruction + ' Si el objetivo no pide un idioma, usa la preferencia de idioma de los recuerdos; si no hay ninguna, usa el idioma del objetivo. No tienes herramientas externas ni puedes confirmar acciones externas.' }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }, ...(jpeg ? [{ inlineData: { mimeType: 'image/jpeg', data: jpeg } }] : []),
-          ...context?.attachments?.map(modelAttachment).map(part => part.mimeType ? { inlineData: part } : part) ?? []] }],
+          ...(await Promise.all(context?.attachments?.map(modelAttachment) ?? [])).map(part => part.mimeType ? { inlineData: part } : part)] }],
         generationConfig: {
           maxOutputTokens: vertexReviewMaxTokens(context) ?? modelOutputTokens(),
           temperature: 0.2, thinkingConfig: { thinkingBudget: this.pro ? 128 : 0 },
@@ -394,7 +398,7 @@ export class AnthropicVertex extends PromptModel {
     try {
       const client = await this.auth.getClient()
       const text = JSON.stringify(input)
-      const attachments = context?.attachments?.map(modelAttachment) ?? []
+      const attachments = await Promise.all(context?.attachments?.map(modelAttachment) ?? [])
       const userContent = typeof media === 'string' || attachments.length ? [
         ...(typeof media === 'string' ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: media } }] : []),
         { type: 'text', text },

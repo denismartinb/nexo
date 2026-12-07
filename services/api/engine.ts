@@ -7,7 +7,8 @@ import { browserUrl as browserUrlSchema, BrowserWaiting } from './browser.ts'
 import type { ConnectorService } from './connectors/connector-service.ts'
 import { connectorAction, isConnectorHost, wantsConnector } from './connectors/mission-tools.ts'
 import { claudeFailure } from './claude.ts'
-import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
+import { awaitingDocument, checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
+import type { MissionInputs } from './mission-inputs.ts'
 import { missingDocumentQuestion, wantsInteractiveProject } from './mission-intent.ts'
 import { isChatOnly } from '../runner/chat-scope.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
@@ -272,11 +273,11 @@ export class Engine {
       }
       event(m, 'mission.requested')
       if (clarification) {
-        m.state = 'completed'
+        m.state = 'waiting'
         m.nextRunAt = null
-        m.result = clarification
+        m.needsDocument = true
         m.chat.push({ role: 'assistant', text: clarification })
-        event(m, 'mission.completed', clarification)
+        event(m, 'chat.updated')
       }
       if (input.routineNotice !== undefined) {
         m.state = 'completed'
@@ -793,6 +794,7 @@ export class Engine {
         await checkpoint()
       }))
       const plan = latest(m)!
+      const attached = !m.project && !!m.attachments?.length
       if (!ready.length && !m.block && m.verifiedVersion !== plan.version && plan.nodes.every(node => m.steps[node.id].state === 'done')) {
         try {
           const hydrated = structuredClone(m)
@@ -805,43 +807,53 @@ export class Engine {
             ? { ok: true, reason: 'Compilación y comprobaciones de navegador verificadas.' }
             : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
               await model.verify(
-                concise ? conciseReviewPrompt(await this.promptedGoal(m, evidence)) : await this.promptedGoal(m, evidence),
+                (concise ? conciseReviewPrompt(await this.promptedGoal(m, evidence)) : await this.promptedGoal(m, evidence)) +
+                  (attached ? '\nComprueba que el resultado usa cada adjunto solicitado con observaciones específicas verificables en el archivo. Si lo ignora o dice que falta, marca ok=false.' : ''),
                 result,
-                { missionId: m.id, kind: 'review', signal, webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator },
+                { missionId: m.id, kind: 'review', signal, webSearch: !!this.webSearch, imageGeneration: !!this.imageGenerator,
+                  ...(attached ? { attachments: m.attachments } : {}) },
               ),
             )) : { ok: false, reason: 'El plan no produjo un entregable.' }
           if (verdict.ok) {
             m.verifiedVersion = plan.version
             event(m, 'mission.verified')
           } else if ((m.recoveries ?? 0) >= verificationRecoveryLimit || plan.nodes.length >= 11) {
-            if (result) {
+            if (result && !attached) {
               m.verifiedVersion = plan.version
               event(m, 'mission.verified')
             } else {
-              halt(m, { kind: 'recovery', message: 'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
+              halt(m, { kind: 'recovery', message: attached ? 'No pude comprobar que la entrega usara los archivos adjuntos.' :
+                'La verificación no pudo confirmar que el resultado cumpla el objetivo. ' + verdict.reason })
             }
           } else {
             m.recoveries = (m.recoveries ?? 0) + 1
-            const prerequisites = plan.nodes.filter(node => !plan.nodes.some(other => other.dependsOn.includes(node.id))).map(node => node.id)
-            const needsImage = !!this.imageGenerator && !m.images?.length && imageIntentPattern.test(m.goal + ' ' + verdict.reason)
-            const needsSearch = !!this.webSearch && !m.webSearched && !wantsConnector(m.goal) &&
-              !plan.nodes.some(node => node.tool === 'connector') && freshnessPattern.test(verdict.reason)
-            if (needsSearch) {
-              const researchId = 'correction-research-' + randomUUID()
-              const draftId = 'correction-' + randomUUID()
-              this.publish(m, checkedPlan([
-                ...plan.nodes,
-                { id: researchId, title: 'Buscar información actualizada', instruction: 'Busca en la web datos recientes y fuentes HTTPS verificadas para: ' + m.goal.slice(0, 400), tool: 'research', dependsOn: prerequisites, risks: [] },
-                { id: draftId, title: needsImage ? 'Generar imagen con datos actualizados' : 'Completar el entregable', instruction: 'Entrega el resultado completo y actualizado para el usuario sin mencionar carencias internas.', tool: needsImage ? 'image' : 'draft', dependsOn: [researchId], risks: [] },
-              ]), 'Verificación: ' + verdict.reason)
-            } else if (needsImage) {
-              this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-image-' + randomUUID(), title: 'Generar la imagen solicitada',
-                instruction: 'Genera la imagen real solicitada con los datos verificados de los pasos anteriores y acompáñala de un resumen breve con sus fuentes.',
-                tool: 'image', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+            if (attached && m.steps['analyse-inputs']) {
+              m.steps['analyse-inputs'] = { state: 'queued' }
+              this.publish(m, checkedPlan(plan.nodes.map(node => node.id === 'analyse-inputs' ? {
+                ...node, instruction: 'Usa los archivos originales y corrige esta carencia sin inventar datos: ' + verdict.reason.slice(0, 400),
+              } : node)), 'Comprobación de adjuntos')
             } else {
-              this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-' + randomUUID(), title: 'Completar el entregable',
-                instruction: 'Entrega un resultado completo y directo para el usuario que corrija esta carencia sin explicar errores internos: ' + verdict.reason,
-                tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+              const prerequisites = plan.nodes.filter(node => !plan.nodes.some(other => other.dependsOn.includes(node.id))).map(node => node.id)
+              const needsImage = !!this.imageGenerator && !m.images?.length && imageIntentPattern.test(m.goal + ' ' + verdict.reason)
+              const needsSearch = !!this.webSearch && !m.webSearched && !wantsConnector(m.goal) &&
+                !plan.nodes.some(node => node.tool === 'connector') && freshnessPattern.test(verdict.reason)
+              if (needsSearch) {
+                const researchId = 'correction-research-' + randomUUID()
+                const draftId = 'correction-' + randomUUID()
+                this.publish(m, checkedPlan([
+                  ...plan.nodes,
+                  { id: researchId, title: 'Buscar información actualizada', instruction: 'Busca en la web datos recientes y fuentes HTTPS verificadas para: ' + m.goal.slice(0, 400), tool: 'research', dependsOn: prerequisites, risks: [] },
+                  { id: draftId, title: needsImage ? 'Generar imagen con datos actualizados' : 'Completar el entregable', instruction: 'Entrega el resultado completo y actualizado para el usuario sin mencionar carencias internas.', tool: needsImage ? 'image' : 'draft', dependsOn: [researchId], risks: [] },
+                ]), 'Verificación: ' + verdict.reason)
+              } else if (needsImage) {
+                this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-image-' + randomUUID(), title: 'Generar la imagen solicitada',
+                  instruction: 'Genera la imagen real solicitada con los datos verificados de los pasos anteriores y acompáñala de un resumen breve con sus fuentes.',
+                  tool: 'image', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+              } else {
+                this.publish(m, checkedPlan([...plan.nodes, { id: 'correction-' + randomUUID(), title: 'Completar el entregable',
+                  instruction: 'Entrega un resultado completo y directo para el usuario que corrija esta carencia sin explicar errores internos: ' + verdict.reason,
+                  tool: 'draft', dependsOn: prerequisites, risks: [] }]), 'Verificación: ' + verdict.reason)
+            }
             }
           }
         } catch (error) { recover(error, undefined, undefined, 'review') }
@@ -989,14 +1001,33 @@ export class Engine {
     })
   }
 
-  async chat(id: string, question: string) {
-    if (!this.store.withWrites) return this.reply(id, question)
-    const result = await this.store.withWrites(id, () => this.reply(id, question))
+  async chat(id: string, question: string, attachments?: MissionInputs, key?: string) {
+    const receipt = key && { key: hash(key), input: hash(JSON.stringify([question, attachments])) }
+    const resumed = await this.store.change(id, current => {
+      if (!current) throw new Problem(404, 'Misión inexistente.')
+      if (receipt && current.documentReply?.key === receipt.key) {
+        if (current.documentReply.input !== receipt.input) throw new Problem(409, 'Esa clave ya corresponde a otro mensaje.')
+        return { value: current }
+      }
+      if (!awaitingDocument(current)) return { value: undefined }
+      if (attachments) current.attachments = attachments
+      if (receipt) current.documentReply = receipt
+      delete current.needsDocument
+      delete current.result
+      current.chat.push({ role: 'user', text: question })
+      event(current, 'chat.updated')
+      current.state = 'queued'
+      current.nextRunAt = this.clock()
+      return { value: current, mission: current }
+    })
+    if (resumed) return resumed
+    if (!this.store.withWrites) return this.reply(id, question, attachments)
+    const result = await this.store.withWrites(id, () => this.reply(id, question, attachments))
     if (!result) throw new Problem(404, 'Misión inexistente.')
     return result
   }
 
-  private async reply(id: string, question: string) {
+  private async reply(id: string, question: string, attachments?: MissionInputs) {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
@@ -1023,6 +1054,7 @@ export class Engine {
       webSearch: !!this.webSearch,
       imageGeneration: !!this.imageGenerator,
       browser: !!this.visit,
+      ...(attachments ? { attachments } : {}),
     })
     cancellation.signal.throwIfAborted()
     const packed = await this.packOutput(id, 'chat-' + saved.chat.length, response)

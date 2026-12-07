@@ -148,10 +148,29 @@ test('el chat no expone el informe interno al agotarse la recuperación automát
     events: [...detail.events, { id: detail.events.at(-1).id + 1 }],
   } }))
   const article = await openMission(page, mission)
-  await expect(article).toContainText('El encargo se ha detenido. Conservo el trabajo preparado.')
+  await expect(article).toContainText('No pude validar la entrega después de varios intentos.')
   await expect(article).not.toContainText('VERIFIER_INTERNAL_REASON')
   await expect(article.getByRole('button', { name: 'Abrir documento', exact: true })).toHaveCount(0)
-  await expect(article.getByRole('button', { name: 'Continuar encargo', exact: true })).toBeVisible()
+  await expect(article.getByRole('button', { name: 'Continuar encargo', exact: true })).toHaveCount(0)
+  await article.getByText('Ver progreso', { exact: true }).click()
+  await expect(article).not.toContainText('Modelo:')
+})
+
+test('el extracto Legacy permite adjuntar y reanuda el mismo hilo', async ({ page, request }) => {
+  const mission = await createMission(request, 'Analiza este extracto y dime en qué gasto más')
+  expect(mission.state).toBe('waiting')
+  expect(mission.events.some(event => event.type === 'mission.completed')).toBe(false)
+  const article = await openMission(page, mission)
+  await expect(article.getByText(/adjuntar el documento o pegar/)).toBeVisible()
+  await expect(article.getByText('Abrir lienzo', { exact: true })).toHaveCount(0)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Adjuntar archivos', exact: true }).click()
+  const buffer = Buffer.from('concepto,importe\nMetro,23\n')
+  await (await chooser).setFiles({ name: 'extracto.csv', mimeType: 'text/csv', buffer })
+  const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/' + mission.id + '/chat'))
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  expect((await sent).postDataJSON()).toEqual({ text: 'Adjunto el documento.', attachments: [{ name: 'extracto.csv', data: buffer.toString('base64') }] })
+  await waitForState(request, mission.id, 'completed')
 })
 
 test('un reintento interno muestra solo actividad pública', async ({ page, request }) => {

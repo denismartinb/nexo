@@ -51,11 +51,11 @@ export function attachedContent(text: string, files: { name: string; data: strin
 
 export class SdkSession implements AgentSession {
   private id?: string
-  private inputsSent = false
   private restoredProject = false
   private readonly options: {
     profile: string; cwd: string; objects: RunnerObjects; proxy: { url: string; key: string }; allowShell?: boolean; model?: string
     inputs?: { name: string; data: string }[]
+    refreshInputs?: () => Promise<{ name: string; data: string }[]>
   }
   constructor(options: SdkSession['options']) { this.options = options }
 
@@ -101,11 +101,10 @@ export class SdkSession implements AgentSession {
     mcp.tools = names.map(name => ({ name, permission_policy: 'always_ask' }))
     const children = new Map<string, string>()
     let subagents = 0
-    const content = chatOnly || this.inputsSent ? text : attachedContent(text, this.options.inputs ?? [])
+    const content = chatOnly ? text : attachedContent(text, await this.options.refreshInputs?.() ?? this.options.inputs ?? [])
     async function* user(): AsyncIterable<SDKUserMessage> {
       yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }
     }
-    if (!chatOnly) this.inputsSent = true
     const sdk = query({ prompt: user(), options: {
       abortController: controller, cwd, model, maxTurns: 30, maxBudgetUsd: Math.max(0.01, remainingCents / 100),
       ...(this.id ? { resume: this.id, ...(chatOnly ? { forkSession: true } : {}) } : {}),

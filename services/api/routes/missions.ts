@@ -1,13 +1,14 @@
 import type { Express } from 'express'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { event,Problem,summary } from '../mission.ts'
+import { awaitingDocument,event,Problem,summary } from '../mission.ts'
 import { composeDesign, saveDesign } from '../design.ts'
 import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { currentUser } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 import { browserTarget } from '../browser-intent.ts'
+import { missionInputs } from '../mission-inputs.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
@@ -147,11 +148,14 @@ export function registerMissions(app: Express, context: ApiContext) {
     res.json(summary(mission))
   })
 
-  app.post('/v1/missions/:id/chat', async (req, res) => {
+  app.post(['/v1/missions/:id/chat', '/v1/missions/:id/messages'], async (req, res) => {
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
     if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
-    const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
+    const { text, attachments } = z.object({ text: z.string().trim().max(2000), attachments: missionInputs.optional() }).strict()
+      .refine(value => value.text || value.attachments).parse(req.body)
+    const messageKey = z.string().min(16).max(120).optional().parse(req.get('Idempotency-Key'))
+    if (attachments && (mission?.browserUrl || mission?.design)) throw new Problem(409, 'Este encargo no admite adjuntos.')
     if (mission?.design && mission.state === 'completed') {
       const previous = mission.designs?.at(-1)
       const next = await composeDesign(selectModel(mission), mission, text, previous)
@@ -166,7 +170,9 @@ export function registerMissions(app: Express, context: ApiContext) {
       res.json(summary(updated))
       return
     }
-    res.json(summary(await engine.chat(key, text)))
+    const updated = await engine.chat(key, text || 'Adjunto el documento.', attachments, messageKey)
+    if (mission && awaitingDocument(mission) || updated.state === 'queued') await schedule(updated)
+    res.status(req.path.endsWith('/messages') ? 202 : 200).json(summary(updated))
   })
 
   app.post('/v1/decisions/:id/resolve', async (req, res) => {

@@ -139,7 +139,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
       ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,
           durationMs: planStarted !== undefined && planEnded !== undefined ? planEnded - planStarted : undefined } : undefined,
     f1: { attention: items, attentionAt, attentionCount: state === 'waiting' ? Math.max(base.attentionCount, items.length) : 0,
-      statusPhrase, costCents, error, retryable, needsDocument: document.needsDocument && state === 'completed' },
+      statusPhrase, costCents, error, retryable, needsDocument: document.needsDocument && ['waiting', 'completed'].includes(state) },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),
     chat: [...chat.values()], decisions: [], result, events: ordered,

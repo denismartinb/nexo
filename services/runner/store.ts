@@ -10,6 +10,7 @@ export type MissionRecord = {
   context?: string;
   result?: string;
   attachments?: string[];
+  artifactKinds?: Artifact['kind'][];
   browserUrl?: string;
   display?: MissionDisplay
   template?: MissionTemplate

@@ -103,7 +103,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       : mission.state === 'cancelled' ? 'El encargo se ha cancelado.'
         : mission.state === 'paused' ? 'El encargo está en pausa.'
           : mission.state === 'waiting' ? 'Necesito tu respuesta antes de continuar.' : activity
-  const finished = mission.state === 'completed'
+  const needsDocument = mission.needsDocument || mission.f1?.needsDocument
+  const finished = mission.state === 'completed' && !needsDocument
   const latestCompletion = mission.events.slice().reverse().find(event => 'type' in event && event.type === 'mission.completed')
   const finalIds = latestCompletion && 'artifactIds' in latestCompletion ? latestCompletion.artifactIds : []
   const latestUser = mission.chat.reduce((last, message, index) => message.role === 'user' ? index : last, -1)
@@ -125,6 +126,9 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && !presentation && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
+      {needsDocument && !mission.readOnly && <section className={s.approval} aria-label="Documento pendiente">
+        <button disabled={actions.busy} onClick={() => document.getElementById('chat-attachments')?.click()}>Adjuntar</button>
+      </section>}
       {!mission.threadPlan && (!presentation || presentation.display === 'plan' || presentation.display === 'ficha') &&
         <MissionProgress mission={mission} description={progress} cancel={cancel} busy={actions.busy} onToggle={setProgressOpen} />}
       {mission.design && finished ? <article className={`${s.result} ${s.designResult}`}>
@@ -147,7 +151,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
           ? '✓ Aprobación registrada: ' + title + '.' : 'No se hará: ' + title + '.'}</p>
       })}
       {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p>{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Continuar encargo</button>}</section>}
-      {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
+      {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>{mission.f1?.error ?? 'No pude completar este encargo.'}{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
   const proposal = mission.f1?.attention.find(item => item.id.startsWith('plan-start-' + mission.id + '-'))
