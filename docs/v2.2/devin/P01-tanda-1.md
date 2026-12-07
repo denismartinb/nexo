@@ -1,12 +1,11 @@
 # Encargo para Devin · P01 tanda 1 · línea base del Runner en dev19
 
 > Lo redacta la sesión de Claude que implementa v2.2 (rama `claude/zealous-mayer-ptvxdx`). Denis lo pasa a Devin.
-> Gasto: el tope de **30 $ es para todas las tandas del plan**. Esta tanda: **8 $ como máximo**.
+> Gasto: el tope de **30 $ es para todas las tandas del plan**. Esta tanda: **10 $ como máximo** (8 $ parte A + 2 $ parte B).
 
 ## Qué quiero recibir
 
-Una línea base del motor **Runner** con el código de la rama `claude/zealous-mayer-ptvxdx` (commit que indique Denis
-o, si no, su último commit), medida con la batería nueva `evals/v22`. Concretamente, en una rama tuya
+Una línea base del motor **Runner** con el código de la rama `claude/zealous-mayer-ptvxdx` (commit `71e9a9e` o posterior), medida con la batería nueva `evals/v22`. Concretamente, en una rama tuya
 `devin/p01-tanda-1` (no toques `claude/*`) y pegado también en el chat:
 
 1. `evals/v22/resultados/tanda-1/report.json` y `report.md` tal como los escribe `evals/v22/run.mjs`.
@@ -53,6 +52,21 @@ o, si no, su último commit), medida con la batería nueva `evals/v22`. Concreta
    Si algo impide medir (despliegue roto, 5xx sistemáticos), para, no gastes más y cuéntalo.
 6. Al acabar: el driver ya cancela misiones vivas y apaga las rutinas creadas; comprueba que no queda ninguna rutina activa en
    `agente_v22_`. Revoca la credencial (paso 1).
+
+## Parte B · broker multimodelo (P06/P07), después de la parte A · tope 2 $
+
+En el mismo despliegue, sin redeplegar código:
+1. `PATCH /v1/flags {"name":"broker.multi","mode":"shadow","scope":"global"}` (solo dueño). Ejecuta
+   `EVAL_CASES=M3-a,QA-01,QA-05 EVAL_REPS=1 EVAL_SPENT_USD=<gasto de A> EVAL_BUDGET_USD=9.5 EVAL_OUT=evals/v22/resultados/tanda-1b-sombra`.
+   Entrega las líneas `broker.choice` de Cloud Logging. Esperado: el modelo usado es siempre el de la misión.
+2. Cambia a `"mode":"on"` y repite con `EVAL_BUDGET_USD=10 EVAL_OUT=evals/v22/resultados/tanda-1b-on`. Entrega las líneas
+   `broker.choice`, `model.call` (mira `effort`: debe venir explícito, no `default`), `model.retry`, `model.throttled`,
+   `model.refusal`, `runner.model_fallback` y cualquier 400 de Vertex (sospechosos: beta de gestión de contexto, `output_config.effort`).
+3. Con la bandera en `on`, prueba una llamada a Gemini por el broker si tienes forma de lanzarla desde un job; si no, dilo y sáltalo.
+   Lo que interesa: si Gemini 4 acepta `thinkingLevel` o aparece `gemini.param_rejected`.
+4. Vuelve a dejar la bandera apagada: `PATCH /v1/flags {"name":"broker.multi","mode":null,"scope":"global"}` y compruébalo con `GET /v1/me/flags`.
+
+En `NOTAS.md`, una sección «Parte B» con: aprobados de A frente a B-on en los 3 casos, coste de cada uno, y cualquier error nuevo.
 
 ## Qué no hacer
 

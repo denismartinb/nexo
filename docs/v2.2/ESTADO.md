@@ -70,5 +70,5 @@ Las ocho de `PLAN-DE-ACCION.md` §8. Mientras no conteste se aplica el valor por
 
 | Tanda | Qué | Tope | Gastado | Credencial revocada |
 |---|---|---|---|---|
-| 1 | Línea base Runner: M3, M1, QA20 ×1 (`devin/P01-tanda-1.md`) | 8 $ | pendiente | pendiente |
+| 1 | A: línea base Runner M3, M1, QA20 ×1 · B: `broker.multi` en sombra y encendida, 3 casos (`devin/P01-tanda-1.md`) | 10 $ | pendiente | pendiente |
 | Total | | 30 $ | 0 $ | |
