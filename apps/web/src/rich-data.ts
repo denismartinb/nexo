@@ -1,3 +1,5 @@
+import { plainInline } from './rich-inline-text.ts'
+
 export type NumericCell = { value: number; unit: string }
 
 /** Conserva la unidad; los separadores ambiguos no se convierten en cifras inventadas. */
@@ -56,7 +58,8 @@ export function primaryMetric<T extends { heading: string }>(columns: T[]): T | 
 
 export function csvText(headings: string[], rows: string[][]) {
   const escape = (cell: string) => {
-    const safe = /^[\s]*[=+@-]/.test(cell) && !/^-?\d+(?:[.,]\d+)?%?$/.test(cell.trim()) ? "'" + cell : cell
+    const text = plainInline(cell, true)
+    const safe = /^[\s]*[=+@-]/.test(text) && !/^-?\d+(?:[.,]\d+)?%?$/.test(text.trim()) ? "'" + text : text
     return '"' + safe.replaceAll('"', '""') + '"'
   }
   return '\uFEFF' + [headings, ...rows].map(row => row.map(escape).join(',')).join('\r\n')

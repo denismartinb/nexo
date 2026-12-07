@@ -108,6 +108,62 @@ test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en
   assert.equal(saved.plan.at(-1)?.nodes.length, 3)
 })
 
+test('busca estudios del sector de las tarifas aportadas y amplía las fuentes antes de rehacer la comparación', async () => {
+  const { store, model, clock, advance } = fixture()
+  const queries: string[] = []
+  const reply = 'Consulta 150 € (1 hora); proyecto básico 1.500 € (concepto y planos); integral 3.500 € (planos y tres visitas).'
+  const url = 'https://estudio.example/'
+  let drafts = 0
+  model.plan = async () => assert.fail('La comparación de tarifas tiene plan propio.')
+  model.run = async (goal, step, inputs) => {
+    assert.ok(goal.includes(reply))
+    assert.equal(step.id, 'public-comparison')
+    assert.ok(inputs.some(input => input.includes(url)))
+    if (++drafts > 1) {
+      assert.match(step.instruction, /Faltan estudios comparables/)
+      assert.ok(inputs.some(input => input.includes(url + (drafts + 1))))
+    }
+    return reply
+  }
+  model.verify = async (goal, result) => {
+    assert.match(goal, /cinco estudios del mismo sector/)
+    assert.match(goal, /Admite estudios sin tarifa pública/)
+    assert.ok(goal.includes(url) && result.includes(reply))
+    return { ok: drafts === 4, reason: 'Faltan estudios comparables.' }
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      assert.match(query, /concepto y planos/)
+      assert.doesNotMatch(query, /150|1\.500|3\.500|tiendas online|creación de webs/)
+      queries.push(query)
+      return { summary: 'Estudios de arquitectura.', queries: [query], searchedAt: '2026-12-07',
+        sources: [{ title: 'Estudio', url: url + queries.length }] }
+    } })
+  const { id } = await engine.create('public-rates', {
+    goal: 'Compara mis precios con los de 5 estudios de Madrid. No accedas a cuentas ni archivos personales; pídeme aquí mis precios si faltan.',
+  })
+  assert.equal((await store.read(id))!.state, 'waiting')
+  await engine.chat(id, reply)
+  for (let i = 0; i < 15; i++) await engine.work(id)
+  const deferred = (await store.read(id))!
+  assert.equal(deferred.state, 'running')
+  assert.equal(deferred.block, undefined)
+  assert.equal(deferred.result, undefined)
+  assert.equal(deferred.nextRunAt, clock() + 120_000)
+  assert.equal(drafts, 3)
+  await engine.work(id)
+  assert.equal(queries.length, 4)
+  advance(120_000)
+  for (let i = 0; i < 4; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(drafts, 4)
+  assert.equal(queries.length, 5)
+  assert.match(queries[2], /Amplía la búsqueda/)
+  assert.equal(saved.plan.at(-1)?.nodes.length, 3)
+  assert.deepEqual(saved.decisions, [])
+})
+
 test('distingue una segunda aprobación bloqueada por trabajo activo de una versión obsoleta', async () => {
   const { store, model, clock } = fixture()
   const started = Promise.withResolvers<void>()
@@ -613,6 +669,7 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   assert.equal(waiting.projectRelease, undefined)
   assert.equal(waiting.decisions[0].projectSha256, waiting.projectPreview?.sha256)
   assert.match(repairs[1]!, /0\/1 comprobaciones/)
+  assert.match(repairs[1]!, /Primera comprobación fallida: \{"index":1,"kind":"text","name":"Cafetería"\}/)
   await engine.resolve(id, 'private-release', waiting.decisions[0].version, 'approve')
   await engine.work(id)
   await engine.work(id)
@@ -625,7 +682,7 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   assert.equal(await delivery.releasedHtml(complete), inspected[3])
 })
 
-test('los fallos de tests no consumen el presupuesto genérico y solo paran al agotar el de reparación', async () => {
+test('los fallos de tests no consumen el presupuesto genérico y se difieren al agotar el de reparación', async () => {
   const { store, model, clock, advance } = fixture()
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: 'not ok 1 - validarEmail' }) },
     { put: async () => '1', read: async () => '' })
@@ -644,8 +701,10 @@ test('los fallos de tests no consumen el presupuesto genérico y solo paran al a
   advance(35 * 60_000)
   await engine.work(id)
   const stopped = (await store.read(id))!
-  assert.equal(stopped.state, 'waiting')
-  assert.match(stopped.block!.message, /35 minutos de reparación.*validarEmail/)
+  assert.equal(stopped.state, 'running')
+  assert.equal(stopped.block, undefined)
+  assert.equal(stopped.nextRunAt, clock() + 120_000)
+  assert.equal(stopped.projectRepair, 'not ok 1 - validarEmail')
 })
 
 test('el selector opcional solo sustituye el modelo del paso de código', async () => {
@@ -843,7 +902,7 @@ test('descarta una tabla truncada y corrige el resultado si la verificación lo 
   assert.match(mission.chat.at(-1)!.text, /recomiendo/)
 })
 
-test('no completa un resultado rechazado aunque se agoten las correcciones', async () => {
+test('difiere en backend una entrega que no cumple el mínimo aunque se agoten las correcciones', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => [node('informe')]
   model.verify = async () => ({ ok: false, reason: 'Falta el archivo solicitado.' })
@@ -851,8 +910,29 @@ test('no completa un resultado rechazado aunque se agoten las correcciones', asy
   const { id } = await engine.create('reject-incomplete', { goal: 'Entrega el archivo solicitado' })
   for (let i = 0; i < 20; i++) await engine.work(id)
   const mission = (await store.read(id))!
-  assert.equal(mission.block?.kind, 'recovery')
+  assert.equal(mission.state, 'running')
+  assert.equal(mission.block, undefined)
+  assert.equal(mission.nextRunAt, clock() + 120_000)
   assert(!mission.events.some(event => ['mission.verified', 'mission.completed'].includes(event.type)))
+})
+
+test('entrega la revisión conservada que cumple el mínimo si las correcciones empeoraron el resultado', async () => {
+  const { store, model, clock } = fixture()
+  const usable = 'Guía en tres pasos: prepara el material, monta el estante y comprueba la estabilidad.'
+  model.plan = async () => [node('guia')]
+  model.run = async (_, step) => step.id === 'guia' ? usable : 'Prepararé una guía más detallada.'
+  model.verify = async (goal, result) => ({
+    ok: goal.includes('Verifica la entrega mínima') && result === usable, reason: 'Faltan detalles.',
+  })
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('preserve-minimum', { goal: 'Prepara una guía breve para montar un estante' })
+  for (let i = 0; i < 12; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(mission.state, 'completed')
+  assert.equal(mission.result, usable)
+  assert.equal(mission.chat.at(-1)?.text, usable)
+  assert.equal(mission.nextRunAt, null)
+  assert.equal(mission.events.at(-2)?.type, 'mission.verified')
 })
 
 test('pide los precios privados una sola vez y reanuda el mismo encargo cuando se aportan', async () => {
@@ -895,12 +975,26 @@ test('una lista de correos empresariales públicos no espera permiso para buscar
     async search(query) {
       queries.push(query)
       const row = 'Ejemplo Público | info@ejemplo.test'
+      const missing = 'Sin coincidencia | falta@ejemplo.test'
+      const badStatus = 'Sin HTTP válido | mala@ejemplo.test'
+      const obfuscated = 'Ejemplo Cloudflare | hola@cloudflare.test'
       return {
-        summary: row + '\nOtra tienda | info@ejemplo.test\nSin comprobar | dudoso@ejemplo.test',
-        sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row, 'Otra tienda | info@ejemplo.test'] }],
+        summary: [row, 'Otra tienda | info@ejemplo.test', 'Sin comprobar | dudoso@ejemplo.test', missing, badStatus, obfuscated].join('\n'),
+        sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row, 'Otra tienda | info@ejemplo.test'] },
+          { title: 'Sin coincidencia', url: 'https://ejemplo.test/ausente', citedText: [missing] },
+          { title: 'Sin HTTP válido', url: 'https://ejemplo.test/error', citedText: [badStatus] },
+          { title: 'Cloudflare', url: 'https://cloudflare.test/', citedText: [obfuscated] }],
         queries: [query], searchedAt: '2026-01-01',
       }
     },
+  }, undefined, undefined, undefined, async url => {
+    if (url.endsWith('/ausente')) return { url, status: 200, body: 'prefalta@ejemplo.test' }
+    if (url.endsWith('/error')) return { url, status: 404, body: 'mala@ejemplo.test' }
+    if (url.includes('cloudflare.test')) {
+      const encoded = Buffer.concat([Buffer.of(0x42), Buffer.from('hola@cloudflare.test').map(byte => byte ^ 0x42)]).toString('hex')
+      return { url, status: 200, body: '<a data-cfemail="' + encoded + '">correo</a>' }
+    }
+    return { url, status: 200, body: '<a href="mailto:info@ejemplo.test">Contacto</a>' }
   })
   const { id } = await engine.create('public-businesses', { goal: 'Hazme una lista de tiendas con correos empresariales publicados. No contactes con nadie.' })
   for (let i = 0; i < 8; i++) await engine.work(id)
@@ -909,10 +1003,11 @@ test('una lista de correos empresariales públicos no espera permiso para buscar
   assert.deepEqual(mission.decisions, [])
   assert.equal(new Set(queries).size, 18)
   assert.equal(mission.events.filter(event => event.type === 'web.searched').length, 1)
-  assert.match(mission.result!, /\*\*1 de 30\*\*/)
+  assert.match(mission.result!, /\*\*2 de 30\*\*/)
   assert.match(mission.result!, /info@ejemplo\.test.*https:\/\/ejemplo\.test/)
+  assert.match(mission.result!, /hola@cloudflare\.test.*https:\/\/cloudflare\.test/)
   assert.match(mission.result!, /dentro del presupuesto de búsqueda/)
-  assert.doesNotMatch(mission.result!, /dudoso|Otra tienda/)
+  assert.doesNotMatch(mission.result!, /dudoso|Otra tienda|falta@|mala@/)
 })
 
 test('el directorio se entrega al reunir los contactos solicitados sin ejecutar más rondas', async () => {
@@ -925,7 +1020,7 @@ test('el directorio se entrega al reunir los contactos solicitados sin ejecutar 
       return { summary: row, sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row] }],
         queries: [query], searchedAt: '2026-01-01' }
     },
-  })
+  }, undefined, undefined, undefined, async url => ({ url, status: 200, body: 'info@ejemplo.test' }))
   const { id } = await engine.create('public-one', { goal: 'Hazme una lista de 1 comercio con correo empresarial publicado. No contactes a nadie. Sin contactar.' })
   for (let i = 0; i < 5; i++) await engine.work(id)
   const mission = (await store.read(id))!
