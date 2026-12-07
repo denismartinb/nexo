@@ -8,6 +8,8 @@ import { loadConfig,type Config } from './config.ts'
 import { allowedEntrypoint,requiresWebOwner } from './entrypoint.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { registerIdentity } from './identity.ts'
+import { registerArtifacts } from './artifacts/routes.ts'
+import { registerArtifactLinks } from './artifacts/sharing.ts'
 import { Problem } from './mission.ts'
 import { allowedOrigin } from './origin.ts'
 import { traceRequest } from './observability.ts'
@@ -45,6 +47,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
 
   const entrypoint = config.env.NEXO_ENTRYPOINT
   const projectHost = entrypoint === 'web' && config.engineMode === 'runner' && !!config.env.NEXO_PROJECT_BUILDS_BUCKET
+  if(entrypoint!=='callbacks')registerArtifactLinks(app,context)
 
   if (config.identityMode) registerIdentity(app, config, context.accounts, typeof identity === 'function' ? undefined : identity)
   else app.use(ownerMiddleware(owner, { local: localAccess, protectAll: requiresWebOwner(entrypoint),
@@ -81,6 +84,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   })
 
   registerModels(app, context)
+  registerArtifacts(app, context)
   registerSettings(app, context)
   registerAudit(app, context.audit)
   registerNotifications(app, context)

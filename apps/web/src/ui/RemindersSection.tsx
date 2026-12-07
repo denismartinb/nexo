@@ -13,7 +13,7 @@ export function RemindersSection({ reminders, updating, open, openRoutine }: {
     {updating && <p className={s.empty} role="status">Actualizando tus recordatorios…</p>}
     {!reminders.length ? !updating && <p className={s.empty}>{copy.emptyReminders}</p> : <ul>{reminders.map(reminder => {
       const widget = reminderWidget(reminder.title, reminder.preview)
-      return <li key={reminder.ruleId}><button onClick={() => reminder.missionId ? open(reminder.missionId) : openRoutine(reminder.ruleId)}>
+      return <li key={reminder.ruleId}><button onClick={() => reminder.artifactId?window.location.assign('/artifact/'+reminder.artifactId):reminder.missionId ? open(reminder.missionId) : openRoutine(reminder.ruleId)}>
         <span className={s.title}>{widget.title}<span aria-hidden="true">↗</span></span>
         {widget.metrics.length ? <span className={s.metrics}>{widget.metrics.map(metric =>
           <span className={s.metric} key={metric.label}><strong>{metric.value}</strong><span>{metric.label}</span></span>)}</span> :
