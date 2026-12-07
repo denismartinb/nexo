@@ -12,6 +12,7 @@ import { DaySection } from '../ui/DaySection'
 import { RoutineHistory } from '../ui/RoutineHistory'
 import { Thread } from '../ui/Thread'
 import { FichaView } from '../mission/FichaView'
+import { SinceCard } from '../mission/SinceCard'
 import { CanvasPanel } from '../ui/CanvasPanel'
 import { resultText, type ResultKind } from '../ui/MissionBlock'
 import { readReport } from './report'
@@ -233,6 +234,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
         {editableRoutine && !routinePanel && <button className="button secondary" onClick={() => editRoutine(editableRoutine)}>Editar rutina</button>}
         {!selected && !routineOpen && firstUse && !data.loading && !working && !missions.length && <FirstUse start={() => { dismissFirstUse(); startNew() }} dismiss={dismissFirstUse} />}
         <MissionNotificationPrompt waiting={!sessionExpired && (selected ? activeMission?.state === 'waiting' : missions.some(mission => mission.state === 'waiting'))} />
+        {selected && data.since?.missionId === selected && <SinceCard key={'since:' + selected} summary={data.since} markSeen={data.markSeen} />}
         {selected ? showFicha && activeMission && ficha ? <FichaView ficha={ficha} mission={activeMission}
           actions={actions}
           edit={section => { setPlanContext({ mission: selected, step: { id: section.key, title: section.title } }); focusComposer() }}

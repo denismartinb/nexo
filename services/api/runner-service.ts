@@ -36,7 +36,7 @@ export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl
 }
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, deferredAttention, ...mission }: F1Mission) {
+  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, ...mission }: F1Mission) {
   return { ...mission, attentionCount: Math.max(0, mission.attentionCount - Number(!!deferredAttention)) }
 }
 
@@ -69,6 +69,18 @@ export class RunnerService {
   }
 
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
+
+  async markSeen(uid: string, id: string, throughSeq: number) {
+    return this.change(uid, id, async (tx, mission, path) => {
+      if (throughSeq > (mission.lastSeenSeq ?? 0)) {
+        const event = await tx.get<MissionEvent>(path + '/events/' + eventKey(throughSeq))
+        if (event?.type !== 'mission.milestone') throw new Problem(400, 'El hito no corresponde a esta misión.')
+        mission.lastSeenSeq = throughSeq
+        mission.lastSeenAt = event.at
+      }
+      return { lastSeenAt: mission.lastSeenAt ?? 0 }
+    })
+  }
 
   async erase(uid: string, id: string) {
     return this.store.change(async tx => {
@@ -699,9 +711,17 @@ export class RunnerService {
         tx.set(receipt, result)
         return result
       }
+      const recordedMilestones = new Set<string>()
       for (const event of input.events ?? []) {
         if (!active(m)) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         switch (event.type) {
+          case 'mission.milestone': {
+            const receipt = path + '/milestones/' + event.milestone.id
+            if (recordedMilestones.has(receipt) || await tx.get(receipt)) continue
+            recordedMilestones.add(receipt)
+            tx.set(receipt, { ...event.milestone, at, seq: m.eventSeq + 1 })
+            break
+          }
           case 'mission.started':
           case 'mission.resumed': m.state = 'running'; break
           case 'attention.requested': {

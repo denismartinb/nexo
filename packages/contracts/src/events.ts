@@ -1,4 +1,4 @@
-import type { EdgeItem } from './v21.js'
+import type { EdgeItem, Milestone } from './v21.js'
 import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
 import type { OutputThreadItem } from './outputs.js'
 import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
@@ -121,6 +121,7 @@ type Base = { seq: number; at: number; missionId: string; parentId?: string }
 
 export type MissionEvent = Base & (
   | { type: 'mission.started' | 'mission.resumed' }
+  | { type: 'mission.milestone'; milestone: Omit<Milestone, 'at'> }
   | { type: 'status.changed'; phrase: string }
   | { type: 'plan.updated'; steps: PlanStep[]; status?: PlanStatus }
   | { type: 'ficha.proposed'; proposal: z.infer<typeof fichaProposal> }

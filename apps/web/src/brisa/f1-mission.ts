@@ -1,4 +1,5 @@
 import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStatus, PlanStep, Usage } from '@nexo/contracts'
+import type { SinceSummary } from '@nexo/contracts/v21'
 import type { Mission } from '../mission-types'
 import { newFicha, updateFicha, type Ficha } from '../../../../packages/contracts/src/ficha.ts'
 
@@ -12,6 +13,7 @@ export type MissionDocument = MissionSummary & {
   planStatus?: PlanStatus
   ficha?: Ficha
   usage?: Pick<Usage, 'costCents'>
+  since?: SinceSummary
 }
 
 const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' ? 'waiting' : state

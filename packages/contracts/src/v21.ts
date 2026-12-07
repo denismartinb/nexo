@@ -530,7 +530,7 @@ export function defaultRemindAt(createdAt: number, expiresAt: number): number | 
 }
 
 /** Resumen «Mientras no estabas»: se calcula en servidor al abrir la misión si hubo hitos desde la última visita. */
-export type SinceSummary = { missionId: string; fromAt: number; items: Milestone[]; seenAt?: number }
+export type SinceSummary = { missionId: string; fromAt: number; items: Milestone[]; seenAt?: number; throughSeq?: number }
 
 export function buildSince(missionId: string, milestones: Milestone[], lastSeenAt: number, max = 4): SinceSummary | null {
   const items = milestones.filter((m) => m.at > lastSeenAt).sort((a, b) => (a.tone === 'bad' ? -1 : 0) - (b.tone === 'bad' ? -1 : 0) || a.at - b.at)

@@ -1,4 +1,5 @@
 import type { Artifact, UserStreamEvent } from '@nexo/contracts'
+import { buildSince } from '@nexo/contracts/v21'
 import express, { type Express } from 'express'
 import { z } from 'zod'
 import { Problem, summary } from '../mission.ts'
@@ -87,9 +88,19 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.json(summary(old)); return
     }
     const path = runner.store.mission(uid, missionId)
-    const [events, artifacts] = await Promise.all([runner.store.events(uid, missionId),
-      runner.store.list<Artifact>(path + '/artifacts')])
-    res.json({ ...runnerPublicMission(mission), events, artifacts })
+    const cutoff = z.coerce.number().int().nonnegative().optional().parse(req.query.since)
+    const [events, artifacts, milestones] = await Promise.all([runner.store.events(uid, missionId),
+      runner.store.list<Artifact>(path + '/artifacts'), runner.store.milestones(uid, missionId, mission.lastSeenSeq)])
+    const since = buildSince(mission.id, milestones.map(({ seq: _seq, ...item }) => item), cutoff ?? -1)
+    if (since) {
+      since.fromAt = Math.max(mission.lastSeenAt ?? mission.createdAt, cutoff ?? 0)
+      since.throughSeq = milestones.reduce((latest, item) => Math.max(latest, item.seq), 0)
+    }
+    res.json({ ...runnerPublicMission(mission), events, artifacts, ...(since ? { since } : {}) })
+  })
+  app.post('/v1/missions/:id/seen', async (req, res) => {
+    const { throughSeq } = z.strictObject({ throughSeq: z.number().int().positive() }).parse(req.body)
+    res.json(await runner.markSeen(requireUserId(), id.parse(req.params.id), throughSeq))
   })
   app.delete('/v1/missions/:id', async (req, res, next) => {
     const missionId = id.parse(req.params.id)

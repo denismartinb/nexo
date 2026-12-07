@@ -25,6 +25,39 @@ const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
 
+test('Mientras no estabas ordena los hitos, deduplica y no marca vistos cambios concurrentes', async t => {
+  const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } }, () => 125)
+  const user = { uid: 'milestone-pilot', email: '' }
+  const mission = await runner.create(user.uid, 'milestone-mission', input)
+  const launch = { userId: user.uid, missionId: mission.id, seq: mission.launchSeq }
+  const entry = { type: 'mission.milestone' as const, milestone: { id: 'one', text: 'Llegó la oferta', tone: 'ok' as const } }
+  const warning = { type: 'mission.milestone' as const, milestone: { id: 'two', text: 'Caducó la reserva', tone: 'bad' as const } }
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'changes', events: [entry, entry, warning] })
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'activity',
+    events: Array.from({ length: 201 }, () => ({ type: 'status.changed', phrase: 'Revisando' })) })
+  const app = express()
+  app.use(express.json(), (_req, _res, next) => asUser(user, next))
+  registerRunner(app, runner, createServices(config))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/missions/' + mission.id
+  const read = async (query = '') => (await fetch(url + query)).json()
+  const mark = (throughSeq: number) => fetch(url + '/seen', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ throughSeq }),
+  })
+  const snapshot = await read()
+  assert.deepEqual(snapshot.since.items.map((item: { id: string }) => item.id), ['two', 'one'])
+  assert.equal((await read('?since=125')).since, undefined)
+  await runner.checkpoint(launch, mission.jobToken!, { checkpointId: 'later', events: [entry,
+    { ...entry, milestone: { ...entry.milestone, id: 'three' } }] })
+  assert.equal((await mark(snapshot.since.throughSeq)).status, 200)
+  const next = await read()
+  assert.deepEqual(next.since.items.map((item: { id: string }) => item.id), ['three'])
+  assert.equal((await mark(next.since.throughSeq)).status, 200)
+  assert.equal((await read()).since, undefined)
+})
+
 test('guarda el informe privado de la ficha al terminar la misión', async () => {
   const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } })
   const uid = 'ficha-pilot'

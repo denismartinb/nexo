@@ -1,3 +1,6 @@
+.since { width:min(100%, 640px); margin:0 auto 12px; flex:none; padding:14px 16px; border-radius:22px; border-inline-start:4px solid var(--nx-accent); background:var(--nx-surface); box-shadow:var(--nx-shadow-frost); }
+.since h2 { margin:0; font-size:14px; }
+.since ul { padding-inline-start:18px; margin:10px 0; font-size:13px; line-height:1.4; }
 .view { flex:1; overflow:auto; width:min(100%, 640px); margin:0 auto; padding:16px; color:var(--nx-ink); }
 .view h1 { margin:4px 0 14px; font:600 26px/1.15 var(--nx-font-display),var(--nx-font-ui); letter-spacing:-.03em; }
 .eyebrow { margin:0; color:var(--nx-muted); font-size:11px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; }

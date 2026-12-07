@@ -32,6 +32,7 @@ const event = <const T extends string, S extends z.ZodRawShape>(type: T, fields:
 
 const runnerEvent = z.discriminatedUnion('type', [
   event('mission.started', {}), event('mission.resumed', {}),
+  event('mission.milestone', { milestone: z.strictObject({ id: segment, text: short.trim(), tone: z.enum(['ok', 'bad', 'info']) }) }),
   event('status.changed', { phrase: z.string().min(1).max(80) }),
   event('plan.updated', { steps: z.array(planStep).max(40), status: z.enum(['proposed', 'running', 'done']).optional() }),
   event('ficha.proposed', { proposal: fichaProposal }), event('section.updated', { section: fichaSectionUpdate }),

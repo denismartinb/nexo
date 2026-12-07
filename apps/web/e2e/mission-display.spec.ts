@@ -2,6 +2,30 @@ import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 import type { AttentionItem } from '@nexo/contracts'
 
+test('Mientras no estabas se puede marcar como visto y no vuelve al recargar', async ({ page, api }) => {
+  const mission = api.seed('Consulta el estado de mi solicitud', 'running')
+  let seen = false
+  await page.route('**/v1/missions/' + mission.id, async route => {
+    const response = await route.fetch()
+    const document = await response.json()
+    await route.fulfill({ response, json: { ...document, ...(!seen ? { since: { missionId: mission.id, fromAt: 1,
+      throughSeq: 2, items: [{ id: 'reply', text: 'Ha llegado una respuesta', at: 2, tone: 'ok' }] } } : {}) } })
+  })
+  await page.route('**/v1/missions/' + mission.id + '/seen', async route => {
+    expect(route.request().postDataJSON()).toEqual({ throughSeq: 2 })
+    seen = true
+    await route.fulfill({ json: { lastSeenAt: 2 } })
+  })
+  await openMission(page, mission)
+  const card = page.getByRole('region', { name: 'Mientras no estabas' })
+  await expect(card.getByText('Ha llegado una respuesta')).toBeVisible()
+  await card.getByRole('button', { name: 'Entendido' }).click()
+  await expect(card).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('article', { name: mission.title })).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
 test('Aprobar todo envía solo las decisiones de conector que estaban visibles', async ({ page, api }) => {
   const mission = api.seed('Prepara los avisos del equipo', 'running')
   const makeItem = (id: string, body: string): AttentionItem => ({

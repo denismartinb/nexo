@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Firestore, type Query, type Transaction } from '@google-cloud/firestore'
 import type { AttentionItem, MissionEvent, MissionMessage, RunnerMission } from '@nexo/contracts'
+import type { Milestone } from '@nexo/contracts/v21'
 import type { BoundPolicy } from './runner-action.ts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
@@ -27,6 +28,8 @@ export type F1Mission = RunnerMission & {
   externalApprovalSweepAt?: number
   notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }
   notificationPendingSeq?: number
+  lastSeenAt?: number
+  lastSeenSeq?: number
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
@@ -195,6 +198,10 @@ export class RunnerStore {
     const path = this.mission(uid, id) + '/events'
     return after === undefined ? this.list<MissionEvent>(path, [], { field: 'seq', direction: 'desc', limit: 200 }).then(events => events.reverse())
       : this.list<MissionEvent>(path, [{ field: 'seq', op: '>', value: after }], { field: 'seq', direction: 'asc', limit: 200 })
+  }
+
+  milestones(uid: string, id: string, after = 0) {
+    return this.list<Milestone & { seq: number }>(this.mission(uid, id) + '/milestones', [{ field: 'seq', op: '>', value: after }])
   }
 
   watchMissions(uid: string, next: (missions: F1Mission[]) => void, error: () => void) {
