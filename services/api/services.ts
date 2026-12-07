@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { eventId,ruleId } from './automation-types.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate } from './browser.ts'
+import { FullBrowserLogin } from './browser-full-login.ts'
+import { wantsLogin } from './browser-intent.ts'
 import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
 import type { Config } from './config.ts'
@@ -44,7 +46,10 @@ export function createServices(config: Config) {
 
   const fallbackBudget = new FallbackBudget(project, Number(config.env.NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS ?? 0))
 
-  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM)
+  const browser = new BrowserWorker(config.env.NEXO_BROWSER_URL, config.env.NEXO_BROWSER_CA_PEM,
+    config.env.NEXO_BROWSER_AUDIENCE, config.env.NEXO_BROWSER_HMAC_KEY)
+  const fullLogin = new FullBrowserLogin(new BrowserWorker(config.env.NEXO_BROWSER_HMAC_KEY ? config.env.NEXO_BROWSER_FULL_URL : undefined,
+    config.env.NEXO_BROWSER_FULL_CA_PEM, 'nexo-agente-browser-worker', config.env.NEXO_BROWSER_HMAC_KEY))
 
   const vertexConfigs = vertexModels.map(candidate => candidate.model === 'claude-haiku-5-5'
     ? { ...candidate, location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global' }
@@ -93,8 +98,10 @@ export function createServices(config: Config) {
     if (workspace) await projectObjects?.erasePrefix('workspaces/' + missionId + '/')
   })
   const engine = new Engine(store, selectModel,
-    Date.now, (mission, signal) => {
+    Date.now, async (mission, signal) => {
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
+      if (wantsLogin(mission.goal) && await fullLogin.available())
+        return fullLogin.open(mission.id, mission.userId, mission.browserUrl!, signal)
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     }, projectWorkspace, projectDelivery, mission => mission.execution?.provider === 'claude'
       ? { model: new CodeSubscriptionModel(claude, geminiCode, mission), provider: 'claude' }
@@ -199,6 +206,6 @@ export function createServices(config: Config) {
     const mission = await store.read(missionId)
     if (mission) await schedule(mission)
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, settings, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, purgeMission }
+  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, settings, threads, gemini, geminiCode, owner, claude, fallbackBudget, browser, fullLogin, vertexConfigs, modelCatalog, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

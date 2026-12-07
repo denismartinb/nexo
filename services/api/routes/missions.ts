@@ -7,9 +7,10 @@ import { missionImage } from '../mission-media.ts'
 import type { ApiContext } from '../services.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 import { externalEffect } from '../external-effect.ts'
+import { browserTarget, wantsLogin } from '../browser-intent.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
-  const { config, store, settings, claude, browser, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
+  const { config, store, settings, claude, browser, fullLogin, modelCatalog, engine, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
   app.get('/v1/day', async (_req, res) => {
     const active = await store.active()
     const working = active.filter(mission => ['queued', 'running'].includes(mission.state)).length
@@ -41,6 +42,10 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions', async (req, res) => {
     const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
     const config = input.parse(req.body)
+    const browserUrl = config.browserUrl ?? (config.project || config.design || config.recipe ? undefined : browserTarget(config.goal))
+    if (!browserUrl && !config.project && !config.design && !config.recipe && wantsLogin(config.goal)) {
+      throw new Problem(400, 'Indica la dirección HTTPS del sitio donde quieres iniciar sesión.')
+    }
     const preference = await settings.readModel(modelCatalog.defaultModel)
     const modelId = config.model ?? (config.execution?.provider === 'claude' || !config.execution && preference.provider === 'claude'
       ? 'claude' : preference.vertexModel)
@@ -48,11 +53,11 @@ export function registerMissions(app: Express, context: ApiContext) {
     if (config.execution && config.execution.provider !== (selected.provider === 'claude' ? 'claude' : 'gemini')) {
       throw new Problem(400, 'El modelo seleccionado no coincide con el proveedor de ejecución.')
     }
-    if (config.browserUrl && selected.provider === 'claude') throw new Problem(400, 'Para operar en una web, selecciona Vertex en Ajustes.')
-    if (config.browserUrl) {
+    if (browserUrl && selected.provider === 'claude') throw new Problem(400, 'Para operar en una web, selecciona Vertex en Ajustes.')
+    if (browserUrl) {
       await requireOwner(req, res)
-      if (!browser.available) throw new Problem(503, 'Operador de navegador no configurado.')
-      const target = new URL(config.browserUrl)
+      if (!browser.available && !(wantsLogin(config.goal) && fullLogin.configured)) throw new Problem(503, 'Operador de navegador no configurado.')
+      const target = new URL(browserUrl)
       if (target.username || target.password || target.search || target.port) throw new Problem(400, 'URL no válida para el navegador.')
     }
     if (selected.provider === 'claude') {
@@ -62,6 +67,7 @@ export function registerMissions(app: Express, context: ApiContext) {
     }
     const mission = await engine.create(key, {
       ...config,
+      ...(browserUrl ? { browserUrl } : {}),
       preferences: (await settings.readAccount()).memory,
       model: modelId,
       execution: selected.provider === 'claude'
@@ -127,6 +133,9 @@ export function registerMissions(app: Express, context: ApiContext) {
   app.post('/v1/missions/:id/chat', async (req, res) => {
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
+    if (mission?.browserUrl && (wantsLogin(mission.goal) || mission.block?.kind === 'browser-login')) {
+      throw new Problem(409, 'No envíes credenciales en el chat. El acceso seguro desde Nexo no está habilitado.')
+    }
     if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
     const { text, answer } = z.object({ text: z.string().trim().min(1).max(2000),
       answer: z.object({ id: decisionId, version: z.number().int().positive() }).strict().optional() }).strict().parse(req.body)

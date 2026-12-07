@@ -23,7 +23,7 @@ export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed
 export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject' | 'answer'; question?: string; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number }
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
-export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
+export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity' | 'browser-login'; message: string; stepId?: string }
 export type Activity = {
   phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number;
   stepIds: string[]; previews?: Record<string, string>;

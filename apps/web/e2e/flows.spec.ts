@@ -62,6 +62,37 @@ test('crea desde Inicio, entrega en su propio chat y permite corregir', async ({
   await expect(article).toContainText(correction)
 })
 
+test('un login sin preset conserva la captura y no ofrece campos para enviar credenciales', async ({ page, request }) => {
+  const goal = 'haz login en movistar.es'
+  const noWorker = await request.post('/v1/missions', { data: { goal }, headers: { 'Idempotency-Key': crypto.randomUUID() } })
+  expect(noWorker.status()).toBe(503)
+  const id = 'a'.repeat(64)
+  const mission = { id, goal, state: 'waiting', browserUrl: 'https://movistar.es/', model: 'scripted',
+    block: { kind: 'browser-login', message: 'Necesito tus credenciales para continuar' }, plan: [], steps: {},
+    chat: [{ role: 'user', text: goal }], decisions: [], events: [] }
+  await page.route('**/v1/missions', route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    expect(route.request().postDataJSON()).toEqual({ goal })
+    return route.fulfill({ status: 202, json: mission })
+  })
+  await page.route('**/v1/missions/' + id, route => route.fulfill({ json: mission }))
+  await page.route('**/v1/browser/' + id + '/frames', route => route.fulfill({ contentType: 'text/event-stream',
+    body: 'event: frame\ndata: ' + JSON.stringify({ revision: 1, phase: 'agent', title: 'Inicio de sesión', url: mission.browserUrl,
+      jpeg: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII=', fields: [], forms: [] }) + '\n\n',
+  }))
+  await page.goto('/')
+  await page.getByLabel('Pide lo que quieras', { exact: true }).fill(goal)
+  await page.getByRole('button', { name: 'Pedir', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Acceso al sitio' })
+  await expect(card.getByText('Necesito tus credenciales para continuar')).toBeVisible()
+  await expect(page.getByRole('img', { name: /Inicio de sesión/ })).toBeVisible()
+  await expect(page.getByLabel('Pide lo que quieras', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Abrir navegador' }).click()
+  const panel = page.getByRole('region', { name: 'Navegador de la misión' })
+  await expect(panel.getByRole('img', { name: /captura/ })).toBeVisible()
+  await expect(panel.getByRole('textbox')).toHaveCount(0)
+})
+
 for (const choice of ['approve', 'reject'] as const) test(`una decisión explícita ${choice === 'approve' ? 'continúa' : 'detiene'} la acción`, async ({ page, request }) => {
   const created = await createMission(request, 'Aprueba el informe ' + choice + ' ' + crypto.randomUUID().slice(0, 8))
   await waitForState(request, created.id, 'waiting')

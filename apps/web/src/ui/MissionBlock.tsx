@@ -115,12 +115,15 @@ export function MissionBlock({ mission, models, last, state, actions }: { missio
           <small className={s.designDesktopHint}>Diseño · 5 capas · edítalo como en Figma</small></span><b>Ver diseño</b></div>
         <button className={s.resultOverlay} onClick={() => actions.openResult(mission, 'design')} aria-label="Ver diseño" />
       </article> : <ResultCard mission={mission} open={actions.openResult} />}
-      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} open={() => actions.openResult(mission, 'browser')} />}
+      {mission.browserUrl && <BrowserCard id={mission.id} url={mission.browserUrl} locked={mission.block?.kind === 'browser-login'} open={() => actions.openResult(mission, 'browser')} />}
       {pending.map(decision => decision.question
         ? <section key={decision.id} className={s.approval}><p>{decision.question}</p><small>Responde en el chat para continuar.</small></section>
         : <ApprovalCard key={decision.id} mission={mission} decision={decision} actions={actions} />)}
       {mission.decisions.filter(decision => decision.choice && decision.choice !== 'answer').map(decision => <p className={s.receipt} key={decision.id}>{decision.choice === 'approve' ? '✓ Aprobación registrada.' : 'De acuerdo. Ese paso no se hará.'}</p>)}
-      {mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
+      {mission.block?.kind === 'browser-login' ? <section className={s.approval} aria-label="Acceso al sitio">
+        <strong>Necesito tus credenciales para continuar</strong>
+        <p>El acceso seguro aún no está disponible. No escribas tu contraseña ni tus códigos en el chat.</p>
+      </section> : mission.block && <section className={s.approval}><p>{missionBlockMessage(mission.block)}</p><button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></section>}
       {mission.state === 'failed' && !declined && <p className={s.failure}>No he podido terminar este encargo.<button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Reintentar</button></p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment>)

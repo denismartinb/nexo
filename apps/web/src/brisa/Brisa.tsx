@@ -193,7 +193,7 @@ export function Brisa({ ownerAccess, sessionExpired }: { ownerAccess?: boolean; 
         {data.agenda?.pendingEmail.filter(email => routine ? email.ruleId === routine.id : !selected || email.missionId === selected).map(email => <section className={s.email} key={email.id} aria-label="Correo por revisar">
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
-        {selected && !activeMission?.readOnly && <div className={s.chatComposer}>{composer}</div>}
+        {selected && !activeMission?.readOnly && activeMission?.block?.kind !== 'browser-login' && <div className={s.chatComposer}>{composer}</div>}
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
     {(deletion.pending.length > 0 || deletion.error) && <div className={s.deletionNotices}>

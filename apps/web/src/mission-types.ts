@@ -18,7 +18,7 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   projectPreview?: { digest: string; sha256: string }
   activity?: { phase: 'planning' | 'steps' | 'verifying'; startedAt: number; heartbeatAt: number; stepIds: string[]; previews?: Record<string, string> }
   retrying?: { attempt: number; at: number; message: string }; result?: string
-  block?: { kind: 'quota' | 'access' | 'recovery'; message: string }
+  block?: { kind: 'quota' | 'access' | 'recovery' | 'browser-login'; message: string }
   plan: { version: number; reason: string; nodes: Node[] }[]
   steps: Record<string, { state: StepState; output?: string; outputRef?: { sha256: string; bytes: number }; error?: string }>
   decisions: { id: string; stepId: string; version: number; choice?: string; expiresAt: number; projectSha256?: string; question?: string; actionSummary?: string; chatIndex?: number }[]

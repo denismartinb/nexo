@@ -8,8 +8,63 @@ import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
 import { createServices } from './services.ts'
 import { ModelCatalog, vertexModels } from './model-catalog.ts'
+import { BrowserLoginNeeded } from './browser.ts'
 
 const local = { NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_AUTH_MODE: 'local' }
+for (const fullAvailable of [true, false]) test('login sin preset usa ' + (fullAvailable ? 'FULL disponible' : 'legacy de reserva') +
+  ' y no admite enviar credenciales en chat ni al worker', async () => {
+  const config = loadConfig({ ...local, NEXO_BROWSER_URL: 'https://worker.example.com', NEXO_BROWSER_FULL_URL: 'https://full.example.com',
+    NEXO_BROWSER_HMAC_KEY: 'test-only-signing-key-for-browser' })
+  const context = createServices(config)
+  let opened: string | undefined
+  Object.assign(context.fullLogin, {
+    available: async () => fullAvailable,
+    open: async (_id: string, uid: string, url: string) => {
+      assert.equal(fullAvailable, true)
+      assert.ok(uid)
+      opened = url
+      throw new BrowserLoginNeeded()
+    },
+  })
+  Object.assign(context.browser, {
+    open: async (id: string, url: string) => {
+      assert.equal(fullAvailable, false)
+      opened = url
+      return { id, url, revision: 1, phase: 'agent', title: 'Inicio de sesión', text: '', expiresAt: Date.now() + 60000,
+        fields: [{ index: 0, label: 'Usuario', type: 'text' }], forms: [{ index: 0, method: 'post', target: url }] }
+    },
+    action: async () => assert.fail('No se envían acciones al worker durante el login'),
+  })
+  const server = createApp(config, context).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const root = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/'
+  const write = (path: string, body: object) => fetch(root + path, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() } })
+  try {
+    const created = await write('missions', { goal: 'haz login en movistar.es' })
+    assert.equal(created.status, 202)
+    const { id, browserUrl, plan } = await created.json()
+    assert.equal(browserUrl, 'https://movistar.es/')
+    assert.equal(plan[0].nodes[0].tool, 'browser')
+    let saved
+    for (let i = 0; i < 30; i++) {
+      saved = await (await fetch(root + 'missions/' + id)).json()
+      if (saved.block) break
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    assert.equal(opened, browserUrl)
+    assert.equal(saved.state, 'waiting')
+    assert.equal(saved.block.kind, 'browser-login')
+    assert.equal((await write('missions/' + id + '/retry', {})).status, 409)
+    assert.equal((await write('missions/' + id + '/chat', { text: 'dato de prueba que no se persiste' })).status, 409)
+    assert.equal((await write('browser/' + id + '/action', { kind: 'fill', revision: 1, index: 0, value: 'dato de prueba' })).status, 403)
+    assert.equal((await (await fetch(root + 'missions/' + id)).json()).chat.length, 1)
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
+
 test('Ajustes valida y aplica el modelo guardado; una cuenta nueva usa Opus global', async () => {
   const config = loadConfig({ ...local, NEXO_ANTHROPIC_VERTEX_LOCATION: 'europe-west1' })
   const context = createServices(config)

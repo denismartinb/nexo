@@ -18,6 +18,18 @@ Para una misión terminada, **Lienzo y entregables** crea una página estática 
 
 En **Ajustes**, la instalación guiada presenta la conexión opcional de Claude, los permisos disponibles, la configuración administrativa del correo de avisos y el primer objetivo. La configuración de Gmail y su revocación no se ejecutan desde el navegador.
 
+### Tareas web y acceso a cuentas
+
+Las peticiones de acción web con un destino HTTPS explícito se envían al operador incluso sin pulsar «Tarea en una web». Las consultas informativas y las guías no se convierten en acciones. Si el operador observa un formulario de acceso, la misión queda en pausa con una captura enmascarada y no admite credenciales por chat ni por la ruta de acciones. No se envían formularios de autenticación. El resto de escrituras mantiene la aprobación existente.
+
+En `mov-dev19`, `browser-legacy.nexo-agente.internal` apunta a `nexo-agente-browser/nexo-agente-browser-legacy`; `browser.nexo-agente.internal` apunta al broker FULL del mismo namespace dedicado. `nexo-api` usa el ILB de `nexo/nexo-browser-private`, que no se modifica. Para conectar el API legacy al operador dedicado, la integradora debe conservar la CA dedicada y configurar `NEXO_BROWSER_AUDIENCE=nexo-agente-browser-worker`; las acciones manuales existentes requieren `NEXO_BROWSER_HMAC_KEY` desde el secreto de delegación del operador. No se deben reutilizar las credenciales ni la política del operador compartido.
+
+Antes de abrir una dirección, el API resuelve hasta cinco redirecciones HTTP dentro del mismo dominio registrable. Solo consulta HTTPS sin parámetros ni credenciales, valida las respuestas DNS IPv4 y fija la conexión de cada salto a una IP pública validada. El operador recibe la URL final y aplica su propia lista de destinos. El resolver del API no ejecuta JavaScript ni reenvía cookies.
+
+Para pedir acceso a una cuenta, configura `NEXO_BROWSER_FULL_URL`, `NEXO_BROWSER_FULL_CA_PEM` y la clave de delegación del operador dedicado. El API comprueba la salud del broker antes de elegir FULL; si no está disponible, conserva el operador legacy. En FULL, Chromium puede ejecutar JavaScript. Si la página ofrece un enlace o botón de acceso inequívoco, Nexo solicita autorización para pulsarlo y muestra la tarjeta de credenciales cuando observa un campo de contraseña. El flujo de #26 no pide ni envía contraseñas ni códigos.
+
+En Movistar, el 301 de `movistar.es` termina en `www.movistar.es`. El botón «Identifícate» ejecuta JavaScript para abrir `/auth/login`, que redirige a la aplicación de acceso de `t3.movistar.es`. El operador legacy no ejecuta JavaScript, por lo que la portada no equivale a un formulario de acceso. Para continuar tras la tarjeta de acceso se necesita la integración de credenciales con el broker FULL exclusivo. Este bloque no cambia infraestructura.
+
 ## Acceso local
 
 Los callbacks de Scheduler, Cloud Tasks y Pub/Sub y los webhooks firmados viven en `nexo-callbacks`, con Cloud Run IAM y sin IAP. La web y la gestión de reglas permanecen en `nexo-api`. Si el smoke se ejecuta durante la migración antes de activar IAP, pasa también `NEXO_CALLBACK_URL` y `CALLBACK_ID_TOKEN` (audiencia igual a la URL de callbacks).

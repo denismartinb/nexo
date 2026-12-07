@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { BrowserWaiting } from './browser.ts'
+import { BrowserLoginNeeded, BrowserWaiting } from './browser.ts'
 import { claudeFailure } from './claude.ts'
 import { checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import { publicDeliverable } from './deliverable-text.ts'
@@ -240,6 +240,10 @@ export class Engine {
     let defer = 0
     const recover = (error: unknown, node?: Node, provider = m.execution?.provider, retryKind?: 'plan' | 'step' | 'review') => {
       if (signal.aborted) return
+      if (error instanceof BrowserLoginNeeded) {
+        halt(m, { kind: 'browser-login', message: 'Necesito tus credenciales para continuar', stepId: node?.id })
+        return
+      }
       if (error instanceof BrowserWaiting) { defer = Math.max(defer, 30_000); return }
       const claude = provider === 'claude' && node?.tool !== 'browser'
       const status = error instanceof Problem ? error.status : 502
@@ -587,6 +591,7 @@ export class Engine {
   async retry(id: string) {
     return this.store.change(id, m => {
       if (!m) throw new Problem(404, 'Misión inexistente.')
+      if (m.block?.kind === 'browser-login') throw new Problem(409, 'El acceso seguro desde Nexo no está habilitado.')
       const plan = latest(m)
       if (!(m.state === 'waiting' && m.block) && (m.state !== 'failed' || m.browserUrl ||
           (plan && !plan.nodes.some(node => m.steps[node.id].state === 'failed' && dependencies(m, node))))) {

@@ -1,10 +1,15 @@
 import { request } from 'node:https'
+import { createHmac } from 'node:crypto'
 import { GoogleAuth, type IdTokenClient } from 'google-auth-library'
 import { z } from 'zod'
 import { Problem } from './mission.ts'
 import { parseModelJson } from './model.ts'
+import { loginPage, wantsLogin } from './browser-intent.ts'
+import { resolveBrowserRedirects } from './browser-redirect.ts'
+import { requireUserId } from './user-context.ts'
 
 export class BrowserWaiting extends Error {}
+export class BrowserLoginNeeded extends Error {}
 export const browserUrl = z.url({ protocol: /^https$/ }).max(800)
 const revision = z.number().int().positive()
 const visit = z.object({ kind: z.literal('navigate'), url: browserUrl, revision }).strict()
@@ -24,6 +29,7 @@ const view = z.object({
   fields: z.array(z.object({ index: z.number(), label: z.string(), type: z.string() })),
   forms: z.array(z.object({ index: z.number(), method: z.string(), target: z.string() })),
   approval: z.object({ id: z.uuid(), target: z.string(), fields: z.array(z.string()), risks: z.array(z.string()) }).optional(),
+  loginOnly: z.literal(true).optional(),
   effect: z.string().optional(), summary: z.string().optional(),
 })
 export type BrowserView = z.infer<typeof view>
@@ -39,19 +45,24 @@ export class BrowserWorker {
   private url?: string
   private root?: string
   private auth?: Promise<IdTokenClient>
-  constructor(url?: string, root?: string) { this.url = url; this.root = root }
+  private audience: string
+  private delegationKey?: string
+  constructor(url?: string, root?: string, audience = 'nexo-browser-worker', delegationKey?: string) {
+    this.url = url; this.root = root
+    this.audience = audience; this.delegationKey = delegationKey
+  }
   get available() { return !!this.url }
-  private async call(path: string, data?: unknown): Promise<unknown> {
+  async call(path: string, data?: unknown, timeout = 33_000): Promise<unknown> {
     if (!this.url) throw new Problem(503, 'Operador de navegador no configurado.')
     const address = new URL(path, this.url)
     if (address.protocol !== 'https:') throw new Error('El operador requiere HTTPS.')
-    this.auth ??= new GoogleAuth().getIdTokenClient('nexo-browser-worker')
+    this.auth ??= new GoogleAuth().getIdTokenClient(this.audience)
     const client = await this.auth.catch(error => { this.auth = undefined; throw error })
     const header = (await client.getRequestHeaders()).get('authorization')
     if (!header) throw new Problem(503, 'Identidad del operador no disponible.')
     const payload = data === undefined ? undefined : Buffer.from(JSON.stringify(data))
     const { status, response } = await new Promise<{ status: number; response: string }>((resolve, reject) => {
-      const req = request(address, { method: payload ? 'POST' : 'GET', signal: AbortSignal.timeout(33_000), ca: this.root, headers: {
+      const req = request(address, { method: payload ? 'POST' : 'GET', signal: AbortSignal.timeout(timeout), ca: this.root, headers: {
         Authorization: header, ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
       } }, res => {
         const parts: Buffer[] = []
@@ -68,18 +79,39 @@ export class BrowserWorker {
     return JSON.parse(response)
   }
   async snapshot(id: string) { return view.parse(await this.call('/sessions/' + id)) }
-  async open(id: string, url: string) { return view.parse(await this.call('/sessions/' + id, { url })) }
+  async open(id: string, url: string, signal?: AbortSignal) {
+    const finalUrl = await resolveBrowserRedirects(url, signal)
+    return view.parse(await this.call('/sessions/' + id, { url: finalUrl }))
+  }
   async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
   async inspectProject(html: string, checks: ProjectChecks) {
     return projectReport.parse(await this.call('/project-preview', { html, checks }))
   }
-  action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
-    return this.call('/sessions/' + id + '/action', { actor, action }).then(value => view.parse(value))
+  async action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
+    if (action.kind === 'navigate') action = { ...action, url: await resolveBrowserRedirects(action.url) }
+    const data = this.audience === 'nexo-agente-browser-worker'
+      ? { action, ...(actor === 'user' ? { delegation: this.delegate(id, action) } : {}) }
+      : { actor, action }
+    return this.call('/sessions/' + id + '/action', data).then(value => view.parse(value))
+  }
+  delegate(id: string, action: unknown) {
+    if (!this.delegationKey) throw new Problem(403, 'Delegación de navegador no configurada.')
+    const user = requireUserId()
+    const expires = Date.now() + 30_000
+    const mac = createHmac('sha256', this.delegationKey).update(JSON.stringify(['nexo-browser-user-v1', id, user, expires, action])).digest('hex')
+    return { user, expires, mac }
   }
 }
 
 export async function operate(worker: Pick<BrowserWorker, 'open' | 'action'>, model: { prompt?: (instruction: string, input: unknown, json?: boolean, media?: string, signal?: AbortSignal) => Promise<string> }, id: string, url: string, goal: string, signal?: AbortSignal) {
-  let current = await worker.open(id, url)
+  let current = await worker.open(id, url, signal)
+  if (current.phase === 'agent' && loginPage(current)) throw new BrowserLoginNeeded()
+  if (current.phase === 'agent' && wantsLogin(goal)) {
+    const summary = 'He abierto la página, pero el navegador no ha llegado al formulario de acceso. No he iniciado sesión ni enviado ningún dato.'
+    signal?.throwIfAborted()
+    await worker.action(id, 'agent', { kind: 'finish', summary, revision: current.revision })
+    return summary
+  }
   if (current.phase === 'agent') {
     if (!model.prompt) throw new Problem(503, 'El modelo seleccionado no admite el operador de navegador.')
     const { jpeg, ...observation } = current

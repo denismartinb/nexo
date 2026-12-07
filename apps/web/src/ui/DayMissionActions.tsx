@@ -13,7 +13,7 @@ export type DayActions = MissionActions & {
 export type PendingMail = { id: string; missionId?: string; title: string; notice?: string; delivery?: { to?: string } }
 
 export function canRetryMission(mission: Mission) {
-  if (mission.state === 'waiting' && mission.block) return true
+  if (mission.state === 'waiting' && mission.block) return mission.block.kind !== 'browser-login'
   if (mission.state !== 'failed' || mission.browserUrl) return false
   const plan = mission.plan.at(-1)
   return !plan || plan.nodes.some(node => mission.steps[node.id]?.state === 'failed' &&

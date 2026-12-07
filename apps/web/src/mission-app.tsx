@@ -122,11 +122,13 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
           <span className={'nx-status-pill ' + statusClass(mission.state)}>{missionStatus(mission)}</span>
         </header>
         {mission.retrying && <p className="nx-retry-message" role="status">{copy.workingActivity}</p>}
-        {mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{missionBlockMessage(mission.block)}</p>
+        {mission.block?.kind === 'browser-login' ? <section className="surface stack" aria-label="Acceso al sitio"><h2>{mission.block.message}</h2>
+          <p>El acceso seguro aún no está disponible. No escribas tu contraseña ni tus códigos en el chat.</p></section>
+          : mission.block && <section className="surface stack" aria-label="La misión necesita tu atención"><h2>La misión necesita tu atención</h2><p>{missionBlockMessage(mission.block)}</p>
           <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reanudar misión</button></section>}
         {mission.projectBuild && !restricted && <LiveProject key={mission.projectBuild.digest} id={mission.id} digest={mission.projectBuild.digest} updated={mission.events.length} request={request} />}
         {canvasAvailable && !restricted && <LiveCanvas id={mission.id} request={request} post={post} completed={mission.state === 'completed'} project={mission.project === 'web'} />}
-        {mission.browserUrl && !restricted && browserAvailable && <LiveBrowser key={mission.id} id={mission.id} post={post} active={running(mission.state)} />}
+        {mission.browserUrl && !restricted && browserAvailable && <LiveBrowser key={mission.id} id={mission.id} post={post} active={mission.block?.kind !== 'browser-login' && running(mission.state)} />}
         {mission.decisions.filter(decision => !decision.choice).map(decision => {
           if (decision.question) return <section className="nx-decision" key={decision.id}>
             <h2>{decision.question}</h2><p>Responde en el chat para continuar.</p>
@@ -173,11 +175,11 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
             <button className="button secondary compact" onClick={() => setQuestion('Crea una vista web a partir de esta salida.')}>Crear una vista web</button>
           </section>}
         </div>
-        <form className="nx-followup" onSubmit={send} ref={composer}>
+        {mission.block?.kind !== 'browser-login' && <form className="nx-followup" onSubmit={send} ref={composer}>
           <label className="sr-only" htmlFor="mission-message">Nuevo encargo o pregunta</label>
           <textarea id="mission-message" rows={1} maxLength={900} placeholder="Nuevo encargo o pregunta…" value={question} onChange={event => setQuestion(event.target.value)} onKeyDown={sendKey} />
           <button className="nx-followup-send" aria-label="Enviar" disabled={busy || !question.trim()}><ArrowUp size={18} /></button>
-        </form>
+        </form>}
         {running(mission.state) && <button className="button secondary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/cancel', {})))}>Cancelar misión</button>}
         {mission.state === 'failed' && <button className="button primary" disabled={busy} onClick={() => void perform(async () => setMission(await post<Mission>('missions/' + mission.id + '/retry', {})))}>Reintentar misión</button>}
       </>}

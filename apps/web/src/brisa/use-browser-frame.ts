@@ -4,6 +4,7 @@ export type BrowserFrame = {
   revision: number; phase: 'agent' | 'manual' | 'approval' | 'finished'; title: string; url: string; jpeg?: string
   fields: { index: number; label: string }[]; forms: { index: number; method: string }[]
   approval?: { id: string; target: string; fields: string[] }; effect?: string
+  loginOnly?: true
 }
 
 type Listener = (frame: BrowserFrame) => void
