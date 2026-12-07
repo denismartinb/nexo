@@ -27,3 +27,14 @@
 .actions button { padding:4px 8px; border-radius:12px; border:1px solid color-mix(in srgb, var(--nx-edge-fg) 25%, transparent); }
 .actions button:last-child { background:var(--nx-edge-fg); color:var(--nx-edge-bg); }
 .actions button:disabled { opacity:.55; cursor:default; }
+.modeGesture { position:fixed; right:0; top:96px; bottom:96px; z-index:39; width:8px; touch-action:pan-y; }
+.mode { width:188px; justify-items:stretch; padding:10px 16px 14px; gap:6px; }
+.mode fieldset { border:0; padding:0; margin:0; min-inline-size:0; }
+.mode label { display:flex; align-items:center; gap:12px; min-height:48px; color:color-mix(in srgb,var(--nx-edge-fg) 45%,transparent); font-size:14px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; cursor:pointer; }
+.mode label:has(:focus-visible) { outline:2px solid var(--nx-edge-fg); border-radius:6px; }
+.mode label span { width:30px; height:30px; border-radius:50%; display:grid; place-items:center; background:var(--nx-edge-mode-icon); }
+.mode label[data-selected=true] { color:var(--nx-edge-fg); }
+.mode label[data-selected=true] span { color:var(--nx-edge-bg); background:var(--nx-edge-fg); }
+.mode label[data-selected=true][data-mode=important] span { background:var(--nx-edge-alert); }
+.mode label[data-selected=true][data-mode=none] span { background:var(--nx-edge-mode-silent); }
+.mode > p { margin:0; font-size:12px; color:color-mix(in srgb,var(--nx-edge-fg) 60%,transparent); }

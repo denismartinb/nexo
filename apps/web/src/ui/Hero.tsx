@@ -8,7 +8,7 @@ export type HeroProps = {
   state: ParticleZState; status: string; clock: string;
   working: number; pending: number; typingSignal: number; burstSignal: number; loading?: boolean; firstName?: string;
   onChat: () => void; onHome: () => void; onSettings: () => void;
-  avatar?: { initials?: string; photo?: string | null }; onApproval?: () => void;
+  avatar?: { initials?: string; photo?: string | null }; onApproval?: () => void; onNotificationMode?: () => void;
 }
 export function Hero(props: HeroProps) {
   const anchor = useRef<HTMLSpanElement>(null), particle = useRef<ParticleZHandle>(null)
@@ -16,7 +16,7 @@ export function Hero(props: HeroProps) {
   return <section className={s.hero} aria-label={copy.v21.heroLabel}>
     <header className={s.header}>
       <button className={s.brand} onClick={props.onHome} aria-label={copy.brand + '. ' + copy.home}><span aria-hidden="true" />{copy.brand}</button>
-      <ProfileAvatar className={s.settings} onClick={props.onSettings} initials={props.avatar?.initials} photo={props.avatar?.photo} />
+      <ProfileAvatar className={s.settings} onClick={props.onSettings} onHold={props.onNotificationMode} initials={props.avatar?.initials} photo={props.avatar?.photo} />
     </header>
     <div className={s.intro}>
       <button className={s.status} onClick={props.onApproval ?? props.onChat} data-active={props.pending > 0 || props.working > 0}>

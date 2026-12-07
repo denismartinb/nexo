@@ -10,8 +10,8 @@ function progress(mission: Mission) {
   return { total: steps.filter(state => state !== 'skipped').length, done: steps.filter(state => state === 'done').length }
 }
 
-export function EdgeTab({ missions, route, open, pause, busy }: {
-  missions: Mission[]; route: string; open: (id: string) => void; pause: (id: string) => void; busy: boolean;
+export function EdgeTab({ missions, route, open, pause, busy, mode }: {
+  missions: Mission[]; route: string; open: (id: string) => void; pause: (id: string) => void; busy: boolean; mode: () => void;
 }) {
   const [selected, setSelected] = useState<string>()
   const [hidden, setHidden] = useState(false)
@@ -61,7 +61,9 @@ export function EdgeTab({ missions, route, open, pause, busy }: {
     gesture.current = undefined
     if (start?.id !== event.pointerId) return
     const dx = event.clientX - start.x
-    if (dx >= (item?.kind === 'dot' ? 12 : 32) && dx > Math.abs(event.clientY - start.y)) {
+    const dy = Math.abs(event.clientY - start.y)
+    if (dx <= -40 && -dx > dy) mode()
+    if (dx >= (item?.kind === 'dot' ? 12 : 32) && dx > dy) {
       setSelected(undefined)
       setHidden(true)
     }

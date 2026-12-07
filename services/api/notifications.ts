@@ -10,6 +10,7 @@ import { Problem } from './mission.ts'
 import { notificationApproval } from './notification-approval.ts'
 import type { Store } from './store.ts'
 import type { F1Mission } from './runner-store.ts'
+import type { NotifyMode } from '@nexo/contracts/v21'
 
 export const notificationKinds = ['attention', 'completed', 'failed', 'budget'] as const
 type Kind = typeof notificationKinds[number]
@@ -29,7 +30,7 @@ export const pushSubscription = z.object({
   keys: z.object({ p256dh: pushKey(65), auth: pushKey(16) }).strict(),
 }).strict()
 type Subscription = z.infer<typeof pushSubscription>
-type Profile = { preferences: Preferences; subscriptions: Record<string, Subscription> }
+type Profile = { preferences: Preferences; subscriptions: Record<string, Subscription>; mode?: NotifyMode }
 type Alert = {
   id: string; kind: Kind; decision?: { id: string; version: number };
   runner?: true;
@@ -125,7 +126,12 @@ export class Notifications {
     this.readRunner = readRunner
   }
   async settings(uid: string) {
-    return { preferences: (await this.data.profile(uid))?.preferences ?? defaults, publicKey: this.origin ? this.push?.publicKey ?? null : null }
+    const profile = await this.data.profile(uid)
+    return { preferences: profile?.preferences ?? defaults, mode: profile?.mode ?? 'all', publicKey: this.origin ? this.push?.publicKey ?? null : null }
+  }
+  async mode(uid: string, mode: NotifyMode) {
+    await this.data.changeProfile(uid, (profile = emptyProfile()) => ({ ...profile, mode }))
+    return this.settings(uid)
   }
   async preference(uid: string, kind: Kind, enabled: boolean) {
     await this.data.changeProfile(uid, (profile = emptyProfile()) => {
@@ -225,7 +231,9 @@ export class Notifications {
     const target = mission ?? runnerMission
     const pending = alert.decision && mission?.decisions.find(decision =>
       decision.id === alert.decision?.id && decision.version === alert.decision.version && !decision.choice)
-    const eligible = target?.userId === uid && (profile?.preferences ?? defaults)[alert.kind] &&
+    const mode = profile?.mode ?? 'all'
+    const eligible = target?.userId === uid && (mode === 'all' || mode === 'important' && alert.kind === 'attention') &&
+      (profile?.preferences ?? defaults)[alert.kind] &&
       (alert.kind !== 'attention' || runnerMission?.state === 'waiting_user' && runnerMission.attentionCount > 0 ||
         mission?.state === 'waiting' && (!alert.decision || pending))
     let fallbackAt: number | undefined

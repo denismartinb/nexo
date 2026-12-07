@@ -32,6 +32,7 @@ import { useNativeNavigation, haptic } from './use-native-navigation'
 import { useOfflineMissions } from './use-offline-missions'
 import { usePullRefresh } from './use-pull-refresh'
 import { EdgeTab } from '../edge/EdgeTab'
+import { ModePicker } from '../edge/ModePicker'
 import s from './Brisa.module.css'
 
 const ResultCanvas = lazy(() => import('./ResultCanvas').then(module => ({ default: module.ResultCanvas })))
@@ -72,6 +73,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const setDraft = (change: string | ((current: string) => string)) => setDrafts(current => ({ ...current, [draftKey]: typeof change === 'function' ? change(current[draftKey] ?? '') : change }))
   const [browser, setBrowser] = useState(false), [design, setDesign] = useState(false)
   const [routineForm, setRoutineForm] = useState<EditableRoutine | true>()
+  const [notifyModeOpen, setNotifyModeOpen] = useState(false)
+  useEffect(() => { setNotifyModeOpen(false) }, [location.key])
   const [routineSaveCount, setRoutineSaveCount] = useState(0)
   const [missingControl, setMissingControl] = useState<string>()
   const [firstUse, setFirstUse] = useState(() => preference('first-use', ['show', 'done'], 'show') === 'show')
@@ -198,7 +201,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     {!chat ? <main className={s.home} data-screen="home" {...pull.handlers}>
       {(pull.distance > 0 || pull.refreshing) && <p className={s.pull} role="status">{pull.refreshing ? 'Actualizando…' : pull.distance >= 60 ? 'Suelta para actualizar' : 'Desliza para actualizar'}</p>}
       <Hero firstName={theme.firstName} loading={loading} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
-        onChat={() => openChat()} onApproval={pending && waitingId ? () => document.getElementById('day')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) : undefined} onHome={() => navigate('/')} onSettings={() => navigate('/perfil', { viewTransition: true })} avatar={avatar} />
+        onChat={() => openChat()} onApproval={pending && waitingId ? () => document.getElementById('day')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) : undefined} onHome={() => navigate('/')} onSettings={() => navigate('/perfil', { viewTransition: true })} onNotificationMode={!sessionExpired && !routineForm ? () => setNotifyModeOpen(true) : undefined} avatar={avatar} />
       <div className={s.homeComposer}>{composer}</div>
       <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.filter(preset => preset.id !== 'browser' || !data.runner && browserCapability.data?.available).map(preset => <button key={preset.id} onClick={() => { setDraft(preset.id === 'browser' ? '' : preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); if (preset.id === 'browser' || preset.id === 'design') setFiles([]); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
@@ -251,9 +254,10 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       </div>{hasPanel && <div className={s.canvasSpace} ref={canvasAnchor} aria-hidden="true" />}</main>
     </>}
     {!selected && !routineOpen && <Glass as="nav" className={s.bottomNav} aria-label="Navegación principal"><button className={!chat ? 'lens' : undefined} onClick={() => { haptic(); navigate('/', { viewTransition: true }) }} aria-current={!chat ? 'page' : undefined}><House size={16} />{copy.home}</button><button className={chat ? 'lens' : undefined} onClick={() => { haptic(); openChat() }} aria-current={chat ? 'page' : undefined}><Layers2 size={16} />{copy.v21.missions}{pending ? <span>{pending}</span> : null}</button></Glass>}
-    {!selected && !routineOpen && !hasPanel && !sessionExpired && (location.pathname === '/' || location.pathname === '/misiones') &&
-      <EdgeTab missions={missions} route={location.pathname} open={openChat} busy={actions.busy}
-        pause={id => actions.resolveAttention(id, 'pause')} />}
+    {!selected && !routineOpen && !routineForm && !hasPanel && !sessionExpired && (location.pathname === '/' || location.pathname === '/misiones') &&
+      <>{!notifyModeOpen && <EdgeTab missions={missions} route={location.pathname} open={openChat} busy={actions.busy}
+        mode={() => setNotifyModeOpen(true)} pause={id => actions.resolveAttention(id, 'pause')} />}
+        <ModePicker open={notifyModeOpen} show={() => setNotifyModeOpen(true)} close={() => setNotifyModeOpen(false)} /></>}
   </div>{!!deletion.pending.length && <div className="nx-toast" role="status">{copy.v21.deleteDone}<button onClick={() => deletion.undo(deletion.pending.at(-1)!)}>{copy.v21.undo}</button></div>}
   {deletion.error && <div className="nx-toast" role="status">{deletion.error}<button onClick={deletion.dismissError}>Cerrar</button></div>}
   {hasPanel && <CanvasPanel anchor={canvasAnchor} design={canvasKind === 'design'}

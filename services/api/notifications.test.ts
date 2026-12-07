@@ -74,6 +74,25 @@ test('agrupa por misión, no duplica el push y reserva la aprobación para la ve
   assert.equal(sent.length, 2)
 })
 
+test('el modo de avisos persiste y filtra las entregas sin alterar las preferencias', async () => {
+  for (const mode of ['important', 'none'] as const) {
+    const { notifications, draft, sent, email, time } = setup()
+    await notifications.subscribe('actor', subscription)
+    await notifications.mode('actor', mode)
+    assert.equal((await notifications.settings('actor')).mode, mode)
+    assert.equal((await notifications.settings('actor')).preferences.completed, true)
+    await notifications.capture(draft)
+    draft.state = 'completed'
+    draft.events.push({ id: 2, at: 1, type: 'mission.completed' })
+    time(1)
+    await notifications.capture(draft)
+    time(120_000)
+    await notifications.sweep()
+    assert.deepEqual(sent, mode === 'important' ? [{ mission: id, id: '1', title: 'Una misión necesita tu atención', decision: { id: decision.id, version: 1, safeToApprove: true } }] : [])
+    assert.deepEqual(email, [])
+  }
+})
+
 test('una publicación o un navegador no incluyen una acción de aprobación en el push', async () => {
   for (const tool of ['project-release', 'browser'] as const) {
     const { notifications, draft, sent } = setup()

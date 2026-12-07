@@ -66,3 +66,25 @@ test('Ahora no pospone la solicitud del borde sin autorizar la acción', async (
   await expect(edge).toHaveCount(0)
   expect(choices).toEqual([{ choice: 'pause' }])
 })
+
+test('el avatar abre el modo de avisos y conserva Silencio al volver', async ({ page }, testInfo) => {
+  let mode = 'all'
+  const preferences = { attention: true, completed: true, failed: true, budget: true }
+  await page.route('**/v1/notifications', route => route.fulfill({ json: { mode, preferences, publicKey: null } }))
+  await page.route('**/v1/notifications/mode', route => {
+    mode = route.request().postDataJSON().mode
+    return route.fulfill({ json: { mode, preferences, publicKey: null } })
+  })
+  const avatar = page.getByRole('region', { name: 'Nexo, todo en marcha' }).getByRole('button', { name: 'Ajustes', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Modo de avisos' })
+  await page.goto('/')
+  await avatar.click({ delay: 650 })
+  await expect(dialog.getByRole('radio', { name: 'Todo' })).toBeChecked()
+  await dialog.getByText('Silencio', { exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(mode).toBe('none')
+  await page.reload()
+  await avatar.click({ delay: 650 })
+  await expect(dialog.getByRole('radio', { name: 'Silencio' })).toBeChecked()
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('borde-modo.png') })
+})
