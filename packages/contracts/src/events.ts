@@ -16,7 +16,9 @@ export type MissionState =
 
 export type Risk = 'money' | 'send' | 'publish' | 'delete' | 'credentials' | 'personal_data'
 
-export type PlanStep = { id: string; title: string; state: 'pending' | 'active' | 'done' | 'skipped' }
+export type PlanStatus = 'proposed' | 'running' | 'done'
+export type PlanStep = { id: string; title: string; state: 'pending' | 'active' | 'done' | 'skipped' | 'waiting_user' | 'failed';
+  sub?: string; order?: number; detail?: string; attentionId?: string }
 
 export type ArtifactKind = 'document' | 'table' | 'chart' | 'web' | 'slides' | 'file'
 
@@ -37,6 +39,7 @@ export type AttentionItem = {
   id: string
   missionId: string
   kind: AttentionKind
+  stepId?: string
   /** Una frase, en segunda persona, que se entiende sin contexto. «¿Envío este correo a Ana?» */
   title: string
   credentialOrigin?: string
@@ -89,6 +92,8 @@ export type RunnerMission = MissionSummary & {
   usage: Usage
   sessionRef?: string
   plan?: PlanStep[]
+  planStatus?: PlanStatus
+  estimatedSeconds?: number
   display?: MissionDisplay
   template?: MissionTemplate
   control?: 'pause' | 'cancel'
@@ -112,8 +117,8 @@ type Base = { seq: number; at: number; missionId: string; parentId?: string }
 export type MissionEvent = Base & (
   | { type: 'mission.started' | 'mission.resumed' }
   | { type: 'status.changed'; phrase: string }
-  | { type: 'plan.updated'; steps: PlanStep[] }
-  | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate }
+  | { type: 'plan.updated'; steps: PlanStep[]; status?: PlanStatus }
+  | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate; estimatedSeconds?: number }
   | { type: 'line.updated'; line: LiveLine }
   | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }
       | OutputThreadItem }

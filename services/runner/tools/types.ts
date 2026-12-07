@@ -10,7 +10,7 @@ import type { deliverableToolInput } from '../artifacts/service.ts'
 export type DeliverableTool = (input: z.infer<typeof deliverableToolInput>, signal: AbortSignal, remainingCents: number,
   charge: (usage: Usage) => void) => Promise<DeliverableRef>
 
-export type AttentionRequest = Pick<AttentionItem, 'kind' | 'title' | 'options' | 'action' | 'preview'>
+export type AttentionRequest = Pick<AttentionItem, 'kind' | 'title' | 'options' | 'action' | 'preview' | 'stepId'>
 export type ConnectorRequest = { tool?: string; input?: Record<string, unknown> }
 export type ConnectorCall = (request: ConnectorRequest) => Promise<{ state?: string } & Record<string, unknown>>
 export type BrowserCall = (request: { revision?: number; action?: Record<string, unknown> }) =>

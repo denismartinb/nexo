@@ -1,6 +1,5 @@
 import { Fragment, lazy, Suspense, useMemo, useState } from 'react'
 import type { Mission } from '../mission-types'
-import { activeNodes } from '../mission-utils'
 import { RichResponse } from '../rich-response'
 import { richBlocks } from '../rich-content'
 import { extractHtmlDocument, sandboxedDocument } from '../web-preview'
@@ -18,6 +17,7 @@ import { canRetryMission, missionBlockMessage } from '../brisa/mission-message'
 import { MissionProgress } from './MissionProgress'
 import { chatProse, readReport } from '../brisa/report'
 import { LiveLine } from '../mission/LiveLine'
+import { PlanCard } from '../mission/PlanCard'
 import type { OutputAction } from '../outputs/types'
 import presentationStyle from '../mission/presentation.module.css'
 import s from './Thread.module.css'
@@ -30,6 +30,8 @@ export type MissionActions = {
   cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
   control?: (action: 'pause' | 'resume') => void;
   suggest?: (prompt: string) => void;
+  editPlan?: (step?: { id: string; title: string }) => void;
+  planStep?: (id: string, action: 'skip' | 'stop') => void;
   outputAction?: (missionId: string, outputId: string, action: OutputAction) => void;
 }
 const dollars = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'USD' })
@@ -38,26 +40,6 @@ const OutputCard = lazy(() => import('../outputs/OutputCard').then(module => ({ 
 export const resultText = (mission: Mission) => mission.result ?? (mission.state === 'completed' ? Object.values(mission.steps).flatMap(step => step.output ? [step.output] : []).at(-1) : undefined) ?? ''
 export const resultHtml = (mission: Mission) => extractHtmlDocument(resultText(mission)) ?? mission.chat.slice().reverse().flatMap(message =>
   message.role === 'assistant' ? [extractHtmlDocument(message.text)] : []).find((html): html is string => !!html)
-
-export function AgentsPanel({ mission }: { mission: Mission }) {
-  const nodes = activeNodes(mission)
-  if (!nodes.length) return null
-  const done = nodes.filter(node => mission.steps[node.id]?.state === 'done').length
-  const percent = Math.round(done / nodes.length * 100)
-  return <section className={mission.design ? `${s.agents} ${s.designAgents}` : s.agents} aria-label={copy.agents}><header><span>{mission.design ? 'Subagentes en paralelo' : copy.agents}</span><strong>{percent}%</strong></header>
-    <MissionSteps mission={mission} nodes={nodes} />
-  </section>
-}
-
-function MissionSteps({ mission, nodes }: { mission: Mission; nodes: ReturnType<typeof activeNodes> }) {
-  return <div>{nodes.map(node => {
-      const state = mission.steps[node.id]?.state ?? 'queued'
-      const executing = mission.activity?.stepIds.includes(node.id) && state === 'queued'
-      const label = executing ? 'En curso' : ({ queued: 'En cola', running: 'En curso', done: 'Hecho', waiting: 'Necesita tu OK', rejected: 'No autorizado', failed: 'Incompleto' } as Record<string, string>)[state]
-      return <div className={s.agent} key={node.id}><div><span>{node.title}</span><small>{label}</small></div>
-        <progress aria-label={node.title} max={1} {...(executing ? {} : { value: state === 'done' ? 1 : 0 })} /></div>
-  })}</div>
-}
 
 export function ResultCard({ mission, open }: { mission: Mission; open: MissionActions['openResult'] }) {
   const html = resultHtml(mission)
@@ -115,7 +97,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && !presentation && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      {mission.design ? <AgentsPanel mission={mission} /> : (!presentation || presentation.display === 'plan' || presentation.display === 'ficha') &&
+      {!mission.threadPlan && (!presentation || presentation.display === 'plan' || presentation.display === 'ficha') &&
         <MissionProgress mission={mission} description={progress} cancel={cancel} busy={actions.busy} onToggle={setProgressOpen} />}
       {mission.design && finished ? <article className={`${s.result} ${s.designResult}`}>
         {mission.designVersion && <div className={s.designThumb}><Poster design={mission.designVersion} /></div>}
@@ -135,6 +117,11 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       {mission.state === 'failed' && !declined && !mission.block && <p className={s.failure}>No pude completar este encargo.{canRetryMission(mission) && <button disabled={actions.busy} onClick={() => actions.retry(mission.id)}>Intentar de nuevo</button>}</p>}
       {mission.state === 'cancelled' && <p className={s.receipt}>Tarea cancelada.</p>}
   </Fragment> }]
+  const proposal = mission.f1?.attention.find(item => item.id.startsWith('plan-start-' + mission.id + '-'))
+  if (mission.threadPlan) inserts.push({ index: mission.threadPlan.index, element: <Fragment key="thread-plan">
+    <PlanCard plan={mission.threadPlan} proposal={proposal} actions={actions} readOnly={mission.readOnly ||
+      !['running', 'queued', 'waiting'].includes(mission.state)} />
+  </Fragment> })
   if (presentation?.display === 'line' && presentation.line) inserts.push({
     index: presentation.line.index,
     element: <Fragment key="live-line"><LiveLine line={presentation.line} active={thinking} /></Fragment>,
@@ -147,6 +134,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     </Suspense>,
   })
   for (const item of mission.f1?.attention ?? []) {
+    if (mission.threadPlan?.status === 'proposed' && item.id === proposal?.id) continue
     if (mission.browserUrl && item.kind === 'approval' && item.action?.verb === 'submit') continue
     inserts.push({
       index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,

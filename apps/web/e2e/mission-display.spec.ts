@@ -1,6 +1,42 @@
 import { test, expect } from './f1-fixture'
 import { openMission } from './helpers'
 
+test('el plan se actualiza en su sitio y mantiene desplegado el paso', async ({ page, api }, info) => {
+  const mission = api.seed('Prepara un viaje a Lisboa', 'running')
+  api.emit(mission, { type: 'mission.display', display: 'plan', estimatedSeconds: 7200 })
+  api.emit(mission, { type: 'plan.updated', status: 'proposed', steps: [
+    { id: 'flights', title: 'Buscar vuelos', sub: 'Tú eliges uno', state: 'pending' },
+    { id: 'hotel', title: 'Comparar hoteles en Alfama', state: 'pending' },
+  ] })
+  api.emit(mission, { type: 'attention.requested', item: { missionId: mission.id, id: 'plan-start-' + mission.id + '-1',
+    kind: 'decision', title: '¿Empezamos con este plan?', state: 'open', createdAt: Date.now(),
+    options: [{ id: 'start', label: 'Empezar', style: 'primary' }] } })
+  const article = await openMission(page, mission)
+  const proposal = article.getByRole('region', { name: 'Plan propuesto' })
+  await expect(proposal.getByRole('button', { name: 'Empezar' })).toBeEnabled()
+  if (process.env.NEXO_V21_CAPTURES)
+    await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/plan-propuesto-' + info.project.name + '.png', animations: 'disabled' })
+  await proposal.getByRole('button', { name: 'Cambiar el plan' }).click()
+  await expect(page.getByRole('button', { name: 'Quitar contexto del plan' })).toBeVisible()
+  await expect.poll(() => api.connected).toBe(1)
+  api.emit(mission, { type: 'attention.resolved', itemId: 'plan-start-' + mission.id + '-1', resolution: { choice: 'start', by: 'user' } })
+  api.emit(mission, { type: 'plan.updated', status: 'running', steps: [
+    { id: 'flights', title: 'Buscar vuelos', sub: 'Consultando horarios', state: 'active' },
+    { id: 'hotel', title: 'Comparar hoteles en Alfama', state: 'pending' },
+  ] })
+  const plan = article.getByRole('region', { name: 'Plan', exact: true })
+  await plan.getByRole('button', { name: /Buscar vuelos/ }).click()
+  api.emit(mission, { type: 'plan.updated', status: 'running', steps: [
+    { id: 'flights', title: 'Buscar vuelos', detail: 'Mejor hasta ahora: TAP, 118 €', state: 'waiting_user' },
+    { id: 'hotel', title: 'Comparar hoteles en Alfama', state: 'done' },
+  ] })
+  await expect(plan.getByText('Mejor hasta ahora: TAP, 118 €')).toBeVisible()
+  await expect(plan.getByText('1 de 2')).toBeVisible()
+  await expect(article.getByRole('region', { name: /^Plan/ })).toHaveCount(1)
+  if (process.env.NEXO_V21_CAPTURES)
+    await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/plan-en-marcha-' + info.project.name + '.png', animations: 'disabled' })
+})
+
 test('la línea viva se actualiza en su sitio y deja ver los pasos al plegarse', async ({ page, api }, info) => {
   const mission = api.seed('Revisa mis correos de hoy', 'running')
   api.emit(mission, { type: 'mission.display', display: 'line' })

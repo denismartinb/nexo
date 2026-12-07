@@ -5,7 +5,7 @@ export const copy = {
   emptyDay: 'Nada en marcha. Pide algo arriba.', day: 'Tu día',
   emptyCurrent: 'No tienes encargos en curso.',
   working: 'En curso', approval: 'Necesita tu OK', all: 'Todo', topics: 'Temas', routines: 'Rutinas',
-  openChat: 'Abrir en el chat', thinking: 'Entendiendo lo que necesitas', agents: 'Subagentes en paralelo',
+  openChat: 'Abrir en el chat', thinking: 'Entendiendo lo que necesitas',
   workingActivity: 'Tu equipo está trabajando', checkingActivity: 'Comprobando el resultado',
   approve: 'Aprobar', reject: 'Todavía no', close: 'Cerrar', respond: 'Responder', cancel: 'Cancelar tarea',
   missionSteps: 'Pasos del encargo',

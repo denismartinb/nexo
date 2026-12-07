@@ -7,7 +7,7 @@ import { docPropose, pdfBuild, pdfPatch } from './artifact-editing.ts'
 import { deliverableToolInput } from '../artifacts/service.ts'
 import { askUser } from './ask.ts'
 import { listFiles, readFile, writeFile } from './files.ts'
-import { plan } from './plan.ts'
+import { plan, planSet, reportProgress } from './plan.ts'
 import { lineUpdate, setDisplay, show, suggest } from './presentation.ts'
 import { webSearch } from './search.ts'
 import { shell } from './shell.ts'
@@ -44,7 +44,7 @@ const browserStep = define({ revision: z.number().int().positive().optional(), a
 
 export const definitions = {
   status_set: status, plan_update: plan, web_search: webSearch, web_fetch: webFetch,
-  set_display: setDisplay, line_update: lineUpdate, suggest, show,
+  set_display: setDisplay, plan_set: planSet, line_update: lineUpdate, report_progress: reportProgress, suggest, show,
   pdf_build: pdfBuild, pdf_patch: pdfPatch, doc_propose: docPropose,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,

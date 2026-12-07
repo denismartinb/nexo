@@ -1,4 +1,4 @@
-import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStep, Usage } from '@nexo/contracts'
+import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStatus, PlanStep, Usage } from '@nexo/contracts'
 import type { Mission } from '../mission-types'
 
 export type MissionDocument = MissionSummary & {
@@ -8,11 +8,12 @@ export type MissionDocument = MissionSummary & {
   template?: MissionTemplate
   events?: MissionEvent[]
   plan?: PlanStep[]
+  planStatus?: PlanStatus
   usage?: Pick<Usage, 'costCents'>
 }
 
 const stateFor = (state: MissionSummary['state']): Mission['state'] => state === 'waiting_user' ? 'waiting' : state
-const stepState = { pending: 'queued', active: 'running', done: 'done', skipped: 'rejected' } as const
+const stepState = { pending: 'queued', active: 'running', done: 'done', skipped: 'rejected', waiting_user: 'waiting', failed: 'failed' } as const
 
 export function missionFromEvents(document: MissionDocument, summary?: MissionSummary, incoming?: Map<number, MissionEvent>, openItems: AttentionItem[] = []): Mission {
   const liveSummary = summary && summary.updatedAt >= document.updatedAt ? summary : undefined
@@ -27,6 +28,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   let state = stateFor(base.state)
   let statusPhrase = base.statusPhrase, costCents = document.usage?.costCents
   let plan = document.plan ?? [], result: string | undefined, error: string | undefined
+  let planStatus = document.planStatus, planIndex: number | undefined, planStarted: number | undefined, planEnded: number | undefined
   let retryable: boolean | undefined
   let presentation: Mission['presentation']
   for (const event of ordered) {
@@ -40,6 +42,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         break
       case 'mission.completed':
         if (current) state = 'completed'
+        planEnded = event.at
         result = event.summary
         break
       case 'mission.failed':
@@ -51,7 +54,14 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         break
       case 'status.changed': if (current || !statusPhrase) statusPhrase = event.phrase; break
       case 'usage.updated': if (event.at >= document.updatedAt || !document.usage) costCents = event.usage.costCents; break
-      case 'plan.updated': if (event.at >= document.updatedAt || !document.plan) plan = event.steps; break
+      case 'plan.updated':
+        if (event.status) planIndex ??= chat.size
+        if (event.status === 'running') planStarted ??= event.at
+        if (event.at >= document.updatedAt || !document.plan) {
+          plan = event.steps
+          planStatus = event.status ?? planStatus
+        }
+        break
       case 'mission.display':
         presentation = { ...presentation, display: event.display, template: event.template, index: chat.size }
         break
@@ -102,6 +112,9 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
     browserUrl: document.browserUrl,
     presentation: presentation ?? (document.display && { display: document.display, template: document.template, index: 1 }),
     outputs: [...outputs.values()],
+    threadPlan: plan.length && (presentation?.display ?? document.display) === 'plan'
+      ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,
+          durationMs: planStarted !== undefined && planEnded !== undefined ? planEnded - planStarted : undefined } : undefined,
     f1: { attention: items, attentionAt, attentionCount: Math.max(base.attentionCount, items.length), statusPhrase, costCents, error, retryable },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),

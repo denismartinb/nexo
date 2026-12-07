@@ -1,6 +1,6 @@
 import type { labels,risks,stepLabels } from './mission-utils'
 import type { ResultEvent } from './project-artifact'
-import type { AttentionItem, LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate, OutputThreadItem } from '@nexo/contracts'
+import type { AttentionItem, LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate, OutputThreadItem, PlanStatus, PlanStep } from '@nexo/contracts'
 
 export type MissionState = keyof typeof labels
 export type StepState = keyof typeof stepLabels
@@ -18,6 +18,7 @@ export type Mission = Omit<Item, 'pending' | 'blocked'> & {
   presentation?: { display: MissionDisplay; template?: MissionTemplate; index: number;
     line?: LiveLine & { index: number; startedAt: number; updatedAt: number }; suggestions?: MissionSuggestion[] }
   outputs?: { item: OutputThreadItem; index: number }[]
+  threadPlan?: { steps: PlanStep[]; status: PlanStatus; index: number; durationMs?: number }
   f1?: { attention: AttentionItem[]; attentionAt: Record<string, number>; attentionCount: number; statusPhrase?: string; costCents?: number; error?: string; retryable?: boolean }
   model?: string; browserUrl?: string; project?: 'web'; projectBuild?: { digest: string }
   design?: true; designVersion?: DesignRevision

@@ -245,7 +245,8 @@ export class RunnerService {
     }
   }
 
-  async message(uid: string, id: string, input: { text: string; attachments: string[] }, key: string = randomUUID()) {
+  async message(uid: string, id: string, input: { text: string; attachments: string[] }, key: string = randomUUID(),
+    stepCommand?: { id: string; action: 'skip' | 'stop' }) {
     const messageId = 'user-' + createHash('sha256').update(key).digest('hex')
     const messagePath = this.store.mission(uid, id) + '/messages/' + messageId
     const replay = ({ deliveredAt: _deliveredAt, ...message }: MissionMessage) => {
@@ -267,6 +268,26 @@ export class RunnerService {
       if (m.state === 'cancelled') throw new Problem(409, 'La misión está cancelada.')
       if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
         throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
+      if (m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-')) {
+        const location = path + '/attention/' + m.pendingAttentionId
+        const item = await tx.get<StoredAttention>(location)
+        if (item?.state === 'open') {
+          const resolution = { choice: 'revise', by: 'user' as const }
+          tx.set(location, { ...item, state: 'resolved', resolution, resolvedAt: at })
+          m.attentionCount = Math.max(0, m.attentionCount - 1)
+          if (!m.attentionCount) delete m.attentionSweepAt
+          this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: item.id, resolution })
+        }
+      }
+      if (stepCommand) {
+        const step = m.plan?.find(row => row.id === stepCommand.id)
+        if (m.display !== 'plan' || m.planStatus !== 'running' || !m.plan || !step ||
+            (stepCommand.action === 'stop' ? step.state !== 'active' : !['pending', 'active'].includes(step.state)))
+          throw new Problem(409, 'Este paso ya no se puede detener.')
+        m.plan = m.plan.map(row => row.id === step.id ? { ...row, state: 'skipped',
+          sub: stepCommand.action === 'stop' ? 'Parado por ti' : 'Saltado por ti' } : row)
+        this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
+      }
       const message: MissionMessage = { ...input, id: messageId, role: 'user', createdAt: at }
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
@@ -325,6 +346,10 @@ export class RunnerService {
     m.pendingAttentionId = item.id
     m.attentionSweepAt = Math.min(m.attentionSweepAt ?? Infinity, at + day)
     m.state = 'waiting_user'
+    if (item.stepId && m.planStatus === 'running' && m.plan?.some(step => step.id === item.stepId && step.state !== 'skipped')) {
+      m.plan = m.plan.map(step => step.id === item.stepId ? { ...step, state: 'waiting_user', attentionId: item.id } : step)
+      this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
+    }
     this.emit(tx, path, m, at, { type: 'attention.requested', item })
   }
 
@@ -517,6 +542,14 @@ export class RunnerService {
       tx.set(location, resolved)
       m.attentionCount = Math.max(0, m.attentionCount - 1)
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
+      if (item.stepId && m.planStatus === 'running' && m.plan?.some(step => step.attentionId === id && step.state === 'waiting_user')) {
+        m.plan = m.plan.map(({ attentionId, ...step }) => attentionId === id ? { ...step, state: 'active' } : { ...step, ...(attentionId ? { attentionId } : {}) })
+        this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
+      }
+      if (id.startsWith('plan-start-' + m.id + '-') && input.choice === 'start' && m.planStatus === 'proposed' && m.plan) {
+        m.planStatus = 'running'
+        this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
+      }
       if (!m.attentionCount) delete m.attentionSweepAt
       if (credential && nextCredential) {
         this.openAttention(tx, path, m, at, {
@@ -665,21 +698,34 @@ export class RunnerService {
           case 'mission.started':
           case 'mission.resumed': m.state = 'running'; break
           case 'attention.requested': {
-            const { id, kind, title, action, preview, options } = event.item
-            const item = { id, kind, title, ...(action ? { action } : {}), ...(preview ? { preview } : {}), options,
+            const { id, kind, title, action, preview, options, stepId } = event.item
+            const item = { id, kind, title, ...(action ? { action } : {}), ...(preview ? { preview } : {}), ...(stepId ? { stepId } : {}), options,
               missionId: m.id, createdAt: at, state: 'open' as const }
             if (await tx.get(path + '/attention/' + item.id) || await tx.get(this.store.user(m.userId) + '/attention/' + item.id))
               throw new Problem(409, 'El elemento de atención ya existe.')
             this.openAttention(tx, path, m, at, item)
             continue
           }
-          case 'plan.updated': m.plan = event.steps; break
+          case 'plan.updated':
+            if (Boolean(event.status) !== (m.display === 'plan') || new Set(event.steps.map(step => step.id)).size !== event.steps.length)
+              throw new Problem(409, 'Los pasos no corresponden al plan actual.')
+            if (event.status && event.status !== 'proposed' && (m.planStatus === 'proposed' ||
+                m.planStatus === undefined && (m.estimatedSeconds ?? 0) >= 900))
+              throw new Problem(409, 'El plan necesita tu confirmación para empezar.')
+            if (event.status && m.plan) {
+              const skipped = new Map(m.plan.filter(step => step.state === 'skipped').map(step => [step.id, step]))
+              event.steps = event.steps.map(step => skipped.get(step.id) ?? step)
+            }
+            m.plan = event.steps
+            if (event.status) m.planStatus = event.status
+            break
           case 'mission.display':
             if (m.display && !canTransition(m.display, event.display) ||
                 (event.display === 'ficha') !== Boolean(event.template) ||
                 m.template && m.template !== event.template) throw new Problem(409, 'La presentación no se puede cambiar.')
             m.display = event.display
             if (event.template) m.template = event.template
+            if (event.estimatedSeconds !== undefined) m.estimatedSeconds = event.estimatedSeconds
             break
           case 'line.updated':
             if (m.display !== 'line') throw new Problem(409, 'La misión no usa una línea viva.')
@@ -688,7 +734,11 @@ export class RunnerService {
             if (event.item.kind === 'output') event.item.at = at
             break
           case 'status.changed': m.statusPhrase = event.phrase; break
-          case 'mission.completed': m.state = 'completed'; break
+          case 'mission.completed':
+            if (m.display === 'plan' && (m.planStatus === 'proposed' || !m.planStatus && (m.estimatedSeconds ?? 0) >= 900))
+              throw new Problem(409, 'El plan necesita tu confirmación para empezar.')
+            m.state = 'completed'
+            break
           case 'mission.failed': m.state = 'failed'; break
           case 'message.completed': {
             const message: MissionMessage = { id: event.messageId, role: 'assistant', text: event.text, attachments: [], createdAt: at, deliveredAt: at }

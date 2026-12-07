@@ -7,12 +7,14 @@ const text = z.string().max(65_000)
 const link = z.string().max(2048)
 const risk = z.enum(['money', 'send', 'publish', 'delete', 'credentials', 'personal_data'])
 const sources = z.array(z.object({ title: short, url: link })).max(40)
-const planStep = z.object({ id: segment, title: short, state: z.enum(['pending', 'active', 'done', 'skipped']) })
+const planStep = z.strictObject({ id: segment, title: short, state: z.enum(['pending', 'active', 'done', 'skipped', 'waiting_user', 'failed']),
+  sub: short.optional(), detail: z.string().max(4000).optional(), order: z.number().int().nonnegative().max(30).optional(), attentionId: segment.optional() })
 const artifact = z.object({
   id: segment, kind: z.enum(['document', 'table', 'chart', 'web', 'slides', 'file']),
   title: short, version: z.number().int().positive(), href: link, previewHref: link.optional(), publicUrl: link.optional(),
 })
 const attention = z.object({
+  stepId: segment.optional(),
   id: segment, missionId: segment, kind: z.enum(['approval', 'decision', 'blocker']), title: short,
   action: z.object({ verb: short, target: short, summary: z.string().max(2000), risks: z.array(risk).max(6) }).optional(),
   preview: z.discriminatedUnion('type', [
@@ -30,8 +32,9 @@ const event = <const T extends string, S extends z.ZodRawShape>(type: T, fields:
 const runnerEvent = z.discriminatedUnion('type', [
   event('mission.started', {}), event('mission.resumed', {}),
   event('status.changed', { phrase: z.string().min(1).max(80) }),
-  event('plan.updated', { steps: z.array(planStep).max(40) }),
-  event('mission.display', { display: z.enum(missionDisplays), template: z.enum(missionTemplates).optional() }),
+  event('plan.updated', { steps: z.array(planStep).max(40), status: z.enum(['proposed', 'running', 'done']).optional() }),
+  event('mission.display', { display: z.enum(missionDisplays), template: z.enum(missionTemplates).optional(),
+    estimatedSeconds: z.number().int().min(0).max(2_592_000).optional() }),
   event('line.updated', { line: z.strictObject({
     phrase: z.string().trim().min(1).max(120), summary: short.optional(), done: z.boolean(),
     steps: z.array(z.strictObject({ title: short, sub: short.optional() })).max(4),

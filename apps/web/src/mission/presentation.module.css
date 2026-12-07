@@ -12,5 +12,32 @@
 .fold small { display:block; color:var(--nx-muted); }
 .suggestions { display:flex; gap:var(--br-8); flex-wrap:wrap; }
 .outputPending { min-block-size:8rem; color:var(--nx-muted); font-size:var(--br-13); }
+.plan { display:grid; gap:12px; padding:16px; border:var(--br-frost-border); border-radius:20px; background:var(--nx-surface); box-shadow:var(--nx-shadow-frost); scroll-margin-top:12px; }
+.plan:focus { outline:2px solid var(--nx-accent); outline-offset:3px; }
+.planHeader { display:flex; align-items:center; gap:10px; }
+.planHeader h3 { margin:0; font-size:14px; font-weight:600; }
+.planHeader span { font-size:12px; color:var(--nx-muted); }
+.planHeader progress { flex:1; min-width:0; height:4px; border:0; border-radius:4px; appearance:none; background:var(--nx-line-10); }
+.planHeader progress::-webkit-progress-bar { background:var(--nx-line-10); border-radius:4px; }
+.planHeader progress::-webkit-progress-value { background:var(--nx-ink); border-radius:4px; }
+.planHeader progress::-moz-progress-bar { background:var(--nx-ink); border-radius:4px; }
+.planRows { list-style:none; margin:0; padding:0; display:grid; gap:3px; }
+.planRow,.planDone { color:inherit; background:none; border:0; width:100%; display:flex; align-items:center; gap:10px; min-height:36px; text-align:left; cursor:pointer; }
+.planRow strong { display:block; font-size:14px; font-weight:500; }
+.planRow small { display:block; color:var(--nx-muted); font-size:12px; }
+.planRow i { width:16px; height:16px; flex:none; border:2px solid var(--nx-line-10); border-radius:50%; display:grid; place-items:center; font:600 11px/1 system-ui; }
+[data-state="active"]>.planRow i { border-color:var(--nx-muted); border-style:dashed; animation:work 6s linear infinite; }
+[data-state="waiting_user"]>.planRow i { border-color:var(--nx-accent); background:var(--nx-accent-bg); }
+[data-state="waiting_user"]>.planRow small { color:var(--nx-accent-ink); font-weight:600; }
+[data-state="done"]>.planRow i { border:0; background:var(--nx-ok-bg); color:var(--nx-ok-ink); }
+[data-state="failed"]>.planRow i,.stopStep { color:var(--nx-bad-ink,var(--nx-accent-ink)); }
+.planDetail { margin:4px 0 4px 24px; padding:12px; background:var(--nx-inset); border-radius:14px; }
+.planDetail p { margin:0; white-space:pre-wrap; }
+.planActions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
+.planDetail .planActions { justify-content:flex-start; margin-top:8px; }
+.planActions button { min-height:32px; font-size:12px; }
+.planPinned { position:fixed; inset-block-start:72px; inset-inline-start:50%; transform:translateX(-50%); z-index:5; min-height:36px; max-width:calc(100% - 24px); white-space:nowrap; border-radius:999px; padding:4px 14px; border:var(--br-frost-border); background:var(--nx-surface); box-shadow:var(--nx-shadow-frost); backdrop-filter:blur(12px); color:var(--nx-ink); font-size:13px; cursor:pointer; }
+.planDone { color:var(--nx-muted); font-size:13px; }
+.planDone>span:first-child { color:var(--nx-ok-ink); }
 @keyframes work { to { transform:rotate(360deg); } }
-@media (prefers-reduced-motion:reduce) { .line i { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .line i,[data-state="active"]>.planRow i { animation:none; } }

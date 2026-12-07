@@ -4,7 +4,7 @@ const risks: Record<string, readonly Risk[]> = {
   status_set: [], plan_update: [], web_search: [], web_fetch: [], files_read: [], files_write: [],
   files_list: [], shell: [], artifact_save: [], artifact_generate: [], ask_user: [], Agent: [], scripted_send: ['send'],
   connector_list: [], connector_call: [], browser_step: [],
-  set_display: [], line_update: [], suggest: [], show: [],
+  set_display: [], plan_set: [], line_update: [], report_progress: [], suggest: [], show: [],
   pdf_build: [], pdf_patch: [], doc_propose: [],
 }
 const alwaysAsk = new Set<Risk>(['money', 'send', 'publish', 'delete', 'credentials'])

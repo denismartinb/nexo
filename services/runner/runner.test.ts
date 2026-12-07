@@ -12,6 +12,7 @@ import { LocalRunnerWorkspace } from './workspace.ts'
 import { AgentTurnFailure, TurnUsage } from './turn-failure.ts'
 import type { ProjectTooling } from './projects.ts'
 import { ModelReceipts, ResponseUsage } from './usage-receipts.ts'
+import { executeTool } from './tools/index.ts'
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
   const work = await mkdtemp(join(tmpdir(), 'nexo-runner-'))
@@ -26,6 +27,22 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
   })
   return { store, run }
 }
+
+test('un plan largo espera el inicio incluso si se solicita arrancar directamente', async t => {
+  const { store, run } = await fixture(t, 'Prepara un viaje a Lisboa')
+  await run({ async restore() {}, async checkpoint() { return undefined }, async turn(_prompt, ctx) {
+    await executeTool(ctx, 'set_display', 'display', { display: 'plan', reason: 'Es largo', plannedSteps: 2, estimatedSeconds: 900 })
+    const planned = await executeTool(ctx, 'plan_set', 'propose', { status: 'running', steps: [
+      { title: 'Buscar vuelos', order: 1 }, { title: 'Comparar hoteles', order: 0 },
+    ] })
+    assert.equal(planned.waiting, true)
+    return { model: 'claude-opus-5-5', usage: {}, text: 'Aún no puedo terminar.' }
+  } })
+  assert.equal((await store.mission()).state, 'waiting_user')
+  assert.deepEqual((await store.mission()).plan?.map(step => step.title), ['Comparar hoteles', 'Buscar vuelos'])
+  assert.equal((await store.mission()).planStatus, 'proposed')
+  assert(!store.events.some(event => event.type === 'mission.completed'))
+})
 
 test('no cierra como completada una web sin entrega verificada aunque el SDK termine normalmente', async t => {
   const { store, run } = await fixture(t, 'Construye una web')

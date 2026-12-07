@@ -15,7 +15,7 @@ export const setDisplay = define({
   if (before.display && !canTransition(before.display, display) || before.template && before.template !== template)
     return json({ display: before.display, template: before.template })
   if (before.display !== display) {
-    const selection = { display, ...(template ? { template } : {}) }
+    const selection = { display, estimatedSeconds, ...(template ? { template } : {}) }
     await store.emit({ type: 'mission.display', ...selection }, selection)
   }
   return json({ display, template })

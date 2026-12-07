@@ -122,6 +122,14 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const messageKey = key.optional().parse(req.get('Idempotency-Key'))
     res.status(202).json(await runner.message(uid, missionId, input, messageKey))
   })
+  app.post('/v1/missions/:id/steps/:stepId/:action', async (req, res) => {
+    const uid = requireUserId(), missionId = id.parse(req.params.id), stepId = segment.parse(req.params.stepId)
+    const action = z.enum(['skip', 'stop']).parse(req.params.action)
+    z.strictObject({}).parse(req.body ?? {})
+    const text = (action === 'skip' ? 'Salta' : 'Para') + ' el paso «' + stepId + '» y no vuelvas a ejecutarlo.'
+    res.status(202).json(await runner.message(uid, missionId, { text, attachments: [] },
+      key.optional().parse(req.get('Idempotency-Key')), { id: stepId, action }))
+  })
   app.post(['/v1/missions/:id/control', '/v1/missions/:id/cancel', '/v1/missions/:id/retry'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
     const alias = req.path.replace(/\/$/, '').split('/').at(-1)?.toLowerCase()

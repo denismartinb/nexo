@@ -11,7 +11,7 @@ type Options = {
   refetchMission: (id: string) => Promise<unknown>;
   refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>;
   activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; routine: boolean;
-  files?: File[];
+  files?: File[]; planContext?: string;
   onRoutine: (rule?: EditableRoutine) => void;
 }
 
@@ -62,7 +62,9 @@ export function useBrisaActions(options: Options) {
       if (active?.readOnly) throw new Error('Esta misión anterior es de solo lectura.')
       if (options.routine) await saveRoutine({ text })
       else if (active) {
-        await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), { text })
+        await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), {
+          text: !suggestion && options.planContext ? options.planContext + '\n' + text : text,
+        })
         if (options.runner && !active.runner) await options.refetchMission(active.id)
       } else if (options.runner) {
         const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
@@ -102,6 +104,11 @@ export function useBrisaActions(options: Options) {
       options.onSent()
     })
   }
+  function planStep(id: string, action: 'skip' | 'stop') {
+    if (!options.activeId) return
+    void perform(() => post('missions/' + options.activeId + '/steps/' + encodeURIComponent(id) + '/' + action,
+      {}, { 'Idempotency-Key': crypto.randomUUID() }))
+  }
   async function resolvePending(work: () => Promise<unknown>) {
     try { await work() }
     catch (reason) {
@@ -132,6 +139,6 @@ export function useBrisaActions(options: Options) {
   const toggle = (id: string, active: boolean) => void perform(async () => {
     await post('automations/' + id + '/state', { active }); if (options.runner) await options.refetchRoutines()
   })
-  return { busy, error, setError, perform, send, outputAction, resolve, resolveAttention, cancel, retry, toggle, resolveEmail, routineMissing,
+  return { busy, error, setError, perform, send, outputAction, planStep, resolve, resolveAttention, cancel, retry, toggle, resolveEmail, routineMissing,
     saveRoutine: (input: RoutineInput, id?: string) => void perform(() => saveRoutine(input, id)) }
 }
