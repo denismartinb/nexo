@@ -3,7 +3,7 @@ import type { IncomingMessage, Server } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
-import { browserAction,browserInput,fullBrowserControl } from '../browser.ts'
+import { browserAction,browserInput,fullBrowserControl,type FullBrowserView } from '../browser.ts'
 import { credentialId, credentialOrigin, credentialResponse, sealBrowserCredential } from '../credential-vault.ts'
 import { event,Problem,terminal } from '../mission.ts'
 import { allowedOrigin } from '../origin.ts'
@@ -44,7 +44,36 @@ async function pendingCredential(context: ApiContext, key: string, request: stri
     context.runner.store.mission(mission.userId, key) + '/attention/' + request)
   if (item?.kind !== 'credential' || item.state !== 'open') throw new Problem(409, 'La solicitud ya no está pendiente.')
   return { origin: credentialOrigin.parse(item.credentialOrigin),
-    recipientOrigin: optionalCredentialOrigin.parse(item.credentialRecipientOrigin), field: item.credentialField, runner: context.runner }
+    recipientOrigin: optionalCredentialOrigin.parse(item.credentialRecipientOrigin), field: item.credentialField, runner: context.runner,
+    recoveryUrl: mission.browserCredentialRecovery?.id === request ? mission.browserCredentialRecovery.url : undefined }
+}
+
+const staleCredential = (error: unknown) => error instanceof Problem && [404, 409].includes(error.status)
+const expiredCredential = () => new Problem(410, 'La página caducó. Vuelve a abrirla para iniciar sesión.')
+const uncertainCredential = () => new Problem(502, 'No se pudo confirmar el envío. Comprueba la página antes de volver a iniciar sesión.')
+
+async function recoverCredential(browser: ApiContext['browser'], key: string, uid: string, origin: string,
+  recipientOrigin: string | undefined, recoveryUrl: string | undefined, frame?: FullBrowserView) {
+  if (!recoveryUrl) throw expiredCredential()
+  try {
+    const url = new URL(recoveryUrl)
+    if (url.origin !== origin || url.username || url.password || url.search || url.hash) throw expiredCredential()
+    if (!frame || frame.phase === 'finished') {
+      const open = () => browser.operation(key, 'open', { uid, url: url.href, recover: true })
+      frame = await open().catch(error => {
+        if (!(error instanceof Problem) || error.status !== 425) throw error
+        return open()
+      })
+    }
+    if (frame.id !== key || frame.credential || !['agent', 'manual'].includes(frame.phase)) throw expiredCredential()
+    const recovered = await browser.operation(key, 'control', {
+      kind: 'recover_credential', revision: frame.revision, url: url.href, origin, ...(recipientOrigin ? { recipientOrigin } : {}),
+    })
+    if (recovered.id !== key || !recovered.credential || recovered.credential.fieldRef ||
+        recovered.credential.origin !== origin || recovered.credential.recipientOrigin !== recipientOrigin)
+      throw expiredCredential()
+    return recovered
+  } catch { throw expiredCredential() }
 }
 
 function registerBrowserCredentials(app: Express, context: ApiContext) {
@@ -60,45 +89,65 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
   app.post(path, async (req, res) => {
     const key = id.parse(req.params.id), request = credentialId.parse(req.params.request), uid = requireUserId()
     const input = credentialResponse.parse(req.body)
-    const { origin, recipientOrigin, field, runner, frame: legacyFrame } = await pendingCredential(context, key, request)
+    const { origin, recipientOrigin, field, runner, frame: legacyFrame, recoveryUrl } =
+      await pendingCredential(context, key, request)
     if (input.kind !== 'skip' && (input.kind === 'otp') !== (field === 'otp'))
       throw new Problem(400, 'Usa el formulario de esta solicitud.')
-    const frame = legacyFrame ?? await browser.operation(key, 'status').catch(error => {
-      if (input.kind === 'skip' && error instanceof Problem && error.status === 404) return undefined
+    const status = () => browser.operation(key, 'status').catch(error => {
+      if (staleCredential(error)) return undefined
       throw error
     })
-    const pending = frame?.credential
+    let frame = legacyFrame ?? await status()
+    const matches = (value?: FullBrowserView) => value?.id === key && value?.credential?.id === request &&
+      value.credential.origin === origin && value.credential.recipientOrigin === recipientOrigin
     if (input.kind === 'skip') {
-      if (frame && pending?.id === request) await browser.operation(key, 'control', {
+      if (frame?.credential?.id === request) await browser.operation(key, 'control', {
         kind: 'skip_credential', id: request, revision: frame.revision, ...(!runner ? { manual: true } : {}),
-      })
+      }).catch(error => { if (!(error instanceof Problem) || error.status !== 404) throw error })
       await runner?.resolve(uid, request, { choice: 'skip' }, true)
       res.status(204).end(); return
     }
-    if (!frame || frame.id !== key || !pending || pending.id !== request || pending.origin !== origin ||
-        pending.recipientOrigin !== recipientOrigin)
-      throw new Problem(409, 'El formulario cambió. Omite la solicitud y vuelve a intentarlo.')
     if (input.kind === 'otp') {
-      const { fieldRef, expiresAt } = pending
-      if (!fieldRef || !expiresAt || expiresAt <= Date.now()) throw new Problem(409, 'El reto ya no está vigente.')
+      if (!frame?.credential || !matches(frame)) throw expiredCredential()
+      const { fieldRef, expiresAt } = frame.credential
+      if (!fieldRef || !expiresAt || expiresAt <= Date.now()) throw expiredCredential()
       const { revision } = frame
-      const box = sealBrowserCredential({ otp: input.otp }, pending, [request, origin, uid, key, revision, fieldRef, expiresAt, 'otp'])
-      await runner?.markBrowserCredentialUse(uid, key)
+      const box = sealBrowserCredential({ otp: input.otp }, frame.credential, [request, origin, uid, key, revision, fieldRef, expiresAt, 'otp'])
+      await runner?.claimBrowserCredential(uid, key, request)
+      await runner?.markBrowserCredentialUse(uid, key, request)
       const result = await browser.operation(key, 'control', { kind: 'fillCredential', field: 'otp', id: request, origin, revision, fieldRef, box })
+        .catch(error => { throw staleCredential(error) ? expiredCredential() : uncertainCredential() })
       await runner?.resolve(uid, request, { choice: 'submitted' }, true)
       res.json({ summary: result.summary }); return
     }
-    if (pending.fieldRef) throw new Problem(409, 'El formulario cambió.')
+    if (frame?.credential?.fieldRef) throw expiredCredential()
     const destination = input.destination
     if (destination?.recipientOrigin !== recipientOrigin || destination && destination.origin !== origin)
       throw new Problem(409, 'Confirma el destino indicado en la tarjeta de credenciales.')
     const vaultOrigin = recipientOrigin ?? origin
     const secret = input.kind === 'saved' ? await credentials.use(uid, input.id, vaultOrigin)
       : { password: input.password, ...(input.username ? { username: input.username } : {}) }
-    const box = sealBrowserCredential(secret, pending)
-    await runner?.markBrowserCredentialUse(uid, key)
-    const result = await browser.operation(key, 'control', { kind: 'submit_credential', id: request, origin, revision: frame.revision, box,
-      ...(recipientOrigin ? { recipientOrigin } : {}) })
+    await runner?.claimBrowserCredential(uid, key, request)
+    const recover = (current?: FullBrowserView) => recoverCredential(browser, key, uid, origin, recipientOrigin, recoveryUrl, current)
+    let recovered = false
+    async function submit(current: FullBrowserView) {
+      const pending = current.credential!
+      const box = sealBrowserCredential(secret, pending)
+      await runner?.markBrowserCredentialUse(uid, key, request)
+      return browser.operation(key, 'control', { kind: 'submit_credential', id: pending.id, origin, revision: current.revision, box,
+        ...(recipientOrigin ? { recipientOrigin } : {}) })
+        .catch(error => { throw staleCredential(error) ? error : uncertainCredential() })
+    }
+    const original = !!frame && matches(frame)
+    if (!original) { frame = await recover(frame); recovered = true }
+    const result = await submit(frame!).catch(async error => {
+      if (!staleCredential(error)) throw error
+      if (!original) throw expiredCredential()
+      const current = await status()
+      const fresh = current && matches(current) ? current : await recover(current)
+      recovered = fresh !== current
+      return submit(fresh).catch(retryError => { if (staleCredential(retryError)) throw expiredCredential(); throw retryError })
+    })
     let saved = true
     if (input.kind === 'new' && input.label) {
       try { await credentials.add(uid, { ...secret, origin: vaultOrigin, label: input.label }) }
@@ -109,7 +158,7 @@ function registerBrowserCredentials(app: Express, context: ApiContext) {
       next?.fieldRef && next.expiresAt && (next.origin === origin || next.origin === recipientOrigin) &&
         next.id !== request && result.id === key
         ? { id: next.id, origin: next.origin } : undefined)
-    res.json({ summary: result.summary })
+    res.json({ summary: result.summary, ...(recovered ? { recovered: true } : {}) })
   })
 }
 

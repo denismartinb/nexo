@@ -36,7 +36,8 @@ export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl
 }
 
 export function runnerPublicMission({ jobToken, routineContext, routineNotice, notificationEmail, notificationPending,
-  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, browserCredentialUsed, ...mission }: F1Mission) { return mission }
+  notificationPendingSeq, externalApprovalSweepAt, browserFrameSequence, browserCredentialUsed,
+  browserCredentialRecovery, browserCredentialSubmission, ...mission }: F1Mission) { return mission }
 
 const uncertainResult = 'No se pudo confirmar el resultado. No repitas la acción sin revisarla.'
 
@@ -70,10 +71,23 @@ export class RunnerService {
 
   async read(uid: string, id: string) { return this.store.get<F1Mission>(this.store.mission(uid, id)) }
 
-  async markBrowserCredentialUse(uid: string, id: string) {
+  async markBrowserCredentialUse(uid: string, id: string, request?: string) {
     await this.change(uid, id, async (_tx, mission) => {
+      if (request && (mission.state !== 'waiting_user' || mission.pendingAttentionId !== request ||
+          mission.browserCredentialSubmission !== request))
+        throw new Problem(410, 'La página caducó. Vuelve a abrirla para iniciar sesión.')
       mission.browserCredentialUsed = true
       delete mission.sessionRef
+    })
+  }
+
+  async claimBrowserCredential(uid: string, id: string, request: string) {
+    await this.change(uid, id, async (_tx, mission) => {
+      if (mission.state !== 'waiting_user' || mission.pendingAttentionId !== request)
+        throw new Problem(409, 'Esta solicitud ya no está pendiente.')
+      if (mission.browserCredentialSubmission === request)
+        throw new Problem(423, 'Este envío ya se está procesando o no se pudo confirmar.')
+      mission.browserCredentialSubmission = request
     })
   }
 
@@ -304,10 +318,12 @@ export class RunnerService {
     })
   }
 
-  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string, recipientOrigin?: string) {
+  async requestCredential(launch: RunnerLaunch, token: string, id: string, origin: string, recipientOrigin?: string, recoveryUrl?: string) {
     return this.change(launch.userId, launch.missionId, async (tx, m, path, at) => {
       this.authorize(m, launch.seq, token, 'checkpoint')
       if (!m.browserUrl || !active(m)) throw new Problem(409, 'No se puede pedir una credencial ahora.')
+      if (recoveryUrl) m.browserCredentialRecovery = { id, url: recoveryUrl }
+      else delete m.browserCredentialRecovery
       this.openAttention(tx, path, m, at, { kind: 'credential', id, missionId: m.id, state: 'open', createdAt: at,
         title: 'Necesito que autorices el inicio de sesión', credentialOrigin: origin,
         ...(recipientOrigin ? { credentialRecipientOrigin: recipientOrigin } : {}),
@@ -444,6 +460,7 @@ export class RunnerService {
       const resolved: StoredAttention = { ...item, state: 'resolved', resolvedAt: at, resolution }
       tx.set(location, resolved)
       m.attentionCount = Math.max(0, m.attentionCount - 1)
+      if (credential && m.browserCredentialRecovery?.id === id) delete m.browserCredentialRecovery
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
       if (!m.attentionCount) delete m.attentionSweepAt
       if (credential && nextCredential) {

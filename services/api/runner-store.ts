@@ -23,6 +23,8 @@ export type F1Mission = RunnerMission & {
   browserDiscovery?: true
   browserFrameSequence?: number
   browserCredentialUsed?: true
+  browserCredentialRecovery?: { id: string; url: string }
+  browserCredentialSubmission?: string
   externalApprovalId?: string
   externalApprovalSweepAt?: number
   notificationPending?: { seq: number; kind: 'attention' | 'completed' | 'failed' | 'budget'; body?: string }

@@ -30,10 +30,7 @@ export function publishBrowserFrame(id: string, frame: BrowserFrame) {
 function subscribe(id: string, listener: Listener) {
   let feed = feeds.get(id)
   if (!feed) {
-    const created: Feed = { stream: new EventSource('/v1/browser/' + id + '/frames'), listeners: new Set() }
-    created.stream.addEventListener('frame', event => {
-      try { publishBrowserFrame(id, JSON.parse(event.data) as BrowserFrame) } catch { /* Ignore invalid frames. */ }
-    })
+    const created: Feed = { stream: openBrowserStream(id), listeners: new Set() }
     feeds.set(id, created)
     feed = created
   }
@@ -44,6 +41,23 @@ function subscribe(id: string, listener: Listener) {
     current.listeners.delete(listener)
     if (!current.listeners.size) { current.stream.close(); feeds.delete(id) }
   }
+}
+
+function openBrowserStream(id: string) {
+  const stream = new EventSource('/v1/browser/' + id + '/frames')
+  stream.addEventListener('frame', event => {
+    if (feeds.get(id)?.stream !== stream) return
+    try { publishBrowserFrame(id, JSON.parse(event.data) as BrowserFrame) } catch { /* Ignore invalid frames. */ }
+  })
+  return stream
+}
+
+export function reconnectBrowserFrame(id: string) {
+  const feed = feeds.get(id)
+  if (!feed) return
+  feed.stream.close()
+  delete feed.frame
+  feed.stream = openBrowserStream(id)
 }
 
 export function useBrowserFrame(id: string) {

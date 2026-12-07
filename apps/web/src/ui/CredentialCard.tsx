@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { AttentionItem } from '@nexo/contracts'
-import { post, request, sessionUserKey } from '../client'
+import { post, request, RequestError, sessionUserKey } from '../client'
 import type { CredentialEntry } from '../brisa/CredentialSettings'
+import { reconnectBrowserFrame } from '../brisa/use-browser-frame'
 import s from './Thread.module.css'
 
-export function CredentialCard({ item }: { item: Pick<AttentionItem,
-  'id' | 'missionId' | 'title' | 'credentialOrigin' | 'credentialRecipientOrigin' | 'credentialField'> }) {
+export function CredentialCard({ item, onResult }: { item: Pick<AttentionItem,
+  'id' | 'missionId' | 'title' | 'credentialOrigin' | 'credentialRecipientOrigin' | 'credentialField'>;
+  onResult?: (result: string) => void }) {
   const [selection, setSelection] = useState('new')
   const [save, setSave] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState(false)
+  const [result, setResult] = useState('')
+  const [blocked, setBlocked] = useState(false)
   const [error, setError] = useState('')
   const otp = item.credentialField === 'otp'
   const destination = item.credentialOrigin && item.credentialRecipientOrigin
@@ -19,16 +22,30 @@ export function CredentialCard({ item }: { item: Pick<AttentionItem,
   const entries = useQuery({ queryKey: ['brisa', sessionUserKey(), path], gcTime: 0, enabled: !otp,
     queryFn: ({ signal }) => request<{ entries: CredentialEntry[] }>(path, { signal }) })
 
-  async function respond(payload: object) {
+  async function respond<T extends { kind: string }>(payload: T) {
     setBusy(true); setError('')
-    try { await post(path, payload); setDone(true) }
-    catch { setError('No he podido completar este paso. Revisa los datos, o pulsa «Omitir» para continuar sin enviar la credencial.') }
+    try {
+      const response = await post<{ summary?: string; recovered?: boolean } | undefined>(path, payload)
+      if (response?.recovered) reconnectBrowserFrame(item.missionId)
+      const summary = response?.summary || (payload.kind === 'skip' ? 'Solicitud omitida.' : 'Respuesta recibida.')
+      setResult(summary)
+      onResult?.(summary)
+    } catch (error) {
+      if (error instanceof RequestError && (error.status === 410 || error.status === 409 ||
+          error.status === 404 && error.message !== 'Credencial no disponible.')) {
+        setBlocked(true)
+        setError('La página caducó. Vuelve a abrirla para iniciar sesión.')
+      } else if (!(error instanceof RequestError) || error.status === 423 || error.status >= 500) {
+        setBlocked(true)
+        setError('No se pudo confirmar el envío. Comprueba la página antes de volver a iniciar sesión.')
+      } else setError('No he podido completar este paso. Revisa los datos o pulsa «Omitir».')
+    }
     finally { setBusy(false) }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || blocked) return
     if (otp) {
       const form = event.currentTarget, value = String(new FormData(form).get('otp') ?? '')
       form.reset()
@@ -51,7 +68,9 @@ export function CredentialCard({ item }: { item: Pick<AttentionItem,
       : 'Al autorizar, Nexo enviará la credencial solo a ese sitio. No aparecerá en el chat.'}</p>
     {error && <p role="alert">{error}</p>}
     {entries.isError && <p>No he podido leer las credenciales guardadas para este sitio.</p>}
-    {done ? <p role="status">Respuesta recibida.</p> : <form className="stack" onSubmit={submit}>
+    {busy && <p role="status">Procesando la solicitud…</p>}
+    {result ? <p role="status">{result}</p> : blocked ? <button type="button" disabled={busy}
+      onClick={() => void respond({ kind: 'skip' })}>Omitir</button> : <form className="stack" onSubmit={submit}>
       {!otp && !!entries.data?.entries.length && <label className="field">Credencial<select value={selection} disabled={busy} onChange={event => setSelection(event.target.value)}>
         <option value="new">Introducir una credencial</option>
         {entries.data.entries.map(entry => <option value={entry.id} key={entry.id}>{entry.label}</option>)}

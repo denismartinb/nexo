@@ -45,6 +45,7 @@ export function BrowserCard({ id, url, open, active, legacy }: { id: string; url
   const frame = useBrowserFrame(id)
   const full = frame && isFullFrame(frame) ? frame : undefined
   const [error, setError] = useState('')
+  const [credentialResult, setCredentialResult] = useState<{ id: string; summary: string }>()
   const current = frame ? frame.effect || phaseCopy[frame.phase] : copy.browserLoading
   async function takeControl() {
     open()
@@ -63,9 +64,12 @@ export function BrowserCard({ id, url, open, active, legacy }: { id: string; url
     <button className="button secondary" onClick={() => full?.phase === 'agent' ? void takeControl() : open()}>{frame?.phase === 'agent' && full ? copy.browserTake : copy.browserOpen}</button>
     {active && full && <BrowserApproval id={id} frame={full} />}
     {active && legacy && full?.credential && <CredentialCard key={full.credential.id}
+      onResult={summary => setCredentialResult({ id: full.credential!.id, summary })}
       item={{ id: full.credential.id, missionId: id, title: 'Necesito que autorices el inicio de sesión',
         credentialOrigin: full.credential.origin, credentialRecipientOrigin: full.credential.recipientOrigin,
         credentialField: full.credential.fieldRef ? 'otp' : undefined }} />}
+    {credentialResult && (!active || full?.credential?.id !== credentialResult.id) &&
+      <p className={s.receipt} role="status">{credentialResult.summary}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

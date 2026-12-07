@@ -11,13 +11,14 @@ const env = process.env
 const mode = env.NEXO_BROWSER_MODE
 if (!['broker', 'session', 'local'].includes(mode)) throw Error('Modo del navegador no configurado.')
 const sessions = new Map()
+const closedSessions = new Map()
 const users = new Map()
 const identities = { web: env.NEXO_BROWSER_CALLER, callbacks: env.NEXO_BROWSER_CALLBACKS_CALLER }
 if (mode === 'broker' && (!identities.web || !identities.callbacks || identities.web === identities.callbacks ||
     (env.NEXO_BROWSER_HMAC_KEY?.length ?? 0) < 32)) throw Error('Identidades y delegación del navegador obligatorias.')
 const blocked = new Set((env.NEXO_BROWSER_BLOCKED ?? '').split(',').map(host => host.trim().toLowerCase()).filter(Boolean))
 const agent = new Set(['navigate', 'snapshot', 'click', 'type', 'press', 'select', 'scroll', 'wait', 'tabs', 'download', 'upload', 'request_user', 'request_credential', 'close'])
-const user = new Set(['take', 'resume', 'input', 'decision', 'revoke_approval', 'navigate', 'scroll', 'close', 'submit_credential', 'skip_credential', 'fillCredential'])
+const user = new Set(['take', 'resume', 'input', 'decision', 'revoke_approval', 'navigate', 'scroll', 'close', 'submit_credential', 'skip_credential', 'fillCredential', 'recover_credential'])
 
 function send(res, status, value) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
@@ -42,6 +43,8 @@ function checkAction(action, endpoint) {
     case 'navigate': return str(action.url, 4096)
     case 'click': case 'request_credential': return num(action.ref, 1, Number.MAX_SAFE_INTEGER)
     case 'skip_credential': return str(action.id, 36) && (action.manual === undefined || action.manual === true)
+    case 'recover_credential': return str(action.url, 4096) && str(action.origin, 300) &&
+      (action.recipientOrigin === undefined || str(action.recipientOrigin, 300))
     case 'fillCredential':
       if (action.field !== 'otp' || !str(action.fieldRef, 36)) return false
       // fall through
@@ -79,7 +82,9 @@ async function handle(req, res) {
       throw new Rejected(400, 'Texto no válido.')
     const action = endpoint === 'control' ? data?.action : data
     if (endpoint === 'open') {
-      if (!str(data?.uid, 300) || !str(data?.url, 4096)) throw new Rejected(400, 'Misión no válida.')
+      if (!str(data?.uid, 300) || !str(data?.url, 4096) || (data.recover !== undefined && data.recover !== true))
+        throw new Rejected(400, 'Misión no válida.')
+      if (caller && data.recover && caller !== identities.web) throw new Rejected(403, 'Identidad no autorizada.')
       publicTarget(data.url, blocked)
     }
     if (['agent', 'control'].includes(endpoint) && (!checkAction(action, endpoint) || Object.hasOwn(data, 'actor'))) {
@@ -97,6 +102,11 @@ async function handle(req, res) {
       return send(res, result.status, result.data)
     }
     if (mode === 'session' && id !== env.NEXO_BROWSER_SESSION) throw new Rejected(404, 'Sesión inexistente.')
+    if (endpoint === 'open' && data.recover && sessions.get(id)?.user === data.uid && closedSessions.has(id)) {
+      clearTimeout(closedSessions.get(id))
+      closedSessions.delete(id)
+      sessions.delete(id)
+    }
     if (endpoint === 'open' && !sessions.has(id)) {
       if (mode === 'session' && data.uid !== env.NEXO_BROWSER_UID) throw new Rejected(404, 'Sesión inexistente.')
       const session = new FullSession({ id, user: data.uid, blocked, sandbox: mode !== 'local',
@@ -106,12 +116,14 @@ async function handle(req, res) {
           save: (uid, state) => users.set(uid, state),
         } : new BrowserArtifacts({ bucket: env.NEXO_BROWSER_BUCKET, ring: env.NEXO_BROWSER_KMS_RING }),
         onClose: () => {
-          setTimeout(() => {
+          closedSessions.set(id, setTimeout(() => {
+            closedSessions.delete(id)
             sessions.delete(id)
             if (mode === 'session') process.exit(0)
-          }, 25_000).unref()
+          }, 25_000).unref())
         },
       })
+      session.frameSequence = Date.now()
       session.ready = session.open(data.url)
       sessions.set(id, session)
     }

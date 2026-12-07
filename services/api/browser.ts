@@ -156,6 +156,7 @@ const fullView = z.object({
   reference: z.string().max(500).optional(), reason: z.string().max(250).optional(), summary: z.string().max(1200).optional(),
   credential: z.object({ id: z.uuid(), origin: z.string().max(300), publicKey: z.base64url().max(100),
     recipientOrigin: z.string().max(300).optional(),
+    recoveryUrl: z.string().max(4096).optional(),
     fieldRef: z.uuid().optional(), expiresAt: z.number().int().optional() }).optional(),
   tree: z.string().max(10_000).optional(), tabs: z.array(z.object({ id: z.uuid(), url: z.string(), title: z.string() })).optional(),
   downloads: z.array(z.object({ id: z.uuid(), name: z.string(), path: z.string() })).optional(),

@@ -118,24 +118,42 @@ test('al completar el Runner, solo el titular puede seguir operando o cerrar FUL
   assert.equal((await runner.read(launch.userId, id))?.state, 'completed')
 })
 
-for (const mode of ['discovery', 'otp', 'sso']) test(mode === 'otp' ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
+for (const mode of ['discovery', 'otp', 'sso', 'recovery', 'recovery-race', 'recovery-denied', 'uncertain']) test(mode === 'otp' ? 'el reto OTP reemplaza la tarjeta sin exponer el código al Runner'
+  : mode === 'recovery' ? 'un envío SSO recupera FULL y cifra una sola vez para la solicitud nueva'
+  : mode === 'recovery-race' ? 'un 409 antes del envío permite recuperar y reenviar una sola vez'
+  : mode === 'recovery-denied' ? 'la recuperación SSO no despacha si cambia el destino'
+  : mode === 'uncertain' ? 'una respuesta incierta del operador nunca repite el envío'
   : mode === 'sso' ? 'la tarjeta SSO vincula el sobre y el llavero al destinatario del formulario'
   : 'un login por nombre descubre la portada y vincula la tarjeta al origen del formulario y del titular', async t => {
-  const mfa = mode === 'otp', recipientOrigin = mode === 'sso' ? 'https://accounts.enel.com' : undefined
+  const recovering = mode.startsWith('recovery'), deniedRecovery = mode === 'recovery-denied'
+  const mfa = mode === 'otp', recipientOrigin = mode === 'sso' || recovering ? 'https://accounts.enel.com' : undefined
   const requestId = randomUUID(), origin = recipientOrigin ? 'https://www.endesaclientes.com' : 'https://example.com'
   const password = 'valor-ficticio-de-prueba', vaultOrigin = recipientOrigin ?? origin
   const homepage = mfa ? origin + '/' : 'https://www.example.com/'
   const { privateKey, publicKey } = generateKeyPairSync('x25519')
-  const credential = { id: requestId, origin, recipientOrigin, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  const recoveryUrl = origin + '/login.html'
+  const credential = { id: requestId, origin, recipientOrigin, recoveryUrl, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  const newKeys = generateKeyPairSync('x25519')
+  const fresh = { ...credential, id: randomUUID(), recipientOrigin: deniedRecovery ? 'https://other.example' : recipientOrigin,
+    publicKey: newKeys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
   const challenge = { ...credential, id: randomUUID(), fieldRef: randomUUID(), expiresAt: Date.now() + 120_000 }
   const otp = 'test1234'
   let transmitted: string | undefined, applied = 0, requested = false, entered = mfa
+  let expired = false, recoveryActions = 0, submissions = 0
   const worker = createServer(async (req, res) => {
     const [, , id, endpoint] = req.url!.split('/')
+    if (expired && endpoint === 'status') {
+      res.writeHead(404, { 'Content-Type': 'application/json' }).end('{}')
+      return
+    }
     if (endpoint === 'open' || endpoint === 'agent') {
       let raw = ''
       for await (const chunk of req) raw += chunk
-      if (endpoint === 'open') assert.deepEqual(JSON.parse(raw), { uid: 'local-owner', url: homepage })
+      if (endpoint === 'open') {
+        assert.deepEqual(JSON.parse(raw), expired ? { uid: 'local-owner', url: recoveryUrl, recover: true }
+          : { uid: 'local-owner', url: homepage })
+        if (expired) { expired = false; requested = false }
+      }
       else if (!entered) {
         assert.deepEqual(JSON.parse(raw), { kind: 'click', ref: 8, revision: 1 })
         entered = true
@@ -149,8 +167,26 @@ for (const mode of ['discovery', 'otp', 'sso']) test(mode === 'otp' ? 'el reto O
       for await (const chunk of req) raw += chunk
       transmitted = raw
       const { action } = JSON.parse(raw)
+      if (action.kind === 'recover_credential') {
+        recoveryActions++
+        assert.equal(action.url, recoveryUrl)
+        assert.equal(action.origin, origin)
+        assert.equal(action.recipientOrigin, recipientOrigin)
+        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+          id, revision: 2, frameSequence: 0, phase: 'manual', credential: fresh,
+          width: 960, height: 600, title: '', url: recoveryUrl, expiresAt: Date.now() + 60_000,
+        }))
+        return
+      }
+      submissions++
+      if (mode === 'recovery-race' && submissions === 1) {
+        expired = true
+        res.writeHead(409, { 'Content-Type': 'application/json' }).end('{}')
+        return
+      }
       const { box } = action
-      const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(box.publicKey, 'base64url'), format: 'der', type: 'spki' }) })
+      const key = diffieHellman({ privateKey: recoveryActions ? newKeys.privateKey : privateKey,
+        publicKey: createPublicKey({ key: Buffer.from(box.publicKey, 'base64url'), format: 'der', type: 'spki' }) })
       const cipher = createDecipheriv('aes-256-gcm', key, Buffer.from(box.nonce, 'base64'))
       const second = mfa && applied === 1
       if (second) {
@@ -160,13 +196,17 @@ for (const mode of ['discovery', 'otp', 'sso']) test(mode === 'otp' ? 'el reto O
       }
       cipher.setAAD(Buffer.from(JSON.stringify(second
         ? [challenge.id, origin, 'local-owner', id, 3, challenge.fieldRef, challenge.expiresAt, 'otp']
-        : recipientOrigin ? [requestId, origin, recipientOrigin] : [requestId, origin])))
+        : recipientOrigin ? [recoveryActions ? fresh.id : requestId, origin, recipientOrigin] : [requestId, origin])))
       cipher.setAuthTag(Buffer.from(box.tag, 'base64'))
       assert.deepEqual(JSON.parse(Buffer.concat([cipher.update(Buffer.from(box.ciphertext, 'base64')), cipher.final()]).toString()),
         second ? { otp } : { password })
       assert.equal(action.origin, origin)
       assert.equal(action.recipientOrigin, recipientOrigin)
       applied++
+      if (mode === 'uncertain') {
+        res.writeHead(503, { 'Content-Type': 'application/json' }).end('{}')
+        return
+      }
     }
     res.setHeader('Content-Type', 'application/json')
     const waitingOtp = mfa && applied === 1
@@ -245,6 +285,24 @@ for (const mode of ['discovery', 'otp', 'sso']) test(mode === 'otp' ? 'el reto O
     assert.equal((await json(path, 'POST', select(pageEntry.id))).status, 404)
   }
   assert.equal(applied, 0)
+  if (recovering) {
+    expired = mode !== 'recovery-race'
+    const response = await json(path, 'POST', select(entry.id))
+    assert.equal(response.status, deniedRecovery ? 410 : 200)
+    assert.deepEqual(await response.json(), deniedRecovery ? { error: 'La página caducó. Vuelve a abrirla para iniciar sesión.' } : { recovered: true })
+    assert.equal(recoveryActions, 1)
+    assert.equal(applied, deniedRecovery ? 0 : 1)
+    assert.equal(submissions, deniedRecovery ? 0 : mode === 'recovery-race' ? 2 : 1)
+    if (!deniedRecovery) assert.ok(transmitted && !transmitted.includes(password))
+    return
+  }
+  if (mode === 'uncertain') {
+    assert.equal((await json(path, 'POST', select(entry.id))).status, 502)
+    assert.equal((await json(path, 'POST', select(entry.id))).status, 423)
+    assert.equal(recoveryActions, 0)
+    assert.equal(submissions, 1)
+    return
+  }
   assert.equal((await json(path, 'POST', select(entry.id))).status, 200)
   assert.equal((await json(path, 'POST', select(entry.id))).status, 409)
   assert.equal(applied, 1)

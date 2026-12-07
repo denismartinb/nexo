@@ -95,6 +95,47 @@ function ref(tree, text) {
   return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
 }
 
+test('la tarjeta sobrevive a la inactividad y FULL recupera un formulario sin ampliar el destino', async t => {
+  const work = await mkdtemp('/tmp/nexo-credential-recovery-')
+  const origin = 'https://www.endesaclientes.com', recipientOrigin = 'https://accounts.enel.com'
+  const url = origin + '/login.html'
+  let loads = 0, posts = 0
+  const session = new FullSession({ id: 'recovery', user: 'owner', work, sandbox: false,
+    artifacts: { load: async () => { loads++; return { cookies: [], origins: [] } }, save: async () => {} },
+    fetcher: async (_url, request) => {
+      if (request.method === 'POST') posts++
+      return html('<form method="post" action="' + recipientOrigin + '/login">' +
+        '<input name="pass" aria-label="Clave" type="password"><button>Entrar</button></form>')
+    } })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(url)
+  await assert.rejects(action(session, 'user', 'recover_credential', { url, origin, recipientOrigin: origin }), { status: 422 })
+  assert.equal(session.view().credential, undefined)
+  session.idle = 700
+  const recovered = await action(session, 'user', 'recover_credential', { url, origin, recipientOrigin })
+  await delay(800)
+  assert.equal(recovered.credential.recipientOrigin, recipientOrigin)
+  assert.equal(session.view().credential?.id, recovered.credential.id)
+  assert.equal(loads, 1)
+  assert.equal(posts, 0)
+})
+
+test('el plazo de aprobación no se corta por inactividad de FULL', async t => {
+  const work = await mkdtemp('/tmp/nexo-approval-idle-')
+  const session = new FullSession({ id: 'approval-idle', user: 'owner', work, sandbox: false,
+    fetcher: async () => html('<h1>Inicio</h1>') })
+  t.after(async () => { await session.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  session.idle = 700
+  await action(session, 'agent', 'press', { key: 'Enter' })
+  const waiting = session.view().approval
+  assert.ok(waiting)
+  await delay(800)
+  assert.equal(session.view().approval?.id, waiting.id)
+  await action(session, 'user', 'decision', { id: waiting.id, choice: 'reject' })
+  assert.equal(session.view().approval, undefined)
+})
+
 test('un timeout de captura no cierra FULL ni impide observar; el visor recupera el primer fotograma', async t => {
   const work = await mkdtemp('/tmp/nexo-test-screenshot-timeout-')
   const session = new FullSession({ id: 'screenshot-timeout', user: 'owner', work, sandbox: false,

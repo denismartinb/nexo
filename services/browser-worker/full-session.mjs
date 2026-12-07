@@ -15,6 +15,7 @@ const safeUrl = (value, origin = false) => {
 const input = 'input,textarea,select,[contenteditable],[role=textbox]'
 const jpegHash = buffer => createHash('sha256').update(buffer).digest('hex')
 const otpTtl = 120_000
+const credentialTtl = 3_600_000
 const otpContext = (uid, session, { id, origin, revision, fieldRef, expiresAt }) =>
   [id, origin, uid, session, revision, fieldRef, expiresAt, 'otp']
 
@@ -33,9 +34,15 @@ export class FullSession {
     Object.assign(this, { id, user, work, blocked, artifacts, sandbox, fetcher, idle, onClose })
   }
   touch() {
+    this.idleUntil = Date.now() + this.idle
+    this.scheduleExpiry()
+  }
+  scheduleExpiry() {
     clearTimeout(this.expiry)
-    this.expiresAt = Date.now() + this.idle
-    this.expiry = setTimeout(() => void this.close().catch(() => {}), this.idle).unref()
+    if (this.closing) return
+    this.expiresAt = Math.max(this.idleUntil, this.pending?.expiresAt ?? 0,
+      this.credentialRequest?.holdUntil ?? this.credentialRequest?.expiresAt ?? 0)
+    this.expiry = setTimeout(() => void this.close().catch(() => {}), Math.max(0, this.expiresAt - Date.now())).unref()
   }
   async open(target) {
     let url
@@ -200,10 +207,12 @@ export class FullSession {
           delete this.pending
           this.revision++
           done(false)
+          this.scheduleExpiry()
         }
       }, 180_000).unref()
       const done = approved => { clearTimeout(timer); resolve(approved) }
       this.pending = { ...details, scope, id: randomUUID(), expiresAt: Date.now() + 180_000, resolve: done, operation: this.operation }
+      this.scheduleExpiry()
       this.revision++
       this.notifyPending?.()
     })
@@ -339,6 +348,7 @@ export class FullSession {
       ...(jpeg && !credential && !this.protectedPage && (!agent || this.phase === 'agent' && !manual) ? { jpeg } : {}),
       ...(reference && !agent && !credential && !this.protectedPage ? { reference } : {}),
       ...(credential ? { credential: { id: credential.id, origin: credential.origin, publicKey: credential.publicKey,
+        ...(agent && !credential.fieldRef ? { recoveryUrl: this.externalUrl(safeUrl(credential.source)) } : {}),
         ...(credential.recipientOrigin ? { recipientOrigin: credential.recipientOrigin } : {}),
         ...(credential.fieldRef ? { fieldRef: credential.fieldRef, expiresAt: credential.expiresAt } : {}) } } : {}),
       ...(!agent ? { manualControl: this.phase === 'manual', sessionApproval: this.approvedOrigin,
@@ -478,13 +488,39 @@ export class FullSession {
         Buffer.byteLength(JSON.stringify(form)) > 16_384) throw unsupported('form_binding')
     return { form, target, source }
   }
-  async requestCredential(ref) {
+  async requestCredential(ref, expected) {
     const { form, source, target } = await this.credentialForm(ref)
+    if (expected && (safeUrl(source.href) !== expected.url || target.origin !== (expected.recipientOrigin ?? expected.origin)))
+      throw new Rejected(422, 'El formulario cambió de página o destino.')
     const { privateKey, publicKey } = generateKeyPairSync('x25519')
     this.credentialRequest = { id: randomUUID(), origin: source.origin, source: source.href, ref,
+      holdUntil: Date.now() + credentialTtl,
       ...(target.origin !== source.origin ? { recipientOrigin: target.origin } : {}),
       digest: jpegHash(JSON.stringify(form)), privateKey, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
     this.phase = 'manual'
+    this.scheduleExpiry()
+  }
+  async recoverCredential(action) {
+    if (this.pending || this.credentialRequest || !['agent', 'manual'].includes(this.phase))
+      throw new Rejected(409, 'Ya hay una solicitud pendiente.')
+    const { origin, recipientOrigin } = action
+    const source = publicTarget(action.url, this.blocked)
+    if (source.origin !== origin || source.search || source.hash)
+      throw new Rejected(422, 'No se puede recuperar esta página.')
+    await this.goto(source.href)
+    if (safeUrl(this.page.url()) !== source.href) throw new Rejected(422, 'La página de inicio de sesión cambió.')
+    const cdp = await this.context.newCDPSession(this.page)
+    let ref
+    try {
+      const { root } = await cdp.send('DOM.getDocument')
+      const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'input[type=password]' })
+      if (nodeIds.length !== 1) throw new Rejected(422, 'No se puede identificar el formulario.')
+      const { node } = await cdp.send('DOM.describeNode', { nodeId: nodeIds[0] })
+      ref = node.backendNodeId
+      this.refs.clear()
+      this.refs.add(ref)
+    } finally { await cdp.detach().catch(() => {}) }
+    await this.requestCredential(ref, { url: source.href, origin, recipientOrigin })
   }
   decryptCredential(box, { privateKey, id, origin }, context = [id, origin]) {
     try {
@@ -546,6 +582,7 @@ export class FullSession {
     this.otpExpiry = setTimeout(() => {
       if (this.credentialRequest === request) void this.close({ save: false }).catch(() => {})
     }, otpTtl).unref()
+    this.scheduleExpiry()
     return true
   }
   async fillCredential(action, request) {
@@ -670,6 +707,7 @@ export class FullSession {
         else this.phase = action.manual ? 'manual' : 'agent'
         if (this.credentialRequest === request) delete this.credentialRequest
       }
+      else if (action.kind === 'recover_credential' && actor === 'user') await this.recoverCredential(action)
       else if (action.kind === 'close' && actor === 'user') await this.close()
       else if (action.kind === 'decision' && actor === 'user') {
         const pending = this.pending
@@ -702,6 +740,7 @@ export class FullSession {
         await this.run(() => this.execute(actor, action))
       }
       this.revision++
+      this.scheduleExpiry()
       if (this.phase !== 'finished') await this.capture(['submit_credential', 'decision'].includes(action.kind)).catch(() => {})
       return this.view(actor === 'agent')
     } finally { this.busy = false }

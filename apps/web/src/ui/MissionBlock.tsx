@@ -71,6 +71,7 @@ export function ResultCard({ mission, open }: { mission: Mission; open: MissionA
 }
 
 export function MissionBlock({ mission, last, state, actions }: { mission: Mission; last: boolean; state: ParticleZState; actions: MissionActions }) {
+  const [credentialResults, setCredentialResults] = useState<Record<string, string>>({})
   const active = ['queued', 'running', 'waiting'].includes(mission.state)
   const pending = active ? mission.decisions.filter(decision => !decision.choice) : []
   const thinking = ['queued', 'running'].includes(mission.state)
@@ -112,9 +113,14 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     if (mission.browserUrl && item.kind === 'approval' && item.action?.verb === 'submit') continue
     inserts.push({
       index: mission.f1?.attentionAt[item.id] ?? mission.chat.length,
-      element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item} />
+      element: item.kind === 'credential' ? <CredentialCard key={item.id} item={item}
+        onResult={summary => setCredentialResults(results => ({ ...results, [item.id]: summary }))} />
         : <ApprovalCard key={item.id} item={item} actions={actions} />,
     })
+  }
+  for (const [id, summary] of Object.entries(credentialResults)) {
+    if (mission.f1?.attention.some(item => item.id === id)) continue
+    inserts.push({ index: mission.f1?.attentionAt[id] ?? boundary, element: <p className={s.receipt} key={id} role="status">{summary}</p> })
   }
   for (const { index, element } of inserts.sort((a, b) => b.index - a.index)) messages.splice(index, 0, element)
   return <article className={mission.design ? `${s.mission} ${s.designMission}` : s.mission} id={'mission-' + mission.id} aria-label={mission.goal}>
