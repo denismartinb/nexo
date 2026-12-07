@@ -7,7 +7,12 @@
 .form legend,.field { font-size:var(--br-14); font-weight:600; }
 .form legend { margin-bottom:var(--br-8); padding:0; }
 .field { display:grid; gap:var(--br-8); }
-.form input { border:var(--br-line); border-radius:var(--nx-radius-14); padding:var(--br-10) var(--br-12); min-height:var(--br-44); min-width:0; background:var(--nx-ground); color:var(--nx-ink); font:inherit; }
+.form :is(input,textarea) { border:var(--br-line); border-radius:var(--nx-radius-14); padding:var(--br-10) var(--br-12); min-height:var(--br-44); min-width:0; background:var(--nx-ground); color:var(--nx-ink); font:inherit; }
+.form > fieldset { display:grid; gap:var(--br-16); }
+.form details { display:grid; gap:var(--br-12); }
+.form summary { cursor:pointer; padding-block:var(--br-8); }
+.form textarea { resize:vertical; }
+.form :is(input,textarea,button,summary):focus-visible { outline:var(--br-focus); outline-offset:var(--br-3); }
 .form input::placeholder { color:var(--nx-muted); }
 .options,.days,.time { display:flex; flex-wrap:wrap; gap:var(--br-6); align-items:center; }
 .options button,.days button { min-height:var(--br-38); border:var(--br-line); padding:0 var(--br-12); border-radius:var(--nx-radius-pill); background:var(--nx-ground); color:var(--nx-ink); font-size:var(--br-13); font-weight:600; cursor:pointer; }

@@ -294,7 +294,8 @@ export class Automations {
       const now = this.now()
       const notificationEmail = currentUser()?.email || current?.notificationEmail
       const rule: Rule = { ...input, id, userId: uid, revision: (current?.revision ?? 0) + 1, createdAt: current?.createdAt ?? now,
-        active: current?.active ?? true, nextAt: null, action: { kind: 'mission', goal: input.instruction },
+        active: current?.active ?? true, nextAt: null, action: current?.action.kind === 'notice'
+          ? { ...current.action, text: input.instruction } : { kind: 'mission', goal: input.instruction },
         ...(notificationEmail ? { notificationEmail } : {}),
         ...(current?.running ? { running: current.running } : {}),
         ...(current?.lastRunAt !== undefined ? { lastRunAt: current.lastRunAt } : {}),

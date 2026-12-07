@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { RoutineForm, simpleSchedule, type EditableRoutine } from '../ui/RoutineForm'
+import { RoutineForm, type EditableRoutine } from '../ui/RoutineForm'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { optionalRequest, post, RequestError, sessionUserKey } from '../client'
@@ -143,11 +143,23 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
   function editRoutine(rule: EditableRoutine | true) { actions.setError(''); setRoutineForm(rule) }
   const createRoutine = Array.isArray(routineCapability.data) && !actions.routineMissing ? () => editRoutine(true) : undefined
-  const findEditableRoutine = (id?: string) => routineCapability.data?.find(rule => rule.id === id && simpleSchedule(rule))
+  const findEditableRoutine = (id?: string): EditableRoutine | undefined => {
+    const rule: EditableRoutine | undefined = routineCapability.data?.find(rule => rule.id === id) ?? data.rules.find(rule => rule.id === id)
+    if (!rule || !['schedule', 'interval', 'cron'].includes(rule.trigger.kind)) return
+    return { ...rule, instruction: rule.instruction ?? (rule.action.kind === 'mission' ? rule.action.goal : rule.action.text),
+      trigger: rule.trigger.kind === 'schedule' ? { kind: 'interval', everyMinutes: rule.trigger.everyMinutes } : rule.trigger }
+  }
+  const openRoutineHistory = (id: string) => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString(), { state: { homeDistance: 1 } })
+  const openRoutine = (id: string) => {
+    const rule = findEditableRoutine(id)
+    if (rule) editRoutine(rule)
+    else openRoutineHistory(id)
+  }
   const editableRoutine = findEditableRoutine(routine?.id)
   const routinePanel = routineForm ? <RoutineForm key={routineForm === true ? 'new' : routineForm.id}
     rule={routineForm === true ? undefined : routineForm} busy={actions.busy} error={actions.error}
     close={() => { actions.setError(''); setRoutineForm(undefined) }}
+    history={routineForm === true ? undefined : () => { setRoutineForm(undefined); openRoutineHistory(routineForm.id) }}
     save={text => actions.saveRoutine(text, routineForm === true ? undefined : routineForm.id)} /> : null
   if (settings) return <main className={s.settingsScreen}>
     <button className="button secondary" onClick={() => navigate('/')}><span aria-hidden="true">‹ </span>{copy.home}</button>
@@ -172,7 +184,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       {notice}
       <HomeSuggestions open={openChat} active={online && ownerAccess !== false} />
       {loading ? <p className={s.dayLoading} role="status">Preparando tu día…</p> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} reminders={data.agenda?.reminders ?? []} remindersUpdating={data.agenda?.remindersUpdating} open={openChat}
-        openRoutine={id => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString(), { state: { homeDistance: 1 } })} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
+        openRoutine={openRoutine} openHistory={openRoutineHistory} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
         canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>

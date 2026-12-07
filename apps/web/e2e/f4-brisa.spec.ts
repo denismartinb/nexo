@@ -201,7 +201,7 @@ test('geometría Brisa de la cabecera, la columna con lienzo y la hoja móvil', 
   if (!mobile) await expect(page.getByRole('main').locator(':scope > div').first()).toHaveCSS('width', '500px')
 })
 
-test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', async ({ page, request }) => {
+test('la rutina abre configuración y conserva su historial separado del tema', async ({ page, request }) => {
   const mission = await createMission(request, 'Entrega semanal F4')
   const rule = { id: 'routine-e2e', title: 'Informe semanal', active: true, nextAt: 1_792_857_600_000,
     trigger: { kind: 'schedule', everyMinutes: 1440 }, action: { kind: 'mission', goal: 'Prepara el informe de la semana' } }
@@ -222,6 +222,8 @@ test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', 
   await expect(toggle).toHaveCSS('height', '28px')
   await expect(toggle.locator('span')).toHaveCSS('width', '22px')
   await page.getByRole('button', { name: rule.title, exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Editar rutina' })).toBeVisible()
+  await page.getByRole('button', { name: 'Ver historial', exact: true }).click()
   const history = page.getByRole('region', { name: 'Historial de la rutina' })
   await expect(history).toBeVisible()
   await expect(history.getByText('Cambio detectado en la portada')).toHaveCount(0)
@@ -233,6 +235,7 @@ test('rutina y tema muestran ejecuciones reales y abren su historial en Chats', 
   await page.goBack()
   await expect(page).toHaveURL('/')
   await page.getByRole('button', { name: rule.title, exact: true }).click()
+  await page.getByRole('button', { name: 'Ver historial', exact: true }).click()
   await history.getByRole('button', { name: 'Abrir en el chat' }).click()
   await expect(page).toHaveURL(new RegExp('m=' + mission.id))
   await expect(page.getByRole('button', { name: 'Volver a Inicio', exact: true })).toHaveCount(0)
