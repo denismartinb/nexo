@@ -23,7 +23,7 @@ export function MissionChats({ missions, loading, more, loadingMore, open, loadM
   async function confirm() {
     if (!target || busy) return
     setBusy(true); setError('')
-    try { await remove(target.id); setTarget(undefined); list.current?.focus() }
+    try { await remove(target.id); setTarget(undefined) }
     catch { setError('No se pudo borrar la misión. Puedes intentarlo de nuevo.') }
     finally { setBusy(false) }
   }
@@ -51,7 +51,7 @@ export function MissionChats({ missions, loading, more, loadingMore, open, loadM
       })}</ul></section>
     })}
     {more && <button className={s.more} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? 'Cargando…' : 'Ver más misiones'}</button>}
-    <BottomSheet open={!!target} close={() => { if (!busy) setTarget(undefined) }} title={copy.v21.deleteQuestion}>
+    <BottomSheet open={!!target} close={() => { if (!busy) setTarget(undefined) }} title={copy.v21.deleteQuestion} fallbackFocus={list}>
       <p>«{target?.goal}»</p><p>{target && ['running', 'queued', 'waiting', 'paused'].includes(target.state) ? copy.v21.deleteRunning : 'También se borrarán sus mensajes y resultados.'} Tendrás unos segundos para deshacerlo.</p>
       {error && <p role="alert">{error}</p>}
       <button className="nx-sheet-action" disabled={busy} onClick={() => void confirm()}>{copy.v21.delete}</button>
