@@ -10,6 +10,11 @@ import { executeArtifactTool } from './artifacts/tools.ts'
 import { signCollab,verifyCollab } from './artifacts/collab-token.ts'
 import { createApp } from './app.ts'
 import type { DocNode } from '../../packages/contracts/src/artifacts.ts'
+import { documentReminders } from './artifacts/reminders.ts'
+import { ConnectorService } from './connectors/connector-service.ts'
+import { MemoryConnectionStore } from './connectors/connection-store.ts'
+import { MemoryTokenStore } from './connectors/token-store.ts'
+import { requestGoogleExport,approveGoogleExport } from './artifacts/google-export.ts'
 const local={NEXO_STORE:'memory',NEXO_MODEL:'scripted',NEXO_AUTH_MODE:'local'}
 const doc:DocNode={type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Contrato original'}]}]}
 const make=()=>new ArtifactStore(new RunnerStore(loadConfig(local)))
@@ -47,6 +52,28 @@ test('colaboración: firma, vencimiento, archivo y permisos son comprobados',()=
  assert.equal(verifyCollab(token,key).perm,'view');assert.throws(()=>verifyCollab(token+'x',key));assert.throws(()=>verifyCollab(token,'different'))
  assert.throws(()=>verifyCollab(signCollab({artifactId:'doc-1',owner:'owner',uid:'reader',name:'Lector',perm:'edit',exp:Date.now()-1},key),key))
 })
+test('tareas mencionadas: recordatorio solo para el colaborador asignado; completar y restaurar sincronizan',async()=>{
+ const store=make(),first=await store.createArtifact({kind:'doc',title:'Plan',content:{document:doc}})
+ const task:DocNode={type:'doc',content:[{type:'taskList',content:[{type:'taskItem',attrs:{checked:false,taskId:'task-one'},content:[{type:'paragraph',content:[{type:'text',text:'Revisar '},{type:'mention',attrs:{id:'ana@example.org',label:'Ana'}}]}]}]}]}
+ await store.changeArtifact(first.id,1,'Tarea',a=>({...a,collaborators:[{email:'ana@example.org',name:'Ana',color:'#000',perm:'edit'}],content:{document:task}}))
+ await asUser({uid:'ana',email:'ana@example.org'},async()=>{const reminders=await documentReminders(store);assert.equal(reminders.length,1);assert.match(reminders[0].preview,/Revisar/);assert.equal(reminders[0].artifactId,first.id)})
+ await asUser({uid:'other',email:'other@example.org'},async()=>assert.equal((await documentReminders(store)).length,0))
+ const done=structuredClone(task);done.content![0].content![0].attrs!.checked=true
+ await store.changeArtifact(first.id,2,'Hecho',a=>({...a,content:{document:done}}))
+ await asUser({uid:'ana',email:'ana@example.org'},async()=>assert.equal((await documentReminders(store)).length,0))
+ await store.restoreArtifact(first.id,2,3)
+ await asUser({uid:'ana',email:'ana@example.org'},async()=>assert.equal((await documentReminders(store)).length,1))
+})
+test('Google Docs no escribe antes de aprobar, conserva el contenido aprobado y no repite la operación',async()=>{
+ const store=make(),artifact=await store.createArtifact({kind:'doc',title:'Acta',content:{document:doc}}),service=new ConnectorService({connections:new MemoryConnectionStore(),tokens:new MemoryTokenStore(),allowDoubles:true})
+ await assert.rejects(requestGoogleExport(store,service,artifact),{status:409})
+ const start=await service.startOAuth('test-user','google_drive','http://127.0.0.1:8080');await service.completeOAuth('test-user','google_drive','double-google_drive',start.state)
+ let writes=0,sent:unknown;const original=service.invokeTool.bind(service);service.invokeTool=async(...args)=>{writes++;sent=args[2];return original(...args)}
+ const job=await requestGoogleExport(store,service,artifact);assert.equal(job.state,'approval');assert.equal(writes,0)
+ await store.changeArtifact(artifact.id,1,'Cambio posterior',a=>({...a,content:{document:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Texto nuevo'}]}]}}}))
+ const ready=await approveGoogleExport(store,service,artifact.id,job.id);assert.equal(ready.state,'ready');assert.equal(ready.version,1);assert.match(ready.href??'',/^https:\/\/docs.google.com\/document\/d\//);assert.equal(writes,1);assert.deepEqual(sent,{title:'Acta',content:'Contrato original\n'})
+ assert.equal((await approveGoogleExport(store,service,artifact.id,job.id)).state,'ready');assert.equal(writes,1)
+})
 test('API real: crear, guardar, exportar Word, compartir y revocar un enlace',async()=>{
  const app=createApp(loadConfig(local)),server=app.listen(0,'127.0.0.1');await once(server,'listening')
  const origin='http://127.0.0.1:'+(server.address() as {port:number}).port
@@ -60,5 +87,8 @@ test('API real: crear, guardar, exportar Word, compartir y revocar un enlace',as
   assert.match(await preview.text(),/Contrato original/)
   assert.equal((await call('/v1/artifacts/'+artifact.id+'/share',{link:{enabled:false,perm:'view'},version:shared.artifact.version},'PUT')).status,200)
   assert.equal((await call(path)).status,404)
+  const latest=await (await call('/v1/artifacts/'+artifact.id)).json()
+  const next=await (await call('/v1/artifacts/'+artifact.id+'/share',{link:{enabled:true,perm:'view'},version:latest.version},'PUT')).json()
+  assert.equal((await call(new URL(next.url).pathname)).status,200);assert.equal((await call(path)).status,404)
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
 })

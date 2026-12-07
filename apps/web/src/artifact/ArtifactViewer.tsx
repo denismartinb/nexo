@@ -43,7 +43,7 @@ export function ArtifactViewer({artifact:initial,onClose,children,toolbar,onRequ
       <button className={s.icon} aria-label={artifact.kind==='pdf'||artifact.kind==='report'?c.download:c.more} onClick={()=>setShare(true)}>{artifact.kind==='pdf'||artifact.kind==='report'?<Download size={19}/>:<MoreHorizontal size={20}/>}</button>
     </header>
     <div className={s.body} data-kind={artifact.kind} aria-busy={busy}>
-      {children??<ArtifactBody artifact={artifact} readOnly={readOnly} onChange={setArtifact}/>}
+      {children??<ArtifactBody artifact={artifact} historical={historical} readOnly={readOnly} onChange={setArtifact}/>}
       {change&&<div className={s.change} role="status"><span>✦ {c.done} {change.summary}</span><button disabled={busy} onClick={()=>void undo()}>{c.undo}</button></div>}
     </div>
     {readOnly?<div className={s.footer}>{historical?<button className={s.pill} onClick={()=>{void request<ArtifactRecord>('artifacts/'+initial.id).then(setArtifact);setHistorical(false)}}>{c.current}</button>:c.readOnly}</div>:<footer className={s.footer}>
