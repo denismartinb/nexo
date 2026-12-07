@@ -39,6 +39,8 @@ for (const viewport of [
       expect(await app.locator('body').evaluate(() => {
         try { return !!parent.document.body } catch { return false }
       })).toBe(false)
+      // Los eventos de teclado del iframe aislado no se propagan al visor.
+      await dialog.getByRole('button', { name: 'Cerrar vista previa', exact: true }).focus()
       await page.keyboard.press('Escape')
       await expect(dialog).not.toBeVisible()
       await expect(open).toBeFocused()
