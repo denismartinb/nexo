@@ -101,7 +101,7 @@ function FullControls({ id, frame, active, post, update }: {
             event.preventDefault(); send({ event: 'key', key: event.key })
           }
         }} />
-      <button className="button secondary" disabled={busy || !!frame.approval} onClick={() => void control('release')}>Devolver el control</button></>}
+      <button className="button secondary" disabled={busy} onClick={() => void control('release')}>Devolver el control</button></>}
     {active && <BrowserApproval id={id} frame={frame} />}
     {error && <p role="alert">{error}</p>}
   </>

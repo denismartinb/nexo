@@ -189,7 +189,8 @@ for (const asynchronous of [false, true]) test(asynchronous
       assert.deepEqual(payload.delegation, signBrowserDelegation(signingKey, id, 'local-owner', payload.action, payload.delegation.expires - 30_000))
       const path = context.runner!.store.mission('local-owner', id)
       const [record] = await context.runner!.store.list<RunnerApproval>(path + '/externalApprovals')
-      const item = (await context.runner!.store.events('local-owner', id)).find(event => event.type === 'attention.resolved')
+      const item = (await context.runner!.store.events('local-owner', id)).find(event =>
+        event.type === 'attention.resolved' && event.resolution.choice === choice)
       assert.ok(item?.type === 'attention.resolved')
       assert.equal(record.state, 'executing')
       assert.equal(verifyRunnerApproval(approvalKey, 'local-owner', id, item.itemId, record.action, record.expiresAt, choice, record.proof), true)
@@ -220,7 +221,16 @@ for (const asynchronous of [false, true]) test(asynchronous
   const stored = (await context.runner!.read('local-owner', id))!
   assert.equal(await context.store.read(id), undefined)
   const launch = { userId: 'local-owner', missionId: id, seq: 1 }
+  const runner = context.runner!
+  const decision = { id: 'runner-decision', missionId: id, kind: 'decision' as const, title: '¿Cómo seguimos?',
+    state: 'open' as const, createdAt: Date.now(), options: [{ id: 'continue', label: 'Continuar', style: 'primary' as const }] }
+  const requestDecision = () => runner.checkpoint(launch, stored.jobToken!, {
+    checkpointId: 'decision-during-approval', events: [{ type: 'attention.requested', item: decision }],
+  })
+  const decideAgent = () => fetch(base + '/v1/attention/' + decision.id + '/resolve', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choice: 'continue' }) })
   if (asynchronous) {
+    await requestDecision()
     const controller = new AbortController()
     try {
       const response = await fetch(base + '/v1/browser/' + id + '/frames', { signal: controller.signal })
@@ -236,8 +246,11 @@ for (const asynchronous of [false, true]) test(asynchronous
   } else {
     const waiting = await context.runnerBrowser(launch, stored.jobToken!, {})
     assert.equal(waiting.state, 'pending')
+    await requestDecision()
   }
-  const [item] = await context.runner!.attention('local-owner')
+  const items = await runner.attention('local-owner')
+  assert.deepEqual(items.map(item => item.kind).sort(), ['approval', 'decision'])
+  const item = items.find(item => item.kind === 'approval')!
   assert.match(item.preview?.type === 'text' ? item.preview.content : '', /Confirmo/)
   const endpoint = base + '/v1/missions/' + id + '/browser'
   const decide = (revision: number) => fetch(endpoint + '/control', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -247,9 +260,25 @@ for (const asynchronous of [false, true]) test(asynchronous
   assert.equal((await context.runner!.store.events('local-owner', id)).filter(event => event.type === 'browser.frame').length, 1)
   assert.equal((await decide(1)).status, 409)
   assert.equal(applied, 0)
+  const assertWaiting = async (kind: string) => {
+    const mission = await runner.read('local-owner', id)
+    assert.equal(mission?.state, 'waiting_user')
+    assert.equal(mission?.launchSeq, 1)
+    assert.deepEqual((await runner.attention('local-owner')).map(item => item.kind), [kind])
+  }
+  if (!asynchronous) {
+    assert.equal((await decideAgent()).status, 200)
+    await assertWaiting('approval')
+  }
   assert.equal((await decide(2)).status, 200)
+  if (asynchronous) {
+    await assertWaiting('decision')
+    assert.equal((await decideAgent()).status, 200)
+  }
   assert.equal((await decide(2)).status, 409)
   assert.equal(applied, 1)
+  assert.equal((await runner.read('local-owner', id))?.launchSeq, 2)
+  assert.deepEqual(await runner.attention('local-owner'), [])
 })
 
 test('el operador interpreta las referencias numéricas del modelo al rellenar un formulario', async () => {

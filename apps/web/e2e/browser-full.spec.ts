@@ -56,13 +56,17 @@ test('el chat recibe la aprobación por el feed y la captura abre la hoja en con
     expect(route.request().postDataJSON()).toEqual({ revision: 2 })
     return route.fulfill({ json: manual })
   })
+  await page.route('**' + path + 'release', route => {
+    expect(route.request().postDataJSON()).toEqual({ revision: 2 })
+    return route.fulfill({ json: { ...pending, frameSequence: 3 } })
+  })
   await page.routeWebSocket('**' + path + 'socket', socket => socket.onMessage(message => {
     inputs.push(JSON.parse(message.toString()))
     socket.send(JSON.stringify({ frame: manual }))
   }))
   await page.route('**' + path + 'control', route => {
     decisions.push(route.request().postDataJSON())
-    return route.fulfill({ json: { ...manual, revision: 3, phase: 'manual', approval: undefined, sessionApproval: url } })
+    return route.fulfill({ json: { ...pending, revision: 3, frameSequence: 3, phase: 'agent', approval: undefined, sessionApproval: url } })
   })
 
   await page.goto('/chat?m=' + mission.id)
@@ -80,6 +84,9 @@ test('el chat recibe la aprobación por el feed y la captura abre la hoja en con
   await expect(keyboard).toBeEnabled()
   await keyboard.fill('a')
   await expect.poll(() => inputs).toEqual([{ revision: 2, input: { event: 'text', text: 'a' } }])
+  await sheet.getByRole('button', { name: 'Devolver el control' }).click()
+  await expect(keyboard).toHaveCount(0)
+  await expect(sheet.getByRole('heading', { name: 'Aprobación · acción externa' })).toBeVisible()
   await sheet.getByRole('button', { name: 'Aprobar todo' }).click()
   await expect(sheet.getByRole('heading', { name: 'Aprobación · acción externa' })).toHaveCount(0)
   await expect(sheet.getByRole('button', { name: 'Revocar autorización' })).toBeVisible()

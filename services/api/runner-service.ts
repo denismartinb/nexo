@@ -264,11 +264,14 @@ export class RunnerService {
     return m
   }
 
-  openAttention(tx: RunnerTransaction, path: string, m: F1Mission, at: number, item: StoredAttention) {
+  openAttention(tx: RunnerTransaction, path: string, m: F1Mission, at: number, item: StoredAttention, primary = true) {
     tx.set(path + '/attention/' + item.id, item)
     tx.set(this.store.user(m.userId) + '/attention/' + item.id, { missionId: m.id })
     m.attentionCount++
-    m.pendingAttentionId = item.id
+    if (primary) {
+      m.pendingAttentionId = item.id
+      if (m.externalApprovalSweepAt === undefined) delete m.externalApprovalId
+    }
     m.attentionSweepAt = Math.min(m.attentionSweepAt ?? Infinity, at + day)
     m.state = 'waiting_user'
     this.emit(tx, path, m, at, { type: 'attention.requested', item })
@@ -308,14 +311,16 @@ export class RunnerService {
       const legacyId = effectId(encoded)
       const legacy = await tx.get<RunnerApproval>(path + '/externalApprovals/' + legacyId)
       if (legacy) return { id: legacyId, state: legacy.state, ...(legacy.result ? { result: legacy.result } : {}) }
-      if (!active(m)) throw new Problem(409, 'La misión ya tiene una atención pendiente.')
+      if (m.externalApprovalSweepAt !== undefined || !active(m) && !(action.kind === 'browser' && m.state === 'waiting_user'))
+        throw new Problem(409, 'La misión ya tiene una atención pendiente.')
       const deadline = Math.min(at + 600_000, expiresAt ?? Infinity)
       if (deadline <= at) throw new Problem(409, 'La solicitud ya no está vigente.')
+      m.externalApprovalId = id
       m.externalApprovalSweepAt = deadline
       tx.set(approvalPath, { action: encoded, expiresAt: deadline, state: 'pending' } satisfies RunnerApproval)
       this.openAttention(tx, path, m, at, { ...preview, action: binding.action, kind: 'approval', id, missionId: m.id, createdAt: at, state: 'open',
         options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' },
-          ...(action.kind === 'browser' && action.canApproveAll ? [{ id: 'approve_all', label: 'Aprobar todo', style: 'secondary' as const }] : [])] })
+          ...(action.kind === 'browser' && action.canApproveAll ? [{ id: 'approve_all', label: 'Aprobar todo', style: 'secondary' as const }] : [])] }, active(m))
       return { id, state: 'pending' as const }
     })
   }
@@ -378,7 +383,7 @@ export class RunnerService {
           throw new Problem(400, 'La acción debe decidirse tal como se mostró.')
         const actor = requireUserId()
         if (actor !== uid) throw new Problem(403, 'Identidad de aprobación no autorizada.')
-        if (external.state !== 'pending' || m.state !== 'waiting_user' || m.pendingAttentionId !== id)
+        if (external.state !== 'pending' || m.state !== 'waiting_user' || (m.externalApprovalId ?? m.pendingAttentionId) !== id)
           throw new Problem(409, 'La solicitud ya no está pendiente.')
         const browser = action.kind === 'browser'
         if (input.choice !== 'reject' || browser && external.expiresAt > at) {
@@ -424,7 +429,8 @@ export class RunnerService {
       }
       const otherBudget = (await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
         .some(other => other.id !== id && other.budgetScope)
-      if (!execution && !active(m) && m.state !== 'cancelled' && !otherBudget) {
+      if (!execution && m.externalApprovalSweepAt === undefined && !active(m) && m.state !== 'cancelled' &&
+          (m.state !== 'waiting_user' || m.attentionCount === 0) && !otherBudget) {
         m.restartCount = 0
         this.nextLaunch(m, at)
       }
@@ -453,7 +459,7 @@ export class RunnerService {
       const action = JSON.parse(approval.action) as RunnerAction
       this.emit(tx, path, m, at, { type: 'tool.completed', toolUseId: id,
         tool: action.kind === 'connector' ? action.tool : 'browser.decision', ok: state !== 'uncertain', summary: result })
-      if (m.state === 'waiting_user' && m.pendingAttentionId === id && m.attentionCount === 0) this.nextLaunch(m, at)
+      if (m.state === 'waiting_user' && m.attentionCount === 0) this.nextLaunch(m, at)
       return m
     })
     await this.schedule(mission)
@@ -504,7 +510,8 @@ export class RunnerService {
     ])
     const mission = runnerPublicMission(m)
     const context = await this.f2.context?.(m)
-    const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
+    const approvalId = m.externalApprovalId ?? m.pendingAttentionId
+    const approved = approvalId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + approvalId)
     return { mission, context: [context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
       messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
   }
@@ -542,6 +549,12 @@ export class RunnerService {
       const saved = await tx.get<{ eventSeq: number; at: number }>(receipt)
       if (saved && m.jobToken === token && m.launchSeq === launch.seq) return saved
       this.authorize(m, launch.seq, token, 'checkpoint')
+      const [event] = input.events ?? []
+      const approvalId = m.externalApprovalId ?? m.pendingAttentionId
+      const approval = m.state === 'waiting_user' && m.attentionCount === 1 && approvalId &&
+        input.events?.length === 1 && event?.type === 'attention.requested' && event.item.kind === 'decision'
+        ? await tx.get<RunnerApproval>(path + '/externalApprovals/' + approvalId) : undefined
+      const concurrentDecision = approval?.state === 'pending' && (JSON.parse(approval.action) as RunnerAction).kind === 'browser'
       m.heartbeatAt = at
       if (input.sessionRef !== undefined) m.sessionRef = input.sessionRef
       for (const id of input.delivered ?? []) {
@@ -549,14 +562,14 @@ export class RunnerService {
         const message = await tx.get<MissionMessage>(location)
         if (message && message.deliveredAt === undefined) tx.set(location, { ...message, deliveredAt: at })
       }
-      if (!active(m)) {
+      if (!active(m) && !concurrentDecision) {
         if (input.events?.length) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         const result = { eventSeq: m.eventSeq, at }
         tx.set(receipt, result)
         return result
       }
       for (const event of input.events ?? []) {
-        if (!active(m)) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
+        if (!active(m) && !concurrentDecision) throw new Problem(409, 'No se admiten eventos tras detener la ejecución.')
         switch (event.type) {
           case 'mission.started':
           case 'mission.resumed': m.state = 'running'; break
@@ -639,8 +652,8 @@ export class RunnerService {
   async sweep() {
     await eachConcurrent(await this.store.sweepCandidates(this.now()), 4, async candidate => {
       const m = await this.change(candidate.userId, candidate.id, async (tx, m, path, at) => {
-        if (m.pendingAttentionId && m.externalApprovalSweepAt !== undefined && m.externalApprovalSweepAt <= at) {
-          const id = m.pendingAttentionId
+        const id = m.externalApprovalId ?? m.pendingAttentionId
+        if (id && m.externalApprovalSweepAt !== undefined && m.externalApprovalSweepAt <= at) {
           const approvalPath = path + '/externalApprovals/' + id
           const approval = await tx.get<RunnerApproval>(approvalPath)
           delete m.externalApprovalSweepAt

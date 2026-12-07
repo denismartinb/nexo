@@ -535,20 +535,15 @@ export class FullSession {
         await this.run(() => Promise.race([operation?.catch(() => {}), delay(400)]))
       } else if (this.pending) {
         if (actor === 'user' && action.kind === 'take' && this.phase === 'agent') this.phase = 'manual'
-        else if (actor === 'user' && this.phase === 'manual' && action.kind === 'input' &&
-            (action.event === 'text' || action.event === 'key' && !['Enter', 'Space'].includes(action.key) ||
-              action.event === 'click' && (await this.describeAt(action.x, action.y)).editable)) {
-          await this.execute(actor, action)
-        } else throw new Rejected(409, 'El navegador está esperando aprobación.')
+        else if (actor === 'user' && this.phase === 'manual' && action.kind === 'resume') await this.resume()
+        else if (actor === 'user' && this.phase === 'manual' && action.kind === 'input') await this.execute(actor, action)
+        else throw new Rejected(409, 'El navegador está esperando aprobación.')
         await this.capture(true).catch(() => {})
         return this.view()
       }
       else if (action.kind === 'take' && actor === 'user' && this.phase === 'agent') this.phase = 'manual'
-      else if (action.kind === 'resume' && actor === 'user' && this.phase === 'manual') {
-        await this.saveProfile()
-        this.phase = 'agent'
-        delete this.reason
-      } else {
+      else if (action.kind === 'resume' && actor === 'user' && this.phase === 'manual') await this.resume()
+      else {
         if (this.phase !== (actor === 'agent' ? 'agent' : 'manual')) throw new Rejected(409, 'El navegador no está bajo tu control.')
         await this.run(() => this.execute(actor, action))
       }
@@ -556,6 +551,11 @@ export class FullSession {
       if (this.phase !== 'finished') await this.capture().catch(() => {})
       return this.view(actor === 'agent')
     } finally { this.busy = false }
+  }
+  async resume() {
+    await this.saveProfile()
+    this.phase = 'agent'
+    delete this.reason
   }
   async execute(actor, action) {
     switch (action.kind) {
