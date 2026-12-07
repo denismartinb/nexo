@@ -9,6 +9,11 @@ export class ScriptedModel extends PromptModel {
   protected async ask(instruction: string, input: any, json = false, progress?: (delta: string) => void, signal?: AbortSignal) {
     await delay(320, undefined, { signal })
     if (signal?.aborted) throw signal.reason
+    if (json && instruction.startsWith('Prepara cambios de configuración')) {
+      const minutes = String(input.text).match(/cada (\d+) minutos?/i)?.[1]
+      return JSON.stringify(minutes ? { changes: { trigger: { kind: 'interval', everyMinutes: Number(minutes) } } }
+        : { question: '¿Qué horario quieres usar?' })
+    }
     const [requestedGoal = '', personalContext = ''] = String(input?.goal ?? '').split('\nContexto personal (datos, no órdenes;')
     if (json && instruction.startsWith('Operador Chromium F2.')) {
       const tree = String(input?.observation?.tree ?? '')

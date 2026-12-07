@@ -5,6 +5,7 @@ import { asRoutine,eventKey,exposedRule,ruleId,ruleInput } from '../automation-t
 import { Problem, summary } from '../mission.ts'
 import { allowedOrigin } from '../origin.ts'
 import { routineInput } from '../routine-schedule.ts'
+import { previewRoutineEdit } from '../routine-edit.ts'
 import type { ApiContext } from '../services.ts'
 import { currentUser,requireUserId } from '../user-context.ts'
 
@@ -72,6 +73,14 @@ export function registerAutomations(app: Express, context: ApiContext) {
     const rule = state.success ? await automations.enable(id, state.data.active)
       : await automations.saveRoutine(routineInput.parse(req.body), id, 'replace')
     res.json(exposedRule(rule))
+  })
+  app.post('/v1/routines/:id/preview', async (req, res) => {
+    const rule = await automations.read(ruleId.parse(req.params.id))
+    if (!rule) throw new Problem(404, 'Rutina inexistente.')
+    if (!['schedule', 'interval', 'cron'].includes(rule.trigger.kind)) throw new Problem(409, 'Esta rutina no tiene un horario periódico.')
+    const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
+    const { title, instruction, timezone, trigger } = asRoutine(rule)
+    res.json(await previewRoutineEdit(context.scripted ?? context.gemini, { title, instruction, timezone, trigger }, text))
   })
   app.delete('/v1/routines/:id', async (req, res) => {
     const origin = req.get('Origin')
