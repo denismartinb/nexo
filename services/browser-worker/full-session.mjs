@@ -7,7 +7,6 @@ import { BrowserBudget, BrowserStageError, fetchPinned, publicTarget, Rejected, 
 
 const read = new Set(['GET', 'HEAD', 'OPTIONS'])
 const redirects = new Set([301, 302, 303, 307, 308])
-const interactionWindowMs = 1200
 const text = (value, limit = 250) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, limit)
 const safeUrl = (value, origin = false) => {
   try { const url = new URL(value); return origin ? url.origin : url.origin + url.pathname }
@@ -131,6 +130,7 @@ export class FullSession {
       if (this.protectedPage) return await abort('protected_page')
       let url = publicTarget(address, this.blocked)
       let method = req.method()
+      if (type === 'ping' || type === 'beacon') return await abort('beacon')
       const credential = this.credentialNavigation
       if (credential) {
         if (url.origin !== credential.origin) return await abort('credential_scope')
@@ -139,8 +139,7 @@ export class FullSession {
               method !== 'POST' || url.href !== credential.target || credential.sent) return await abort('credential_scope')
           credential.sent = true
         }
-      } else if ((!read.has(method) || ['fetch', 'xhr', 'ping', 'beacon'].includes(type)) && !this.isInteractionRequest(req))
-        return await abort('no_interaction')
+      }
       reason = 'network_error'
       const headers = await req.allHeaders()
       let body = req.postDataBuffer()
@@ -187,13 +186,6 @@ export class FullSession {
       }
       await abort('redirect_limit')
     } catch { await abort(reason) }
-  }
-  isInteractionRequest(request) {
-    if (!this.interaction || performance.now() > this.interaction.until) return false
-    try { return request.frame() === this.interaction.frame } catch { return false }
-  }
-  beginInteraction() {
-    this.interaction = { frame: this.page.mainFrame(), until: performance.now() + interactionWindowMs }
   }
   ask(details, sessionEligible = false) {
     if (this.pending || this.closing || this.phase !== 'agent') return Promise.resolve(false)
@@ -417,7 +409,6 @@ export class FullSession {
     }, { x, y })
   }
   async click(x, y) {
-    delete this.interaction
     const page = this.page, source = page.url()
     const details = await this.describeAt(x, y)
     const approval = details.editable ? undefined : await this.ask({ label: this.externalText(details.label), target: this.externalUrl(details.target),
@@ -428,18 +419,14 @@ export class FullSession {
     const current = await this.describeAt(x, y)
     if (page !== this.page || source !== page.url() || JSON.stringify(details) !== JSON.stringify(current))
       throw new Rejected(409, 'La página cambió antes de ejecutar el clic.')
-    if (approval) this.beginInteraction()
     await page.mouse.click(x, y)
   }
   async press(key, actor) {
-    delete this.interaction
     if (!/^(?:[A-Za-z0-9]|Enter|Tab|Escape|Backspace|Delete|Arrow(Up|Down|Left|Right)|Space|Home|End|PageUp|PageDown|Shift\+Tab)$/.test(key)) {
       throw new Rejected(400, 'Tecla no admitida.')
     }
-    if (['Enter', 'Space'].includes(key)) {
-      if (actor === 'agent' && !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
-      this.beginInteraction()
-    }
+    if (actor === 'agent' && ['Enter', 'Space'].includes(key) &&
+        !await this.ask({ label: key, target: safeUrl(this.page.url()), fields: [] })) return
     await this.page.keyboard.press(key)
   }
   async credentialForm(ref) {
@@ -711,7 +698,6 @@ export class FullSession {
     delete this.reason
   }
   async execute(actor, action) {
-    delete this.interaction
     switch (action.kind) {
       case 'navigate': return this.goto(action.url)
       case 'snapshot': case 'download': return
@@ -762,7 +748,6 @@ export class FullSession {
           throw new Rejected(400, 'Archivo de trabajo no disponible.')
         }
         if (await this.ask({ label: 'Adjuntar ' + basename(file), target: safeUrl(this.page.url()), fields: [] })) {
-          this.beginInteraction()
           await cdp.send('DOM.setFileInputFiles', { ...node, files: [file] })
         }
       })
@@ -770,7 +755,6 @@ export class FullSession {
         if (actor !== 'user') break
         if (action.event === 'click') {
           this.logManualNavigation('click', this.page.url())
-          this.beginInteraction()
           return this.page.mouse.click(action.x, action.y)
         }
         if (action.event === 'key') return this.press(action.key, actor)

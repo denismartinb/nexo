@@ -12,6 +12,7 @@ function FullControls({ id, frame, active, post, update }: {
   const [connected, setConnected] = useState(false)
   const [target, setTarget] = useState('')
   const ws = useRef<WebSocket | null>(null)
+  const screenshot = useRef<HTMLImageElement>(null)
   const queue = useRef<object[]>([])
   const inFlight = useRef(false)
   const revision = useRef(frame.revision)
@@ -76,7 +77,7 @@ function FullControls({ id, frame, active, post, update }: {
     queue.current.push(input)
     flush()
   }
-  const image = frame.jpeg && <img src={'data:image/jpeg;base64,' + frame.jpeg}
+  const image = frame.jpeg && <img ref={screenshot} src={'data:image/jpeg;base64,' + frame.jpeg}
     alt="Captura del navegador con los campos ocultos" style={{ display: 'block', width: '100%' }} />
   return <>
     <p>{frame.title} · {frame.url}</p>
@@ -85,7 +86,9 @@ function FullControls({ id, frame, active, post, update }: {
       disabled={!connected} style={{ padding: 0, width: '100%', display: 'block' }}
       onClick={event => {
         if (!event.detail) return
-        const rect = event.currentTarget.getBoundingClientRect()
+        const rect = screenshot.current?.getBoundingClientRect()
+        if (!rect?.width || !rect.height || event.clientX < rect.left || event.clientX >= rect.right ||
+          event.clientY < rect.top || event.clientY >= rect.bottom) return
         send({ event: 'click',
           x: Math.max(0, Math.min(frame.width - 1, Math.floor((event.clientX - rect.left) * frame.width / rect.width))),
           y: Math.max(0, Math.min(frame.height - 1, Math.floor((event.clientY - rect.top) * frame.height / rect.height))) })

@@ -49,7 +49,13 @@ test('el visor abre el canal manual y muestra la aprobación sin reenviar texto 
   }))
   await page.route('**' + path + 'takeover', route => route.fulfill({ json: manual }))
   await page.routeWebSocket('**' + path + 'socket', socket => socket.onMessage(message => {
-    messages.push(JSON.parse(message.toString()))
+    const received = JSON.parse(message.toString())
+    if (received.input.event === 'click') {
+      expect(received).toEqual({ revision: 2, input: { event: 'click', x: 80, y: 60 } })
+      socket.send(JSON.stringify({ frame: manual }))
+      return
+    }
+    messages.push(received)
     socket.send(JSON.stringify({ frame: { ...manual, revision: 3, phase: 'approval',
       approval: { id: 'test', target: 'https://example.com/pay', label: 'Pagar 20 EUR', fields: [] },
     } }))
@@ -61,6 +67,12 @@ test('el visor abre el canal manual y muestra la aprobación sin reenviar texto 
   await expect(page.getByRole('heading', { name: 'Necesito que inicies sesión' })).toBeVisible()
   const camera = page.getByRole('button', { name: 'Controlar navegador con ratón y teclado' })
   await expect(camera).toBeEnabled()
+  const screenshot = camera.locator('img')
+  await screenshot.evaluate(image => {
+    image.style.width = '240px'
+    image.style.height = '150px'
+  })
+  await screenshot.click({ position: { x: 20, y: 15 } })
   await camera.press('a')
   await expect(page.getByRole('heading', { name: 'Aprobación · acción externa' })).toBeVisible()
   await expect(page.getByText('Pagar 20 EUR', { exact: false })).toBeVisible()

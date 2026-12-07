@@ -8,7 +8,7 @@ import { runMission } from './runner.ts'
 import { ScriptedAgent } from './scripted-model.ts'
 import type { AgentSession } from './session.ts'
 import { MemoryRunnerStore } from './store.ts'
-import { executeTool } from './tools/index.ts'
+import { definitions, executeTool } from './tools/index.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 
 async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCents?: number) {
@@ -27,6 +27,8 @@ async function fixture(t: TestContext, goal: string, budget = 500, dailyBudgetCe
 
 test('habilita browser_step para descubrir el sitio del login aunque la misión no tenga URL', async t => {
   const { store, run } = await fixture(t, 'Haz login en Marca Aurora')
+  assert.match(definitions.browser_step.description, /credenciales del origen del formulario/)
+  assert.match(definitions.browser_step.description, /No puedes consultar el llavero ni afirmar que no hay una credencial guardada/)
   await store.patch({ browserDiscovery: true })
   const action = { kind: 'navigate', url: 'https://www.example.com/' }
   let opened = false

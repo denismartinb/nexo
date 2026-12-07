@@ -459,45 +459,41 @@ test('la autorización de sesión cubre enlaces del agente en el origen, no form
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 
-test('el clic aprobado permite el XHR de login y la telemetría; el beacon de fondo se bloquea sin tarjeta', async t => {
+test('la inicialización y el clic autorizado permiten fetch y XHR; el beacon se bloquea sin tarjeta', async t => {
   const work = await mkdtemp('/tmp/nexo-test-telemetry-')
   const info = t.mock.method(console, 'info', () => {})
   const calls = []
   const session = new FullSession({ id: 'telemetry', user: 'owner', work, sandbox: false,
     fetcher: async (url, options) => {
       calls.push([url.href, options.method])
+      if (url.pathname === '/inicio') return html('<button id="session-ready">Sesión preparada</button>')
       return html('<title>Inicio</title><img src="/banner.png">' +
+        '<main></main><script>fetch("/inicio").then(r => r.text()).then(html => { document.querySelector("main").innerHTML = html }); ' +
+        'const startup = new XMLHttpRequest(); startup.open("POST", "/sesion"); startup.send("inicio");</script>' +
         '<form action="/normal" onsubmit="event.preventDefault(); const xhr = new XMLHttpRequest(); ' +
         'xhr.open(\'POST\', this.action); xhr.send(\'normal\'); ' +
         'fetch(\'/telemetria-del-click\', { method: \'POST\', body: \'evento\' }).catch(() => {});"><button>Acceder</button></form>')
     } })
   try {
     await session.open(site)
+    await session.page.getByRole('button', { name: 'Sesión preparada' }).waitFor()
+    await until(() => calls, requests => requests.length === 4)
+    assert.deepEqual(calls.slice().sort(), [[site, 'GET'], [site + 'banner.png', 'GET'], [site + 'inicio', 'GET'], [site + 'sesion', 'POST']])
     const observation = await session.observe()
     const background = session.page.waitForEvent('requestfailed', { predicate: request => request.url() === 'https://other.example/bf' })
-    await session.page.evaluate(async () => {
-      await Promise.all([
-        fetch('https://a.live.dynatrace.com/bf', { method: 'POST', mode: 'no-cors', body: 'evento' }),
-        fetch('https://metrics.col.movistar.es/g/collect', { method: 'POST', mode: 'no-cors', body: 'evento' }),
-        fetch('/actividad-espontanea', { method: 'POST', body: 'evento' }),
-        fetch('/actividad-espontanea'),
-      ].map(request => request.catch(() => {})))
-    })
     await session.page.evaluate(() => { navigator.sendBeacon('https://other.example/bf', 'evento') })
     await background
     const traces = info.mock.calls.map(call => JSON.parse(call.arguments[0]))
     assert.deepEqual(traces.find(entry => entry.origin === 'https://other.example'),
-      { event: 'browser.request_blocked', type: 'ping', origin: 'https://other.example', reason: 'no_interaction' })
-    assert.deepEqual(traces.find(entry => entry.origin === new URL(site).origin),
-      { event: 'browser.request_blocked', type: 'fetch', origin: new URL(site).origin, reason: 'no_interaction' })
+      { event: 'browser.request_blocked', type: 'ping', origin: 'https://other.example', reason: 'beacon' })
     assert.equal(session.view().approval, undefined)
-    assert.deepEqual(calls, [[site, 'GET'], [site + 'banner.png', 'GET']])
+    assert.equal(calls.length, 4)
     await action(session, 'agent', 'click', { ref: ref(observation.tree, 'Acceder') })
     const click = await until(() => session.view().approval, item => !!item)
-    assert.equal(calls.length, 2)
+    assert.equal(calls.length, 4)
     await action(session, 'user', 'decision', { id: click.id, choice: 'approve' })
-    await until(() => calls, requests => requests.length === 4)
-    assert.deepEqual(calls.slice(2).sort(), [[site + 'normal', 'POST'], [site + 'telemetria-del-click', 'POST']])
+    await until(() => calls, requests => requests.length === 6)
+    assert.deepEqual(calls.slice(4).sort(), [[site + 'normal', 'POST'], [site + 'telemetria-del-click', 'POST']])
     assert.equal(session.view().approval, undefined)
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
