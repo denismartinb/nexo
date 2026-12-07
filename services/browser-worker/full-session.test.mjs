@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createCipheriv, createPublicKey, diffieHellman, generateKeyPairSync, randomBytes } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
@@ -93,6 +94,157 @@ function ref(tree, text) {
   return Number(tree.match(new RegExp(text + ' \\[ref=(\\d+)\\]'))?.[1])
 }
 
+test('el formulario autorizado envía la credencial solo al origen y no renderiza la respuesta ni sigue redirecciones', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-credentials-')
+  const password = 'valor-ficticio-de-prueba', inputs = '<input name="user" autocomplete="username" aria-label="Usuario">' +
+    '<input name="password" type="password" aria-label="Contraseña"><input name="csrf" type="hidden" value="fixture"><button>Entrar</button>'
+  let saved
+  const requests = []
+  const loginSession = id => new FullSession({ id, user: 'a', work, sandbox: false,
+    artifacts: { load: async () => saved, save: async (_uid, state) => { saved = state } }, fetcher: async (url, options) => {
+      requests.push([url.href, options.method, options.body?.toString()])
+      if (options.method === 'POST') {
+        if (options.body.toString() !== 'csrf=fixture&user=alice&password=' + password) return { status: 403, headers: {}, body: '' }
+        return { status: 307, headers: { location: 'https://other.example/', 'set-cookie': 'session=fixture; Secure; Path=/' },
+          body: '<h1>La respuesta no se debe renderizar: ' + password + '</h1>' }
+      }
+      if (options.headers.cookie === 'session=fixture') return html('<h1>Sesión iniciada</h1>')
+      return html('<form action="https://other.example/login" method="post">' + inputs + '</form>' +
+        '<form action="/login" method="post">' + inputs.replace('Contraseña', 'Contraseña del sitio') + '</form>')
+    } })
+  const session = loginSession('credential'), next = loginSession('credential-followup')
+  t.after(async () => { await session.close(); await next.close(); await rm(work, { recursive: true, force: true }) })
+  await session.open(site)
+  const { tree } = await session.observe()
+  await assert.rejects(action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña') }), { status: 422 })
+  const pending = await action(session, 'agent', 'request_credential', { ref: ref(tree, 'Contraseña del sitio') })
+  const { id, origin, publicKey: encoded } = pending.credential
+  assert.equal(origin, new URL(site).origin)
+  assert.equal(pending.phase, 'manual')
+  assert.equal(pending.jpeg, undefined)
+  assert.equal((await session.observe()).tree, undefined)
+  assert.equal(requests.filter(([, method]) => method === 'POST').length, 0)
+  const { privateKey, publicKey } = generateKeyPairSync('x25519')
+  const key = diffieHellman({ privateKey, publicKey: createPublicKey({ key: Buffer.from(encoded, 'base64url'), type: 'spki', format: 'der' }) })
+  const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+  cipher.setAAD(Buffer.from(JSON.stringify([id, origin])))
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ username: 'alice', password })), cipher.final()]).toString('base64')
+  const box = { ciphertext, nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'),
+    publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }
+  await assert.rejects(action(session, 'agent', 'submit_credential', { id, origin, box }), { status: 409 })
+  await assert.rejects(action(session, 'user', 'submit_credential', { id, origin: 'https://other.example', box }), { status: 422 })
+  const done = await action(session, 'user', 'submit_credential', { id, origin, box })
+  assert.equal(done.phase, 'finished')
+  assert.ok(!JSON.stringify(done).includes(password))
+  assert.ok(saved.cookies.some(cookie => cookie.name === 'session' && cookie.value === 'fixture'))
+  assert.deepEqual(requests.filter(([, method]) => method === 'POST'), [[site + 'login', 'POST', 'csrf=fixture&user=alice&password=' + password]])
+  assert.equal(requests.some(([url]) => url.startsWith('https://other.example')), false)
+  await next.open(site)
+  const authenticated = await next.observe()
+  assert.match(authenticated.tree, /Sesión iniciada/)
+  assert.ok(!JSON.stringify(authenticated).includes(password))
+})
+
+test('FULL mantiene el reto OTP en la página viva y consume solo el sobre ligado a esa entrega', async t => {
+  const work = await mkdtemp('/tmp/nexo-test-otp-')
+  const otp = '654321', posted = [], captured = []
+  let profile
+  const session = new FullSession({ id: 'session', user: 'owner', work, sandbox: false,
+    artifacts: { load: async () => undefined, frame: async () => captured.push(true),
+      save: async (_uid, state) => { profile = state } },
+    fetcher: async (url, { method, body, headers }) => {
+      if (url.pathname === '/login') return { ...redirect('/challenge'), status: 303, headers: {
+        location: '/challenge', 'set-cookie': 'challenge=fixture; Secure; Path=/',
+      } }
+      if (url.pathname === '/challenge') {
+        assert.equal(headers.cookie, 'challenge=fixture')
+        return html('<form action="/verify" method="post"><input type="hidden" name="csrf" value="fixture">' +
+          '<input name="code" autocomplete="one-time-code"><button>Verificar</button></form>')
+      }
+      if (url.pathname === '/verify') {
+        assert.equal(method, 'POST')
+        posted.push(body.toString())
+        const response = redirect('/account?code=' + otp)
+        response.headers['set-cookie'] = [
+          'signed-in=yes; Secure; HttpOnly; Path=/',
+          'literal-percent=100%; Secure; Path=/',
+          'non-utf8=%FF; Secure; Path=/',
+          'reflected=' + otp + '; Secure; Path=/',
+          'path-reflection=yes; Secure; Path=/' + otp,
+          'encoded-reflection=yes; Secure; Path=/%36' + otp.slice(1),
+          'mixed-attributes-reflection=%FF; Secure; Path=/%36' + otp.slice(1),
+          'mixed-path-reflection=yes; Secure; Path=/%FF/%36' + otp.slice(1),
+        ].join('\n')
+        return { ...response, body: '<h1>' + otp + '</h1>' }
+      }
+      if (url.pathname === '/account') {
+        assert.equal(url.search, '')
+        if (!headers.cookie?.includes('signed-in=yes')) return { ...html('Sin acceso'), status: 401 }
+        assert.doesNotMatch(headers.cookie, /reflected=/)
+        return html('<title>Cuenta protegida</title><h1>Cuenta protegida</h1>')
+      }
+      return html('<form action="/login" method="post"><input name="password" type="password" aria-label="Clave"></form>')
+    } })
+  t.after(async () => { await session.close({ save: false }); await rm(work, { recursive: true, force: true }) })
+  const box = (publicKey, payload, aad) => {
+    const sender = generateKeyPairSync('x25519')
+    const key = diffieHellman({ privateKey: sender.privateKey,
+      publicKey: createPublicKey({ key: Buffer.from(publicKey, 'base64url'), type: 'spki', format: 'der' }) })
+    const nonce = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, nonce)
+    cipher.setAAD(Buffer.from(JSON.stringify(aad)))
+    return { publicKey: sender.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'), nonce: nonce.toString('base64'),
+      ciphertext: Buffer.concat([cipher.update(JSON.stringify(payload)), cipher.final()]).toString('base64'), tag: cipher.getAuthTag().toString('base64') }
+  }
+  await session.open(site)
+  const live = session.page
+  await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'account' }), { status: 502 })
+  await action(session, 'agent', 'navigate', { url: site })
+  const login = await action(session, 'agent', 'request_credential', { ref: ref((await session.observe()).tree, 'Clave') })
+  const password = login.credential
+  const trial = await action(session, 'user', 'submit_credential', { id: password.id, origin: password.origin,
+    box: box(password.publicKey, { password: 'ficticia' }, [password.id, password.origin]) })
+  const { id, origin, publicKey, fieldRef, expiresAt } = trial.credential
+  assert.equal(session.page, live)
+  assert.equal(session.page.url(), site + 'challenge')
+  assert.equal(trial.phase, 'manual')
+  const savedFrames = captured.length
+  const screenshot = t.mock.method(live, 'screenshot', async () => assert.fail('No se debe capturar el reto'))
+  await session.capture(true)
+  const masked = await session.observe()
+  for (const key of ['jpeg', 'reference', 'tree']) assert.equal(masked[key], undefined)
+  const aad = [id, origin, 'owner', 'session', trial.revision, fieldRef, expiresAt, 'otp']
+  const args = { id, origin, field: 'otp', fieldRef, box: box(publicKey, { otp }, aad) }
+  await assert.rejects(action(session, 'agent', 'fillCredential', args), { status: 409 })
+  for (const invalid of [{ origin: 'https://wrong.example' }, { fieldRef: 'wrong' }, { revision: trial.revision - 1 }])
+    await assert.rejects(action(session, 'user', 'fillCredential', { ...args, ...invalid }), { status: 409 })
+  for (const index of [2, 3]) {
+    const wrong = [...aad]; wrong[index] = 'wrong'
+    await assert.rejects(action(session, 'user', 'fillCredential', { ...args, box: box(publicKey, { otp }, wrong) }), { status: 422 })
+  }
+  const clock = t.mock.method(Date, 'now', () => expiresAt)
+  await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  clock.mock.restore()
+  assert.deepEqual(posted, [])
+  assert.equal(captured.length, savedFrames)
+  const result = await action(session, 'user', 'fillCredential', args)
+  assert.equal(result.phase, 'agent')
+  assert.equal(live.isClosed(), true)
+  assert.notEqual(session.page, live)
+  assert.equal(result.credential, undefined)
+  assert.ok(!JSON.stringify(result).includes(otp))
+  assert.deepEqual(posted, ['csrf=fixture&code=' + otp])
+  assert.equal(screenshot.mock.callCount(), 0)
+  await assert.rejects(action(session, 'user', 'fillCredential', args), { status: 409 })
+  await action(session, 'agent', 'navigate', { url: site + 'account' })
+  assert.match((await session.observe()).tree, /Cuenta protegida/)
+  await session.close()
+  assert.ok(profile.cookies.some(cookie => cookie.name === 'signed-in' && cookie.value === 'yes'))
+  assert.equal(profile.cookies.find(cookie => cookie.name === 'literal-percent')?.value, '100%')
+  assert.equal(profile.cookies.find(cookie => cookie.name === 'non-utf8')?.value, '%FF')
+  assert.ok(!profile.cookies.some(cookie => cookie.name.endsWith('-reflection')))
+  assert.ok(!JSON.stringify(profile).includes(otp))
+})
+
 test('Chromium ejecuta JS y exige autorización por interacción y por solicitud POST exacta', async () => {
   const work = await mkdtemp('/tmp/nexo-test-work-')
   const requests = []
@@ -129,6 +281,80 @@ test('Chromium ejecuta JS y exige autorización por interacción y por solicitud
     assert.equal(requests.some(([path]) => path === '/pay'), false)
     await assert.rejects(action(session, 'agent', 'navigate', { url: site + 'private' }))
     assert.equal(requests.filter(([path]) => path === '/').length, 1)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('la autorización de sesión cubre enlaces del origen, no los POST ni otros orígenes, y se puede revocar', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-session-approval-')
+  const calls = []
+  const session = new FullSession({ id: 'session-policy', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => {
+      calls.push([url.href, options.method])
+      return { ...html('<label>Usuario <input name="user"></label><a href="/next">Siguiente</a>' +
+        '<a href="https://login.example/">Otro origen</a><form action="/login" method="post" ' +
+        'onsubmit="event.preventDefault(); fetch(this.action, { method: this.method }).catch(() => {})"><button>Acceder</button></form>'),
+        headers: { 'content-type': 'text/html; charset=utf-8' } }
+    } })
+  const click = async locator => {
+    const box = await locator.boundingBox()
+    return action(session, 'user', 'input', { event: 'click', x: Math.floor(box.x + 3), y: Math.floor(box.y + 3) })
+  }
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    await click(session.page.getByText('Siguiente'))
+    const first = session.view()
+    assert.equal(first.approval.canApproveAll, true)
+    assert.equal(first.manualControl, true)
+    await click(session.page.locator('input'))
+    await action(session, 'user', 'input', { event: 'text', text: 'usuario-sintetico' })
+    assert.equal(await session.page.locator('input').inputValue(), 'usuario-sintetico')
+    assert.equal(session.view().revision, first.revision)
+    assert.equal(session.view().approval.id, first.approval.id)
+    await assert.rejects(action(session, 'agent', 'decision', { id: first.approval.id, choice: 'approve_all' }), { status: 409 })
+    await action(session, 'user', 'decision', { id: first.approval.id, choice: 'approve_all' })
+    await until(() => session.page.url(), url => url === site + 'next')
+    await click(session.page.getByText('Siguiente'))
+    assert.equal(session.view().approval, undefined)
+    await click(session.page.getByText('Otro origen'))
+    const foreign = session.view().approval
+    assert.equal(foreign.canApproveAll, false)
+    await assert.rejects(action(session, 'user', 'decision', { id: foreign.id, choice: 'approve_all' }), { status: 409 })
+    await action(session, 'user', 'decision', { id: foreign.id, choice: 'reject' })
+    await click(session.page.getByText('Acceder'))
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve' })
+    const post = await until(() => session.view().approval, item => item?.label === 'POST')
+    assert.equal(calls.some(([, method]) => method === 'POST'), false)
+    await action(session, 'user', 'decision', { id: post.id, choice: 'reject' })
+    await action(session, 'user', 'revoke_approval')
+    assert.equal(session.view().sessionApproval, undefined)
+    await click(session.page.getByText('Siguiente'))
+    assert.equal(session.view().approval.canApproveAll, true)
+    await action(session, 'user', 'decision', { id: session.view().approval.id, choice: 'approve_all' })
+    await session.close()
+    assert.equal(session.view().sessionApproval, undefined)
+  } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
+})
+
+test('las peticiones de telemetría se abortan sin aprobación y el POST normal sigue requiriéndola', async () => {
+  const work = await mkdtemp('/tmp/nexo-test-telemetry-')
+  const calls = []
+  const session = new FullSession({ id: 'telemetry', user: 'owner', work, sandbox: false,
+    fetcher: async (url, options) => { calls.push([url.href, options.method]); return html('<title>Inicio</title>') } })
+  try {
+    await session.open(site)
+    await action(session, 'user', 'take')
+    await session.page.evaluate(async () => {
+      await fetch('https://a.live.dynatrace.com/bf', { method: 'POST', mode: 'no-cors', body: 'evento' }).catch(() => {})
+    })
+    await session.page.evaluate(() => { navigator.sendBeacon('https://other.example/bf', 'evento') })
+    await session.page.evaluate(() => { void fetch('/normal', { method: 'POST', body: 'normal' }).catch(() => {}) })
+    const approval = await until(() => session.view().approval, item => !!item)
+    assert.equal(approval.target, site + 'normal')
+    assert.equal(calls.length, 1)
+    await action(session, 'user', 'decision', { id: approval.id, choice: 'approve' })
+    await until(() => calls, requests => requests.length === 2)
+    assert.deepEqual(calls, [[site, 'GET'], [site + 'normal', 'POST']])
   } finally { await session.close(); await rm(work, { recursive: true, force: true }) }
 })
 

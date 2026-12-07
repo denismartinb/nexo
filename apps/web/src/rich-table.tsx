@@ -1,5 +1,5 @@
 import { useDeferredValue, useId, useMemo, useState } from 'react'
-import { csvText, numericCell, numericColumns, searchText } from './rich-data'
+import { csvText, numericCell, numericColumns, primaryMetric, searchText } from './rich-data'
 import s from './rich-table.module.css'
 import { Inline } from './rich-inline'
 
@@ -8,7 +8,8 @@ export function RichTable({ headings, rows, reportView }: { headings: string[]; 
   const columns = useMemo(() => numericColumns(headings, rows), [headings, rows])
   const [view, setView] = useState<'table' | 'chart'>(columns.length ? reportView ?? 'chart' : 'table')
   const [copyStatus, setCopyStatus] = useState('')
-  const [metric, setMetric] = useState(columns[0]?.index ?? 1)
+  const [chosenMetric, setMetric] = useState<number>()
+  const metric = columns.find(column => column.index === chosenMetric)?.index ?? primaryMetric(columns)?.index ?? 1
   const [search, setSearch] = useState('')
   const query = useDeferredValue(searchText(search))
   const [sort, setSort] = useState<{ column: number; direction: 1 | -1 }>()

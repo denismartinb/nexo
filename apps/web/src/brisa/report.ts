@@ -1,11 +1,19 @@
-import { richBlocks } from '../rich-content'
+import { richBlocks } from '../rich-content.ts'
+
+export function reportSummary(text: string) {
+  const paragraphs = richBlocks(text).flatMap(block => block.kind === 'paragraph' &&
+    !/^\s*(?:\*\*|__)?(?:c[aá]lculo|metodolog[ií]a|detalle|resumen|recomendaci[oó]n)\s*:?(?:\*\*|__)?\s*:?\s*$/i.test(block.text)
+    ? [block.text] : [])
+  return paragraphs.find(paragraph => /^(?:\*\*|__)?(?:mi recomendaci[oó]n|recomendaci[oó]n|te recomiendo|recomiendo|la mejor opci[oó]n)\b/i.test(paragraph))
+    ?? paragraphs[0]
+}
 
 export function readReport(text: string, goal: string) {
   const blocks = richBlocks(text)
   const table = blocks.find(block => block.kind === 'table')
   if (!table?.rows.length) return
   const title = blocks.flatMap(block => block.kind === 'heading' ? [block.text] : []).at(0) ?? 'Informe comparativo'
-  const description = blocks.flatMap(block => block.kind === 'paragraph' ? [block.text] : []).at(0)
+  const description = reportSummary(text)
   const graph = text.startsWith('<!-- nexo:chart -->') || /\bgr[aá]fic[oa]\b/i.test(goal)
   const prices = /\bprecios?\b/i.test(title + ' ' + goal)
   return { table, title, description, graph,

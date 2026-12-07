@@ -3,9 +3,8 @@ import { OAuth2Client } from 'google-auth-library'
 import { Rejected } from './network.mjs'
 
 const oauth = new OAuth2Client()
-const audience = 'nexo-agente-browser-worker'
 
-export async function verifiedBrowserCaller(authorization, { web, callbacks }) {
+export async function verifiedBrowserCaller(authorization, { web, callbacks }, audience = 'nexo-agente-browser-worker') {
   if (!web || !callbacks || web === callbacks) throw new Rejected(503, 'Identidades del operador no configuradas.')
   const idToken = /^Bearer (\S{1,4096})$/.exec(authorization ?? '')?.[1]
   const identity = idToken ? await oauth.verifyIdToken({ idToken, audience })

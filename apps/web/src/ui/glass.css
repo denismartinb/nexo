@@ -1,3 +1,5 @@
+.nx-plan-glass { backdrop-filter:blur(12px); }
+.nx-canvas-tools,.nx-canvas-top select,.nx-editor-notice,.nx-canvas-properties { backdrop-filter:blur(20px); }
 :where(.glass) { position:relative; }
 .glass {
   isolation:isolate;

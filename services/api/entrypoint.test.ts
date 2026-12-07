@@ -19,3 +19,10 @@ test('la web exige al titular sin cambiar la autenticación IAM de los callbacks
   assert.equal(requiresWebOwner('callbacks'), false)
   assert.equal(requiresWebOwner('migration'), false)
 })
+
+test('las herramientas de artefactos solo admiten POST en la entrada interna', () => {
+  const path = '/internal/runner/artifact-tool'
+  assert.equal(allowedEntrypoint('callbacks', path, 'POST'), true)
+  assert.equal(allowedEntrypoint('callbacks', path, 'GET'), false)
+  assert.equal(allowedEntrypoint('web', path, 'POST'), false)
+})

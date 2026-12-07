@@ -1,15 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-
-type Frame = {
-  revision: number; phase: 'agent' | 'manual' | 'approval' | 'finished'; title: string; url: string; jpeg?: string
-  fields: { index: number; label: string }[]; forms: { index: number; method: string }[]
-  approval?: { id: string; target: string; fields: string[] }; effect?: string
-}
-type FullFrame = Omit<Frame, 'fields' | 'forms' | 'approval'> & {
-  frameSequence: number; width: number; height: number; reason?: string
-  approval?: { id: string; target: string; label: string; fields: { name: string; value: string }[] }
-}
-import { useBrowserFrame } from './brisa/use-browser-frame'
+import { isFullFrame, publishBrowserFrame, useBrowserFrame, type BrowserFrame, type FullFrame, type LegacyFrame } from './brisa/use-browser-frame'
+import { BrowserApproval } from './ui/BrowserCard'
 
 type Post = <T>(path: string, data: unknown) => Promise<T>
 
@@ -25,7 +16,7 @@ function FullControls({ id, frame, active, post, update }: {
   const revision = useRef(frame.revision)
   revision.current = Math.max(revision.current, frame.revision)
   const path = 'missions/' + id + '/browser/'
-  const manual = active && frame.phase === 'manual'
+  const manual = active && (frame.manualControl ?? frame.phase === 'manual')
   function flush() {
     const socket = ws.current
     if (socket?.readyState === WebSocket.OPEN && !inFlight.current && queue.current.length) {
@@ -48,7 +39,7 @@ function FullControls({ id, frame, active, post, update }: {
         update(next.frame)
       }
       if (next.error) { queue.current = []; setError(next.error) }
-      else if (next.frame?.phase === 'manual') flush()
+      else if (next.frame && (next.frame.manualControl ?? next.frame.phase === 'manual')) flush()
       else queue.current = []
     }
     socket.onclose = () => { setConnected(false); if (ws.current === socket) setError('La conexión de entrada se cerró.') }
@@ -94,42 +85,41 @@ function FullControls({ id, frame, active, post, update }: {
       }}>{image}</button> : image}
     {active && frame.phase === 'agent' && <button className="button secondary" disabled={busy}
       onClick={() => void control('takeover')}>Tomar el control</button>}
-    {manual && <><small>Haz clic en la captura y escribe; los campos permanecen ocultos.</small>
-      <button className="button secondary" disabled={busy} onClick={() => void control('release')}>Devolver el control</button></>}
-    {active && frame.approval && <article className="panel stack">
-      <h3>Aprobación · acción externa</h3>
-      <p>{frame.approval.label} · {frame.approval.target}</p>
-      {frame.approval.fields.length > 0 && <dl>{frame.approval.fields.map((field, index) =>
-        <div key={index}><dt>{field.name}</dt><dd>{field.value}</dd></div>)}</dl>}
-      <div className="card-top">{(['approve', 'reject'] as const).map(choice =>
-        <button type="button" key={choice} className={'button ' + (choice === 'approve' ? 'primary' : 'secondary')}
-          disabled={busy} onClick={() => void control('control', { kind: 'decision', id: frame.approval!.id, choice })}>
-          {choice === 'approve' ? 'Aprobar acción' : 'Rechazar'}
-        </button>)}</div>
-    </article>}
+    {manual && <><small>Selecciona un campo en la captura y escribe; los campos permanecen ocultos.</small>
+      <input type="password" aria-label="Escribir en el navegador" autoComplete="off" disabled={!connected} maxLength={1000}
+        onChange={event => {
+          if ((event.nativeEvent as InputEvent).isComposing) return
+          send({ event: 'text', text: event.currentTarget.value })
+          event.currentTarget.value = ''
+        }}
+        onCompositionEnd={event => {
+          if (event.currentTarget.value) send({ event: 'text', text: event.currentTarget.value })
+          event.currentTarget.value = ''
+        }}
+        onKeyDown={event => {
+          if (!event.nativeEvent.isComposing && /^(Enter|Backspace|Delete)$/.test(event.key)) {
+            event.preventDefault(); send({ event: 'key', key: event.key })
+          }
+        }} />
+      <button className="button secondary" disabled={busy || !!frame.approval} onClick={() => void control('release')}>Devolver el control</button></>}
+    {active && <BrowserApproval id={id} frame={frame} />}
     {error && <p role="alert">{error}</p>}
   </>
 }
 
 export function LiveBrowser({ id, post, active }: { id: string; active: boolean; post: Post }) {
-  const streamed = useBrowserFrame(id) as Frame | FullFrame | undefined
-  const [acted, setActed] = useState<{ id: string; frame: Frame | FullFrame }>()
-  const notOlder = (next: Frame | FullFrame, previous?: Frame | FullFrame) => !previous || next.revision > previous.revision ||
-    next.revision === previous.revision && ('frameSequence' in next ? next.frameSequence : 0) >= ('frameSequence' in previous ? previous.frameSequence : 0)
-  const frame = acted?.id === id && notOlder(acted.frame, streamed) ? acted.frame : streamed
+  const frame = useBrowserFrame(id)
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  function update(next: Frame | FullFrame) {
-    setActed(old => !old || old.id !== id || notOlder(next, old.frame) ? { id, frame: next } : old)
-  }
+  function update(next: BrowserFrame) { publishBrowserFrame(id, next) }
   async function act(kind: string, params = {}) {
-    if (!active || !frame) return
+    if (!active || !frame || isFullFrame(frame)) return
     setBusy(true); setError('')
     try {
-      update(await post<Frame>('browser/' + id + '/action', { kind, revision: frame.revision, ...params }))
+      update(await post<LegacyFrame>('browser/' + id + '/action', { kind, revision: frame.revision, ...params }))
       setValue('')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Acción no disponible.') }
     finally { setBusy(false) }
@@ -138,7 +128,7 @@ export function LiveBrowser({ id, post, active }: { id: string; active: boolean;
   return <section className="surface stack" aria-label="Navegador de la misión">
     <h2>Navegador de la misión</h2>
     {!frame && <p>Esperando la primera captura…</p>}
-    {frame && ('frameSequence' in frame ? <FullControls id={id} frame={frame} active={active} post={post} update={update} /> : <><p>{frame.title} · {frame.url}</p>
+    {frame && (isFullFrame(frame) ? <FullControls id={id} frame={frame} active={active} post={post} update={update} /> : <><p>{frame.title} · {frame.url}</p>
       {frame.jpeg && <img src={'data:image/jpeg;base64,' + frame.jpeg} alt="Última captura del navegador (campos ocultos)" style={{ width: '100%' }} />}
       {frame.effect && <p role="status">Resultado: {frame.effect}</p>}
       {active && frame.phase === 'agent' && <button className="button secondary" disabled={busy} onClick={() => void act('take')}>Tomar el control</button>}

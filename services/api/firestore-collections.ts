@@ -12,6 +12,7 @@ export const firestoreCollections = {
   notificationProfiles: 'nexo_notification_profiles_v1',
   notificationOutbox: 'nexo_notification_outbox_v1',
   userConnections: 'nexo_user_connections_v1',
+  userCredentials: 'nexo_user_credentials_v1',
   threadArtifacts: 'artifacts',
 } as const
 

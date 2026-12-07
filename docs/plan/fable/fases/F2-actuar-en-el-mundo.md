@@ -63,6 +63,15 @@ Reescribir las capacidades de `services/browser-worker` conservando `network.mjs
 - Subida de archivos (PDF, imágenes, hojas, texto) al compositor; llegan al pod en `/work/inputs`.
 - Dictado: API de reconocimiento del navegador cuando exista; botón oculto si no.
 
+## F2-09 · Llavero seguro de credenciales
+
+**Estado:** pendiente de arrancar tras la tanda actual de UX.
+
+- En Ajustes, el usuario puede añadir, actualizar y borrar sus credenciales. La lista muestra el sitio y una etiqueta; el valor permanece enmascarado.
+- Si falta una credencial durante una misión, Nexo pausa la misión y muestra un formulario seguro en el chat con el sitio de destino. El usuario puede proporcionar la credencial y elegir si la guarda para futuras misiones, sin escribirla como mensaje.
+- El agente solo recibe una referencia. Nexo verifica el usuario y el origen HTTPS de destino antes de rellenar el formulario en el navegador aislado. Las credenciales guardadas se cifran con KMS y los valores no llegan al modelo, al historial, a los registros ni a las capturas. Se mantienen la aprobación antes de enviar y la toma de control privada para MFA o CAPTCHA.
+- **Aceptación:** en un sitio de prueba, Nexo pide una credencial que falta y completa el inicio de sesión tras la aprobación. Si el usuario la guarda, una misión posterior puede usarla por referencia; ni otra cuenta ni otro origen pueden usarla, y tras borrarla deja de estar disponible.
+
 ## Definición de hecho de la fase
 - Misiones de `../VERIFICACION.md` sección F2 en dev19.
 - Revisión de seguridad de F2-01 a F2-03 con la lista de `../VERIFICACION.md` sección Seguridad.

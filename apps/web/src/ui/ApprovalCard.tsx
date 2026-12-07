@@ -4,7 +4,7 @@ import type { MissionActions } from './MissionBlock'
 import s from './Thread.module.css'
 
 export function ApprovalCard({ item, actions }: {
-  item: AttentionItem; actions: MissionActions;
+  item: AttentionItem; actions: Pick<MissionActions, 'busy' | 'resolveAttention'>;
 }) {
   const { action, preview } = item
   const editable = preview?.type === 'text' && preview.editable

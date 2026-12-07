@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { decide } from './policy.ts'
 import { definitions } from './tools/index.ts'
+import { MemoryRunnerStore } from './store.ts'
 import { fetchPublic, markdown } from './tools/web-fetch.ts'
 import type { ToolContext } from './tools/types.ts'
 
@@ -20,11 +21,35 @@ test('valida las entradas de herramientas antes de ejecutarlas', () => {
   assert(!definitions.artifact_save.input.safeParse({ path: 'dist', title: 'Web', kind: 'execute' }).success)
 })
 
+test('corrige la presentación por complejidad y no vuelve a un nivel más simple', async () => {
+  const store = new MemoryRunnerStore('m', { goal: 'Revisa mis notas', state: 'running' })
+  const ctx = { store } as unknown as ToolContext
+  const set = (plannedSteps: number, estimatedSeconds: number) => definitions.set_display.execute(ctx,
+    { display: 'answer', reason: 'Por sus pasos', plannedSteps, estimatedSeconds }, 'display')
+  assert.deepEqual(JSON.parse((await set(2, 12)).text), { display: 'line' })
+  await definitions.line_update.execute(ctx, { phrase: 'Leyendo tus notas' }, 'line')
+  assert.deepEqual(JSON.parse((await set(8, 80)).text), { display: 'plan' })
+  assert.deepEqual(JSON.parse((await set(1, 3)).text), { display: 'plan' })
+  assert.deepEqual(store.events.map(event => event.type), ['mission.display', 'line.updated', 'mission.display'])
+})
+
 test('rechaza destinos no HTTPS o direcciones directas y convierte HTML sin scripts', async () => {
   for (const url of ['http://www.example.com', 'https://127.0.0.1', 'https://metadata.google.internal:443/#test']) {
     await assert.rejects(fetchPublic(url, new AbortController().signal), /URL HTTPS/)
   }
   assert.equal(markdown('<h1>Precios</h1><script>alert(1)</script><p>A &amp; B</p>'), '# Precios\n\nA & B')
+})
+
+test('show solo publica salidas válidas y aplica los valores por defecto del contrato', async () => {
+  const store = new MemoryRunnerStore('m', { goal: 'Compara opciones', state: 'running' })
+  const ctx = { store } as unknown as ToolContext
+  await assert.rejects(definitions.show.execute(ctx, { component: 'products', props: {} }, 'invalid'))
+  await definitions.show.execute(ctx, { component: 'products', props: { title: 'Opciones',
+    items: [{ id: 'one', name: 'Cuaderno', price: 4, detail: 'Tapa dura' }] } }, 'valid')
+  assert.equal(store.events.length, 1)
+  const event = store.events[0]
+  assert.ok(event.type === 'thread.item' && event.item.kind === 'output' && event.item.component === 'products')
+  assert.equal(event.item.props.items[0].currency, 'EUR')
 })
 
 test('un gate fallido devuelve el diagnóstico al agente sin publicar ni invitarlo a repetir el mismo bucle', async () => {

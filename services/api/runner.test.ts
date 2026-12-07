@@ -3,9 +3,12 @@ import { once } from 'node:events'
 import { gzipSync } from 'node:zlib'
 import { test } from 'node:test'
 import express from 'express'
+import { GoogleAuth } from 'google-auth-library'
 import { createApp } from './app.ts'
+import { GoogleTriggers } from './automations.ts'
 import { loadConfig } from './config.ts'
-import { buildRunnerJob, type RunnerJobs } from './runner-jobs.ts'
+import { MissionTasks } from './mission-tasks.ts'
+import { buildRunnerJob, CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
 import { RunnerObjects } from './runner-objects.ts'
 import { RunnerService } from './runner-service.ts'
 import { createServices } from './services.ts'
@@ -15,11 +18,44 @@ import { MemoryNotifications, Notifications } from './notifications.ts'
 import { matchesRunnerPolicy, type BoundPolicy } from './runner-action.ts'
 import { bindConnectorApproval } from './runner-approvals.ts'
 import { registerMissions } from './routes/missions.ts'
+import { ArtifactStore } from './artifacts/store.ts'
 
 const config = loadConfig({ NEXO_AUTH_MODE: 'local', NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_ENGINE: 'runner',
   NPM_REGISTRY: 'https://nexo-agente-npm-proxy.nexo-agente-runner.svc.cluster.local:8443',
   NEXO_RUNNER_STORE_URL: 'https://nexo-agente-api.nexo-agente-runner.svc.cluster.local:8443' })
 const input = { goal: 'Compara tres opciones', quality: 'rapida' as const, attachments: [] }
+
+test('guarda el informe privado de la ficha al terminar la misión', async () => {
+  const runner = new RunnerService(config, { async enqueue() {}, async create() {}, async delete() { return true } })
+  const uid = 'ficha-pilot'
+  const mission = await runner.create(uid, 'ficha-report', input)
+  const launch = { userId: uid, missionId: mission.id, seq: mission.launchSeq }
+  const token = mission.jobToken!
+  const proposalId = 'ficha-start-' + mission.id + '-test'
+  await runner.checkpoint(launch, token, { checkpointId: 'proposal', events: [
+    { type: 'mission.display', display: 'ficha', template: 'trip' },
+    { type: 'ficha.proposed', proposal: { template: 'trip', title: 'Viaje a Lisboa', facts: ['2 personas'] } },
+    { type: 'attention.requested', item: { id: proposalId, missionId: mission.id, title: '¿Empezamos?',
+      kind: 'decision', state: 'open', createdAt: 0, options: [{ id: 'start', label: 'Empezar', style: 'primary' }] } },
+  ] })
+  await runner.resolve(uid, proposalId, { choice: 'start' })
+  const resumed = (await runner.read(uid, mission.id))!
+  const changed = { ...launch, seq: resumed.launchSeq }
+  const finish = { checkpointId: 'finish', events: [
+    { type: 'section.updated' as const, section: { key: 'hotel', state: 'done' as const, body: { type: 'text' as const, text: 'Hotel en Alfama' } } },
+    { type: 'mission.completed' as const, summary: 'Viaje preparado', artifactIds: [] },
+  ] }
+  await runner.checkpoint(changed, resumed.jobToken!, finish)
+  await runner.checkpoint(changed, resumed.jobToken!, finish)
+  const artifacts = new ArtifactStore(runner.store)
+  const reports = await asUser({ uid, email: '' }, () => artifacts.listArtifacts(mission.id))
+  assert.equal(reports.length, 1)
+  const report = reports[0]
+  assert.equal(report.kind, 'report')
+  assert.match(JSON.stringify(report.content), /Hotel en Alfama/)
+  assert.equal(report.link.enabled, false)
+  await assert.rejects(asUser({ uid: 'other-ficha-pilot', email: '' }, () => artifacts.readArtifact(report.id)), { status: 404 })
+})
 
 test('la papelera runner aísla por UID y solo purga después de parar el Job y cerrar las escrituras', async () => {
   let now = 1, stopped = false
@@ -99,6 +135,85 @@ test('DELETE de runner quita la misión de la lista y es idempotente', async () 
     assert.deepEqual((await (await fetch(endpoint)).json()).missions, [])
     assert.deepEqual(await (await fetch(endpoint + '/' + id, { method: 'DELETE' })).json(), { deleted: true })
   } finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
+})
+
+test('la creación y retirada de un Job Runner apuntan al namespace configurado', async t => {
+  const settings = loadConfig({ ...config.env, NEXO_RUNNER_NAMESPACE: 'nexo-agente-runner-aprob',
+    NEXO_RUNNER_ENDPOINT: 'cluster.region.gke.goog',
+    NEXO_RUNNER_IMAGE: 'region-docker.pkg.dev/test/repo/nexo-runner@sha256:' + 'a'.repeat(64) })
+  assert.throws(() => loadConfig({ ...config.env, NEXO_RUNNER_NAMESPACE: '../default' }), /NEXO_RUNNER_NAMESPACE/)
+  const mission = await new RunnerService(config).create('synthetic', 'isolated-job', input)
+  const job = buildRunnerJob({ ...mission, model: 'claude-haiku-5-5' }, settings)
+  const request = t.mock.method(GoogleAuth.prototype, 'request', async () => ({}))
+  const jobs = new CloudRunnerJobs(settings)
+  await jobs.create({ ...mission, model: 'claude-haiku-5-5' })
+  assert.equal(await jobs.delete(mission.id, mission.launchSeq), false)
+  const url = 'https://cluster.region.gke.goog/apis/batch/v1/namespaces/nexo-agente-runner-aprob/jobs'
+  assert.equal(job.metadata.namespace, 'nexo-agente-runner-aprob')
+  assert.deepEqual(request.mock.calls.map(({ arguments: [arg] }) => {
+    const { method, url, data } = arg as { method: string; url: string; data?: unknown }
+    return [method, url, data]
+  }), [['POST', url, job], ['DELETE', url + '/' + job.metadata.name, { propagationPolicy: 'Foreground' }],
+    ['GET', url + '/' + job.metadata.name, undefined]])
+})
+
+test('POST messages deduplica reenvíos concurrentes y conserva la respuesta después de entregar el mensaje', async t => {
+  const context = createServices(config)
+  const jobs: RunnerJobs = { async enqueue() {}, async create() {}, async delete() { return true } }
+  const runner = new RunnerService(config, jobs)
+  const user = { uid: 'offline-test', email: 'offline@example.com' }
+  const mission = await runner.create(user.uid, 'offline-mission', input)
+  const app = express()
+  app.use(express.json(), (_req, _res, next) => asUser(user, next))
+  registerRunner(app, runner, context)
+  app.use((error: { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.sendStatus(error.status ?? 400)
+  })
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/missions/' + mission.id + '/messages'
+  const send = (text: string) => fetch(url, { method: 'POST', headers: {
+    'Content-Type': 'application/json', 'Idempotency-Key': 'offline-message-1',
+  }, body: JSON.stringify({ text }) })
+  const responses = await Promise.all([send('Añade una conclusión'), send('Añade una conclusión')])
+  assert.deepEqual(responses.map(response => response.status), [202, 202])
+  const [first, second] = await Promise.all(responses.map(response => response.json()))
+  assert.deepEqual(second, first)
+  await runner.checkpoint({ userId: user.uid, missionId: mission.id, seq: mission.launchSeq }, mission.jobToken!,
+    { checkpointId: 'offline-delivery', delivered: [first.id] })
+  const retry = await send('Añade una conclusión')
+  assert.equal(retry.status, 202)
+  assert.deepEqual(await retry.json(), first)
+  assert.equal((await send('Otro mensaje')).status, 409)
+  const events = await runner.store.events(user.uid, mission.id)
+  assert.equal(events.filter(event => event.type === 'message.completed' && event.messageId === first.id).length, 1)
+})
+
+test('las tres colas separan destino y audiencia de callbacks sin cambiar el valor por defecto', async t => {
+  const service = 'https://tag---callbacks.example'
+  const base = { ...config.env, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: 'tasks@example.com',
+    NEXO_RUNNER_QUEUE: 'projects/test/locations/region/queues/runner-aprob',
+    NEXO_MISSION_QUEUE: 'projects/test/locations/region/queues/missions-aprob',
+    NEXO_TASK_QUEUE: 'projects/test/locations/region/queues/automations-aprob' }
+  type Request = { data: { task: { httpRequest: { url: string; oidcToken: { audience: string } } } } }
+  const targets: string[][] = []
+  const request = async (opts: Request) => {
+    const { url, oidcToken } = opts.data.task.httpRequest
+    targets.push([url, oidcToken.audience])
+    return {}
+  }
+  t.mock.method(GoogleAuth.prototype, 'request', request)
+  t.mock.method(GoogleAuth.prototype, 'getClient', async () => ({ request }))
+  for (const audience of [undefined, 'https://callbacks.example']) {
+    const settings = loadConfig({ ...base, NEXO_CALLBACKS_OIDC_AUDIENCE: audience })
+    const { env } = settings
+    await new CloudRunnerJobs(settings).enqueue({ userId: 'synthetic', missionId: 'test', seq: 1 })
+    await new MissionTasks(env).enqueue({ id: 'test', events: [], nextRunAt: Date.now() })
+    await new GoogleTriggers(env).enqueue({ ruleId: 'test', revision: 1, key: 'test' })
+  }
+  assert.deepEqual(targets, [service, 'https://callbacks.example'].flatMap(audience =>
+    ['/internal/runner/start', '/internal/mission', '/internal/routines/fire'].map(path => [service + path, audience])))
 })
 
 test('el contexto F2 llega al lanzamiento autorizado y el aviso de rutina se completa sin Job', async () => {
@@ -242,6 +357,28 @@ test('callbacks limitan los objetos al lanzamiento y conservan la reserva de efe
   const effect = (payload: object, token: string, seq = 1) =>
     call('effect', JSON.stringify({ launch: { ...launch, seq }, payload }), token)
   const token = await readToken()
+  const artifact = (payload: object, secret = token) => call('artifact-tool', JSON.stringify({ launch, payload }), secret)
+  const pdf = { name: 'pdf_build', input: { spec: {}, title: 'Informe' } }
+  assert.equal((await artifact(pdf, '0'.repeat(64))).status, 403)
+  assert.equal((await artifact({ ...pdf, input: { ...pdf.input, missionId: 'other' } })).status, 403)
+  assert.equal((await artifact(pdf)).status, 400)
+  const built = await artifact({ ...pdf, input: { ...pdf.input, spec: {
+    template: 'report', palette: 'brisa', size: 'A4', orientation: 'portrait', footer: '',
+    blocks: [{ id: 'summary', type: 'paragraph', text: 'Resumen' }],
+  } } })
+  assert.equal(built.status, 200)
+  const record = await built.json()
+  assert.equal(record.missionId, mission.id)
+  assert.equal(record.kind, 'pdf')
+  assert.equal((await runner.store.get(context.artifacts.path(record.id, userId))) !== undefined, true)
+  const sheet = await asUser({ uid: userId, email: '' }, () => context.artifacts.createArtifact({
+    kind: 'sheet', title: 'Presupuesto', content: { tabs: [{ id: 'tab', name: 'Datos', frozenRows: 0, cells: {}, cols: [] }] },
+  }))
+  const edited = await artifact({ name: 'sheet_apply', input: { artifactId: sheet.id, version: 1, summary: 'Añade importe',
+    ops: [{ op: 'set', tab: 'tab', a1: 'A1', cell: { v: 26 } }],
+  } })
+  assert.equal(edited.status, 200)
+  assert.equal((await edited.json()).artifact.version, 2)
   assert.equal((await effect({ id: 'save' }, '0'.repeat(64))).status, 403)
   const claims = await Promise.all([effect({ id: 'save' }, token), effect({ id: 'save' }, token)])
   assert.deepEqual((await Promise.all(claims.map(response => response.json()))).map(({ state }) => state).sort(), ['new', 'pending'])
@@ -338,6 +475,50 @@ test('el conector de Runner no ejecuta una escritura antes de la decisión auten
   assert.equal(calls.mock.callCount(), 1)
   assert.deepEqual(calls.mock.calls[0].arguments.slice(0, 3), [uid, tool.tool, tool.input])
   assert.deepEqual(await runner.attention(uid), [])
+})
+
+test('el inbox pospone una decisión sin resolverla y reproduce la respuesta de la misma clave', async t => {
+  let now = 1000
+  const jobs: RunnerJobs = { async enqueue() {}, async create() {}, async delete() { return true } }
+  const runner = new RunnerService(config, jobs, () => now)
+  const uid = 'owner'
+  const mission = await runner.create(uid, 'defer-test', input)
+  await runner.change(uid, mission.id, async (tx, current, path) => runner.openAttention(tx, path, current, now, {
+    id: 'exact-approval', missionId: mission.id, kind: 'approval', title: '¿Envío este correo?', state: 'open', createdAt: now,
+    options: [{ id: 'approve', label: 'Aprobar', style: 'primary' }],
+  }))
+  const [card] = await runner.inbox(uid)
+  assert.equal(card.missionTitle, mission.title)
+  assert.deepEqual(card.actions.map(action => action.id), ['pause', 'approve'])
+  assert.deepEqual(await runner.inbox('other-user'), [])
+  const app = express()
+  app.use(express.json(), (_req, _res, next) => asUser({ uid, email: 'owner@example.com' }, next))
+  registerRunner(app, runner, createServices(config))
+  const server = app.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/'
+  const inbox = () => fetch(url + 'inbox').then(response => response.json())
+  assert.deepEqual(await inbox(), { cards: [card] })
+  const choice = { choice: 'pause', idempotencyKey: 'same-decision-key' }
+  const pause = () => fetch(url + 'attention/' + card.attention.id + '/resolve', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': choice.idempotencyKey },
+    body: JSON.stringify({ choice: choice.choice }) })
+  const first = await pause()
+  assert.equal(first.status, 200)
+  const before = await first.json()
+  assert.equal(before.state, 'open')
+  assert.equal((await runner.read(uid, mission.id))?.state, 'paused')
+  assert.deepEqual(await runner.inbox(uid), [])
+  assert.deepEqual(await inbox(), { cards: [] })
+  await assert.rejects(runner.resolve(uid, card.attention.id, { ...choice, choice: 'approve' }), { status: 409 })
+  now += 30 * 60_000
+  await runner.sweep()
+  assert.equal((await runner.read(uid, mission.id))?.state, 'waiting_user')
+  const replay = await pause()
+  assert.equal(replay.status, 200)
+  assert.deepEqual(await replay.json(), before)
+  assert.equal((await runner.inbox(uid))[0].attention.id, before.id)
 })
 
 test('recordar el conector vincula la regla al titular y a los argumentos, no solo a la herramienta', async t => {

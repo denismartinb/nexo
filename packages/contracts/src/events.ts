@@ -1,3 +1,13 @@
+import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
+import type { OutputThreadItem } from './outputs.js'
+import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
+import type { z } from 'zod'
+
+export * from './mission-display.js'
+export { parseOutput } from './outputs.js'
+export type { OutputThreadItem } from './outputs.js'
+export type { Ficha, FichaSection } from './ficha.js'
+
 // Contrato de eventos de misión. Compartido por api, runner y web.
 // Destino en el repo: packages/contracts/src/events.ts
 // Regla: añadir tipos es compatible; cambiar o quitar campos exige versión nueva del contrato.
@@ -9,7 +19,9 @@ export type MissionState =
 
 export type Risk = 'money' | 'send' | 'publish' | 'delete' | 'credentials' | 'personal_data'
 
-export type PlanStep = { id: string; title: string; state: 'pending' | 'active' | 'done' | 'skipped' }
+export type PlanStatus = 'proposed' | 'running' | 'done'
+export type PlanStep = { id: string; title: string; state: 'pending' | 'active' | 'done' | 'skipped' | 'waiting_user' | 'failed';
+  sub?: string; order?: number; detail?: string; attentionId?: string }
 
 export type ArtifactKind = 'document' | 'table' | 'chart' | 'web' | 'slides' | 'file'
 
@@ -24,14 +36,17 @@ export type Artifact = {
   publicUrl?: string
 }
 
-export type AttentionKind = 'approval' | 'decision' | 'blocker'
+export type AttentionKind = 'approval' | 'decision' | 'blocker' | 'credential'
 
 export type AttentionItem = {
   id: string
   missionId: string
   kind: AttentionKind
+  stepId?: string
   /** Una frase, en segunda persona, que se entiende sin contexto. «¿Envío este correo a Ana?» */
   title: string
+  credentialOrigin?: string
+  credentialField?: 'otp'
   /** Solo en approval: la acción exacta que se ejecutará. */
   action?: { verb: string; target: string; summary: string; risks: Risk[] }
   /** Lo que el usuario debe poder leer antes de decidir. */
@@ -80,6 +95,11 @@ export type RunnerMission = MissionSummary & {
   usage: Usage
   sessionRef?: string
   plan?: PlanStep[]
+  planStatus?: PlanStatus
+  estimatedSeconds?: number
+  ficha?: Ficha
+  display?: MissionDisplay
+  template?: MissionTemplate
   control?: 'pause' | 'cancel'
   controlId?: string
   checkpoint?: { id: string; object: string }
@@ -101,7 +121,14 @@ type Base = { seq: number; at: number; missionId: string; parentId?: string }
 export type MissionEvent = Base & (
   | { type: 'mission.started' | 'mission.resumed' }
   | { type: 'status.changed'; phrase: string }
-  | { type: 'plan.updated'; steps: PlanStep[] }
+  | { type: 'plan.updated'; steps: PlanStep[]; status?: PlanStatus }
+  | { type: 'ficha.proposed'; proposal: z.infer<typeof fichaProposal> }
+  | { type: 'ficha.started' }
+  | { type: 'section.updated'; section: z.infer<typeof fichaSectionUpdate> }
+  | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate; estimatedSeconds?: number }
+  | { type: 'line.updated'; line: LiveLine }
+  | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }
+      | OutputThreadItem }
   | { type: 'message.delta'; messageId: string; text: string }
   | { type: 'message.completed'; messageId: string; role: 'assistant' | 'user'; text: string; sources?: { title: string; url: string }[] }
   | { type: 'tool.started'; toolUseId: string; tool: string; summary: string }
@@ -109,6 +136,7 @@ export type MissionEvent = Base & (
   | { type: 'browser.frame'; href: string; url: string; title: string; mode: 'agent' | 'user' }
   | { type: 'artifact.created' | 'artifact.updated'; artifact: Artifact }
   | { type: 'attention.requested'; item: AttentionItem }
+  | { type: 'attention.deferred'; itemId: string }
   | { type: 'attention.resolved'; itemId: string; resolution: NonNullable<AttentionItem['resolution']> }
   | { type: 'attention.reminded'; itemId: string; afterDays: 1 | 3 }
   | { type: 'subagent.started'; subagentId: string; title: string }

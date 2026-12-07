@@ -9,7 +9,7 @@ import type { RunnerObjects } from './objects.ts'
 import type { Checkpoint } from './store.ts'
 import { definitions, executeTool, toolName, type ToolName } from './tools/index.ts'
 import { investigator } from './tools/subagent.ts'
-import type { ToolContext } from './tools/types.ts'
+import { artifactToolNames, type ToolContext } from './tools/types.ts'
 import type { EventPayload } from './events.ts'
 import { AgentTurnFailure, TurnUsage, tokenCounters } from './turn-failure.ts'
 import { sdkOutputTokens } from './model-limits.ts'
@@ -70,7 +70,8 @@ export class SdkSession implements AgentSession {
     const admitted = new Map<string, string>()
     const names = (Object.keys(definitions) as ToolName[]).filter(name =>
       decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable) &&
-      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser))
+      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) &&
+      (!artifactToolNames.some(artifactTool => artifactTool === name) || !!ctx.artifactEdit))
     const mcp = createSdkMcpServer({ name: 'nexo', version: '1.0.0', tools: names.map(name => {
       const definition = definitions[name]
       return tool(name, definition.description, definition.shape, async input => {
