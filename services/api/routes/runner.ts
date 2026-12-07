@@ -8,11 +8,15 @@ import { browserTarget } from '../browser-intent.ts'
 import { runnerPublicMission, runnerSummary, type RunnerService } from '../runner-service.ts'
 import type { F1Mission, RunnerPurge } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
-import { requireUserId } from '../user-context.ts'
+import { asUser, requireUserId } from '../user-context.ts'
+import { executeArtifactTool } from '../artifacts/tools.ts'
+import { sheetApply, canvasPatchApply } from '../artifact-editing.ts'
+import { sheetOps, canvasPatch, versionInput } from '../artifacts/editing-schema.ts'
 import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { checkpointInput, segment, turnInput } from './runner-input.ts'
 import { maxRunnerObject, RunnerObjects } from '../runner-objects.ts'
 import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
+import { loginBrowserTarget } from '../browser-login-intent.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -20,7 +24,7 @@ const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -35,7 +39,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
     if (browser.full && withoutAttachments && typeof body.goal === 'string' && body.goal.length <= 20_000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design'].some(field => Object.hasOwn(body, field))) {
-      const target = browserTarget(body.goal)
+      const target = loginBrowserTarget(body.goal) ?? browserTarget(body.goal)
       if (target) req.body = body = { ...body, browserUrl: target }
     }
     const hasFiles = Array.isArray(body.attachments) && body.attachments.some((file: unknown) => typeof file !== 'string')
@@ -44,7 +48,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         body.execution?.provider === 'claude' && !config.env.NEXO_CLAUDE_OWNER_UID || body.model === 'claude' || !browserMission && Object.hasOwn(body, 'browserUrl') ||
         !browserMission && !hasFiles && (Object.hasOwn(body, 'model') || Object.hasOwn(body, 'project'))) return next()
     const uid = requireUserId()
-    const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(req.body)
+    const { quality: selected, execution, attachments: sources, project: _project, model: _model, ...input } = createInput.parse(body)
     const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
     const saved = await settings.read()
     const provider = execution ? execution.provider === 'gemini' ? 'gemini' : 'claude-personal'
@@ -120,6 +124,14 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     const messageKey = key.optional().parse(req.get('Idempotency-Key'))
     res.status(202).json(await runner.message(uid, missionId, input, messageKey))
   })
+  app.post('/v1/missions/:id/steps/:stepId/:action', async (req, res) => {
+    const uid = requireUserId(), missionId = id.parse(req.params.id), stepId = segment.parse(req.params.stepId)
+    const action = z.enum(['skip', 'stop']).parse(req.params.action)
+    z.strictObject({}).parse(req.body ?? {})
+    const text = (action === 'skip' ? 'Salta' : 'Para') + ' el paso «' + stepId + '» y no vuelvas a ejecutarlo.'
+    res.status(202).json(await runner.message(uid, missionId, { text, attachments: [] },
+      key.optional().parse(req.get('Idempotency-Key')), { id: stepId, action }))
+  })
   app.post(['/v1/missions/:id/control', '/v1/missions/:id/cancel', '/v1/missions/:id/retry'], async (req, res, next) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id)
     const alias = req.path.replace(/\/$/, '').split('/').at(-1)?.toLowerCase()
@@ -131,9 +143,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     z.literal('open').optional().parse(req.query.state)
     res.json(await runner.attention(requireUserId()))
   })
+  app.get('/v1/inbox', async (_req, res) => {
+    res.set('Cache-Control', 'private, no-store').json({ cards: await runner.inbox(requireUserId()) })
+  })
   app.post('/v1/attention/:id/resolve', async (req, res) => {
     const input = z.object({ choice: segment, edit: z.string().max(12_000).optional(), remember: z.boolean().optional() }).strict().parse(req.body)
-    res.json(await runner.resolve(requireUserId(), segment.parse(req.params.id), input))
+    const idempotencyKey = key.optional().parse(req.get('Idempotency-Key'))
+    res.json(await runner.resolve(requireUserId(), segment.parse(req.params.id), { ...input, idempotencyKey }))
   })
   app.get('/v1/me/policies', async (_req, res) => { res.json(await runner.store.policies(requireUserId())) })
 
@@ -238,6 +254,27 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const request = z.object({ revision: z.number().int().positive().optional(), action: fullAgentAction.optional() }).strict().parse(payload)
       res.json(await runnerBrowser(launch, token(req.get('X-Nexo-Runner-Token')), request))
+    })
+    app.post('/internal/runner/artifact-tool', express.json({ limit: '256kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { name, input } = z.strictObject({ name: z.enum(['pdf_build', 'pdf_patch', 'doc_propose', 'sheet_apply', 'canvas_patch']),
+        input: z.record(z.string(), z.unknown()) }).parse(payload)
+      const secret = token(req.get('X-Nexo-Runner-Token'))
+      const result = await runner.store.withWriter(launch.userId, launch.missionId, mission => {
+        runner.authorize(mission, launch.seq, secret)
+        if (name === 'pdf_build' && input.missionId !== undefined && input.missionId !== launch.missionId)
+          throw new Problem(403, 'El entregable no pertenece a esta misión.')
+        return asUser({ uid: launch.userId, email: '' }, async () => {
+          const artifactId = z.string().regex(/^[\w-]{1,128}$/)
+          if (name === 'sheet_apply') return sheetApply(artifacts, z.strictObject({
+            artifactId, version: versionInput, summary: z.string().min(1).max(500), ops: sheetOps,
+          }).parse(input))
+          if (name === 'canvas_patch') return canvasPatchApply(artifacts, canvasPatch.extend({ artifactId, version: versionInput }).parse(input))
+          return executeArtifactTool(artifacts, name, name === 'pdf_build' ? { ...input, missionId: launch.missionId } : input)
+        })
+      })
+      if (result === undefined) throw new Problem(404, 'Misión inexistente.')
+      res.json(result)
     })
     app.post('/internal/runner/signals', express.json({ limit: '4kb' }), async (req, res) => {
       const { userId, missionId, seq } = launchInput.parse(req.body)

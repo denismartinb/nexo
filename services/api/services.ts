@@ -1,4 +1,7 @@
 import type { Response } from 'express'
+import { ArtifactStore } from './artifacts/store.ts'
+import { ArtifactCollaboration } from './artifacts/collaboration.ts'
+import { RunnerStore } from './runner-store.ts'
 import type { RunnerLaunch } from '@nexo/contracts'
 import { createHash } from 'node:crypto'
 import express from 'express'
@@ -14,13 +17,14 @@ import { persistBrowserCapture } from './browser-captures.ts'
 import { Canvases } from './canvas.ts'
 import { ClaudeWorker,CodeSubscriptionModel,execution,FallbackBudget,SubscriptionModel } from './claude.ts'
 import type { Config } from './config.ts'
+import { createCredentialVault, credentialOrigin } from './credential-vault.ts'
 import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
 import { missionInputs } from './mission-inputs.ts'
 import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
 import { ConnectorService } from './connectors/connector-service.ts'
 import { ConnectorEmailProvider } from './connectors/gmail-email-adapter.ts'
-import { connectorProviders, evaluateConnectorPolicy } from './connectors/manifest.ts'
+import { evaluateConnectorPolicy } from './connectors/manifest.ts'
 import { MemoryTokenStore, SecretManagerTokenStore } from './connectors/token-store.ts'
 import { Engine } from './engine.ts'
 import { VertexImageGenerator } from './image-generator.ts'
@@ -63,6 +67,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const usage = new UsageStore(config)
   const storageQuota = new StorageQuota(config)
   const settings = new SettingsStore(config)
+  const credentials = createCredentialVault(config)
   const audit = new Audit(config)
   const email = new ProjectEmail(config.env.NEXO_EMAIL_SECRET)
   const notifications = new Notifications(memoryMode ? new MemoryNotifications() : new FirestoreNotifications(project),
@@ -88,7 +93,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     audience: config.env.NEXO_BROWSER_AUDIENCE, delegationKey: config.env.NEXO_BROWSER_HMAC_KEY,
     capture: captures ? (id, frame) => persistBrowserCapture(captures, id, frame) : undefined,
     fullUrl: config.identityMode ? undefined : config.env.NEXO_BROWSER_FULL_URL,
-    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, local: localAccess,
+    fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, fullAudience: config.env.NEXO_BROWSER_FULL_AUDIENCE, local: localAccess,
   })
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
@@ -178,13 +183,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
           throw new Problem(409, 'La aprobación del navegador cambió.')
         await browser.operation(missionId, 'control', { kind: 'decision', id: action.id, revision: action.revision, choice })
         await audit.write('browser.decision', missionId + '.' + action.id, choice)
-        return choice === 'approve' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
+        return choice !== 'reject' ? 'El navegador recibió la aprobación. Verifica el resultado antes de repetir.' : 'La acción del navegador se rechazó.'
       }
       if (choice !== 'approve') throw new Problem(403, 'La acción no fue aprobada.')
-      await connectors.invokeTool(uid, action.tool, action.input, {
-        approval: { id, userId: uid, tool: action.tool, approved: true },
-        policyContext: { untrustedContent: true },
-      })
+      await connectors.invokeMissionTool(uid, action.tool, action.input, { id, userId: uid, tool: action.tool, approved: true })
       return 'Acción confirmada por el conector: ' + action.tool
     },
     async remember(uid, text) {
@@ -215,7 +217,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const imageGenerator = !scriptedMode && project ? new VertexImageGenerator({ project }) : undefined
   const engine: Engine = new Engine(store, selectModel,
     Date.now, browser.available ? (mission, signal) => {
-      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal)
+      if (browser.full) return operateFull(browser, selectModel(mission), mission.id, mission.userId, mission.browserUrl!, mission.goal, signal, !!credentials)
       if (Date.now() - mission.createdAt >= 600_000) throw new Problem(410, 'La sesión del navegador ha caducado.')
       return operate(browser, selectModel(mission), mission.id, mission.browserUrl!, mission.goal, signal)
     } : undefined, projectWorkspace, projectDelivery, mission => mission.userId.startsWith(identityUidPrefix)
@@ -239,9 +241,14 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       return outputs.putBinary(id, name, data, mimeType)
     },
   }, audit, config.env.NEXO_APPROVAL_HMAC_KEY, memories,
-    (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator)
+    (input, id) => automations.saveRoutine(input, id, 'idempotent'), webSearch, imageGenerator, {
+      connectedProviders: uid => connectors.connectedProviders(uid),
+      get mcp() { return connectors.mcp },
+      authorizeMissionTool: (uid, tool) => connectors.authorizeMissionTool(uid, tool),
+      invokeMissionTool: (uid, tool, args, approval) => connectors.invokeMissionTool(uid, tool, args, approval),
+    })
 
-  const missionTasks = new MissionTasks()
+  const missionTasks = new MissionTasks(config.env)
 
   const localRuns = new Set<string>()
 
@@ -320,17 +327,16 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (!runner) throw new Problem(404, 'Runner no configurado.')
     runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token, 'checkpoint')
     if (!request.tool) {
-      const connected = await Promise.all(connectorProviders.map(async provider => (await connectors.isConnected(launch.userId, provider)) ? provider : undefined))
-      return { tools: connectors.mcp.listTools(new Set(connected.filter(provider => provider !== undefined))) }
+      return { tools: connectors.mcp.listTools(await connectors.connectedProviders(launch.userId)) }
     }
     const input = request.input ?? {}
     const evaluation = evaluateConnectorPolicy(request.tool, input, { untrustedContent: true })
     if (evaluation.decision === 'deny') throw new Problem(403, 'Herramienta de conector no disponible.')
-    if (!await connectors.isConnected(launch.userId, evaluation.provider)) throw new Problem(409, 'El conector no está conectado.')
     if (evaluation.decision === 'allow' && evaluation.risk === 'read') {
       runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token)
-      return connectors.invokeTool(launch.userId, request.tool, input, { policyContext: { untrustedContent: true } })
+      return connectors.invokeMissionTool(launch.userId, request.tool, input)
     }
+    await connectors.authorizeMissionTool(launch.userId, request.tool)
     const { args } = bindConnectorApproval(request.tool, input)
     return runner.requestApproval(launch, token, { kind: 'connector', tool: request.tool, input: args }, {
       title: evaluation.summary.slice(0, 240),
@@ -341,7 +347,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   function pendingBrowserAction(frame: FullBrowserView): Extract<RunnerAction, { kind: 'browser' }> | undefined {
     return frame.phase === 'approval' && frame.approval
       ? { kind: 'browser', id: frame.approval.id, revision: frame.revision, target: frame.approval.target,
-          label: frame.approval.label, fields: frame.approval.fields }
+          label: frame.approval.label, fields: frame.approval.fields, canApproveAll: frame.approval.canApproveAll }
       : undefined
   }
 
@@ -365,8 +371,16 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
       if (request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) throw new Problem(409, 'La vista del navegador cambió.')
-        frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision })
+        if (request.action.kind === 'request_credential' && !credentials)
+          return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }
+        try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
+        catch (error) {
+          if (request.action.kind === 'request_credential' && error instanceof Problem && error.status === 422)
+            return { unavailable: true, reason: 'Este formulario necesita que uses request_user.' }
+          throw error
+        }
       }
+      if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id, credentialOrigin.parse(frame.credential.origin))
       if (frame.phase === 'approval') {
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)
@@ -386,7 +400,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     outputs instanceof MemoryOutputStore ? { missions: store, routines: routineStore, outputs } : undefined, async () => {
     await claude.disconnect()
     modelCatalog.invalidate()
-  })
+  }, credentials && (uid => credentials.erase(uid)))
   const automations: Automations = new Automations(routineStore, { async create(key, input) {
     if (runner && input.routineRun && input.execution?.provider !== 'claude') {
       return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine', {
@@ -404,7 +418,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       await notifications.capture(mission)
     } else await schedule(mission)
     return mission
-  } }, memoryMode ? localTriggers : new GoogleTriggers(), new ConnectorEmailProvider(connectors), undefined, Date.now, {
+  } }, memoryMode ? localTriggers : new GoogleTriggers(config.env), new ConnectorEmailProvider(connectors), undefined, Date.now, {
     signingMaster: config.env.NEXO_ROUTINE_WEBHOOK_SECRET ?? (memoryMode ? randomBytes(32).toString('hex') : undefined),
     readMission: async id => {
       const mission = runner && await runner.read(requireUserId(), id)
@@ -511,6 +525,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     }, work), !memoryMode)
     else await work()
   }
-  return { config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  const artifacts=new ArtifactStore(runner?.store??new RunnerStore(config))
+  const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
+  return { artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

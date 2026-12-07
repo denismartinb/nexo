@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect,useState } from 'react'
+import { lazy,Suspense,useEffect,useState } from 'react'
 import { ownerAccessEvent,request,sessionUserKey,userChangedEvent } from './client'
 import { Brisa } from './brisa/Brisa'
 import { Login, Onboarding, type Profile } from './product-access'
 import { AccountData } from './brisa/AccountData'
+const ArtifactRoute=lazy(()=>import('./artifact/ArtifactRoute').then(module=>({default:module.ArtifactRoute})))
 
 export function Connected() {
   const client = useQueryClient()
@@ -63,6 +64,8 @@ export function Connected() {
     <button className="button primary" onClick={() => setMode('loading')}>Reintentar conexión</button>
   </section></main>
   if (profile && !profile.onboarded) return <Onboarding profile={profile} done={() => setProfile({ ...profile, onboarded: true })} />
+  const artifact=/^\/(?:artifact|a)\/([\w-]+)$/.exec(window.location.pathname)
+  if(artifact)return <Suspense fallback={<p role="status">Abriendo el archivo…</p>}><ArtifactRoute id={artifact[1]}/></Suspense>
   return <Brisa key={sessionUserKey()} sessionExpired={sessionExpired} ownerAccess={ownerAccess} canEraseIapData={canEraseIapData} signOut={identity ? async () => {
     const response = await fetch('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     if (!response.ok) throw new Error('No se ha podido cerrar la sesión.')

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { approvalDetails } from './brisa/approval.ts'
+import { approvalDetails, canApproveConnectorAttention } from './brisa/approval.ts'
+import type { AttentionItem } from '@nexo/contracts'
 import type { Mission } from './mission-types'
 
 const decision = { id: 'decision', stepId: 'entrega', version: 1, expiresAt: Date.now() + 60_000 }
@@ -47,4 +48,34 @@ test('activar una versión privada exige la huella aprobada y la compilación co
   mission.projectBuild.digest = 'build-A'
   assert.equal(approvalDetails(mission, { ...releaseDecision, projectSha256: 'other-html' }).canApprove, false)
   assert.equal(approvalDetails(mission, decision).canApprove, false)
+})
+
+const action = { verb: 'gmail.send', target: 'gmail', summary: 'Enviar el correo', risks: ['send' as const] }
+const preview = { type: 'text' as const, content: '{"to":"ana@example.org","body":"Hola"}', editable: false as const }
+
+test('la aprobación de conector legacy exige el paso vigente y el preview exacto', () => {
+  const mission = fixture('connector')
+  const item = { ...decision, connectorApproval: { action, preview } }
+  assert.equal(approvalDetails(mission, item).canApprove, false)
+  mission.steps[decision.stepId] = { state: 'waiting' }
+  assert.equal(approvalDetails(mission, item).canApprove, true)
+  assert.equal(approvalDetails(mission, { ...item, expiresAt: 0 }).canApprove, false)
+  assert.equal(approvalDetails({ ...mission, readOnly: true }, item).canApprove, false)
+  assert.equal(approvalDetails(mission, { ...item, choice: 'approve' }).canApprove, false)
+  assert.equal(approvalDetails(fixture('browser'), item).canApprove, false)
+  mission.plan.push({ ...mission.plan[0], version: 2 })
+  assert.equal(approvalDetails(mission, item).canApprove, false)
+})
+
+test('Runner solo habilita decisiones de conector con preview inmutable y opciones explícitas', () => {
+  const item: AttentionItem = { id: 'effect-gmail', missionId: 'mission', kind: 'approval', state: 'open',
+    title: action.summary, createdAt: 1, action, preview, options: [
+      { id: 'approve', label: 'Aprobar', style: 'primary' }, { id: 'reject', label: 'Rechazar', style: 'danger' },
+    ] }
+  assert.equal(canApproveConnectorAttention(item), true)
+  assert.equal(canApproveConnectorAttention({ ...item, action: { ...action, verb: 'calendar.create', target: 'google_calendar' } }), true)
+  assert.equal(canApproveConnectorAttention({ ...item, state: 'expired' }), false)
+  assert.equal(canApproveConnectorAttention({ ...item, preview: { ...preview, editable: true } }), false)
+  assert.equal(canApproveConnectorAttention({ ...item, preview: { ...preview, content: '[]' } }), false)
+  assert.equal(canApproveConnectorAttention({ ...item, options: item.options.slice(0, 1) }), false)
 })

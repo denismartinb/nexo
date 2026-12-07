@@ -25,9 +25,9 @@ export function DayMissionActions({ mission, actions, email, open }: {
   if (pendingId) return <div className={s.dayActions}>
     {email ? <button className={s.open} onClick={review}>Revisar y aprobar</button>
             : attention ? <button className={s.open} onClick={review}>{attention.kind === 'approval' ? 'Revisar y aprobar' : 'Responder'}</button>
-      : details?.canApprove && !details.release
+      : details?.canApprove && !details.release && !details.isConnector
         ? <button className={s.open} disabled={actions.busy} onClick={() => actions.resolve(decision!, 'approve')}>Aprobar</button>
-        : <button className={s.open} onClick={review}>{details?.release ? 'Revisar y aprobar' : 'Revisar'}</button>}
+        : <button className={s.open} onClick={review}>{details?.release || details?.canApprove && details.isConnector ? 'Revisar y aprobar' : 'Revisar'}</button>}
     <button className={s.secondaryAction} onClick={review}>Ver</button>
     <dialog ref={dialog} className={s.actionDialog} aria-label="Revisar encargo">
       {email ? <>
@@ -36,7 +36,7 @@ export function DayMissionActions({ mission, actions, email, open }: {
         <p><strong>Mensaje:</strong> {email.notice}</p>
         <button className="button secondary" disabled={actions.busy} onClick={() => actions.resolveEmail(email.id, 'reject')}>{copy.reject}</button>
         <button className="button" disabled={actions.busy || !email.delivery?.to || !email.notice} onClick={() => actions.resolveEmail(email.id, 'approve')}>{copy.approve}</button>
-      </>  : attention ? <ApprovalCard key={attention.id} item={attention} actions={actions} /> : decision && <LegacyApprovalCard mission={mission} decision={decision} actions={{ ...actions, openResult: (value, kind) => { close(); actions.openResult(value, kind) } }} />}
+      </>  : attention ? <ApprovalCard key={attention.id} item={attention} actions={actions} readOnly={mission.readOnly} /> : decision && <LegacyApprovalCard mission={mission} decision={decision} actions={{ ...actions, openResult: (value, kind) => { close(); actions.openResult(value, kind) } }} />}
       {actions.error && <p role="status">{actions.error}</p>}
       <button className="button secondary" onClick={close}>Cerrar</button>
     </dialog>

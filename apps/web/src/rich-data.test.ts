@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { csvText, numericCell, numericColumns, safeLink } from './rich-data.ts'
+import { csvText, numericCell, numericColumns, primaryMetric, safeLink } from './rich-data.ts'
+import { readReport } from './brisa/report.ts'
+
+test('la comparación prioriza el total mensual y conserva la recomendación encima del detalle', () => {
+  const columns = numericColumns(['Plan', 'Cuota 5/12', 'Total anual', 'TOTAL mensual'],
+    [['A', '5 €', '630 €', '52,50 €'], ['B', '12 €', '594 €', '49,50 €']])
+  assert.equal(primaryMetric(columns)?.heading, 'TOTAL mensual')
+  assert.equal(primaryMetric(columns.slice(0, 1))?.heading, 'Cuota 5/12')
+  const report = readReport('**Cálculo**\n\nMétodo: se suman las cuotas.\n\n| Plan | Total |\n| --- | --- |\n| B | 49,50 € |\n\n**Recomendación:** elige B por 49,50 € al mes.', 'Compara el coste')
+  assert.equal(report?.description, '**Recomendación:** elige B por 49,50 € al mes.')
+})
 
 test('los gráficos conservan unidades, negativos y separadores sin adivinar miles ambiguos', () => {
   for (const [text, value, unit] of [['1.234,50 €', 1234.5, '€'], ['$1,234.50', 1234.5, '$'], ['-12,5%', -12.5, '%'], ['1 200', 1200, ''], ['0', 0, '']] as const) assert.deepEqual(numericCell(text), { value, unit })

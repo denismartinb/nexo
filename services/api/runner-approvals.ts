@@ -1,6 +1,6 @@
 import type { AttentionItem } from '@nexo/contracts'
 import { z } from 'zod'
-import type { signRunnerApproval } from './approval-signature.ts'
+import type { RunnerApprovalChoice, signRunnerApproval } from './approval-signature.ts'
 import { evaluateConnectorPolicy, findToolManifest } from './connectors/manifest.ts'
 import { Problem } from './mission.ts'
 import { bindRunnerAction } from './runner-action.ts'
@@ -41,14 +41,14 @@ export function bindExternalApproval(action: RunnerAction) {
 
 export type RunnerAction =
   | { kind: 'connector'; tool: string; input: Record<string, unknown> }
-  | { kind: 'browser'; id: string; revision: number; target: string; label: string; fields: { name: string; value: string }[] }
+  | { kind: 'browser'; id: string; revision: number; target: string; label: string; fields: { name: string; value: string }[]; canApproveAll?: boolean }
 
 export type RunnerApproval = {
   action: string
   expiresAt: number
   state: 'pending' | 'executing' | 'done' | 'uncertain' | 'rejected'
   proof?: ReturnType<typeof signRunnerApproval>
-  choice?: 'approve' | 'reject'
+  choice?: RunnerApprovalChoice
   result?: string
 }
 

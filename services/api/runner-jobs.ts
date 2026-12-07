@@ -4,8 +4,6 @@ import type { Config } from './config.ts'
 import { Problem } from './mission.ts'
 import type { F1Mission } from './runner-store.ts'
 
-const namespace = 'nexo-agente-runner'
-const collection = '/apis/batch/v1/namespaces/' + namespace + '/jobs'
 const status = (error: unknown) => (error as { response?: { status?: number } })?.response?.status
 function jobFailure(operation: string, error: unknown) {
   const failure = error as { code?: string; response?: { data?: { reason?: string; error?: { details?: { reason?: string }[] } } } }
@@ -31,7 +29,7 @@ export function buildRunnerJob(mission: F1Mission, config: Config) {
   // Chromium/Lighthouse necesitan CPU suficiente: una cuota fraccionaria distorsiona la verificación.
   const resources = { cpu: '2', memory: '4Gi', 'ephemeral-storage': '2Gi' }
   return {
-    apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace, labels: { app: 'nexo-agente-runner' } },
+    apiVersion: 'batch/v1', kind: 'Job', metadata: { name, namespace: env.NEXO_RUNNER_NAMESPACE, labels: { app: 'nexo-agente-runner' } },
     spec: {
       backoffLimit: 0, activeDeadlineSeconds: 21600, ttlSecondsAfterFinished: 300,
       // Autopilot admite Jobs prolongados sin retirarlos para reducir nodos.
@@ -66,7 +64,8 @@ export class CloudRunnerJobs implements RunnerJobs {
   constructor(config: Config) { this.config = config }
 
   async enqueue(launch: RunnerLaunch) {
-    const { NEXO_RUNNER_QUEUE: queue, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: identity } = this.config.env
+    const { NEXO_RUNNER_QUEUE: queue, NEXO_SERVICE_URL: service, NEXO_TASK_INVOKER: identity,
+      NEXO_CALLBACKS_OIDC_AUDIENCE: audience } = this.config.env
     if (!queue || !service || !identity) throw new Problem(503, 'El arranque de misiones no está configurado.')
     try {
       await this.auth.request({ method: 'POST', url: 'https://cloudtasks.googleapis.com/v2/' + queue + '/tasks',
@@ -74,7 +73,7 @@ export class CloudRunnerJobs implements RunnerJobs {
           name: queue + '/tasks/' + launch.missionId + '-' + launch.seq,
           httpRequest: {
             url: service + '/internal/runner/start', httpMethod: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: Buffer.from(JSON.stringify(launch)).toString('base64'), oidcToken: { serviceAccountEmail: identity, audience: service },
+            body: Buffer.from(JSON.stringify(launch)).toString('base64'), oidcToken: { serviceAccountEmail: identity, audience: audience ?? service },
           },
         } } })
     } catch (error) {
@@ -85,7 +84,7 @@ export class CloudRunnerJobs implements RunnerJobs {
   private endpoint() {
     const host = this.config.env.NEXO_RUNNER_ENDPOINT
     if (!host || !/^[a-z0-9-]+\.[a-z0-9-]+\.gke\.goog$/.test(host)) throw new Problem(503, 'El clúster del agente no está configurado.')
-    return 'https://' + host + collection
+    return 'https://' + host + '/apis/batch/v1/namespaces/' + this.config.env.NEXO_RUNNER_NAMESPACE + '/jobs'
   }
 
   async create(mission: F1Mission) {

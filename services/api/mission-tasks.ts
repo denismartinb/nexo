@@ -4,10 +4,12 @@ import { traceHeaders } from './observability.ts'
 
 export class MissionTasks {
   private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
-  async enqueue(m: Mission) {
-    const queue = process.env.NEXO_MISSION_QUEUE
-    const service = process.env.NEXO_SERVICE_URL
-    const identity = process.env.NEXO_TASK_INVOKER
+  private env: NodeJS.ProcessEnv
+  constructor(env: NodeJS.ProcessEnv = process.env) { this.env = env }
+  async enqueue(m: Pick<Mission, 'id' | 'events' | 'nextRunAt' | 'lease'>) {
+    const queue = this.env.NEXO_MISSION_QUEUE
+    const service = this.env.NEXO_SERVICE_URL
+    const identity = this.env.NEXO_TASK_INVOKER
     if (!queue || !service || !identity || m.nextRunAt === null || m.lease) return
     const client = await this.auth.getClient()
     try {
@@ -19,7 +21,7 @@ export class MissionTasks {
           httpRequest: {
             url: service + '/internal/mission', httpMethod: 'POST', headers: { 'Content-Type': 'application/json', ...traceHeaders() },
             body: Buffer.from(JSON.stringify({ id: m.id })).toString('base64'),
-            oidcToken: { serviceAccountEmail: identity, audience: service },
+            oidcToken: { serviceAccountEmail: identity, audience: this.env.NEXO_CALLBACKS_OIDC_AUDIENCE || service },
           },
         },
       } })

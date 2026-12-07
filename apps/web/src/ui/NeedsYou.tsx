@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Check, CircleHelp, Mail, ShieldCheck } from 'lucide-react'
 import { sortInbox, type InboxCard } from '@nexo/contracts/v21'
 import { optionalRequest, post, sessionUserKey } from '../client'
+import { isConnectorAttention } from '../brisa/approval'
 import { copy } from '../copy/es'
 import type { Mission } from '../mission-types'
 import { DayMissionActions, type DayActions, type PendingMail } from './DayMissionActions'
@@ -39,6 +40,7 @@ export function NeedsYou({ missions, actions, pendingMail, open }: {
 
 export function InboxItem({ card, open }: { card: InboxCard; open: () => void }) {
   const { attention: item } = card, cache = useQueryClient(), uid = sessionUserKey(), title = useId()
+  const connector = isConnectorAttention(item)
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle'), [paused, setPaused] = useState(false)
   const safe = item.kind !== 'approval' || !!(item.action?.verb.trim() && item.action.target.trim() && item.action.summary.trim())
   async function resolve(choice: string) {
@@ -59,14 +61,14 @@ export function InboxItem({ card, open }: { card: InboxCard; open: () => void })
     <h3 id={title}>{item.title}</h3>
     {state === 'done' ? <p className={s.result} role="status"><Check size={16} />{paused ? copy.v21.nowPaused : copy.v21.resolved}</p> : <>
       {item.action && <p>{item.action.verb} · {item.action.target}<br />{item.action.summary}</p>}
-      {item.preview?.type === 'text' && <button className={s.preview} onClick={open}><span>{item.preview.content}</span><small>{item.preview.editable ? 'Revisar y editar' : 'Ver completo'} ↗</small></button>}
-      {item.preview?.type === 'image' && /^(?:https:\/\/|\/(?!\/))/i.test(item.preview.href) && <button className={s.image} onClick={open}><img src={item.preview.href} alt="Vista previa" loading="lazy" /></button>}
+      {item.preview?.type === 'text' && <button className={s.preview} onClick={open}><span>{item.preview.content}</span><small>{!connector && item.preview.editable ? 'Revisar y editar' : 'Ver completo'} ↗</small></button>}
+      {!connector && item.preview?.type === 'image' && /^(?:https:\/\/|\/(?!\/))/i.test(item.preview.href) && <button className={s.image} onClick={open}><img src={item.preview.href} alt="Vista previa" loading="lazy" /></button>}
       {card.preview?.type === 'text' && !item.preview && <p>{card.preview.text}</p>}
       {state === 'error' && <p role="status">{copy.v21.failed}</p>}
-      <div className={s.actions}>{primary.map(action => <button key={action.id} className={s.primary}
+      <div className={s.actions}>{connector ? <button className={s.primary} onClick={open}>Revisar acción</button> : <>{primary.map(action => <button key={action.id} className={s.primary}
         disabled={state === 'sending' || action.effect === 'resolve' && action.id !== 'reject' && !safe}
         onClick={() => action.effect !== 'resolve' || item.preview?.type === 'text' && item.preview.editable ? open() : void resolve(action.id)}>{action.label}</button>)}
-        <button className={s.secondary} disabled={state === 'sending'} onClick={() => void resolve('pause')}>{copy.v21.nowNot}</button>
+        <button className={s.secondary} disabled={state === 'sending'} onClick={() => void resolve('pause')}>{copy.v21.nowNot}</button></>}
       </div>
     </>}
   </article>

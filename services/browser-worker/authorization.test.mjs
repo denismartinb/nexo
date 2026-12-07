@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { OAuth2Client } from 'google-auth-library'
 import { signBrowserDelegation } from '../api/browser-delegation.ts'
 import { authorizedActor, isolatedLegacyActor, verifiedBrowserCaller } from './authorization.mjs'
 
 test('el worker aislado no autoriza sin token ni con identidades sin separar', async () => {
   await assert.rejects(verifiedBrowserCaller(undefined, { web: 'web', callbacks: 'callbacks' }), { status: 401 })
   await assert.rejects(verifiedBrowserCaller(undefined, { web: 'same', callbacks: 'same' }), { status: 503 })
+})
+
+test('la audiencia FULL dedicada no admite tokens de la audiencia compartida', async t => {
+  const shared = 'nexo-agente-browser-worker'
+  const dedicated = shared + '-aprob'
+  t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async ({ idToken, audience }) => {
+    if (audience !== idToken) throw new Error('Audiencia incorrecta')
+    return { getPayload: () => ({ email_verified: true, email: 'web' }) }
+  })
+  const identities = { web: 'web', callbacks: 'callbacks' }
+  assert.equal(await verifiedBrowserCaller('Bearer ' + shared, identities), 'web')
+  assert.equal(await verifiedBrowserCaller('Bearer ' + dedicated, identities, dedicated), 'web')
+  await assert.rejects(verifiedBrowserCaller('Bearer ' + shared, identities, dedicated), { status: 401 })
 })
 
 test('legacy aislado acepta al agente de API y callbacks y exige delegación web para el usuario', () => {

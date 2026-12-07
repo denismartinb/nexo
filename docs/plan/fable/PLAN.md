@@ -51,6 +51,7 @@ F0 ──► F1 ──► F2 ──► F3 ──► F5
 - **F4 tanda C** (tarjetas de resultado y lienzo) necesita F2-01 y F3.
 - **F4 tanda D** («Tu día»: en curso, rutinas, temas) necesita F2.
 - **F4 tanda E** (ajustes y lo que el diseño no dibuja) al final, con validación del titular.
+- **F2-09 · Llavero seguro de credenciales** ([tarea](fases/F2-actuar-en-el-mundo.md#f2-09--llavero-seguro-de-credenciales)): pendiente de arrancar tras la tanda actual de UX. Se apoya en el navegador completo (F2-01), la toma de control (F2-02) y Ajustes (F4-E1).
 
 Si hay que recortar: F3-07 (apps con backend), F2-07 (repaso proactivo), F2-08 (voz) y F5-07 (otros canales) son los primeros en caer. **F1 no se recorta.**
 

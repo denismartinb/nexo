@@ -13,6 +13,7 @@ export type F1Mission = RunnerMission & {
   startedSeq?: number
   deleteSeq?: number
   attentionSweepAt?: number
+  deferredAttention?: { id: string; until: number }
   requestedQuality?: RunnerMission['quality']
   jobToken?: string
   costMicroCents?: number

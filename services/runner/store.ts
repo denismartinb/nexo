@@ -1,4 +1,4 @@
-import type { Artifact, AttentionItem, MissionEvent, MissionState, Usage } from '../../packages/contracts/src/events.ts'
+import type { Artifact, AttentionItem, Ficha, MissionDisplay, MissionEvent, MissionState, MissionTemplate, PlanStatus, PlanStep, Usage } from '../../packages/contracts/src/events.ts'
 import { missionEvent, type EventPayload } from './events.ts'
 import type { Tokens } from './budget.ts'
 
@@ -9,6 +9,12 @@ export type MissionRecord = {
   context?: string;
   attachments?: string[];
   browserUrl?: string;
+  display?: MissionDisplay
+  template?: MissionTemplate
+  estimatedSeconds?: number
+  plan?: PlanStep[]
+  planStatus?: PlanStatus
+  ficha?: Ficha
   goal: string; state: MissionState; eventSeq?: number; launchSeq?: number; usage?: Usage; checkpoint?: Checkpoint
   pendingAttentionId?: string | null; control?: Control | null; controlId?: string; handledControlId?: string; heartbeatAt?: number
 }

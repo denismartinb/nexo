@@ -1,0 +1,24 @@
+@page { size:A4; margin:20mm; @bottom-left { content:string(footer); font:7pt Inter; color:#5E5A52 } @bottom-right { content:counter(page) ' / ' counter(pages); font:7pt Inter; color:#5E5A52 } }
+@page cover { margin:0; @bottom-left { content:none } @bottom-right { content:none } }
+* { box-sizing:border-box } body { margin:0; color:#141414; background:white; font:9.5pt/1.5 Inter,sans-serif }
+main { --accent:#FF4A1C; --paper:#F6F2EA; --rule:#E5DFD5; --secondary:#5E5A52 }
+main[data-palette=grafito] { --accent:#46536A } main[data-palette=musgo] { --accent:#5A7A2E }
+h1,h2,h3,.figure { font-family:'Inter Tight',Inter,sans-serif; font-weight:600; letter-spacing:-.03em }
+h2 { font-size:25pt; line-height:1.05; margin:0 0 6mm } p { margin:0 0 5mm; white-space:pre-wrap; orphans:3; widows:3 }
+section { margin-bottom:5mm } .section_header { break-after:avoid; display:flex; justify-content:space-between; font-size:7pt; font-weight:600; color:var(--secondary); text-transform:uppercase; letter-spacing:.1em }
+.cover { page:cover; break-after:page; background:#141414; color:#FAF7F2; height:297mm; padding:20mm; position:relative; overflow:hidden; margin:0 }
+.cover::before { content:''; position:absolute; right:-30mm; top:75mm; width:165mm; height:165mm; border-radius:50%; background:radial-gradient(var(--accent) 1.6px,transparent 2.2px); background-size:7px 7px; mask-image:radial-gradient(circle,#000 40%,transparent 72%) }
+.cover small { position:relative; font-size:8pt; letter-spacing:.12em; font-weight:600; text-transform:uppercase }
+.cover h1 { position:absolute; left:20mm; right:20mm; bottom:52mm; margin:0; font-size:40pt; line-height:.95; letter-spacing:-.04em; white-space:pre-wrap }
+.cover p { position:absolute; left:20mm; right:20mm; bottom:33mm; font-size:10pt; opacity:.7 }
+.cover footer { position:absolute; left:20mm; bottom:15mm; font-size:7.5pt; opacity:.6 }
+table { width:100%; border-collapse:collapse; margin-bottom:6mm; font-size:9pt } tr { break-inside:avoid } th,td { padding:3mm 1mm; text-align:left; border-top:.8pt solid var(--rule); vertical-align:top } th { font-weight:600 } thead { display:table-header-group } tfoot td { border-top:1.4pt solid #141414; font-weight:700 }
+.kpis,.callouts { display:flex; gap:4mm; break-inside:avoid } .kpis>div { flex:1; padding:5mm; border-radius:8px; background:var(--paper) } .figure { display:block; font-size:18pt; line-height:1.2 } .label { display:block; font-size:8pt; color:var(--secondary) }
+.callouts>div { flex:1; border-left:2pt solid #141414; padding-left:4mm } .callouts .accent { border-color:var(--accent) }
+.bar_chart { background:var(--paper); padding:6mm; border-radius:8px; break-inside:avoid } .bar_chart h3 { font:600 8pt Inter; text-transform:uppercase; color:var(--secondary); letter-spacing:.08em }
+.bars { height:52mm; display:flex; gap:4mm; align-items:end } .bar { flex:1; display:flex; height:100%; flex-direction:column; justify-content:end; align-items:center; font-size:6.5pt; color:var(--secondary); gap:2mm } .bar i { display:block; background:#D9D3C9; width:70%; border-radius:2px } .bar i.accent { background:var(--accent) }
+.toc a { display:flex; justify-content:space-between; gap:5mm; padding:3mm 0; color:inherit; border-top:.8pt solid var(--rule); text-decoration:none } .toc b { color:var(--accent) } .toc a::after { content:target-counter(attr(href),page) }
+.image { break-inside:avoid } .image img { max-width:100%; max-height:180mm; object-fit:contain } figcaption { font-size:8pt; color:var(--secondary) }
+.page_break { break-before:page; margin:0 } .footer-string { string-set:footer content(text); position:absolute; height:0; overflow:hidden }
+[data-template=invoice] table { font-variant-numeric:tabular-nums } [data-template=cv] h2 { border-bottom:1pt solid var(--accent); padding-bottom:3mm } [data-template=itinerary] .section_header { color:var(--accent) } [data-template=guide] h2 { font-size:22pt }
+@media screen { body { background:#EAE5DD } .pagedjs_pages { display:flex; flex-direction:column; align-items:center; gap:14px; padding:16px } .pagedjs_page { background:white; flex:none; box-shadow:0 20px 40px -24px #14141460 } [data-block-id][data-selected] { outline:2px solid var(--accent); outline-offset:3px } }

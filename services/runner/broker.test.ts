@@ -4,7 +4,23 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { GoogleAuth } from 'google-auth-library'
-import { body, startBroker } from './broker.ts'
+import { body, callbackAuthentication, startBroker } from './broker.ts'
+
+test('el broker obtiene el ID token para una audiencia distinta del destino, o usa el origen por defecto', async t => {
+  const auth = new GoogleAuth()
+  const audiences: string[] = []
+  t.mock.method(auth, 'getIdTokenClient', async (audience: string) => {
+    audiences.push(audience)
+    return { idTokenProvider: { fetchIdToken: async (target: string) => {
+      assert.equal(target, audience)
+      return 'synthetic-token'
+    } } }
+  })
+  const callbacks = new URL('https://qa---callbacks.example')
+  assert.equal(await (await callbackAuthentication(auth, callbacks, 'https://callbacks.example'))(), 'synthetic-token')
+  assert.equal(await (await callbackAuthentication(auth, callbacks))(), 'synthetic-token')
+  assert.deepEqual(audiences, ['https://callbacks.example', callbacks.origin])
+})
 
 test('el broker reenvía los puentes F2 con el token del lanzamiento y solo por las rutas permitidas', async t => {
   const token = 'a'.repeat(64)

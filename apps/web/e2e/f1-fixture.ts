@@ -82,6 +82,7 @@ async function scriptedApi(origin: string) {
     items.set(item.id, { ...item, state: 'resolved', resolution })
     mission.attentionCount = 0
     emit(mission, { type: 'attention.resolved', itemId: item.id, resolution })
+    if (item.kind === 'decision') { change(mission, 'running'); return }
     if (choice === 'approve') complete(mission)
     else {
       emit(mission, { type: 'plan.updated', steps: steps('skipped') })

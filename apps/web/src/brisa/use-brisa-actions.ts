@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import { post, request, RequestError, sessionUserKey } from '../client'
 import { queueMessage } from './offline-store'
 import type { Mission } from '../mission-types'
+import type { OutputAction } from '../outputs/types'
+import type { ConnectorDecision } from '../ui/MissionBlock'
 import type { EditableRoutine, RoutineInput } from '../ui/RoutineForm'
 
 type Options = {
@@ -11,7 +13,7 @@ type Options = {
   refetchMission: (id: string) => Promise<unknown>;
   refetchRoutines: () => Promise<unknown>; refetchAgenda: () => Promise<unknown>;
   activeId?: string; onSent: () => void; project: boolean; browser: boolean; design: boolean; routine: boolean;
-  files?: File[];
+  files?: File[]; planContext?: string;
   onRoutine: (rule?: EditableRoutine) => void;
 }
 
@@ -53,8 +55,8 @@ export function useBrisaActions(options: Options) {
       throw new Error('La creación de rutinas no está disponible. Conservé tu petición.')
     }
   }
-  function send() {
-    const text = options.draft.trim()
+  function send(suggestion?: string) {
+    const text = (suggestion ?? options.draft).trim()
     if (!text || busy) return
     const active = options.missions.find(mission => mission.id === options.activeId)
     void perform(async () => {
@@ -71,7 +73,9 @@ export function useBrisaActions(options: Options) {
       }
       if (options.routine) await saveRoutine({ text })
       else if (active) {
-        await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), { text })
+        await post('missions/' + active.id + (active.f1 ? '/messages' : '/chat'), {
+          text: !suggestion && options.planContext ? options.planContext + '\n' + text : text,
+        })
         if (options.runner && !active.runner) await options.refetchMission(active.id)
       } else if (options.runner) {
         const attachments = options.files?.length ? await Promise.all(options.files.map(encodeFile)) : undefined
@@ -97,9 +101,24 @@ export function useBrisaActions(options: Options) {
         requestKey.current = null
         options.openChat(next.id)
       }
-      options.setDraft(current => current.trim() === text ? '' : current)
+      if (!suggestion) options.setDraft(current => current.trim() === text ? '' : current)
       options.onSent()
     })
+  }
+  function outputAction(missionId: string, outputId: string, { action, payload, requiresApproval }: OutputAction) {
+    if (missionId !== options.activeId) return
+    void perform(async () => {
+      const text = 'Desde la tarjeta ' + outputId + ' solicito: ' + action + '.\n' +
+        (requiresApproval ? 'Prepara la acción concreta y pídeme aprobación antes de ejecutarla.\n' : '') +
+        (payload === undefined || action === 'open_as_sheet' ? '' : 'Datos: ' + JSON.stringify(payload))
+      await post('missions/' + missionId + '/messages', { text }, { 'Idempotency-Key': crypto.randomUUID() })
+      options.onSent()
+    })
+  }
+  function planStep(id: string, action: 'skip' | 'stop') {
+    if (!options.activeId) return
+    void perform(() => post('missions/' + options.activeId + '/steps/' + encodeURIComponent(id) + '/' + action,
+      {}, { 'Idempotency-Key': crypto.randomUUID() }))
   }
   async function resolvePending(work: () => Promise<unknown>) {
     try { await work() }
@@ -115,6 +134,15 @@ export function useBrisaActions(options: Options) {
   }))
   const resolveAttention = (id: string, choice: string, edit?: string, remember?: boolean) =>
     void perform(() => resolvePending(() => post('attention/' + encodeURIComponent(id) + '/resolve', { choice, edit, remember })))
+  const approveConnectors = (decisions: ConnectorDecision[]) => void perform(() => resolvePending(async () => {
+    try {
+      for (const decision of decisions) {
+        const id = encodeURIComponent(decision.id)
+        if (decision.kind === 'legacy') await post('decisions/' + id + '/resolve', { choice: 'approve', version: decision.version })
+        else await post('attention/' + id + '/resolve', { choice: 'approve' })
+      }
+    } finally { await options.refresh() }
+  }))
   const control = (id: string, action: 'cancel' | 'retry') => void perform(async () => {
     const mission = options.missions.find(m => m.id === id)
     if (mission?.f1) await post('missions/' + id + '/control', { action })
@@ -131,6 +159,6 @@ export function useBrisaActions(options: Options) {
   const toggle = (id: string, active: boolean) => void perform(async () => {
     await post('automations/' + id + '/state', { active }); if (options.runner) await options.refetchRoutines()
   })
-  return { busy, error, setError, perform, send, resolve, resolveAttention, cancel, retry, toggle, resolveEmail, routineMissing,
+  return { busy, error, setError, perform, send, outputAction, planStep, resolve, resolveAttention, approveConnectors, cancel, retry, toggle, resolveEmail, routineMissing,
     saveRoutine: (input: RoutineInput, id?: string) => void perform(() => saveRoutine(input, id)) }
 }

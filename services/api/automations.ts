@@ -184,10 +184,12 @@ export class FirestoreAutomations implements AutomationStore {
 
 export class GoogleTriggers {
   private auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })
+  private env: NodeJS.ProcessEnv
+  constructor(env: NodeJS.ProcessEnv = process.env) { this.env = env }
   async enqueue(job: TriggerJob, repair?: number) {
-    const queue = process.env.NEXO_TASK_QUEUE
-    const service = process.env.NEXO_SERVICE_URL
-    const identity = process.env.NEXO_TASK_INVOKER
+    const queue = this.env.NEXO_TASK_QUEUE
+    const service = this.env.NEXO_SERVICE_URL
+    const identity = this.env.NEXO_TASK_INVOKER
     if (!queue || !service || !identity) throw new Error('Cloud Tasks no configurado')
     const client = await this.auth.getClient()
     try {
@@ -199,7 +201,7 @@ export class GoogleTriggers {
           url: service + '/internal/routines/fire', httpMethod: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: Buffer.from(JSON.stringify(job)).toString('base64'),
-          oidcToken: { serviceAccountEmail: identity, audience: service },
+          oidcToken: { serviceAccountEmail: identity, audience: this.env.NEXO_CALLBACKS_OIDC_AUDIENCE || service },
         },
       } } })
     } catch (error) {

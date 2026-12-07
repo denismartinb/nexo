@@ -8,7 +8,15 @@ import s from './Thread.module.css'
 export function LegacyApprovalCard({ mission, decision, actions }: {
   mission: Mission; decision: Mission['decisions'][number]; actions: MissionActions;
 }) {
-  const { node, internal, release, routine, canApprove } = approvalDetails(mission, decision)
+  const { node, internal, release, routine, canApprove, isConnector, connector } = approvalDetails(mission, decision)
+  if (isConnector) return <section className={s.approval} aria-label="Decisión pendiente">
+    <strong>{connector?.action.summary ?? 'Necesito comprobar esta autorización'}</strong>
+    {connector && <><p>{connector.action.verb} · {connector.action.target}</p><pre className={s.actionText}>{connector.preview.content}</pre></>}
+    {!canApprove && <p role="status">Esta acción no se puede autorizar. Revisa la solicitud pendiente.</p>}
+    <div>{(['reject', 'approve'] as const).map(choice =>
+      <button key={choice} className={choice === 'approve' ? s.primary : undefined} disabled={actions.busy || !canApprove}
+        onClick={() => actions.resolve(decision, choice)}>{copy[choice]}</button>)}</div>
+  </section>
   return <section className={s.approval} aria-label="Decisión pendiente">
     <strong>{node ? `¿Continuamos con «${node.title}»?` : 'Necesito comprobar esta autorización'}</strong>
     {node && <><p>{node.instruction}</p>{node.tool !== 'authorize' && <p>Para: {mission.goal}</p>}

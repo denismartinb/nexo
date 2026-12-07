@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./artifacts":{"types":"./src/artifacts.ts","import":"./dist/artifacts.js"},
     ".": {
       "types": "./src/events.ts",
       "import": "./dist/events.js"
@@ -29,5 +30,8 @@
   },
   "devDependencies": {
     "typescript": "^5.8.3"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
   }
 }
