@@ -28,9 +28,13 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
   const key = ['brisa', sessionUserKey(), 'claude']
   const showClaude = ownerAccess !== false && (!signOut || ownerAccess === true || runner)
   const claude = useQuery({ queryKey: key, enabled: showClaude, queryFn: async ({ signal }) => (await optionalRequest<ClaudeStatus>('claude', { signal })) ?? null, refetchInterval: 5000, gcTime: 0 })
-  const vertexModels = models?.models.filter(model => model.provider === 'vertex' && model.available &&
+  const nativeModels = useQuery({ queryKey: ['brisa', sessionUserKey(), 'models'], enabled: runner,
+    queryFn: async ({ signal }) => (await optionalRequest<ModelCatalog>('models', { signal })) ?? null,
+    staleTime: 60_000, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false })
+  const catalog = runner ? nativeModels.data : models
+  const vertexModels = catalog?.models.filter(model => model.provider === 'vertex' && model.available &&
     (!runner || /^claude-(?:haiku|sonnet|opus)-5-5$/.test(model.id))) ?? []
-  const hasPersonal = !!models?.models.some(model => model.provider === 'claude' && model.available)
+  const hasPersonal = !!catalog?.models.some(model => model.provider === 'claude' && model.available)
   return <div className={s.settingsCards}>
     <AvatarSettings avatar={avatar} />
     {runner && <section className="surface stack"><h3>Calidad</h3>
@@ -46,10 +50,13 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
           disabled={theme.loading || theme.modelPending || value === 'claude' && !hasPersonal}
           onClick={() => void theme.changeModel({ provider: value })}>{label}</button>)}
       </div></div>
-      {theme.provider === 'vertex' && <fieldset className="stack" disabled={theme.loading || theme.modelPending}>
+      {theme.provider === 'vertex' && <fieldset className="stack" disabled={theme.loading || theme.modelPending || theme.unavailable} aria-busy={runner && nativeModels.isFetching}>
         <legend>Modelo Vertex</legend>
+        {runner && nativeModels.isPending ? <p role="status">Cargando los modelos disponibles…</p>
+          : runner && nativeModels.isError ? <div role="alert"><p>No he podido cargar los modelos.</p><button className="button" type="button" onClick={() => void nativeModels.refetch()}>Reintentar modelos</button></div>
+          : !vertexModels.length ? <div role="status"><p>No hay modelos Vertex compatibles disponibles.</p>{runner && <button className="button" type="button" onClick={() => void nativeModels.refetch()}>Actualizar modelos</button>}</div> : null}
         {vertexModels.map(model => <label className="inline" key={model.id}><input type="radio" name="vertex-model"
-          checked={model.id === (theme.vertexModel ?? 'claude-opus-5-5')} onChange={() => void theme.changeModel({ vertexModel: model.id })} /> {model.label}</label>)}
+          checked={model.id === (theme.vertexModel ?? 'claude-opus-5-5')} onChange={() => void theme.changeModel({ vertexModel: model.id })} /> {model.label}{!theme.vertexModel && model.id === 'claude-opus-5-5' && <span className="muted"> · Predeterminado</span>}</label>)}
       </fieldset>}
       {theme.modelError && <p role="alert">{theme.modelError}</p>}
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></section>

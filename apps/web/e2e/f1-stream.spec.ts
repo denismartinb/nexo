@@ -177,7 +177,7 @@ test('runner recibe los adjuntos en el DTO F2 al crear el encargo', async ({ pag
     await expect(page).toHaveURL(/\/chat\?m=new-mission/)
     const created = api.requests.filter(request => request.path === '/v1/missions' && request.method === 'POST')
     expect(created).toHaveLength(1)
-    expect(created[0].body).toEqual({ goal, attachments: [
+    expect(created[0].body).toEqual({ goal, quality: 'maxima', attachments: [
       { name: 'ventas.csv', data: Buffer.from('mes,total\nenero,120').toString('base64') },
       { name: 'notas.txt', data: Buffer.from('Cifras provisionales').toString('base64') },
     ] })
@@ -307,7 +307,7 @@ test('Brisa muestra la acción y el coste exactos, permite editar y recordar, y 
     await composer.getByRole('button', { name: 'Pedir', exact: true }).click()
     await expect(page.getByRole('article', { name: 'Un encargo nuevo' })).toBeVisible()
     expect(api.requests).toContainEqual({ method: 'POST', path: '/v1/missions', body: { goal: 'Un encargo nuevo', quality: 'maxima' }, idempotency: expect.any(String) })
-    expect(api.requests.some(request => request.path === '/v1/models')).toBe(false)
+    expect(api.requests.filter(request => request.path === '/v1/models')).toHaveLength(1)
     expect(api.connections).toBe(1)
   } finally { await api.close() }
 })

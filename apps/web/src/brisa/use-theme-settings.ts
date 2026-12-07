@@ -6,12 +6,12 @@ import { applyTheme, savedTheme, type ThemeChoice } from './theme'
 
 export type Quality = 'rapida' | 'equilibrada' | 'maxima'
 type Profile = { theme?: ThemeChoice; firstName?: string; quality?: Quality; provider?: 'vertex' | 'claude'; vertexModel?: string }
-export function useThemeSettings() {
+export function useThemeSettings(runner = false) {
   const uid = sessionUserKey(), cache = useQueryClient(), key = ['brisa', uid, 'settings']
   const profile = useQuery({ queryKey: key, queryFn: ({ signal }) => request<Profile>('me/settings', { signal }), gcTime: 0 })
   const [choice, setChoice] = useState(savedTheme), [pending, setPending] = useState(false), [error, setError] = useState('')
   const qualityKey = 'quality'
-  const [localQuality, setLocalQuality] = useState<Quality>(() => preference(qualityKey, ['rapida', 'equilibrada', 'maxima'], 'equilibrada'))
+  const [localQuality, setLocalQuality] = useState<Quality | ''>(() => preference(qualityKey, ['rapida', 'equilibrada', 'maxima', ''], ''))
   const [qualityPending, setQualityPending] = useState(false), [qualityError, setQualityError] = useState('')
   const [modelPending, setModelPending] = useState(false), [modelError, setModelError] = useState('')
   const saving = useRef(false)
@@ -39,7 +39,10 @@ export function useThemeSettings() {
     saving.current = true; setQualityPending(true); setQualityError('')
     try {
       const result = await request<Profile>('me/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quality }) })
-      if (sessionUserKey() === uid) cache.setQueryData<Profile>(key, current => ({ ...current, quality, ...result }))
+      if (sessionUserKey() === uid) {
+        cache.setQueryData<Profile>(key, current => ({ ...current, quality, ...result }))
+        if (runner) { setLocalQuality(quality); savePreference(qualityKey, quality) }
+      }
     } catch (reason) {
       if (sessionUserKey() === uid) setQualityError(reason instanceof Error ? reason.message : 'No se ha guardado la calidad.')
     } finally { saving.current = false; setQualityPending(false) }
@@ -49,13 +52,19 @@ export function useThemeSettings() {
     saving.current = true; setModelPending(true); setModelError('')
     try {
       const result = await request<Profile>('me/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) })
-      if (sessionUserKey() === uid) cache.setQueryData<Profile>(key, current => ({ ...current, ...result }))
+      if (sessionUserKey() === uid) {
+        cache.setQueryData<Profile>(key, current => ({ ...current, ...result }))
+        if (runner) { setLocalQuality(''); savePreference(qualityKey, '') }
+      }
     } catch {
       if (sessionUserKey() === uid) setModelError('No se ha guardado el modelo. Vuelve a intentarlo.')
     } finally { saving.current = false; setModelPending(false) }
   }
+  const saved = profile.data
+  const vertexQuality: Quality = saved?.vertexModel === 'claude-haiku-5-5' ? 'rapida' : saved?.vertexModel === 'claude-sonnet-5-5' ? 'equilibrada' : 'maxima'
+  const nativeQuality = localQuality || (saved?.provider !== 'claude' && saved?.vertexModel ? vertexQuality : saved?.quality) || (saved?.provider === 'claude' ? 'equilibrada' : 'maxima')
   return { choice, change, pending, error, firstName: profile.data?.firstName, loading: profile.isPending, unavailable: profile.isError,
     provider: profile.data?.provider ?? 'vertex', vertexModel: profile.data?.vertexModel, changeModel, modelPending, modelError,
-    quality: profile.data?.quality ?? localQuality, qualityIsServerSetting: profile.data?.quality !== undefined,
+    quality: runner ? nativeQuality : saved?.quality ?? (localQuality || 'equilibrada'), qualityIsServerSetting: profile.data?.quality !== undefined,
     changeQuality, qualityPending, qualityError, retry: () => void profile.refetch() }
 }
