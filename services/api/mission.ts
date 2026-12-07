@@ -5,7 +5,7 @@ import type { ProjectChecks } from './browser.ts'
 import type { DesignRevision } from './design.ts'
 
 export const risks = ['cost', 'publication', 'personal_data', 'irreversible'] as const
-export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'browser', 'workspace', 'project-preview', 'project-release'])
+export const capability = z.enum(['research', 'draft', 'review', 'expand', 'authorize', 'ask', 'browser', 'workspace', 'project-preview', 'project-release'])
 export const stepIdPattern = '[a-z][a-z0-9-]{0,63}'
 const id = z.string().regex(new RegExp('^' + stepIdPattern + '$'))
 export const nodeSchema = z.object({
@@ -20,7 +20,7 @@ export const planSchema = z.array(nodeSchema).min(1).max(12)
 export type Node = z.infer<typeof nodeSchema>
 export type State = 'queued' | 'running' | 'waiting' | 'completed' | 'failed' | 'cancelled'
 export type Step = { state: 'queued' | 'waiting' | 'done' | 'rejected' | 'failed'; output?: string; outputRef?: OutputReference; error?: string; retries?: number }
-export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject'; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number }
+export type Decision = { id: string; stepId: string; version: number; choice?: 'approve' | 'reject' | 'answer'; question?: string; requestedAt?: number; expiresAt: number; projectSha256?: string; chatIndex?: number }
 export type Event = { id: number; type: string; at: number; detail?: string }
 export type Chat = { role: 'user' | 'assistant'; text: string; outputRef?: OutputReference }
 export type Block = { kind: 'quota' | 'access' | 'recovery' | 'inactivity'; message: string; stepId?: string }
@@ -81,9 +81,11 @@ export function checkedPlan(value: unknown): Node[] {
   }
   for (const node of nodes) {
     if (node.tool === 'authorize' && !node.risks.length) throw new Error('Autorización sin riesgo')
+    if (node.tool === 'ask' && node.risks.length) throw new Error('Una pregunta no autoriza riesgos')
     visit(node.id, new Set())
   }
   if (nodes.filter(node => node.tool === 'expand').length > 1) throw new Error('Solo se permite un paso de replanteo')
+  if (nodes.filter(node => node.tool === 'ask').length > 1) throw new Error('Solo se permite una pregunta de aclaración')
   return nodes
 }
 
@@ -93,9 +95,9 @@ export function event(mission: Mission, type: string, detail?: string) {
 
 export function latest(m: Mission) { return m.plan.at(-1) }
 export function finalOutput(m: Mission) {
-  return latest(m)?.nodes.filter(node => !['authorize', 'expand'].includes(node.tool) &&
+  return latest(m)?.nodes.filter(node => !['authorize', 'expand', 'ask'].includes(node.tool) &&
     m.steps[node.id].state === 'done' && m.steps[node.id].output &&
-    !latest(m)!.nodes.some(other => !['authorize', 'expand'].includes(other.tool) && other.dependsOn.includes(node.id)))
+    !latest(m)!.nodes.some(other => !['authorize', 'expand', 'ask'].includes(other.tool) && other.dependsOn.includes(node.id)))
     .map(node => m.steps[node.id].output!).join('\n\n')
 }
 export function terminal(m: Mission) { return ['completed', 'failed', 'cancelled'].includes(m.state) }

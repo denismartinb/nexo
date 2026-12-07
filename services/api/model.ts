@@ -63,7 +63,7 @@ export interface Model {
 }
 
 const shape = 'Devuelve un array JSON de nodos con id (slug ASCII breve, máximo 64 caracteres), title, instruction, tool, dependsOn (array de ids) y risks (array).'
-const tools = 'Herramientas: research (análisis sin fuentes externas), draft (borrador), review (validación), expand (descubrir y añadir un paso, máximo uno), authorize (pedir permiso; no ejecuta la acción externa). Riesgos: cost, publication, personal_data, irreversible. Los pasos sensibles deben declararlos.'
+const tools = 'Herramientas: research (análisis sin fuentes externas), draft (borrador), review (validación), expand (descubrir y añadir un paso, máximo uno), authorize (pedir permiso; no ejecuta la acción externa), ask (solo si es imprescindible aclarar algo: formula una pregunta breve en instruction, sin pedir secretos ni datos personales, con risks vacío y como dependencia de los pasos que necesitan la respuesta). Riesgos: cost, publication, personal_data, irreversible. Los pasos sensibles deben declararlos.'
 const projectClock = 'Regla obligatoria para fechas y tiempo: los validadores reciben el reloj (now o clock) explícitamente como argumento, sin leer Date.now() ni new Date() sin argumentos dentro del validador. Obtén el reloj real fuera de la lógica, en su llamador. En pruebas inyecta un reloj fijo y calcula las fechas válidas e inválidas como diferencias relativas a ese reloj; no uses fechas absolutas como si siempre fueran futuras.'
 
 export function sanitizeModelDiagnosticText(text: string) {

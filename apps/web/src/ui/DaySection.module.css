@@ -63,6 +63,8 @@
 .actionDialog { width:min(var(--br-520), calc(100% - 2 * var(--br-16))); max-height:calc(100dvh - 2 * var(--br-16)); padding:var(--br-16); border:var(--br-line); border-radius:var(--nx-radius-24); background:var(--nx-surface); color:var(--nx-ink); box-shadow:var(--nx-shadow-panel); }
 .actionDialog[open] { display:grid; gap:var(--br-8); }
 .actionDialog::backdrop { background:var(--br-dark-glass); }
+.answerForm, .answerForm label { display:grid; gap:var(--br-8); }
+.answerForm textarea { width:100%; min-height:6rem; padding:var(--br-12); border:var(--br-line); border-radius:var(--nx-radius-24); background:var(--nx-surface); color:inherit; font:inherit; resize:vertical; }
 .mobileMission { display:grid; gap:var(--br-8); }
 .mobileMission h3 { font-size:var(--br-14); }
 .open::before { content:''; position:absolute; inset:calc(-1 * var(--br-3)) 0; }

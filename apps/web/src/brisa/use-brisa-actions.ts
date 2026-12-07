@@ -51,7 +51,9 @@ export function useBrisaActions(options: Options) {
       if (options.activeId && !active) throw new Error('Espera a que se abra este encargo antes de responder.')
       if (options.routine) await saveRoutine(text)
       else if (active) {
-        await post<Mission>('missions/' + active.id + '/chat', { text })
+        const question = active.decisions.find(decision => decision.question && !decision.choice)
+        if (question) await sendAnswer(active.id, question, text)
+        else await post<Mission>('missions/' + active.id + '/chat', { text })
       } else {
         const available = options.models?.models.filter(model => model.available) ?? []
         if (options.browser && options.provider === 'claude') throw new Error('Para operar en una web, elige los modelos del proyecto en Ajustes.')
@@ -90,10 +92,20 @@ export function useBrisaActions(options: Options) {
     void perform(() => resolvePending(async () => {
       await post('decisions/' + decision.id + '/resolve', { choice, version: decision.version })
     }))
+  const sendAnswer = (missionId: string, decision: Mission['decisions'][number], text: string) =>
+    resolvePending(async () => {
+      try { await post<Mission>('missions/' + missionId + '/chat', { text, answer: { id: decision.id, version: decision.version } }) }
+      catch (error) {
+        if (error instanceof RequestError && error.status === 409) throw error
+        throw new Error('No he podido enviar tu respuesta. Inténtalo de nuevo.')
+      }
+    })
+  const answer = (missionId: string, decision: Mission['decisions'][number], text: string) =>
+    void perform(() => sendAnswer(missionId, decision, text))
   const cancel = (id: string) => void perform(() => post('missions/' + id + '/cancel', {}))
   const retry = (id: string) => void perform(() => post('missions/' + id + '/retry', {}))
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(() => post('agenda/' + id + '/email', { choice }))
   const toggle = (id: string, active: boolean) => void perform(() => post('automations/' + id + '/state', { active }))
-  return { busy, error, setError, perform, send, resolve, cancel, retry, toggle, resolveEmail, routineMissing,
+  return { busy, error, setError, perform, send, resolve, answer, cancel, retry, toggle, resolveEmail, routineMissing,
     saveRoutine: (text: string, id?: string) => void perform(() => saveRoutine(text, id)) }
 }

@@ -61,8 +61,9 @@ export function DaySection({ missions, rules, open, openRoutine, createRoutine, 
         const stopped = canRetryMission(mission)
         const nodes = activeNodes(mission)
         const decision = mission.decisions.find(decision => !decision.choice)
-        const description = (decision && approvalDetails(mission, decision).node?.instruction) ?? (emailFor(mission) ? 'Hay un correo pendiente de tu revisión.' : stopped || mission.block ? 'El encargo se ha detenido.' : mission.plan.at(-1)?.reason ?? copy.thinking)
-        return <article className={`${s.card} ${s.missionCard}`} key={mission.id}><span className={`${s.tag} ${waiting || stopped ? s.waiting : s.active}`}>{waiting ? copy.approval : stopped ? 'Detenido' : copy.working}</span>
+        const question = !emailFor(mission) && decision?.question
+        const description = question || (decision && approvalDetails(mission, decision).node?.instruction) || (emailFor(mission) ? 'Hay un correo pendiente de tu revisión.' : stopped || mission.block ? 'El encargo se ha detenido.' : mission.plan.at(-1)?.reason ?? copy.thinking)
+        return <article className={`${s.card} ${s.missionCard}`} key={mission.id}><span className={`${s.tag} ${waiting || stopped ? s.waiting : s.active}`}>{question ? 'Necesita tu respuesta' : waiting ? copy.approval : stopped ? 'Detenido' : copy.working}</span>
           <h3>{mission.goal}</h3><p>{description}</p><div className={s.progress}>{nodes.slice(0, 3).map(node =>
             <div key={node.id}><span>{node.title}</span><progress aria-label={node.title} max={1} value={mission.steps[node.id]?.state === 'done' ? 1 : 0} /></div>)}</div>
           {missionActions(mission)}</article>

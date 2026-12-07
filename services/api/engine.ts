@@ -190,7 +190,7 @@ export class Engine {
       m.state = 'running'
       const plan = latest(m)
       const stepIds = plan?.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node) &&
-        (!needsDecision(node) || m.decisions.some(d => d.stepId === node.id && d.choice === 'approve'))).slice(0, 3).map(node => node.id) ?? []
+        node.tool !== 'ask' && (!needsDecision(node) || m.decisions.some(d => d.stepId === node.id && d.choice === 'approve'))).slice(0, 3).map(node => node.id) ?? []
       m.activity = { phase: !plan ? 'planning' : plan.nodes.every(node => m.steps[node.id].state === 'done') ? 'verifying' : 'steps',
         startedAt: now, heartbeatAt: now, stepIds }
       event(m, 'mission.working')
@@ -379,9 +379,10 @@ export class Engine {
       }
       const ready = m.block ? [] : latest(m)!.nodes.filter(node => m.steps[node.id].state === 'queued' && dependencies(m, node)).slice(0, 3)
       await Promise.all(ready.map(async node => {
-        if (needsDecision(node) && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve')) {
+        if (node.tool === 'ask' || needsDecision(node) && !m.decisions.some(d => d.stepId === node.id && d.choice === 'approve')) {
           m.steps[node.id] = { state: 'waiting' }
           m.decisions.push({ id: `${m.id}.${node.id}`, stepId: node.id, version: latest(m)!.version, requestedAt: now, expiresAt: now + decisionReminder, chatIndex: m.chat.length,
+            ...(node.tool === 'ask' ? { question: node.instruction } : {}),
             ...(node.tool === 'project-release' && m.projectPreview ? { projectSha256: m.projectPreview.sha256 } : {}) })
           event(m, 'decision.requested', node.id)
           await checkpoint()
@@ -511,7 +512,7 @@ export class Engine {
       const now = this.clock()
       const d = m?.decisions.find(decision => decision.stepId === stepId)
       if (!m || !d) throw new Problem(404, 'Decisión inexistente.')
-      if (terminal(m) || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
+      if (terminal(m) || d.question || d.choice || d.version !== version || (m.lease && m.lease.until > now)) throw new Problem(409, 'La decisión cambió o la misión sigue actualizándose.')
       if (notification && (choice !== 'approve' || d.expiresAt <= now || !notificationApproval(m, stepId, version))) {
         throw new Problem(409, 'Revisa esta decisión en Nexo.')
       }
@@ -608,16 +609,35 @@ export class Engine {
     })
   }
 
-  async chat(id: string, question: string) {
-    const result = await this.store.withWrites(id, () => this.reply(id, question))
+  async chat(id: string, text: string, answer?: { id: string; version: number }) {
+    const result = await this.store.withWrites(id, () => this.reply(id, text, answer))
     if (!result) throw new Problem(404, 'Misión inexistente.')
     return result
   }
 
-  private async reply(id: string, question: string) {
+  private async reply(id: string, question: string, answer?: { id: string; version: number }) {
     const m = await this.store.read(id)
     if (!m) throw new Problem(404, 'Misión inexistente.')
     if (m.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+    const pending = m.decisions.find(decision => decision.question && !decision.choice)
+    const target = answer ?? (!terminal(m) ? pending : undefined)
+    if (target) return this.store.change(id, current => {
+      const now = this.clock()
+      const decision = current?.decisions.find(item => item.id === target.id)
+      if (!current || terminal(current) || !decision?.question || decision.choice || decision.version !== target.version ||
+          current.steps[decision.stepId]?.state !== 'waiting' || current.lease && current.lease.until > now)
+        throw new Problem(409, 'La pregunta cambió o la misión sigue actualizándose.')
+      if (current.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+      delete current.lease
+      if (current.block?.kind === 'inactivity' && current.block.stepId === decision.stepId) delete current.block
+      decision.choice = 'answer'
+      current.steps[decision.stepId] = { state: 'done', output: question }
+      current.chat.push({ role: 'user', text: question })
+      event(current, 'decision.resolved', decision.stepId)
+      event(current, 'chat.updated')
+      settle(current, now)
+      return { value: current, mission: current }
+    })
     const followUp = externalEffect(question, m.goal)
     const context = [...m.chat.slice(-5).map(msg => msg.text), ...Object.values(m.steps).flatMap(step => step.output ? [step.output] : []).slice(-3)]
     const saved = await this.store.change(id, current => {

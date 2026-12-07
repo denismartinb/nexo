@@ -128,6 +128,9 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
         {canvasAvailable && !restricted && <LiveCanvas id={mission.id} request={request} post={post} completed={mission.state === 'completed'} project={mission.project === 'web'} />}
         {mission.browserUrl && !restricted && browserAvailable && <LiveBrowser key={mission.id} id={mission.id} post={post} active={running(mission.state)} />}
         {mission.decisions.filter(decision => !decision.choice).map(decision => {
+          if (decision.question) return <section className="nx-decision" key={decision.id}>
+            <h2>{decision.question}</h2><p>Responde en el chat para continuar.</p>
+          </section>
           const node = nodes.find(item => item.id === decision.stepId)
           return <section className="nx-decision" key={decision.id}><span className="eyebrow">Necesita tu atención</span><h2>{node?.title ?? 'Aprobación pendiente'}</h2>
             <p>{node?.instruction}</p><small>Motivo: {node?.risks.map(risk => risks[risk]).join(', ') || 'Acción pendiente'}</small>
@@ -267,8 +270,9 @@ export function Live({ ownerAccess }: { ownerAccess?: boolean }) {
             <h2>{attentionCardTitle(kind, ask, node?.title)}</h2>
             <AttentionDescription text={summary} />
             <small className="nx-attention-meta">{missionTitle(item.goal)} · {node?.title ?? 'Revisar decisión'}</small>
-            <div className="nx-attention-actions"><button className="button secondary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'reject')}>Rechazar</button>
-              <button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button></div>
+            <div className="nx-attention-actions">{question ? <button className="button primary" onClick={() => void openMission(item.id)}>Responder</button>
+              : <><button className="button secondary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'reject')}>Rechazar</button>
+                <button className="button primary" disabled={busy} onClick={() => detail && resolveAttention(detail, decision, 'approve')}>Aprobar</button></>}</div>
           </article>
         })
       })}</div>

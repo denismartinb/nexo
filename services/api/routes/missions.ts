@@ -127,8 +127,9 @@ export function registerMissions(app: Express, context: ApiContext) {
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
     if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
-    const { text } = z.object({ text: z.string().trim().min(1).max(2000) }).strict().parse(req.body)
-    if (mission?.design && mission.state === 'completed' && !externalEffect(text, mission.goal)) {
+    const { text, answer } = z.object({ text: z.string().trim().min(1).max(2000),
+      answer: z.object({ id: decisionId, version: z.number().int().positive() }).strict().optional() }).strict().parse(req.body)
+    if (!answer && mission?.design && mission.state === 'completed' && !externalEffect(text, mission.goal)) {
       const previous = mission.designs?.at(-1)
       const next = await composeDesign(selectModel(mission), mission, text, previous)
       const updated = await store.change(key, current => {
@@ -142,8 +143,8 @@ export function registerMissions(app: Express, context: ApiContext) {
       res.json(summary(updated))
       return
     }
-    const updated = await engine.chat(key, text)
-    if (updated.state === 'waiting') await schedule(updated)
+    const updated = await engine.chat(key, text, answer)
+    if (updated.state === 'waiting' || updated.state === 'running') await schedule(updated)
     res.json(summary(updated))
   })
 

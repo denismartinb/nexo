@@ -48,6 +48,35 @@ test('las preguntas posteriores conservan la posición de una aprobación antigu
   assert.equal(updated.state, 'waiting')
 })
 
+test('el chat responde una aclaración versionada y reanuda el trabajo sin aprobar acciones', async () => {
+  const { store, model, clock } = fixture()
+  model.plan = async () => [{ ...node('ask'), tool: 'ask', instruction: '¿Qué presupuesto tienes?' }, node('result', ['ask'])]
+  model.run = async (_, step, inputs) => {
+    assert.equal(step.id, 'result')
+    assert.deepEqual(inputs, ['Hasta 50 euros'])
+    return 'Opciones de hasta 50 euros'
+  }
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('answer-from-chat', { goal: 'Compara alternativas' })
+  await engine.work(id)
+  await engine.work(id)
+  const waiting = (await store.read(id))!
+  const { id: decisionId, version, question } = waiting.decisions[0]
+  assert.equal(waiting.state, 'waiting')
+  assert.equal(question, '¿Qué presupuesto tienes?')
+  await assert.rejects(engine.resolve(id, 'ask', version, 'approve'), { status: 409 })
+  await assert.rejects(engine.chat(id, 'No guardar', { id: decisionId, version: version + 1 }), { status: 409 })
+  assert.deepEqual((await store.read(id))!.chat, waiting.chat)
+  const answered = await engine.chat(id, 'Hasta 50 euros', { id: decisionId, version })
+  assert.equal(answered.state, 'running')
+  assert.equal(answered.decisions[0].choice, 'answer')
+  assert.deepEqual(answered.chat.at(-1), { role: 'user', text: 'Hasta 50 euros' })
+  await assert.rejects(engine.chat(id, 'Duplicado', { id: decisionId, version }), { status: 409 })
+  await engine.work(id)
+  await engine.work(id)
+  assert.equal((await store.read(id))!.result, 'Opciones de hasta 50 euros')
+})
+
 test('Vertex quota errors retry with backoff and a visible quota message', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => { throw new VertexQuotaError() }
