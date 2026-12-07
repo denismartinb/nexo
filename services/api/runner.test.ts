@@ -455,7 +455,8 @@ test('el conector de Runner no ejecuta una escritura antes de la decisión auten
     NEXO_APPROVAL_HMAC_KEY: 'test-approval-key-'.repeat(3) }))
   const runner = context.runner!
   const uid = 'local-owner'
-  t.mock.method(context.connectors, 'isConnected', async () => true)
+  const linked = await context.connectors.startOAuth(uid, 'gmail', 'https://nexo.example.org')
+  await context.connectors.completeOAuth(uid, 'gmail', 'double-gmail', linked.state)
   const calls = t.mock.method(context.connectors, 'invokeTool', async () => ({ data: { sent: true } }))
   const mission = await runner.create(uid, 'connector-approval', input)
   const launch = { userId: uid, missionId: mission.id, seq: 1 }
@@ -526,7 +527,8 @@ test('recordar el conector vincula la regla al titular y a los argumentos, no so
     NEXO_APPROVAL_HMAC_KEY: 'test-approval-key-'.repeat(3) }))
   const runner = context.runner!
   const uid = 'local-owner'
-  t.mock.method(context.connectors, 'isConnected', async () => true)
+  const linked = await context.connectors.startOAuth(uid, 'gmail', 'https://nexo.example.org')
+  await context.connectors.completeOAuth(uid, 'gmail', 'double-gmail', linked.state)
   const calls = t.mock.method(context.connectors, 'invokeTool', async () => ({ data: { sent: true } }))
   const tool = 'gmail.send'
   const args = { to: 'ana@example.com', subject: 'Hola', body: 'Confirmo' }
