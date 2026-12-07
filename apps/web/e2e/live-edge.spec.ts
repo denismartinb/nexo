@@ -111,3 +111,43 @@ test('Reservar muestra la acción exacta y solo aprueba esa solicitud', async ({
   expect(api.requests.filter(request => request.path.endsWith('/resolve')).map(({ path, body }) => ({ path, body })))
     .toEqual([{ path: '/v1/attention/' + attention.id + '/resolve', body: { choice: 'approve' } }])
 })
+
+test('una novedad de rutina tiene prioridad sobre los anillos y resalta su tarjeta en Inicio', async ({ api, page }, testInfo) => {
+  api.seed('Preparar el viaje', 'running')
+  const routineId = 'precio-dreame'
+  await page.route('**/v1/automations', route => route.fulfill({ json: [{
+    id: routineId, title: 'Precio del Dreame', active: true, nextAt: null,
+    trigger: { kind: 'watch', url: 'https://example.org/precio', everyMinutes: 1440 },
+    action: { kind: 'mission', goal: 'Vigila el precio' }, lastNotice: '89 €',
+  }] }))
+  await page.goto('/')
+  const edge = page.getByRole('region', { name: 'Actividad de Nexo' })
+  const ring = edge.getByRole('button', { name: 'Preparar el viaje, En curso' })
+  await expect(ring).toBeVisible()
+  await expect.poll(() => api.connected).toBe(1)
+  const show = (id: string, duration: number) => api.publish({ type: 'edge.flash', id, expiresAt: Date.now() + duration,
+    item: { kind: 'flash', routineId, text: '89 €', badge: 'OK', tone: 'neutral' } })
+  show('uno', 2000)
+  const flash = edge.getByRole('button', { name: /89 €/ })
+  await expect(flash).toBeVisible()
+  await expect(ring).toHaveCount(0)
+  await expect(ring).toBeVisible()
+  show('dos', 5000)
+  if (process.env.NEXO_SCREENSHOTS) {
+    await expect(flash).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('borde-flash.png'), animations: 'disabled' })
+  }
+  await flash.click()
+  await expect(page).toHaveURL(/novedad=precio-dreame/)
+  const news = page.getByRole('region', { name: 'Novedades' })
+  const card = news.getByRole('button', { name: 'Precio del Dreame' })
+  await expect(card).toBeInViewport()
+  await expect(card).toBeFocused()
+  await expect(news.getByText('89 €', { exact: true })).toBeVisible()
+  if (process.env.NEXO_SCREENSHOTS) await page.screenshot({ path: testInfo.outputPath('borde-flash-novedad.png') })
+  await card.click()
+  await expect(page).toHaveURL(/rutina=precio-dreame/)
+  await expect(page.getByRole('heading', { name: 'Precio del Dreame' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Detalle del tema' }).getByText('89 €', { exact: true })).toBeVisible()
+  await expect(edge).toHaveCount(0)
+})

@@ -13,3 +13,4 @@
 @media (min-width:900px) { .dashboard { grid-template-columns:1fr 1fr; align-items:start; }.dashboard>:first-child,.missionSection { grid-column:1/-1; } }
 @media (max-width:767px) { .dashboard { padding:26px 24px 120px; gap:26px; }.grid { display:flex; overflow-x:auto; gap:12px; margin-inline:-24px; padding:0 24px 8px; scroll-snap-type:x mandatory; scrollbar-width:none; }.grid>.card { flex:0 0 252px; scroll-snap-align:center; }.grid>.missionCard { flex-basis:236px; min-height:164px; }.section h2 { font-size:17px; } }
 .newsTitle { display:block; width:100%; border:0; padding:0; background:none; color:inherit; text-align:left; }.newsTitle::after { content:''; position:absolute; inset:0; border-radius:inherit; }
+.card[data-highlighted] { outline:2px solid var(--nx-muted); outline-offset:2px; }

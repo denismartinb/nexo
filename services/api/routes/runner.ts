@@ -23,7 +23,7 @@ const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, createRunnerMission, runnerConnector,
+export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
   runnerBrowser, browser, settings, requireOwner, artifacts }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
@@ -198,6 +198,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const event: UserStreamEvent = { type: 'routine.fired', routineId: run.ruleId,
         state: run.state === 'failed' ? 'failed' : 'started', ...(run.missionId ? { missionId: run.missionId } : {}) }
       send(event)
+      if (run.state === 'fired' && run.newResult && run.notice && !run.delivery) {
+        const item = { kind: 'flash', routineId: run.ruleId, text: run.notice, badge: 'OK', tone: 'neutral' } as const
+        void notifications.allowsRoutineResult(uid).then(allowed => {
+          const flash: UserStreamEvent = { type: 'edge.flash', id: run.id, expiresAt: Date.now() + 5000, item }
+          if (!allowed) send(flash)
+        }).catch(stop)
+      }
     }, stop)
     res.on('close', () => {
       clearInterval(heartbeat)

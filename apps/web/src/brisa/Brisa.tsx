@@ -180,6 +180,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       trigger: rule.trigger.kind === 'schedule' ? { kind: 'interval', everyMinutes: rule.trigger.everyMinutes } : rule.trigger }
   }
   const openRoutineHistory = (id: string) => navigate('/chat?' + new URLSearchParams({ rutina: id }).toString(), { state: { homeDistance: 1 } })
+  const flashRoutine = !chat ? validId(params.get('novedad')) : undefined
   const openRoutine = (id: string) => {
     const rule = findEditableRoutine(id)
     if (rule) editRoutine(rule)
@@ -212,7 +213,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       {!!offline.queued && <p className={s.notice} role="status">{offline.queued === 1 ? 'Tu mensaje se enviará al recuperar la conexión.' : 'Tus mensajes se enviarán al recuperar la conexión.'}{offline.error && <button onClick={offline.retry}>Reintentar envío</button>}</p>}
       <HomeSuggestions open={openChat} active={online && ownerAccess !== false} />
       {loading ? <div className={s.homeSkeleton} role="status" aria-label="Preparando tu día"><div className="sk" /><div className="sk" /><div className="sk" /></div> : <DaySection missions={missions} rules={data.rules} recent={data.agenda?.recent ?? []} reminders={data.agenda?.reminders ?? []} remindersUpdating={data.agenda?.remindersUpdating} open={openChat}
-        openRoutine={openRoutine} openHistory={openRoutineHistory} createRoutine={createRoutine} routineSaveCount={routineSaveCount}
+        openRoutine={openRoutine} openHistory={openRoutineHistory} createRoutine={createRoutine} routineSaveCount={routineSaveCount} flashRoutine={flashRoutine}
         canEditRoutine={id => !!findEditableRoutine(id)} editRoutine={id => { const rule = findEditableRoutine(id); if (rule) editRoutine(rule) }}
         toggle={actions.toggle} busy={actions.busy} pendingMail={data.agenda?.pendingEmail ?? []} actions={{ ...actions, openResult }} />}
     </main> : <>
@@ -256,6 +257,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     {!selected && !routineOpen && <Glass as="nav" className={s.bottomNav} aria-label="Navegación principal"><button className={!chat ? 'lens' : undefined} onClick={() => { haptic(); navigate('/', { viewTransition: true }) }} aria-current={!chat ? 'page' : undefined}><House size={16} />{copy.home}</button><button className={chat ? 'lens' : undefined} onClick={() => { haptic(); openChat() }} aria-current={chat ? 'page' : undefined}><Layers2 size={16} />{copy.v21.missions}{pending ? <span>{pending}</span> : null}</button></Glass>}
     {!selected && !routineOpen && !routineForm && !hasPanel && !sessionExpired && (location.pathname === '/' || location.pathname === '/misiones') &&
       <>{!notifyModeOpen && <EdgeTab missions={missions} route={location.pathname} open={openChat} busy={actions.busy}
+        flash={data.flash} openRoutine={id => navigate('/?' + new URLSearchParams({ novedad: id }).toString())}
         mode={() => setNotifyModeOpen(true)} pause={id => actions.resolveAttention(id, 'pause')} reserve={id => actions.resolveAttention(id, 'approve')} />}
         <ModePicker open={notifyModeOpen} show={() => setNotifyModeOpen(true)} close={() => setNotifyModeOpen(false)} /></>}
   </div>{!!deletion.pending.length && <div className="nx-toast" role="status">{copy.v21.deleteDone}<button onClick={() => deletion.undo(deletion.pending.at(-1)!)}>{copy.v21.undo}</button></div>}

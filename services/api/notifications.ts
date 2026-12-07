@@ -49,6 +49,10 @@ const eventKinds: Record<string, Kind> = {
 const groupMs = 120_000, fallbackMs = 30 * 60_000, leaseMs = 90_000
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 const emptyProfile = (): Profile => ({ preferences: { ...defaults }, subscriptions: {} })
+function allows(profile: Profile | undefined, kind: Kind) {
+  const mode = profile?.mode ?? 'all'
+  return (mode === 'all' || mode === 'important' && kind === 'attention') && (profile?.preferences ?? defaults)[kind]
+}
 
 type Change<T> = (current: T | undefined) => T | undefined
 export interface NotificationData {
@@ -132,6 +136,9 @@ export class Notifications {
   async mode(uid: string, mode: NotifyMode) {
     await this.data.changeProfile(uid, (profile = emptyProfile()) => ({ ...profile, mode }))
     return this.settings(uid)
+  }
+  async allowsRoutineResult(uid: string) {
+    return !!this.origin && allows(await this.data.profile(uid), 'completed')
   }
   async preference(uid: string, kind: Kind, enabled: boolean) {
     await this.data.changeProfile(uid, (profile = emptyProfile()) => {
@@ -231,9 +238,7 @@ export class Notifications {
     const target = mission ?? runnerMission
     const pending = alert.decision && mission?.decisions.find(decision =>
       decision.id === alert.decision?.id && decision.version === alert.decision.version && !decision.choice)
-    const mode = profile?.mode ?? 'all'
-    const eligible = target?.userId === uid && (mode === 'all' || mode === 'important' && alert.kind === 'attention') &&
-      (profile?.preferences ?? defaults)[alert.kind] &&
+    const eligible = target?.userId === uid && allows(profile, alert.kind) &&
       (alert.kind !== 'attention' || runnerMission?.state === 'waiting_user' && runnerMission.attentionCount > 0 ||
         mission?.state === 'waiting' && (!alert.decision || pending))
     let fallbackAt: number | undefined

@@ -116,8 +116,9 @@ test('tres misiones activas comparten un SSE sin peticiones periódicas y recibe
     await page.goto(api.url)
     await expect(page.getByText('Trabajando en 3 tareas', { exact: true }).first()).toBeAttached()
     await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: 'Misiones', exact: true }).click()
-    await expect(page.getByRole('region', { name: 'Misiones' }).getByRole('listitem').getByRole('button', { name: /En curso/ })).toHaveCount(3)
-    await page.getByRole('button', { name: /^Comparar opciones/ }).click()
+    const list = page.getByRole('region', { name: 'Misiones' })
+    await expect(list.getByRole('listitem').getByRole('button', { name: /En curso/ })).toHaveCount(3)
+    await list.getByRole('button', { name: /^Comparar opciones/ }).click()
     await expect(page.getByRole('article', { name: missions[0].title })).toBeVisible()
     await expect.poll(() => api.connected).toBe(1)
     const connections = api.connections

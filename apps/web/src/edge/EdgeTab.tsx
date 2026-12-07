@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Layers2 } from 'lucide-react'
 import { edgeNow, type EdgeItem } from '@nexo/contracts/v21'
 import { needsYou } from '../brisa/mission-list'
+import type { UserStreamEvent } from '@nexo/contracts'
 import type { Mission } from '../mission-types'
 import { edgeReservation } from '../brisa/approval'
 import s from './EdgeTab.module.css'
@@ -11,12 +12,14 @@ function progress(mission: Mission) {
   return { total: steps.filter(state => state !== 'skipped').length, done: steps.filter(state => state === 'done').length }
 }
 
-export function EdgeTab({ missions, route, open, pause, reserve, busy, mode }: {
+export function EdgeTab({ missions, route, open, pause, reserve, busy, mode, flash, openRoutine }: {
   missions: Mission[]; route: string; open: (id: string) => void; pause: (id: string) => void;
   reserve: (id: string) => void; busy: boolean; mode: () => void;
+  flash?: Extract<UserStreamEvent, { type: 'edge.flash' }>; openRoutine: (id: string) => void;
 }) {
   const [selected, setSelected] = useState<string>()
   const [hidden, setHidden] = useState(false)
+  const [dismissed, dismiss] = useState<string>()
   const tab = useRef<HTMLElement>(null)
   const gesture = useRef<{ id: number; x: number; y: number } | undefined>(undefined)
   const rings: Extract<EdgeItem, { kind: 'missions' }>['rings'] = [...missions]
@@ -28,7 +31,13 @@ export function EdgeTab({ missions, route, open, pause, reserve, busy, mode }: {
       return [{ missionId: mission.id, label: mission.goal, pct: total ? done / total * 100 : 0, waiting,
         icon: 'web', activity: waiting ? 'blocked' : 'working' }]
     })
-  const item = edgeNow({ running: rings, route })
+  const flashing = flash && dismissed !== flash.id && flash.expiresAt > Date.now() ? flash : undefined
+  useEffect(() => {
+    if (!flashing) return
+    const timer = setTimeout(() => dismiss(flashing.id), Math.max(0, flashing.expiresAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [flashing])
+  const item = edgeNow({ running: rings, route, flash: flashing?.item })
   const visible = item?.kind === 'missions' ? item.rings : item?.kind === 'dot' ? rings.filter(ring => ring.waiting) : []
   const activityKey = visible.map(({ missionId, pct, waiting }) => {
     const { f1 } = missions.find(mission => mission.id === missionId)!
@@ -70,6 +79,11 @@ export function EdgeTab({ missions, route, open, pause, reserve, busy, mode }: {
       setHidden(true)
     }
   }
+  if (item?.kind === 'flash') return <section className={`${s.tab} ${s.flash}`} aria-label="Actividad de Nexo">
+    <div aria-live="polite"><button type="button" onClick={() => { dismiss(flashing?.id); openRoutine(item.routineId) }}>
+      <span>{item.text}</span>{item.delta && <small data-tone={item.tone}>{item.delta}</small>}<b>{item.badge}</b>
+    </button></div>
+  </section>
   if (!visible.length) return null
   if (hidden) return <section className={s.handle} aria-label="Actividad de Nexo">
     <button type="button" aria-label="Volver a mostrar la actividad de Nexo" onClick={() => setHidden(false)} />

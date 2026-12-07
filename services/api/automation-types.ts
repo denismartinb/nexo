@@ -35,6 +35,7 @@ export type Occurrence = {
   id: string; ruleId: string; title: string; kind: Rule['trigger']['kind']; at: number;
   state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string; reason?: 'overlap' | 'daily-limit';
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' };
+  newResult?: true;
 }
 
 export function exposedRule(rule: Rule) {

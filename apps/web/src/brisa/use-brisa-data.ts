@@ -87,7 +87,7 @@ export function useBrisaData(targetId?: string) {
   return { missions, runner, ready, models: models.data, activeMission, detailLoading: !!targetId && detail.isPending,
     working: counters?.running ?? day.data?.working ?? missions.filter(mission => mission.state === 'running' || mission.state === 'queued').length,
     pending: counters?.attentionOpen ?? day.data?.pending ?? missions.reduce((sum, mission) => sum + (mission.f1?.attentionCount ?? Number(mission.state === 'waiting')), 0),
-    rules: routines.data ?? [], agenda: agenda.data, loading: !ready || (!targetId && timeline.isPending) || (!runner && day.isPending),
+    rules: routines.data ?? [], agenda: agenda.data, flash: stream.flash, loading: !ready || (!targetId && timeline.isPending) || (!runner && day.isPending),
     error,
     more: timeline.hasNextPage, fetchingMore: timeline.isFetchingNextPage, loadMore: () => timeline.fetchNextPage(), refresh, refetchMission, refetchRoutines, refetchAgenda }
 }

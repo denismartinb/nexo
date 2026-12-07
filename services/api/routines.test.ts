@@ -88,10 +88,15 @@ test('watch detecta el descenso con datos anterior y actual y avisa una sola vez
   f.advance()
   await f.automations.process(f.jobs.at(-1)!)
   assert.equal((await f.store.history())[0].notice, 'El precio bajó a 89 €.')
+  assert.equal((await f.store.history())[0].newResult, true)
   assert.equal((await f.automations.read(id))?.lastNotice, 'El precio bajó a 89 €.')
   f.advance()
   await f.automations.process(f.jobs.at(-1)!)
   assert.equal((await f.store.history()).filter(run => run.ruleId === id && run.notice).length, 1)
+  f.price(90)
+  f.advance()
+  await f.automations.process(f.jobs.at(-1)!)
+  assert.equal((await f.store.history()).filter(run => run.ruleId === id && run.newResult).length, 1)
 })
 
 test('una vigilancia notifica al titular mediante la bandeja de misiones', async () => {

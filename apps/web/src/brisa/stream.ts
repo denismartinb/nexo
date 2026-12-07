@@ -2,9 +2,11 @@ import { useEffect, useReducer } from 'react'
 import type { MissionEvent, MissionSummary, UserStreamEvent } from '@nexo/contracts'
 
 type Counters = Extract<UserStreamEvent, { type: 'counters' }>
+type Flash = Extract<UserStreamEvent, { type: 'edge.flash' }>
 type StreamEvent = MissionEvent | UserStreamEvent
 type StreamState = {
   counters?: Counters
+  flash?: Flash
   summaries: Map<string, MissionSummary>
   events: Map<string, Map<number, MissionEvent>>
 }
@@ -20,10 +22,11 @@ const missionTypes = {
   'artifact.created': true, 'artifact.updated': true, 'attention.requested': true, 'attention.resolved': true,
   'subagent.started': true, 'subagent.completed': true, 'memory.written': true, 'usage.updated': true,
 } satisfies Partial<Record<MissionEvent['type'], true>>
-const names = ['message', 'counters', 'mission.summary', 'routine.fired', 'suggestion.created', ...Object.keys(missionTypes)]
+const names = ['message', 'counters', 'mission.summary', 'routine.fired', 'edge.flash', 'suggestion.created', ...Object.keys(missionTypes)]
 
 function reduce(state: StreamState, event: StreamEvent): StreamState {
   if (event.type === 'counters') return { ...state, counters: event }
+  if (event.type === 'edge.flash') return state.flash?.id === event.id ? state : { ...state, flash: event }
   if (event.type === 'mission.summary') {
     const previous = state.summaries.get(event.mission.id)
     if (previous && previous.updatedAt > event.mission.updatedAt) return state

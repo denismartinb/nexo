@@ -1,3 +1,4 @@
+import type { EdgeItem } from './v21.js'
 import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
 import type { OutputThreadItem } from './outputs.js'
 import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
@@ -155,6 +156,7 @@ export type UserStreamEvent =
   | { type: 'counters'; attentionOpen: number; running: number; routinesActive: number }
   | { type: 'mission.summary'; mission: MissionSummary }
   | { type: 'routine.fired'; routineId: string; missionId?: string; state: 'started' | 'skipped' | 'failed' }
+  | { type: 'edge.flash'; id: string; expiresAt: number; item: Extract<EdgeItem, { kind: 'flash' }> }
   | { type: 'suggestion.created'; suggestionId: string; title: string }
 
 export type MissionSummary = {

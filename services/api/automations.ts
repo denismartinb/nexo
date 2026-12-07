@@ -447,9 +447,12 @@ export class Automations {
       if (missionId && !notice) updated.running = { ...current.running, missionId }
       else delete updated.running
       if (snapshot !== undefined && current.revision === rule.revision) updated.snapshot = snapshot
-      if (notice && rule.trigger.kind === 'watch' && current.revision === rule.revision) updated.lastNotice = notice
+      const currentWatchNotice = notice && state === 'fired' && rule.trigger.kind === 'watch' && current.revision === rule.revision ? notice : undefined
+      if (currentWatchNotice) updated.lastNotice = currentWatchNotice
+      const newResult = currentWatchNotice && currentWatchNotice !== current.lastNotice
       const email = notice && rule.action.kind === 'notice' ? rule.action.email : undefined
       return { value: undefined, rule: updated, run: { ...run, state, ...(missionId ? { missionId } : {}), ...(notice ? { notice } : {}),
+        ...(newResult ? { newResult: true as const } : {}),
         ...(email ? { delivery: { to: email, state: 'pending' } } : {}) } }
     })
   }
