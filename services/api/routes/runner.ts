@@ -371,6 +371,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         // P10: regla de fechas y supuestos.
         dates: { mode: await flags.mode('dates.rule', launch.userId) },
         email: { mode: selfEmail ? await flags.mode('email.self', launch.userId) : 'off' },
+        // P19: herramienta `pagespeed` (el broker vuelve a comprobarlo antes de medir).
+        measure: { mode: await flags.mode('measure.pagespeed', launch.userId) },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })

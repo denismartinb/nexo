@@ -112,7 +112,7 @@ async function main() {
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
     // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
-    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[]; unattended?: boolean } }>('state')
+    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; measure?: { mode?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[]; unattended?: boolean } }>('state')
       .catch(() => undefined) : undefined
     const broker = state?.broker
     const relay = remote ? await startModelRelay(remote, receipts) : undefined
@@ -170,6 +170,12 @@ async function main() {
       emailSelf: remote && (state?.email?.mode === 'on' || state?.email?.mode === 'shadow') ? (payload => remote.command('email', payload)) : undefined,
       // P17: solo en ejecuciones de rutina con `routine.state` encendida (la API manda `routine` en el estado).
       routineRecord: remote && state?.routine ? (payload => remote.command('routine-state', payload)) : undefined,
+      // P19: medición real por el broker, solo con `measure.pagespeed` encendida (apagada, la herramienta ni se ofrece).
+      pagespeed: remote && state?.measure?.mode === 'on' ? async (payload, signal) => {
+        const reply = await remote.post('/internal/pagespeed', { launch: remote.launch, payload }, AbortSignal.any([signal, AbortSignal.timeout(180_000)]))
+        if (!reply.ok) throw new Error('Medición no disponible: ' + reply.status)
+        return reply.json()
+      } : undefined,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)

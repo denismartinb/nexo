@@ -2,6 +2,7 @@
 // y el plan que siguen las ejecuciones. Sin estado (bandera apagada o rutina sin ejecutar) no se muestra nada.
 import { useQuery } from '@tanstack/react-query'
 import { optionalRequest, sessionUserKey } from '../client'
+import { rateMeasurement } from '../../../../packages/contracts/src/metrics'
 
 type RoutineState = {
   plan?: { text: string; frozenAt: number }
@@ -35,7 +36,10 @@ export function RoutineStatePanel({ id }: { id: string }) {
     <p>{data.lastReport.text}</p>
     {last && <ul aria-label={routineStateCopy.measures}>{Object.entries(last.values).map(([name, value]) => {
       const base = data.baseline?.values[name]
+      // P19: valoración de Core Web Vitals (bueno, mejorable, malo) en las métricas de rendimiento conocidas.
+      const rating = rateMeasurement(name, value, data.units?.[name])
       return <li key={name}><strong>{name}: {number.format(value)}{unit(name)}</strong>
+        {rating ? <span> · {rating}</span> : null}
         {base !== undefined && base !== value ? ' · ' + routineStateCopy.baseline(number.format(base) + unit(name)) : ''}</li>
     })}</ul>}
     {data.plan && <details><summary>{routineStateCopy.plan}</summary>{data.plan.text.split('\n').filter(Boolean).map((line, i) => <p key={i}>{line}</p>)}</details>}

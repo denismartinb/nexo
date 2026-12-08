@@ -31,6 +31,8 @@ export const FLAGS = {
   'email.self': { pr: 'P16', shadow: true, about: 'Email al propio usuario sin OK, destinatario fijado en el servidor' },
   'routine.state': { pr: 'P17', shadow: true, about: 'Rutina con estado: plan congelado, mediciones, modelo por pickModel y tope por ejecución' },
   'routine.unattended': { pr: 'P18', shadow: true, about: 'Rutinas que corren sin pedir «Empezar»' },
+  // Sin sombra: es una herramienta nueva que solo lee; apagada, el agente ni la ve.
+  'measure.pagespeed': { pr: 'P19', shadow: false, about: 'Herramienta pagespeed: rendimiento real con PageSpeed Insights (laboratorio y campo)' },
   'apps.publish': { pr: 'P21', shadow: false, about: 'Publicar apps generadas en una URL propia' },
   'apps.data': { pr: 'P22', shadow: false, about: 'Backend gestionado por app (Nexo Data)' },
   'team.live': { pr: 'P25', shadow: true, about: 'Un hilo por papel, cada uno con su modelo' },

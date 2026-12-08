@@ -8,3 +8,7 @@ solo si no había plan, el plan. Para comparar con días anteriores usa las
 cifras que devuelve routine_record (media de 7 días y línea base), no las
 calcules tú. Si no puedes medir algo, dilo en el informe con el motivo; no
 inventes valores.
+Para medir el rendimiento de una web usa pagespeed (si está disponible) y
+pasa sus `medidas` a routine_record tal cual. Cada comparación trae `rating`
+(bueno, mejorable, malo) y `alert`: avisa de un empeoramiento solo si
+`alert` es true; si el cambio está dentro del ruido, dilo como estable.

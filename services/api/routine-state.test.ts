@@ -27,7 +27,7 @@ const empty = (at = 0): RoutineState => ({ userId: 'p17', routineId: 'r-m1', cre
 test('P17 · U-M1: serie de métricas: primer día sin histórico, media de 7 días, línea base y umbral', () => {
   const t0 = Date.UTC(2026, 11, 1, 7)
   const first = recordRun(empty(t0), 'run-1', { measurements: [{ name: 'LCP', value: 2, unit: 's' }], report: 'LCP 2 s' }, t0, 1)
-  assert.deepEqual(first.comparisons, [{ name: 'LCP', value: 2, unit: 's', first: true }], 'el primer día no compara con nada')
+  assert.deepEqual(first.comparisons, [{ name: 'LCP', value: 2, unit: 's', first: true, rating: 'bueno' }], 'el primer día no compara con nada (pero valora)')
   assert.deepEqual(first.state.baseline, { at: t0, values: { LCP: 2 } })
   let state = first.state
   for (let d = 1; d <= 6; d++) state = recordRun(state, 'run-' + (d + 1), { measurements: [{ name: 'LCP', value: 2 + d / 10 }], report: 'r' }, t0 + d * DAY, 1).state
@@ -234,4 +234,19 @@ test('P17 · HTTP: con routine.state las ejecuciones no aparecen como misiones, 
   assert.ok(events.some(e => e.event === 'routine.choice' && e.mode === 'shadow'), 'en sombra se registra la elección')
   assert.ok(events.some(e => e.event === 'routine.run' && e.mode === 'on' && e.outcome === 'completed'))
   assert.ok(!events.some(e => e.mode === 'off'))
+})
+
+test('P19 · el estado de rutina avisa solo fuera del ruido', () => {
+  const t0 = Date.UTC(2026, 11, 1, 7)
+  let state = empty(t0)
+  const lcps = [2300, 2350, 2280, 2320, 2360, 2310]
+  lcps.forEach((v, d) => { state = recordRun(state, 'run-' + d, { measurements: [{ name: 'LCP móvil (laboratorio)', value: v, unit: 'ms' }, { name: 'Entradas', value: d }], report: 'r' }, t0 + d * DAY, 1).state })
+  const at = t0 + 6 * DAY
+  const calm = compare(state, { name: 'LCP móvil (laboratorio)', value: 2420, unit: 'ms' }, at, 'run-6')
+  assert.deepEqual([calm.rating, calm.outsideNoise, calm.alert], ['bueno', false, false], 'unos ms más: ruido')
+  const worse = compare(state, { name: 'LCP móvil (laboratorio)', value: 3100, unit: 'ms' }, at, 'run-6')
+  assert.deepEqual([worse.rating, worse.outsideNoise, worse.alert], ['mejorable', true, true])
+  const other = compare(state, { name: 'Entradas', value: 40 }, at, 'run-6')
+  assert.equal(other.alert, undefined, 'una cifra que no es de rendimiento no se valora')
+  assert.equal(other.rating, undefined)
 })

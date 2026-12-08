@@ -6,6 +6,7 @@
 //   - último informe y contadores de ejecuciones (coste, modelo, fallos seguidos).
 // Dueño: `userId`. Caducidad: `expireAt` (400 días sin ejecutarse). Borrado: con la rutina y con la cuenta (P29);
 // exportación: `GET /v1/routines/:id/state`. La aritmética de las comparaciones corre aquí, no en el modelo.
+import { change, rateMeasurement, type Rating } from '../../packages/contracts/src/metrics.ts'
 import { BUDGET_CENTS, MODE, MODELS, planTeam, pickModel, profileMission, type Effort, type ModelId } from '../../packages/contracts/src/router.ts'
 import { createHash } from 'node:crypto'
 import { asRoutine, type Rule } from './automation-types.ts'
@@ -47,7 +48,9 @@ export type RoutineState = {
   /** Alguna ejecución mandó su resultado por email propio: los fallos también se avisan por email. */
   emailed?: true
 }
-export type Comparison = { name: string; value: number; unit?: string; first: boolean; mean7?: number; deltaPct?: number; baseline?: number; baselinePct?: number }
+export type Comparison = { name: string; value: number; unit?: string; first: boolean; mean7?: number; deltaPct?: number; baseline?: number; baselinePct?: number
+  /** P19 · Solo en métricas de rendimiento conocidas: valoración, si el cambio frente a la media sale del ruido y si es para avisar. */
+  rating?: Rating; outsideNoise?: boolean; alert?: boolean }
 export type RoutineRunChoice = { first: boolean; model: ModelId; effort: Effort; budgetCents: number; why: string }
 
 type AnyRule = Rule & RoutineInput
@@ -88,7 +91,11 @@ export function compare(state: Pick<RoutineState, 'series' | 'baseline' | 'units
   if (previous.length) {
     result.mean7 = round(previous.reduce((s, v) => s + v, 0) / previous.length)
     if (result.mean7 !== 0) result.deltaPct = round((m.value - result.mean7) / Math.abs(result.mean7) * 100)
+    // P19: «ha empeorado» solo fuera del ruido (típico de la métrica o dos desviaciones de la semana).
+    const moved = change(m.name, m.value, result.mean7, previous, unit)
+    if (moved) Object.assign(result, { rating: moved.rating, outsideNoise: moved.outsideNoise, alert: moved.alert })
   }
+  if (result.rating === undefined) { const rating = rateMeasurement(m.name, m.value, unit); if (rating) result.rating = rating }
   const base = state.baseline?.values[m.name]
   if (base !== undefined && state.baseline!.at < at) {
     result.baseline = base

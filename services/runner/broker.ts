@@ -13,6 +13,7 @@ import { chooseModel, effortFor, type BrokerPolicy } from './model-choice.ts'
 import { callGemini, geminiInput } from './gemini.ts'
 import { ModelLimiter, parseConcurrency } from './reliability.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
+import { measurePageSpeed, pagespeedInput, psiClient, type PsiCall } from './pagespeed.ts'
 
 const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine', 'read'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
@@ -53,6 +54,8 @@ export async function startBroker(options: {
   gemini?: typeof callGemini;
   limiter?: ModelLimiter;
   retries?: number;
+  /** P19: cliente de PageSpeed Insights (inyectable en pruebas). */
+  pagespeed?: PsiCall;
 }) {
   const limiter = options.limiter ?? new ModelLimiter()
   const betasAllowed = options.betas ?? new Set<string>()
@@ -81,13 +84,13 @@ export async function startBroker(options: {
         return
       }
       const isModel = modelEndpoints.has(route.pathname)
-      if (!isModel && !['/internal/search', '/internal/fetch', '/internal/gemini'].includes(route.pathname)) { fail(res, 404); return }
+      if (!isModel && !['/internal/search', '/internal/fetch', '/internal/gemini', '/internal/pagespeed'].includes(route.pathname)) { fail(res, 404); return }
       const { launch, payload, betas } = z.object({ launch: launchInput, payload: z.unknown(),
         betas: z.array(z.string().max(100)).max(20).optional() }).strict()
         .parse(JSON.parse((await body(req, isModel ? maxModelRequest : 2_000_000)).toString()))
       const state = await callback('/internal/runner/state', Buffer.from(JSON.stringify(launch)), 'application/json')
       if (!state.ok) { await state.body?.cancel(); fail(res, state.status); return }
-      const snapshot = await state.json() as { mission: { model: string; userId?: string; execution?: { provider: string } }; broker?: unknown }
+      const snapshot = await state.json() as { mission: { model: string; userId?: string; execution?: { provider: string } }; broker?: unknown; measure?: { mode?: string } }
       const { mission } = snapshot
       const policy: BrokerPolicy | undefined = brokerPolicy.safeParse(snapshot.broker).data as BrokerPolicy | undefined
       if (isModel) {
@@ -138,6 +141,15 @@ export async function startBroker(options: {
         if (policy?.mode !== 'on' || !policy.allowed.includes(request.model)) { fail(res, 403); return }
         const result = await gemini(auth, project, request, signal.signal)
         res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(result))
+      } else if (route.pathname === '/internal/pagespeed') {
+        // P19: medición real, solo con `measure.pagespeed` encendida para el dueño de la misión.
+        if (snapshot.measure?.mode !== 'on' || !options.pagespeed) { fail(res, 403); return }
+        const { url, strategies } = pagespeedInput.parse(payload)
+        const started = Date.now()
+        const result = await measurePageSpeed(url, options.pagespeed, { strategies, signal: AbortSignal.any([signal.signal, AbortSignal.timeout(170_000)]) })
+        console.log(JSON.stringify({ event: 'measure.pagespeed', missionId: launch.missionId, host: new URL(url).hostname, ok: result.ok,
+          ...(result.ok ? {} : { problem: result.problem, status: result.status }), calls: result.calls, retries: result.retries, ms: Date.now() - started }))
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(result))
       } else {
         const result = route.pathname === '/internal/search' ? await search.search(searchInput.parse(payload), signal.signal)
           : await fetchPublic(z.object({ url: z.url().max(4096) }).strict().parse(payload).url, signal.signal)
@@ -185,5 +197,8 @@ if (import.meta.main) {
     tls: local ? undefined : { key: await readFile('/tls/tls.key'), cert: await readFile('/tls/tls.crt') },
     betas: parseBetas(process.env.NEXO_VERTEX_BETAS),
     limiter: new ModelLimiter(parseConcurrency(process.env.NEXO_MODEL_CONCURRENCY), Number(process.env.NEXO_MODEL_CONCURRENCY_DEFAULT) || 32),
+    // P19: con clave de API (secreto `NEXO_PAGESPEED_KEY`) o con la identidad del broker y la cuota del proyecto.
+    pagespeed: psiClient({ key: process.env.NEXO_PAGESPEED_KEY || undefined, project,
+      token: async () => (await auth.getAccessToken()) ?? '' }),
   })
 }

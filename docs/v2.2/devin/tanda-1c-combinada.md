@@ -16,7 +16,7 @@ El orden importa: A antes que B (para que la línea base no mida arranques en fr
 
 ## 0 · Preparación
 
-1. `git fetch origin claude/zealous-mayer-ptvxdx` y trabaja sobre esa rama, commit `6bcf3a0` o posterior (lleva los arreglos de la tanda 1b). No toques ramas, PR ni despliegues `devin/*` ni `v21-r*`.
+1. `git fetch origin claude/zealous-mayer-ptvxdx` y trabaja sobre el commit `f55f7cd` de esa rama (lleva los arreglos de la tanda 1b; no uses commits posteriores). No toques ramas, PR ni despliegues `devin/*` ni `v21-r*`.
 2. **IAP.** Antes de nada, Denis restaura en la consola el cliente OAuth propio de IAP de `nexo-v22-api` (Cloud Run → Seguridad → IAP), con el mismo ID y secreto que tenía. Comprueba que la web de dev19 abre con su cuenta. Para el driver, usa el mismo apaño que en la 1b (cliente de escritorio en `programmaticClients` solo de `nexo-v22-api` y proxy local con el ID token de Denis) y quítalo al acabar.
 3. **Despliegue único** de API, callbacks, Runner y broker desde esa rama, igual que en la 1b (Cloud Build desde `git archive`, colecciones `agente_v22_`, `NEXO_ENGINE=runner`, misión 150 ¢, sin `NEXO_FLAGS`). **Sin apaño de `dates.ts`:** el Dockerfile ya lo copia. Si la imagen del Runner no arranca, para y pega el error (y la salida de `node scripts/check-images.mjs`).
 4. **Tope diario:** pon `NEXO_RUNNER_DAILY_BUDGET_CENTS=2000` en API y callbacks durante la tanda y devuélvelo a 800 al acabar (en la 1b el día UTC ya venía gastado y todo se paraba en «Ampliar presupuesto»).

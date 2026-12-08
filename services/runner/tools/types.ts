@@ -49,6 +49,8 @@ export type ToolContext = {
   /** P17 · `routine.state` encendida y misión de rutina: guarda plan, mediciones e informe en el estado de la rutina. */
   routineRecord?: (request: { plan?: string; measurements?: { name: string; value: number; unit?: string }[]; report: string }) =>
     Promise<{ recorded: boolean; text?: string; planFrozen?: boolean; planKept?: boolean; comparisons?: unknown[] }>
+  /** P19 · `measure.pagespeed` encendida: medición real con PageSpeed Insights por el broker. Ausente si está apagada. */
+  pagespeed?: (request: { url: string; strategies?: ('mobile' | 'desktop')[] }, signal: AbortSignal) => Promise<import('../pagespeed.ts').PageSpeedResult>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   waitUntil?(id: string, input: { nextCheckAt: number; reason: string }): boolean
   addSearchUsage(usage: Usage): void

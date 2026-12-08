@@ -25,6 +25,9 @@ for (const outcome of ['completed', 'budget'] as const) test(`P17: la rutina ens
   await expect(figures.getByText('LCP: 2,52 s')).toBeVisible()
   await expect(figures.getByText('al empezar: 2,1 s')).toBeVisible()
   await expect(figures.getByText('CLS: 0,05', { exact: true })).toBeVisible()
+  // P19: valoración de Core Web Vitals (LCP 2,52 s es «mejorable»; CLS 0,05, «bueno»).
+  await expect(figures.getByRole('listitem').filter({ hasText: 'LCP' })).toContainText('mejorable')
+  await expect(figures.getByRole('listitem').filter({ hasText: 'CLS' })).toContainText('bueno')
   await report.getByText('Plan que siguen las ejecuciones').click()
   await expect(report.getByText('1. PageSpeed de https://example.com')).toBeVisible()
   const axe = await new AxeBuilder({ page }).include('#chats-list').analyze()

@@ -1,0 +1,42 @@
+{
+  "_nota": "Respuesta de PageSpeed Insights v5 (runPagespeed, strategy=MOBILE) recortada a los campos que lee pagespeed.ts; misma forma que la API.",
+  "captchaResult": "CAPTCHA_NOT_NEEDED",
+  "kind": "pagespeedonline#result",
+  "id": "https://web.dev/",
+  "loadingExperience": {
+    "id": "https://web.dev/",
+    "metrics": {
+      "CUMULATIVE_LAYOUT_SHIFT_SCORE": { "percentile": 2, "category": "FAST" },
+      "EXPERIMENTAL_TIME_TO_FIRST_BYTE": { "percentile": 612, "category": "FAST" },
+      "FIRST_CONTENTFUL_PAINT_MS": { "percentile": 1420, "category": "FAST" },
+      "INTERACTION_TO_NEXT_PAINT": { "percentile": 168, "category": "FAST" },
+      "LARGEST_CONTENTFUL_PAINT_MS": { "percentile": 2031, "category": "FAST" }
+    },
+    "overall_category": "FAST",
+    "initial_url": "https://web.dev/"
+  },
+  "originLoadingExperience": {
+    "id": "https://web.dev",
+    "metrics": {
+      "LARGEST_CONTENTFUL_PAINT_MS": { "percentile": 2210, "category": "FAST" }
+    },
+    "overall_category": "FAST"
+  },
+  "lighthouseResult": {
+    "requestedUrl": "https://web.dev/",
+    "finalUrl": "https://web.dev/",
+    "finalDisplayedUrl": "https://web.dev/",
+    "lighthouseVersion": "12.6.0",
+    "fetchTime": "2026-12-08T09:00:04.512Z",
+    "runtimeError": { "code": "NO_ERROR", "message": "" },
+    "categories": { "performance": { "id": "performance", "title": "Performance", "score": 0.87 } },
+    "audits": {
+      "largest-contentful-paint": { "id": "largest-contentful-paint", "numericValue": 2843.71, "numericUnit": "millisecond" },
+      "cumulative-layout-shift": { "id": "cumulative-layout-shift", "numericValue": 0.0412, "numericUnit": "unitless" },
+      "first-contentful-paint": { "id": "first-contentful-paint", "numericValue": 1502.3, "numericUnit": "millisecond" },
+      "total-blocking-time": { "id": "total-blocking-time", "numericValue": 182.5, "numericUnit": "millisecond" },
+      "speed-index": { "id": "speed-index", "numericValue": 3120.8, "numericUnit": "millisecond" },
+      "server-response-time": { "id": "server-response-time", "numericValue": 214.6, "numericUnit": "millisecond" }
+    }
+  }
+}

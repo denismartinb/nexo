@@ -11,6 +11,8 @@ const risks: Record<string, readonly Risk[]> = {
   email_self: [],
   // P17: escribe solo en el estado de su propia rutina.
   routine_record: [],
+  // P19: solo lee (PageSpeed abre la web pública desde Google).
+  pagespeed: [],
 }
 const alwaysAsk = new Set<Risk>(['money', 'send', 'publish', 'delete', 'credentials'])
 
