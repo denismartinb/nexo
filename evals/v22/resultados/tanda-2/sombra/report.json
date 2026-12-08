@@ -1,0 +1,23 @@
+{
+  "startedAt": "2026-12-08T02:49:25.871Z",
+  "endedAt": null,
+  "cleanupAt": "2026-12-08T02:56:57.725Z",
+  "budgetUsd": 10.6,
+  "startingSpentUsd": 7.6,
+  "spentUsd": 7.6,
+  "estimatedPhaseSpendUsd": 0,
+  "interrupted": "Solo se ejecutó M1-literal. El helper no pudo escribir el primer punto de control: referenciaba budgetUsd, pero el parámetro se llama budget. Este registro se reconstruyó a partir de la salida del driver y de la consulta de la misión.",
+  "rows": [
+    {
+      "id": "M1-literal",
+      "rep": 1,
+      "missionId": "5f024375e31a1da4bcca4824ad59d73ada3bae0112a175531e5dfcf52b16cfa5",
+      "pass": false,
+      "timedOut": true,
+      "state": "running",
+      "finalState": "cancelled",
+      "usd": 0
+    }
+  ],
+  "notRun": ["M1-a", "M3-a", "QA-01", "QA-13", "QA-16", "QA-20"]
+}
