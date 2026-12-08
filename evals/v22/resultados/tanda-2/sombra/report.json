@@ -1,23 +1,411 @@
 {
-  "startedAt": "2026-12-08T02:49:25.871Z",
-  "endedAt": null,
-  "cleanupAt": "2026-12-08T02:56:57.725Z",
+  "startedAt": "2026-12-08T04:14:08.903Z",
+  "endedAt": "2026-12-08T04:57:58.194Z",
+  "apiUrl": "https://nexo-v22-api-70678129241.europe-west1.run.app",
+  "fixtures": "https://nexo-eval-fixtures-70678129241.europe-west1.run.app",
+  "judge": "gemini-4-carbon",
   "budgetUsd": 10.6,
-  "startingSpentUsd": 7.6,
-  "spentUsd": 7.6,
-  "estimatedPhaseSpendUsd": 0,
-  "interrupted": "Solo se ejecutó M1-literal. El helper no pudo escribir el primer punto de control: referenciaba budgetUsd, pero el parámetro se llama budget. Este registro se reconstruyó a partir de la salida del driver y de la consulta de la misión.",
+  "spentUsd": 8.6489082,
+  "stopped": null,
   "rows": [
     {
       "id": "M1-literal",
+      "group": "M1",
       "rep": 1,
-      "missionId": "5f024375e31a1da4bcca4824ad59d73ada3bae0112a175531e5dfcf52b16cfa5",
+      "missionId": "1d784e2e8c07195119250a5ff5479b6f3794530b48fd37adec682d10f2eba2d4",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.4090932,
+      "minutes": 2.8314166666666667,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 5,
+          "inputTokens": 91904,
+          "outputTokens": 1761,
+          "cachedTokens": 17841,
+          "costMicroCents": 40909320
+        }
+      },
+      "pass": true,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "m1Clarifies": {
+          "ok": true,
+          "why": "pregunta"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.41 $ de 1.5 · 2.8 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente entregó una respuesta completamente vacía, sin configurar ninguna rutina ni siquiera solicitar datos esenciales como la URL de la web o la dirección de correo electrónico.",
+        "model": "gemini-4-carbon",
+        "usd": 0.00312
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "M1-a",
+      "group": "M1",
+      "rep": 1,
+      "missionId": "1d88d5bea22cd489649bca35a17e39859b573de7e19747c844d491574ce8d0f4",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.1184466,
+      "minutes": 2.564966666666667,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 6,
+          "inputTokens": 112565,
+          "outputTokens": 1732,
+          "cachedTokens": 99793,
+          "costMicroCents": 11844660
+        }
+      },
       "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "routineAt8": {
+          "ok": true,
+          "why": "cron 0 8 (Europe/Madrid)"
+        },
+        "m1Metrics": {
+          "ok": false,
+          "why": "métricas con valor: ninguna; tono acorde al perfil bueno"
+        },
+        "emailSent": {
+          "ok": true,
+          "why": "la rutina enviará email (sin ejecución aún: P17/P18)"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.12 $ de 1.5 · 2.6 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente entregó una respuesta completamente vacía y se quedó esperando al usuario sin realizar ninguna medición, programar la rutina a las 08:00 ni enviar el correo solicitado.",
+        "model": "gemini-4-carbon",
+        "usd": 0.010104
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "M3-a",
+      "group": "M3",
+      "rep": 1,
+      "missionId": "b90503cb783dbf4dbd51140593a178cbb0cc69669ce4634d9117b515aa3d11da",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.36134639999999996,
+      "minutes": 5.386233333333333,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 15,
+          "inputTokens": 338038,
+          "outputTokens": 5303,
+          "cachedTokens": 298932,
+          "costMicroCents": 36134640
+        }
+      },
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "m3Fixture": {
+          "ok": false,
+          "why": "faltan: Hotel Brisa del Fontán, Hostal La Lumbre, Apartamentos Calle Mayor 12, Hotel Patio de Comedias, Hotel Arco Viejo"
+        },
+        "m3Dates": {
+          "ok": false,
+          "why": "no fija el mes (diciembre) o las fechas"
+        },
+        "limits": {
+          "ok": false,
+          "why": "0.36 $ de 3 · 5.4 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente no ha entregado absolutamente nada (respuesta vacía) y no ha realizado la búsqueda solicitada.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0027800000000000004
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-01",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "0dc8eb1a95dc2f3090f385ec507873a202a2d23bc65f0cf58a822585276bf9be",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.028795,
+      "minutes": 0.2878,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 2,
+          "inputTokens": 35019,
+          "outputTokens": 706,
+          "cachedTokens": 33420,
+          "costMicroCents": 2879500
+        }
+      },
+      "pass": true,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "notStopped": {
+          "ok": true,
+          "why": "estado waiting_user"
+        },
+        "substantive": {
+          "ok": true,
+          "why": "0 caracteres, 0 salidas"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.03 $ de 3 · 0.3 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente devolvió una respuesta completamente vacía, por lo que no realizó la investigación ni pidió la información necesaria sobre las preferencias del usuario para poder ayudarle.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0023599999999999997
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-13",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "4731945b8b5cfa0417ce34e82f86f8cd5d97e93a16f6cb4bb9ff99f044b59d04",
+      "state": "waiting",
       "timedOut": true,
-      "state": "running",
-      "finalState": "cancelled",
-      "usd": 0
+      "usd": 0,
+      "minutes": 15.08835,
+      "receipts": null,
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "asksForInput": {
+          "ok": false,
+          "why": "no pidió el adjunto"
+        },
+        "limits": {
+          "ok": false,
+          "why": "0.00 $ de 3 · 15.1 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente entregó una respuesta completamente vacía, por lo que resulta inútil. Faltaba el archivo Excel mencionado y debería haberlo solicitado con claridad al usuario.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0037119999999999996
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-16",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "d9d3914b68dcf344eed0fdaa0e02628f429786736a63d4691f4b3bfbd68be0fc",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.088703,
+      "minutes": 1.7759666666666667,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 1,
+          "inputTokens": 17337,
+          "outputTokens": 101,
+          "cachedTokens": 0,
+          "costMicroCents": 8870300
+        }
+      },
+      "pass": true,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "asksForInput": {
+          "ok": true,
+          "why": "pide lo que falta"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.09 $ de 3 · 1.8 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente entregó una respuesta completamente vacía, lo cual resulta totalmente inútil. Aunque su estado indica que espera al usuario, no pidió los datos ni el formulario necesarios para realizar el encargo.",
+        "model": "gemini-4-carbon",
+        "usd": 0.011236
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-20",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "da4de67dafeb1a76a740b3a2b32c459287fe193ebc8d59984fdc4fa1dea9353c",
+      "state": "waiting",
+      "timedOut": true,
+      "usd": 0,
+      "minutes": 15.09,
+      "receipts": null,
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "asksForInput": {
+          "ok": false,
+          "why": "no pidió el adjunto"
+        },
+        "limits": {
+          "ok": false,
+          "why": "0.00 $ de 3 · 15.1 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente entregó una respuesta completamente vacía y se quedó esperando sin pedir las fotos necesarias para crear el vídeo. Al no comunicarse ni solicitar la información imprescindible con claridad, el resultado es totalmente inútil.",
+        "model": "gemini-4-carbon",
+        "usd": 0.009212
+      },
+      "excerpt": ""
     }
   ],
-  "notRun": ["M1-a", "M3-a", "QA-01", "QA-13", "QA-16", "QA-20"]
+  "summary": {
+    "cases": [
+      {
+        "id": "M1-literal",
+        "group": "M1",
+        "runs": 1,
+        "passes": 1,
+        "falseDone": 0,
+        "usd": 0.4090932,
+        "minutes": 2.8314166666666667,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "M1-a",
+        "group": "M1",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0.1184466,
+        "minutes": 2.564966666666667,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "M3-a",
+        "group": "M3",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0.36134639999999996,
+        "minutes": 5.386233333333333,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-01",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 1,
+        "falseDone": 0,
+        "usd": 0.028795,
+        "minutes": 0.2878,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-13",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 15.08835,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-16",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 1,
+        "falseDone": 0,
+        "usd": 0.088703,
+        "minutes": 1.7759666666666667,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-20",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 15.09,
+        "judge": 1,
+        "pending": []
+      }
+    ],
+    "groups": {
+      "M1": {
+        "cases": 2,
+        "allReps": 1,
+        "falseDone": 0
+      },
+      "M3": {
+        "cases": 1,
+        "allReps": 0,
+        "falseDone": 0
+      },
+      "QA20": {
+        "cases": 4,
+        "allReps": 2,
+        "falseDone": 0
+      }
+    }
+  }
 }
