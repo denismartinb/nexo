@@ -123,7 +123,9 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
       assert.match(step.instruction, /Faltan estudios comparables/)
       assert.ok(inputs.some(input => input.includes(url + (drafts + 1))))
     }
-    return reply
+    return JSON.stringify({ userRates: reply, studies: [url + '1', ...[1, 2, 3, 4].map(i => url + 'estudio-' + i)]
+      .map((source, i) => ({ name: 'Estudio ' + i, service: 'Diseño', source,
+        amount: i < 2 ? '900' : '1200', comparison: 'Alcance comparable.' })) })
   }
   model.verify = async (goal, result) => {
     assert.match(goal, /cinco estudios del mismo sector/)
@@ -137,8 +139,16 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
       assert.doesNotMatch(query, /150|1\.500|3\.500|tiendas online|creación de webs/)
       queries.push(query)
       return { summary: 'Estudios de arquitectura.', queries: [query], searchedAt: '2026-12-07',
-        sources: [{ title: 'Estudio', url: url + queries.length }] }
-    } })
+        sources: [{ title: 'Estudio', url: url + queries.length, citedText: ['Diseño: 900 €'] },
+          ...[1, 2, 3, 4].map(i => ({ title: 'Estudio ' + i, url: url + 'estudio-' + i, citedText: [i === 1 ? 'Diseño: 900 €' : 'Diseño: 1.200 €'] }))] }
+    } }, undefined, undefined, undefined, async source => ({
+      url: source,
+      status: source.endsWith('estudio-2') ? 202 : 200,
+      body: source === url + '1' ? '<p>Diseño: 900 &euro;</p>'
+        : source.endsWith('estudio-1') ? '<script>const precio = "900 €";</script><p>Solicita presupuesto.</p>'
+        : source.endsWith('estudio-2') ? '<p>1.200 €</p>'
+        : source.endsWith('estudio-3') ? '<p style="display: none">1.200 €</p>' : '<p>Diseño.</p>',
+    }))
   const { id } = await engine.create('public-rates', {
     goal: 'Compara mis precios con los de 5 estudios de Madrid. No accedas a cuentas ni archivos personales; pídeme aquí mis precios si faltan.',
   })
@@ -157,6 +167,12 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
   for (let i = 0; i < 4; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
+  assert.match(saved.result!, /\| Estudio 0 \| Diseño \| 900 € \|/)
+  assert.match(saved.result!, /\| Estudio 1 \| Diseño \| Sin tarifa pública comprobada \|/)
+  assert.match(saved.result!, /\| Estudio 2 \| Diseño \| Sin tarifa pública comprobada \|/)
+  assert.match(saved.result!, /\| Estudio 3 \| Diseño \| Sin tarifa pública comprobada \|/)
+  assert.match(saved.result!, /\| Estudio 4 \| Diseño \| Sin tarifa pública comprobada \|/)
+  assert.doesNotMatch(saved.result!, /1[.,]?200\s*€/u)
   assert.equal(drafts, 4)
   assert.equal(queries.length, 5)
   assert.match(queries[2], /Amplía la búsqueda/)
