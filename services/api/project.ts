@@ -103,7 +103,7 @@ async function writeFile(ask: NonNullable<Model['projectFile']>, request: Omit<P
   for (let parts = 0; parts < 16; parts++) {
     const remaining = maxFileBytes - Buffer.byteLength(JSON.stringify(prefix))
     if (remaining <= 0) break
-    let maxChars = Math.min(2000, remaining)
+    let maxChars = Math.min(prefix ? 2000 : 4000, remaining)
     for (let attempt = 0; ; attempt++) {
       try {
         const part = readChunk(await ask({ ...request, prefix, maxChars, ...(attempt ? { compact: true } : {}) }, signal))

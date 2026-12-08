@@ -77,28 +77,33 @@ test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en
   const { store, model, clock } = fixture()
   const url = 'https://comercio.example/auriculares'
   const press = 'https://revista.example/oferta'
+  const alternative = 'https://marca.example/auriculares'
   const queries: string[] = []
   let drafts = 0
+  let alternativeReads = 0
   model.plan = async () => assert.fail('La comparación pública no necesita un plan abierto.')
   model.run = async (_, step, inputs) => {
     assert.equal(step.id, 'public-comparison')
     assert.ok(inputs.some(input => input.includes(url)))
-    const valid = { model: 'Modelo A', price: '249 €', source: url }
+    const valid = { model: 'Modelo A', price: '249 €', source: alternative }
+    if (drafts > 0) assert.ok(inputs.some(input => input.includes(alternative)))
     return JSON.stringify([{ model: 'Modelo B', price: '329 €', source: press },
       ...(++drafts === 1 ? [] : [valid, { ...valid, price: '149 €' }])])
   }
   model.verify = async (goal, result) => {
     assert.match(goal, /No exijas compra/)
-    assert.ok(result.includes(url))
+    assert.ok(result.includes(alternative))
     return { ok: true, reason: 'La oferta se puede comprobar.' }
   }
   const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, { async search(query) {
       queries.push(query)
-      return { summary: 'Modelo A: 249 €, disponible.', sources: [{ title: 'Comercio', url }, { title: 'Revista', url: press }],
+      return { summary: 'Modelo A: 249 €, disponible.', sources: [{ title: 'Comercio', url }, { title: 'Revista', url: press },
+        ...(queries.length === 3 ? [{ title: 'Tienda oficial', url: alternative }] : [])],
         queries: [query], searchedAt: '2026-12-07' }
     } }, undefined, undefined, undefined, async source => ({
-      url: source, status: 200, body: source === url ? '<h1>Modelo A</h1><p>249 €</p><script>let oldPrice = "149 €"</script><button>Añadir al carrito</button>'
+      url: source, status: 200, body: source === alternative ? ++alternativeReads === 1 ? '<title>One moment...</title>'
+        : '<h1>Modelo A</h1><p>249 €</p><script>let oldPrice = "149 €"</script><button>Añadir al carrito</button>'
         : '<h1>Modelo B</h1><p>329 € en tiendas</p>',
     }))
   const { id } = await engine.create('auriculares', {
@@ -107,14 +112,70 @@ test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en
   for (let i = 0; i < 8; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
-  assert.ok(saved.result?.includes(url))
+  assert.ok(saved.result?.includes(alternative))
+  assert.equal(alternativeReads, 2)
   assert.equal(queries.length, 3)
   assert.match(queries[2]!, /otras fuentes directas/)
   assert.equal(drafts, 2)
   assert.match(saved.result!, /249 €/)
   assert.doesNotMatch(saved.result!, /329 €|149 €|revista\.example/)
+  assert.match(saved.result!, /\| Modelo B \| .* \| Precio no confirmado \|/)
+  assert.match(queries[2]!, /Modelo B/)
   assert.deepEqual(saved.decisions, [])
   assert.equal(saved.plan.at(-1)?.nodes.length, 3)
+})
+
+test('entrega una tabla de los modelos aunque ninguna tienda confirme el precio', async () => {
+  const { store, model, clock } = fixture()
+  const press = 'https://revista.example/modelos'
+  const queries: string[] = []
+  model.run = async () => JSON.stringify([
+    { model: 'Auriculares Olmo', features: 'Cancelación activa', price: '129 €', source: press },
+    { model: 'Auriculares Haya', features: 'Plegables', price: null, source: null },
+  ])
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      queries.push(query)
+      return { summary: 'Olmo y Haya', sources: [{ url: press, title: 'Revista' }], queries: [query], searchedAt: '2026-12-08' }
+    } }, undefined, undefined, undefined, async url => ({ url, status: 200, body: '<h1>Auriculares Olmo</h1><p>129 €</p>' }))
+  const { id } = await engine.create('auriculares-sin-precio', {
+    goal: 'Compara auriculares por menos de 350 €. No compres.',
+  })
+  for (let i = 0; i < 6; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(queries.length, 3)
+  assert.match(queries[2]!, /Auriculares Olmo, Auriculares Haya/)
+  assert.match(saved.result!, /^### Comparativa de modelos/)
+  assert.match(saved.result!, /\| Auriculares Olmo \| Cancelación activa \| Precio no confirmado \|/)
+  assert.match(saved.result!, /\| Auriculares Haya \| Plegables \| Precio no confirmado \|/)
+  assert.doesNotMatch(saved.result!, /129 €|revista\.example/)
+})
+
+test('una consulta de coches eléctricos por presupuesto contrasta el precio exacto de cada ficha', async () => {
+  const { store, model, clock } = fixture()
+  const url = 'https://concesionario.example/brisa'
+  const alternative = 'https://fabricante.example/lumen'
+  model.plan = async () => assert.fail('Las recomendaciones de vehículos por precio usan el comparador.')
+  model.run = async () => JSON.stringify([
+    { model: 'Brisa E', features: 'Urbano', price: '16.245 €', source: url },
+    { model: 'Lumen E', features: 'Familiar', price: '24.300 €', source: alternative },
+  ])
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      return { summary: 'Brisa E: 16.245 €. Lumen E: 24.300 €.', sources: [{ url, title: 'Brisa E' }, { url: alternative, title: 'Lumen E' }],
+        queries: [query], searchedAt: '2026-12-08' }
+    } }, undefined, undefined, undefined, async url => ({ url, status: 200, body: '<h1>' +
+      (url === alternative ? 'Lumen E</h1><p>24.300 €</p>' : 'Brisa E</h1><p>21.217 €</p>') +
+      '<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer"}}</script>' }))
+  const { id } = await engine.create('coche-electrico', { goal: 'Investiga qué coche eléctrico me conviene por menos de 35.000 €' })
+  for (let i = 0; i < 7; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.match(saved.result!, /Brisa E.*Precio no confirmado/)
+  assert.match(saved.result!, /Lumen E.*24\.300 €.*fabricante\.example/)
+  assert.match(saved.result!, /Si priorizas el precio, \*\*Lumen E\*\*/)
+  assert.doesNotMatch(saved.result!, /16\.245 €/)
 })
 
 test('ofrece un borrador privado y espera todos los proyectos sin pedir aprobación', async () => {
@@ -176,10 +237,13 @@ test('un viaje bajo supuestos no se da por dentro del presupuesto con precios es
   model.plan = async () => [node('itinerary')]
   model.run = async goal => {
     assert.match(goal, /etiqueta cualquier ciudad de ejemplo como supuesto/)
+    assert.match(goal, /la opción más barata encontrada sin cambiar requisitos fijos/)
     return 'Supuesto: salida desde Ciudad Ejemplo. Total estimado: 780 €. Indica tu ciudad de origen.'
   }
   model.verify = async (goal, result) => {
     assert.match(goal, /Un total basado en supuestos o estimaciones no acredita/)
+    assert.match(goal, /cuánto falta \(total menos tope\)/)
+    assert.match(goal, /Si faltan datos para sumar, no inventes la diferencia/)
     assert.match(result, /Presupuesto por confirmar/)
     return { ok: true, reason: 'Estimación señalizada' }
   }
@@ -227,7 +291,7 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
     } }, undefined, undefined, undefined, async source => ({
       url: source,
       status: source.endsWith('estudio-2') ? 202 : 200,
-      body: source === url + '1' ? '<p>Diseño: 900 &euro;</p>'
+      body: source === url + '1' ? '<p>Diseño: desde 900 &euro; + IVA</p>'
         : source.endsWith('estudio-1') ? '<script>const precio = "900 €";</script><p>Solicita presupuesto.</p>'
         : source.endsWith('estudio-2') ? '<p>1.200 €</p>'
         : source.endsWith('estudio-3') ? '<p style="display: none">1.200 €</p>' : '<p>Diseño.</p>',
@@ -250,7 +314,7 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
   for (let i = 0; i < 4; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
-  assert.match(saved.result!, /\| Estudio 0 \| Diseño \| 900 € \|/)
+  assert.match(saved.result!, /\| Estudio 0 \| Diseño \| desde 900 € \+ IVA \|/)
   assert.match(saved.result!, /\| Estudio 1 \| Diseño \| Sin tarifa pública comprobada \|/)
   assert.match(saved.result!, /\| Estudio 2 \| Diseño \| Sin tarifa pública comprobada \|/)
   assert.match(saved.result!, /\| Estudio 3 \| Diseño \| Sin tarifa pública comprobada \|/)
@@ -781,6 +845,49 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   assert.equal(await delivery.releasedHtml(complete), inspected[3])
 })
 
+test('la vista rechaza el desbordamiento móvil y envía el ancho y el exceso a la reparación', async () => {
+  const workspace = { read: async () => ({ html: '<html></html>', files: {}, logs: '' }) }
+  const browser = { inspectProject: async () => ({ ok: false, errors: 0, passed: 1, denied: 0, mobileOverflow: 40 }) }
+  const storage = {
+    async put() { assert.fail('Una vista que desborda no debe publicarse.') },
+    async read() { assert.fail('No se necesita una captura.') },
+  }
+  const { store, model, clock } = fixture()
+  const engine = new Engine(store, model, clock)
+  const { id } = await engine.create('mobile-preview-check', { goal: 'Crea una miniapp de hipotecas' })
+  const mission = (await store.read(id))!
+  mission.projectBuild = { digest: 'a'.repeat(64), at: clock() }
+  model.projectChecks = async () => [{ kind: 'text', name: 'Cuota' }]
+  const delivery = new ProjectDelivery(workspace, browser, storage, 'nexo-artifacts-test')
+  await assert.rejects(delivery.check(mission, model), {
+    diagnostic: 'La prueba de navegador detectó un desbordamiento horizontal de 40 px a 320 px de ancho. Ajusta el diseño al ancho disponible sin ocultar contenido.',
+  })
+  assert.equal(mission.projectPreview, undefined)
+})
+
+test('un repaso para viajar se planifica como web y no acepta un cuestionario estático', async () => {
+  const { store, model, clock } = fixture()
+  const browser = { async inspectProject() { return { ok: true, passed: 4, errors: 0, denied: 0, jpeg: '/9j/' } } }
+  const storage = { async put() { return '1' }, async read() { return '/9j/' } }
+  const workspace = new ProjectWorkspace({ available: true, run: async () => assert.fail('No se necesita compilar el fixture.') }, storage)
+  workspace.read = async () => ({ html: '<html></html>', files: {}, logs: '' })
+  const delivery = new ProjectDelivery(workspace, browser, storage, 'nexo-artifacts-test')
+  const engine = new Engine(store, model, clock, undefined, workspace, delivery)
+  const { id } = await engine.create('repaso-interactivo', { goal: 'Prepárame un repaso de portugués para el viaje' })
+  const mission = (await store.read(id))!
+  assert.equal(mission.project, 'web')
+  mission.projectBuild = { digest: 'a'.repeat(64), at: clock() }
+  model.projectChecks = async goal => {
+    assert.match(goal, /elegir respuesta y corregir/)
+    return [{ kind: 'text', name: 'Puntuación: 1 de 1' }]
+  }
+  await assert.rejects(delivery.check(mission, model), /puede responder y obtener la corrección/)
+  model.projectChecks = async () => [{ kind: 'text', name: 'Repaso' }, { kind: 'button', name: 'Obrigado' },
+    { kind: 'button', name: 'Corregir' }, { kind: 'new-text', name: 'Puntuación: 1 de 1' }]
+  await delivery.check(mission, model)
+  assert.equal(mission.projectPreview?.passed, 4)
+})
+
 test('los fallos de tests no consumen el presupuesto genérico y se difieren al agotar el de reparación', async () => {
   const { store, model, clock, advance } = fixture()
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: 'not ok 1 - validarEmail' }) },
@@ -1077,18 +1184,28 @@ test('una lista de correos empresariales públicos no espera permiso para buscar
       const missing = 'Sin coincidencia | falta@ejemplo.test'
       const badStatus = 'Sin HTTP válido | mala@ejemplo.test'
       const obfuscated = 'Ejemplo Cloudflare | hola@cloudflare.test'
+      const script = 'Solo metadatos | metadatos@ejemplo.test'
+      const hidden = 'Solo oculto | oculto@ejemplo.test'
+      const pending = 'Página intermedia | intermedio@ejemplo.test'
       return {
-        summary: [row, 'Otra tienda | info@ejemplo.test', 'Sin comprobar | dudoso@ejemplo.test', missing, badStatus, obfuscated].join('\n'),
+        summary: [row, 'Otra tienda | info@ejemplo.test', 'Sin comprobar | dudoso@ejemplo.test', missing, badStatus, obfuscated, script, hidden, pending].join('\n'),
         sources: [{ title: 'Contacto', url: 'https://ejemplo.test/', citedText: [row, 'Otra tienda | info@ejemplo.test'] },
           { title: 'Sin coincidencia', url: 'https://ejemplo.test/ausente', citedText: [missing] },
           { title: 'Sin HTTP válido', url: 'https://ejemplo.test/error', citedText: [badStatus] },
-          { title: 'Cloudflare', url: 'https://cloudflare.test/', citedText: [obfuscated] }],
+          { title: 'Cloudflare', url: 'https://cloudflare.test/', citedText: [obfuscated] },
+          { title: 'Metadatos', url: 'https://ejemplo.test/metadatos', citedText: [script] },
+          { title: 'Oculto', url: 'https://ejemplo.test/oculto', citedText: [hidden] },
+          { title: 'Intermedio', url: 'https://ejemplo.test/intermedio', citedText: [pending] }],
         queries: [query], searchedAt: '2026-01-01',
       }
     },
   }, undefined, undefined, undefined, async url => {
     if (url.endsWith('/ausente')) return { url, status: 200, body: 'prefalta@ejemplo.test' }
     if (url.endsWith('/error')) return { url, status: 404, body: 'mala@ejemplo.test' }
+    if (url.endsWith('/metadatos')) return { url, status: 200,
+      body: '<script type="application/ld+json">{"email":"metadatos@ejemplo.test"}</script><a data-other="mailto:metadatos@ejemplo.test">Web</a>' }
+    if (url.endsWith('/oculto')) return { url, status: 200, body: '<p hidden><a href="mailto:oculto@ejemplo.test">oculto@ejemplo.test</a></p>' }
+    if (url.endsWith('/intermedio')) return { url, status: 202, body: 'intermedio@ejemplo.test' }
     if (url.includes('cloudflare.test')) {
       const encoded = Buffer.concat([Buffer.of(0x42), Buffer.from('hola@cloudflare.test').map(byte => byte ^ 0x42)]).toString('hex')
       return { url, status: 200, body: '<a data-cfemail="' + encoded + '">correo</a>' }
@@ -1109,6 +1226,7 @@ test('una lista de correos empresariales públicos no espera permiso para buscar
   assert.match(mission.result!, /hola@cloudflare\.test.*HTTP 200 · Coincidencia Cloudflare/)
   assert.match(mission.result!, /dentro del presupuesto de búsqueda/)
   assert.doesNotMatch(mission.result!, /dudoso|Otra tienda|falta@|mala@/)
+  assert.doesNotMatch(mission.result!, /metadatos@|oculto@|intermedio@/)
 })
 
 test('el directorio se entrega al reunir los contactos solicitados sin ejecutar más rondas', async () => {

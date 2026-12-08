@@ -14,6 +14,12 @@ function publicShoppingComparison(text: string) {
     /\b(?:precio[s]?|presupuesto|disponibilidad|\d+[,.]?\d*\s*(?:€|eur|euros?\b))/.test(text)
 }
 
+function publicVehicleComparison(text: string) {
+  return /\b(?:investiga(?:me)?|busca(?:me)?|compara(?:me)?|recomienda(?:me)?)\b/.test(text) &&
+    /\b(?:coche|auto|automovil|vehiculo)s? electric[oa]s?\b/.test(text) &&
+    /\b(?:menos de|por debajo de|maximo|tope de|hasta)\s+\d[\d., ]*\s*(?:€|eur|euros?\b)/.test(text)
+}
+
 export function publicSportsResult(goal: string) {
   const text = normalize(goal)
   return /\b(?:resultado|marcador)\b/.test(text) && /\b(?:final|partido|liga|torneo|campeonato)\b/.test(text)
@@ -25,7 +31,7 @@ export function tripBudget(goal: string) {
     /\b(?:presupuesto|maximo|tope|hasta|menos de)\b[^.!?\n]{0,30}\d[\d.,]*\s*(?:€|eur|euros?\b)/.test(text)
 }
 
-export const tripBudgetInstruction = 'Separa precios comprobados de estimaciones e identifica junto a cada cifra cualquier supuesto relevante (origen, fechas, viajeros o equipaje). Si no se dio el origen, no lo inventes como dato: pide ese dato y etiqueta cualquier ciudad de ejemplo como supuesto. Un total basado en supuestos o estimaciones no acredita que el viaje quepa en el presupuesto, aunque sea menor que el tope.'
+export const tripBudgetInstruction = 'Separa precios comprobados de estimaciones e identifica junto a cada cifra cualquier supuesto relevante (origen, fechas, viajeros o equipaje). Si no se dio el origen, no lo inventes como dato: pide ese dato y etiqueta cualquier ciudad de ejemplo como supuesto. Un total basado en supuestos o estimaciones no acredita que el viaje quepa en el presupuesto, aunque sea menor que el tope. Compara combinaciones de transporte y alojamiento para las fechas y todos los viajeros, con gastos imprescindibles e impuestos, y ajusta el plan con la opción más barata encontrada sin cambiar requisitos fijos. Si aun así supera el límite, indica su total y cuánto falta (total menos tope), enlaza esa alternativa y no la presentes como dentro del presupuesto. Si faltan datos para sumar, no inventes la diferencia: da el subtotal conocido y qué falta para cotizar el total.'
 
 export function needsPublicResearch(goal: string) {
   const text = normalize(goal)
@@ -34,11 +40,17 @@ export function needsPublicResearch(goal: string) {
       /\b(?:compara|comparame|comparativa)\b/.test(text) && /\b(?:precios?|tarifas?)\b/.test(text) &&
         /\b(?:estudios?|comercios?|tiendas?|empresas?|proveedores?)\b/.test(text) ||
       /\b(?:correos?|emails?)\b/.test(text) && /\b(?:publicad[oa]s?|public[oa]s?|empresariales)\b/.test(text) ||
-      publicShoppingComparison(text))
+      publicShoppingComparison(text) || publicVehicleComparison(text))
 }
 
+export function wantsLanguagePractice(goal: string) {
+  return /\b(?:repaso|practica|ejercicios)\s+de\s+[\p{L}]+\s+para\s+(?:el|mi|un)\s+viaje\b/u.test(normalize(goal))
+}
+
+export const languagePracticeInstruction = 'Incluye ejercicios interactivos: la persona elige su respuesta con un botón y pulsa otro botón para comprobarla (ambos HTML con type="button", fuera de formularios). Entonces ve su puntuación y una corrección útil. Evalúa las respuestas realmente; no muestres las soluciones antes de responder. Todo en el navegador, sin red ni registro.'
+
 export function wantsInteractiveProject(goal: string) {
-  return /^(?:(?:por favor[, ]+|quiero que |puedes |podrias )*)(?:haz(?:me)?|crea(?:me)?|construye(?:me)?|disena(?:me)?|programa(?:me)?|desarrolla(?:me)?)\s+(?:un[ao]?\s+)?(?:calculadora|simulador[ae]?|mini[ -]?app|aplicacion interactiva)\b/.test(normalize(goal))
+  return wantsLanguagePractice(goal) || /^(?:(?:por favor[, ]+|quiero que |puedes |podrias )*)(?:haz(?:me)?|crea(?:me)?|construye(?:me)?|disena(?:me)?|programa(?:me)?|desarrolla(?:me)?)\s+(?:un[ao]?\s+)?(?:calculadora|simulador[ae]?|mini[ -]?app|aplicacion interactiva)\b/.test(normalize(goal))
 }
 
 export function missingDocumentQuestion(goal: string) {
@@ -76,5 +88,5 @@ export function publicComparison(goal: string) {
       /\b(?:no contactes|sin contactar)\b/.test(text)) return 'businesses'
   if (/\bmis (?:precios|tarifas)\b/.test(text) && /\b(?:compara|comparame|comparativa)\b/.test(text) &&
       /\b(?:no accedas a|sin acceder a)\b[^.!?]{0,60}\b(?:cuentas|personales)\b/.test(text)) return 'rates'
-  if (publicShoppingComparison(text)) return 'products'
+  if (publicShoppingComparison(text) || publicVehicleComparison(text)) return 'products'
 }

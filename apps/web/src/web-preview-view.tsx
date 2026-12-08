@@ -10,6 +10,7 @@ export function HtmlPreview({ html, src, title = 'Vista previa web' }: { html: s
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const srcDoc = sandboxedDocument(html)
+  const frameRevision = src ? html : undefined
   useEffect(() => {
     if (fullscreen && !dialog.current?.open) dialog.current?.showModal()
     else if (!fullscreen && dialog.current?.open) dialog.current.close()
@@ -37,12 +38,12 @@ export function HtmlPreview({ html, src, title = 'Vista previa web' }: { html: s
           <button className="button" type="button" aria-pressed={viewport === 'desktop'} onClick={() => setViewport('desktop')}>{copy.webDesktop}</button>
           <button className="button" type="button" aria-pressed={viewport === 'mobile'} onClick={() => setViewport('mobile')}>{copy.webMobile}</button>
         </div>
-        <iframe className={`nx-web-frame ${s.preview} ${viewport === 'mobile' ? s.mobile : ''}`} style={{ colorScheme: 'light' }} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />
+        <iframe key={frameRevision} className={`nx-web-frame ${s.preview} ${viewport === 'mobile' ? s.mobile : ''}`} style={{ colorScheme: 'light' }} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />
       </div>
       : <pre id={`${id}-panel-code`} className="nx-web-code" role="tabpanel" aria-labelledby={`${id}-tab-code`} tabIndex={0}><code>{html}</code></pre>}
     <dialog ref={dialog} className="nx-preview-overlay" aria-label={title} onClose={() => setFullscreen(false)}>
       <header><strong>{title}</strong><button type="button" autoFocus className="button secondary" onClick={() => setFullscreen(false)}>Cerrar vista previa</button></header>
-      {fullscreen && <iframe className="nx-web-frame" style={{ colorScheme: 'light' }} title={title + ' a pantalla completa'} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />}
+      {fullscreen && <iframe key={frameRevision} className="nx-web-frame" style={{ colorScheme: 'light' }} title={title + ' a pantalla completa'} sandbox="allow-scripts" referrerPolicy="no-referrer" src={src} srcDoc={src ? undefined : srcDoc} />}
     </dialog>
   </section>
 }
