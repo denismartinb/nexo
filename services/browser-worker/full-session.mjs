@@ -50,7 +50,7 @@ export class FullSession {
       const storageState = await this.artifacts?.load(this.user)
       stage = 'browser_launch'
       this.browser = await chromium.launch({
-        chromiumSandbox: this.sandbox, timeout: 12_000, downloadsPath,
+        chromiumSandbox: this.sandbox, timeout: 12_000, downloadsPath, executablePath: process.env.NEXO_CHROMIUM || undefined,
         proxy: { server: 'http://127.0.0.1:1', bypass: '<-loopback>' },
         args: ['--disable-quic', '--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND',
           '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],

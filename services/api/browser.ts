@@ -46,6 +46,10 @@ const projectReport = z.object({
   jpeg: z.string().regex(/^[A-Za-z0-9+/]+=*$/).max(550_000).optional(),
 }).strict()
 
+export const pageRead = z.object({
+  url: z.string().max(4096), status: z.number().int(), title: z.string().max(250), text: z.string().max(150_000),
+  requests: z.object({ sent: z.number().int(), blocked: z.number().int() }).optional(),
+})
 export class BrowserWorker {
   private url?: string
   private root?: string
@@ -116,6 +120,11 @@ export class BrowserWorker {
     if (frame.id === id && frame.jpeg) await this.capture?.(id, frame)
       .catch(() => console.warn(JSON.stringify({ event: 'browser.capture_storage_failed' })))
     return frame
+  }
+  /** P09: lectura con JavaScript en modo solo lectura (`/read` del navegador). Devuelve el texto visible ya pintado. */
+  async read(url: string) {
+    if (!this.url) throw new Problem(503, 'Lector de páginas no configurado.')
+    return pageRead.parse(await this.call('/read', { url }))
   }
   async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
   async inspectProject(html: string, checks: ProjectChecks) {

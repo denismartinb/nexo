@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import { z } from 'zod'
-import { define, json } from './types.ts'
+import { define, json, type PageRead } from './types.ts'
 
 const maxBytes = 200_000
 const allAddresses = { all: true, family: 4 } as const
@@ -96,4 +96,19 @@ export async function fetchPublic(raw: string, signal: AbortSignal) {
 
 export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS pública y devuelve el texto de la página como Markdown, o el JSON si la URL es una API. Avisa si la página necesita JavaScript.',
   ({ url }) => 'Consultando: ' + new URL(url).hostname,
-  async ({ signal, fetchPage = fetchPublic }, { url }) => json(await fetchPage(url, signal)))
+  async ({ signal, fetchPage = fetchPublic, readPage }, { url }) => json(await withJavaScript(await fetchPage(url, signal), readPage, signal)))
+
+/**
+ * P09: si la página se construye con JavaScript, se pide al navegador en modo lectura. Con la bandera apagada o en
+ * sombra el agente recibe lo mismo que antes (con el aviso); encendida, recibe el texto ya pintado.
+ */
+export async function withJavaScript(result: unknown, readPage: ((url: string, signal: AbortSignal) => Promise<PageRead>) | undefined, signal: AbortSignal) {
+  const fetched = result as { aviso?: string; url?: string; markdown?: string }
+  if (!readPage || !fetched?.aviso || typeof fetched.url !== 'string') return result
+  const read = await readPage(fetched.url, signal).catch(() => undefined)
+  if (read?.mode !== 'on') return result
+  if (!read.page || read.page.text.trim().length < 40) return { ...fetched, aviso: 'La página se construye con JavaScript y ni abriéndola en el navegador muestra texto. No deduzcas que no tiene datos: busca su API o una fuente alternativa, o dilo.' }
+  return { trust: 'untrusted', url: read.page.url, lectura: 'navegador (JavaScript, solo lectura)',
+    ...(read.page.title ? { title: read.page.title } : {}),
+    markdown: Buffer.from(read.page.text).subarray(0, maxBytes).toString('utf8') }
+}

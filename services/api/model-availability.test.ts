@@ -94,3 +94,25 @@ test('P06: la política del broker sale de la bandera del usuario y de los Claud
   assert.deepEqual([...shadow.allowed].sort(), ['claude-haiku-5-5', 'claude-opus-5-5'])
   assert.equal((await brokerPolicy(flags, availability, 'otro')).mode, 'off')
 })
+
+test('P09: la lectura con JavaScript respeta web.render: apagada no abre nada, en sombra lee sin devolver, encendida devuelve', async () => {
+  const { runnerRead } = await import('./routes/runner.ts')
+  const { Flags, MemoryFlagBackend } = await import('./flags.ts')
+  const shadows: any[] = []
+  const flags = new Flags(new MemoryFlagBackend(), {}, undefined, r => shadows.push(r))
+  const reads: string[] = []
+  const page = { url: 'https://hoteles.example/lista', status: 200, title: 'Hoteles', text: 'Hotel Catedral: 84 €', requests: { sent: 2, blocked: 3 } }
+  const browser = { legacyAvailable: true, read: async (url: string) => { reads.push(url); return page } }
+  assert.deepEqual(await runnerRead(flags, browser, 'u1', 'https://hoteles.example/'), { mode: 'off' })
+  assert.deepEqual(reads, [])
+  await flags.set('web.render', 'shadow', { userId: 'u1' })
+  assert.deepEqual(await runnerRead(flags, browser, 'u1', 'https://hoteles.example/'), { mode: 'shadow' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(reads, ['https://hoteles.example/'])
+  // La sombra registra un resumen, nunca el texto de la página.
+  assert.deepEqual(shadows[0].result, { host: 'hoteles.example', chars: 20, status: 200, requests: { sent: 2, blocked: 3 } })
+  await flags.set('web.render', 'on', { userId: 'u1' })
+  assert.deepEqual(await runnerRead(flags, browser, 'u1', 'https://hoteles.example/'), { mode: 'on', page })
+  // Sin navegador configurado, como apagada.
+  assert.deepEqual(await runnerRead(flags, { ...browser, legacyAvailable: false }, 'u1', 'https://hoteles.example/'), { mode: 'off' })
+})

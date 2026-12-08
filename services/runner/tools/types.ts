@@ -18,6 +18,7 @@ export type BrowserCall = (request: { revision?: number; action?: Record<string,
 export const artifactToolNames = ['pdf_build', 'pdf_patch', 'doc_propose', 'sheet_apply', 'canvas_patch'] as const
 export type ArtifactToolName = typeof artifactToolNames[number]
 
+export type PageRead = { mode: 'off' | 'shadow' | 'on'; page?: { url: string; status: number; title: string; text: string } }
 export type ToolContext = {
   store: RunnerStore
   workspace: LocalRunnerWorkspace
@@ -26,6 +27,8 @@ export type ToolContext = {
   missionId: string
   search(query: string): Promise<SearchResult>
   fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
+  /** P09: lectura con JavaScript (bandera `web.render`). Solo `mode: 'on'` trae la página. */
+  readPage?(url: string, signal: AbortSignal): Promise<PageRead>
   connector?: ConnectorCall
   browser?: BrowserCall
   artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>

@@ -30,6 +30,19 @@ const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
 /** P06: modo de `broker.multi` del usuario y modelos Claude que responden en este entorno (sonda de P04). */
+/** P09: lectura con JavaScript según `web.render`. Apagada no abre nada; en sombra lee y registra un resumen; encendida devuelve la página. */
+export async function runnerRead(flags: ApiContext['flags'], browser: Pick<ApiContext['browser'], 'legacyAvailable' | 'read'>, userId: string, url: string) {
+  if (!browser.legacyAvailable) return { mode: 'off' as const }
+  return flags.gate('web.render', userId, {
+    live: async () => ({ mode: 'on' as const, page: await browser.read(url) }),
+    fallback: async () => ({ mode: await flags.mode('web.render', userId) }),
+    shadow: async () => {
+      const page = await browser.read(url)
+      return { host: new URL(page.url).hostname, chars: page.text.length, status: page.status, requests: page.requests }
+    },
+  })
+}
+
 export async function brokerPolicy(flags: ApiContext['flags'], availability: ApiContext['modelAvailability'], userId: string) {
   const mode = await flags.mode('broker.multi', userId)
   const allowed = mode === 'off' ? [] : (await availability.available()).filter(m => MODELS[m].family === 'claude')
@@ -330,6 +343,13 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const { launch, payload } = envelope.parse(req.body)
       const request = z.object({ revision: z.number().int().positive().optional(), action: fullAgentAction.optional() }).strict().parse(payload)
       res.json(await runnerBrowser(launch, token(req.get('X-Nexo-Runner-Token')), request))
+    })
+    // P09: lectura con JavaScript. Apagada no abre nada; en sombra lee y registra sin dárselo al agente; encendida lo devuelve.
+    app.post('/internal/runner/read', express.json({ limit: '8kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { url } = z.strictObject({ url: z.url().max(4096) }).parse(payload)
+      runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      res.json(await runnerRead(flags, browser, launch.userId, url))
     })
     app.post('/internal/runner/artifact-tool', express.json({ limit: '256kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

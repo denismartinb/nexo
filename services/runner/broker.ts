@@ -14,7 +14,7 @@ import { callGemini, geminiInput } from './gemini.ts'
 import { ModelLimiter, parseConcurrency } from './reliability.ts'
 import { maxRunnerObject, maxModelRequest } from './transfer.ts'
 
-const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine'])
+const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine', 'read'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
 const brokerPolicy = z.object({ mode: z.enum(['off', 'shadow', 'on']), allowed: z.array(z.string()) })

@@ -161,6 +161,8 @@ async function main() {
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)
           : search!.search({ query }),
+      readPage: remote && (async (url, signal) => (await remote.post('/internal/runner/read', { launch: remote.launch, payload: { url } },
+        AbortSignal.any([signal, AbortSignal.timeout(45_000)]))).json()),
       fetchPage: remote && (async (url, signal) => (await remote.post('/internal/fetch', { launch: remote.launch, payload: { url } },
         AbortSignal.any([signal, AbortSignal.timeout(17_000)]))).json()),
     })

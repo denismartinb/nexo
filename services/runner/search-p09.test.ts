@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MODELS, GROUNDING_FEE_CENTS } from '../../packages/contracts/src/router.ts'
 import { VertexSearch, finalUrl, resolveSources, today } from './search.ts'
-import { needsJavaScript, readable } from './tools/web-fetch.ts'
+import { needsJavaScript, readable, webFetch, withJavaScript } from './tools/web-fetch.ts'
 import { webSearch } from './tools/search.ts'
 
 const grounded = (uri = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc') => ({
@@ -74,4 +74,34 @@ test('P09: web_fetch lee JSON y avisa de las páginas hechas con JavaScript', ()
   assert.equal(needsJavaScript('<html><body><div id="root"></div><script src="a.js"></script></body></html>', ''), true)
   assert.equal(needsJavaScript('<script></script><script></script><script></script>', 'x'.repeat(50)), true)
   assert.equal(needsJavaScript('<p>texto</p><script></script>', 'x'.repeat(2000)), false)
+})
+
+test('P09: web_fetch pide la lectura con JavaScript solo si la página llega casi vacía, y solo la usa con la bandera encendida', async () => {
+  const empty = { trust: 'untrusted', url: 'https://hoteles.example/', aviso: 'La página se construye con JavaScript…', markdown: '' }
+  const page = { url: 'https://hoteles.example/lista', status: 200, title: 'Hoteles', text: 'Hotel Catedral: 84 € por noche. Hostal Uría: 61 € por noche.' }
+  const signal = new AbortController().signal
+  const asked: string[] = []
+  const reader = (mode: 'off' | 'shadow' | 'on', withPage = true) => async (url: string) => { asked.push(url); return { mode, ...(withPage ? { page } : {}) } }
+  // Página con texto: ni se pregunta al navegador.
+  const full = { trust: 'untrusted', url: 'https://a.example/', markdown: 'texto' }
+  assert.equal(await withJavaScript(full, reader('on'), signal), full)
+  assert.deepEqual(asked, [])
+  // Apagada o en sombra: el agente ve lo mismo que antes.
+  assert.equal(await withJavaScript(empty, reader('off'), signal), empty)
+  assert.equal(await withJavaScript(empty, reader('shadow'), signal), empty)
+  assert.equal(await withJavaScript(empty, undefined, signal), empty)
+  // Si el navegador falla, también.
+  assert.equal(await withJavaScript(empty, async () => { throw new Error('caído') }, signal), empty)
+  // Encendida: texto ya pintado, sin aviso, marcado como no fiable y con la URL final.
+  const read = await withJavaScript(empty, reader('on'), signal) as Record<string, string>
+  assert.equal(read.url, 'https://hoteles.example/lista')
+  assert.equal(read.trust, 'untrusted')
+  assert.match(read.markdown, /Hotel Catedral: 84 €/)
+  assert.equal(read.aviso, undefined)
+  // Encendida pero sin texto ni en el navegador: aviso honesto.
+  const blank = await withJavaScript(empty, async () => ({ mode: 'on' as const, page: { ...page, text: ' ' } }), signal) as Record<string, string>
+  assert.match(blank.aviso, /ni abriéndola en el navegador/)
+  // La herramienta lo encadena.
+  const tool = await webFetch.execute({ signal, fetchPage: async () => empty, readPage: reader('on') } as any, { url: 'https://hoteles.example/' }, 't1')
+  assert.match(tool.text!, /Hostal Uría: 61 €/)
 })

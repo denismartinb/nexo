@@ -3,7 +3,7 @@ import test from 'node:test'
 import { once } from 'node:events'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
-import { FLAG_TTL_MS, Flags, MemoryFlagBackend, parseFlagEnv, parseKill, type FlagBackend, type ShadowRecord } from './flags.ts'
+import { FLAG_NAMES, FLAG_TTL_MS, Flags, MemoryFlagBackend, parseFlagEnv, parseKill, type FlagBackend, type ShadowRecord } from './flags.ts'
 import { Owner } from './owner.ts'
 import { Problem } from './mission.ts'
 
@@ -35,7 +35,7 @@ test('P02 · precedencia: apagado > usuario > global > entorno; la sombra solo e
   assert.equal(await flags.mode('router.shadow', 'u1'), 'shadow')
   await flags.set('router.live', 'shadow', 'global')
   assert.equal(await flags.mode('router.live'), 'off', 'router.live no tiene sombra: «shadow» se lee como apagado')
-  assert.deepEqual(parseKill('*').size, 10)
+  assert.deepEqual(parseKill('*').size, FLAG_NAMES.length)
 })
 
 test('P02 · apagado global inmediato en este proceso y en ≤ FLAG_TTL_MS en los demás; Firestore caído no enciende nada', async () => {

@@ -37,7 +37,7 @@ export class BrowserSessions {
       session.home = await mkdtemp('/tmp/nexo-browser-')
       await chmod(session.home, 0o700)
       session.browser = await chromium.launch({
-        chromiumSandbox: this.sandbox, timeout: 12000, args: ['--disable-quic', '--disable-background-networking'],
+        chromiumSandbox: this.sandbox, timeout: 12000, executablePath: process.env.NEXO_CHROMIUM || undefined, args: ['--disable-quic', '--disable-background-networking'],
         env: { PATH: process.env.PATH, HOME: session.home, XDG_CONFIG_HOME: session.home, XDG_CACHE_HOME: session.home },
       })
       session.ctx = await session.browser.newContext({ viewport: { width: 960, height: 600 },

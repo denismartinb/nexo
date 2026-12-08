@@ -5,12 +5,15 @@ import { OAuth2Client } from 'google-auth-library'
 import { isolatedLegacyActor, verifiedBrowserCaller } from './authorization.mjs'
 import { BrowserSessions } from './browser.mjs'
 import { Rejected } from './network.mjs'
+import { PageReader } from './reader.mjs'
 
 const preview = process.env.NEXO_BROWSER_PREVIEW === 'true'
 const isolated = process.argv.includes('--isolated')
 const hosts = new Set((process.env.NEXO_BROWSER_HOSTS ?? '').split(',').map(s => s.trim()).filter(Boolean))
 const writes = new Set((process.env.NEXO_BROWSER_FORMS ?? '').split(',').map(s => s.trim()).filter(Boolean))
 const sessions = new BrowserSessions({ hosts, writes, sandbox: !preview })
+// P09: lectura con JavaScript de páginas públicas (solo GET, sin formularios). NEXO_BROWSER_BLOCKED excluye hosts.
+const reader = new PageReader({ sandbox: !preview, blocked: new Set((process.env.NEXO_BROWSER_BLOCKED ?? '').split(',').map(s => s.trim()).filter(Boolean)) })
 const oauth = new OAuth2Client()
 const caller = process.env.NEXO_BROWSER_CALLER
 const identities = { web: caller, callbacks: process.env.NEXO_BROWSER_CALLBACKS_CALLER }
@@ -64,6 +67,11 @@ async function handle(req, res) {
       const { html } = await body(req, 96_000) ?? {}
       if (typeof html !== 'string' || !html || Buffer.byteLength(html) > 90_000) throw new Rejected(400, 'Entregable no válido.')
       return send(res, 200, await sessions.inspect(html))
+    }
+    if (req.method === 'POST' && req.url === '/read') {
+      const { url } = await body(req) ?? {}
+      if (typeof url !== 'string' || url.length > 4096) throw new Rejected(400, 'URL no válida.')
+      return send(res, 200, await reader.read(url))
     }
     if (projectPreview && req.method === 'POST' && req.url === '/project-preview') {
       const input = await body(req, 750_000)
