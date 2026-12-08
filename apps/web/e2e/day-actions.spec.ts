@@ -1,5 +1,26 @@
 import { expect, test } from '@playwright/test'
 
+test('el borrador del informe se muestra antes de la aprobación', async ({ page }) => {
+  const id = '7'.repeat(64)
+  const goal = 'Prepara un informe privado sobre las ventajas del teletrabajo.'
+  const draft = '### Borrador para tu revisión\n\n## Ventajas del teletrabajo\n\nLa flexibilidad reduce los desplazamientos.'
+  await page.route('**/v1/missions/' + id, route => route.fulfill({ json: {
+    id, goal, state: 'waiting',
+    plan: [{ version: 1, reason: 'Revisar el borrador', nodes: [
+      { id: 'approve-draft', title: 'Preparar la versión final', instruction: 'Revisa el borrador.', tool: 'authorize', risks: [], dependsOn: [] },
+    ] }],
+    steps: { 'approve-draft': { state: 'waiting' } }, events: [],
+    decisions: [{ id: id + '.approve-draft', stepId: 'approve-draft', version: 1, chatIndex: 2 }],
+    chat: [{ role: 'user', text: goal }, { role: 'assistant', text: draft }],
+  } }))
+  await page.goto('/chat?m=' + id)
+  const review = page.getByText('Borrador para tu revisión', { exact: true })
+  const approval = page.getByRole('button', { name: 'Aprobar', exact: true })
+  await expect(review).toBeVisible()
+  await expect(approval).toBeEnabled()
+  expect((await review.boundingBox())!.y).toBeLessThan((await approval.boundingBox())!.y)
+})
+
 test('el acuse identifica el paso aprobado y no se muestra junto a otro OK pendiente', async ({ page }) => {
   const id = '9'.repeat(64)
   const node = (id: string, title: string) => ({ id, title, instruction: title, tool: 'draft', risks: ['personal_data'], dependsOn: [] })

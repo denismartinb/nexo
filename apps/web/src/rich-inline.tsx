@@ -10,7 +10,7 @@ export function Inline({ text, links = false }: { text: string; links?: boolean 
         : <Fragment key={index}><Inline text={part.text} /> ({part.url})</Fragment>
     }
     if (part.kind === 'strong') return <strong key={index}>{part.text}</strong>
-    if (part.kind === 'em') return <em key={index}>{part.text}</em>
+    if (part.kind === 'em') return <em key={index}><Inline text={part.text} links={links} /></em>
     if (part.kind === 'both') return <strong key={index}><em>{part.text}</em></strong>
     if (part.kind === 'strike') return <del key={index}>{part.text}</del>
     if (part.kind === 'code') return <code key={index}>{part.text}</code>
