@@ -12,6 +12,14 @@ export const publicPageMarkup = (body: string) => body
 
 export const pageTag = () => /<(?:[^"'<>]|"[^"]*"|'[^']*')*>/g
 
+export const publicPageInterstitial = (body: string) =>
+  /<title\b[^>]*>\s*(?:one moment(?:,? please)?|just a moment)[\s.…!]*<\/title>/i.test(body)
+
+export async function readAfterInterstitial(url: string, signal: AbortSignal, readPage: BusinessPageReader) {
+  const page = await readPage(url, signal)
+  return page.status === 200 && publicPageInterstitial(page.body) && !signal.aborted ? readPage(url, signal) : page
+}
+
 export const readBusinessPage: BusinessPageReader = async (value, budget) => {
   const signal = AbortSignal.any([budget, AbortSignal.timeout(6500)])
   let url = publicHttpsTarget(value)

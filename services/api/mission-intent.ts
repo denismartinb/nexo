@@ -14,7 +14,8 @@ function publicShoppingComparison(text: string) {
     /\b(?:precio[s]?|presupuesto|disponibilidad|\d+[,.]?\d*\s*(?:€|eur|euros?\b))/.test(text)
 }
 
-function publicVehicleComparison(text: string) {
+export function publicVehicleComparison(goal: string) {
+  const text = normalize(goal)
   return /\b(?:investiga(?:me)?|busca(?:me)?|compara(?:me)?|recomienda(?:me)?)\b/.test(text) &&
     /\b(?:coche|auto|automovil|vehiculo)s? electric[oa]s?\b/.test(text) &&
     /\b(?:menos de|por debajo de|maximo|tope de|hasta)\s+\d[\d., ]*\s*(?:€|eur|euros?\b)/.test(text)
@@ -95,5 +96,5 @@ export function publicComparison(goal: string) {
       /\b(?:no contactes|sin contactar)\b/.test(text)) return 'businesses'
   if (/\bmis (?:precios|tarifas)\b/.test(text) && /\b(?:compara|comparame|comparativa)\b/.test(text) &&
       /\b(?:no accedas a|sin acceder a)\b[^.!?]{0,60}\b(?:cuentas|personales)\b/.test(text)) return 'rates'
-  if (publicShoppingComparison(text) || publicVehicleComparison(text)) return 'products'
+  if (publicShoppingComparison(text) || publicVehicleComparison(goal)) return 'products'
 }
