@@ -118,7 +118,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     if (extractHtmlDocument(message.text) || (!finished && index > latestUser && /!\[[^\]]*\]\(/.test(message.text))) return null
     if (finished && index === resultTurn && mission.video) return null
     const report = readReport(message.text, mission.goal)
-    if (report && (resultTurn < 0 || index < resultTurn) &&
+    const approvalDraft = mission.decisions.some(decision => decision.stepId === 'approve-draft' && decision.chatIndex === index + 1)
+    if (report && !approvalDraft && (resultTurn < 0 || index < resultTurn) &&
         !mission.chat.slice(1, index).some(turn => turn.role === 'user')) return null
     return <RichResponse key={'chat-' + index} missionId={mission.id}
       text={report && index === resultTurn ? report.description ?? report.summary : chatProse(message.text)} />

@@ -106,7 +106,6 @@ export function checkedPlan(value: unknown): Node[] {
     visited.add(key)
   }
   for (const node of nodes) {
-    if (node.tool === 'authorize' && !node.risks.length) throw new Error('Autorización sin riesgo')
     if ((node.tool === 'routine.create') !== !!node.routine) throw new Error('Parámetros de rutina no válidos')
     visit(node.id, new Set())
   }
@@ -138,7 +137,7 @@ function personalReadGates(m: Mission, node: Node) {
   if (!['connector', 'browser', 'research'].includes(node.tool) || node.risks.includes('personal_data')) return []
   return latest(m)?.nodes.filter(gate => gate.id !== node.id && gate.risks.includes('personal_data')) ?? []
 }
-export function needsDecision(node: Node) { return node.tool === 'routine.create' || node.risks.length > 0 }
+export function needsDecision(node: Node) { return node.tool === 'authorize' || node.tool === 'routine.create' || node.risks.length > 0 }
 export function summary(m: Mission) {
   const { lease: _lease, attempts: _attempts, nextRunAt: _next, requestHash: _hash, canvas: _canvas, recoveries: _recoveries,
     projectDraft: _draft, projectRepair: _repair, projectRepairState: _repairState, projectTestFailures: _testFailures,

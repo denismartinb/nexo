@@ -14,6 +14,7 @@ const VersionedProject = lazy(() => import('../versioned-project').then(module =
 const Browser = lazy(() => import('../live-browser').then(module => ({ default: module.LiveBrowser })))
 const Versions = lazy(() => import('../live-canvas').then(module => ({ default: module.LiveCanvas })))
 const Design = lazy(() => import('../ui/DesignEditor').then(module => ({ default: module.DesignEditor })))
+const RichTable = lazy(() => import('../rich-table').then(module => ({ default: module.RichTable })))
 
 export function ResultCanvas({ mission, kind }: { mission: Mission; kind: ResultKind }) {
   if (kind === 'deck' && mission.deck) return <Deck key={mission.id} value={mission.deck} />
@@ -42,7 +43,10 @@ export function ResultCanvas({ mission, kind }: { mission: Mission; kind: Result
         : kind === 'web' && html ? <div className="stack"><WebPreview html={html} src={`/v1/missions/${mission.id}/preview`} /><Versions id={mission.id} request={request} post={post} completed={mission.state === 'completed'} /></div>
           : report ? <div className="nx-generated nx-document">
             {full && <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>}
-            <RichResponse text={text.replace(/^(<!-- nexo:chart -->\s*)?#{1,6}\s+[^\r\n]+\r?\n/, '')} interactive missionId={mission.id} reportView={report.graph ? 'chart' : 'table'} />
+            {report.citedRows ? <>
+              <RichResponse text={report.description ?? report.summary} missionId={mission.id} />
+              <RichTable headings={report.table.headings} rows={report.table.rows} reportView="table" />
+            </> : <RichResponse text={text.replace(/^(<!-- nexo:chart -->\s*)?#{1,6}\s+[^\r\n]+\r?\n/, '')} interactive missionId={mission.id} reportView={report.graph ? 'chart' : 'table'} />}
           </div>
           : <div className="stack"><div className="inline">{full ? <a className="button" href={`/v1/missions/${mission.id}/outputs/${full.sha256}`} download>Descargar completo</a>
             : <button className="button" onClick={download}>Descargar documento</button>}</div><div className="nx-generated nx-document"><RichResponse text={text} interactive missionId={mission.id} /></div></div>}
