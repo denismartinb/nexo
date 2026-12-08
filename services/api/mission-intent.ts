@@ -14,10 +14,23 @@ function publicShoppingComparison(text: string) {
     /\b(?:precio[s]?|presupuesto|disponibilidad|\d+[,.]?\d*\s*(?:€|eur|euros?\b))/.test(text)
 }
 
+export function publicSportsResult(goal: string) {
+  const text = normalize(goal)
+  return /\b(?:resultado|marcador)\b/.test(text) && /\b(?:final|partido|liga|torneo|campeonato)\b/.test(text)
+}
+
+export function tripBudget(goal: string) {
+  const text = normalize(goal)
+  return /\b(?:viaje|itinerario|escapada|vuelos?)\b/.test(text) &&
+    /\b(?:presupuesto|maximo|tope|hasta|menos de)\b[^.!?\n]{0,30}\d[\d.,]*\s*(?:€|eur|euros?\b)/.test(text)
+}
+
+export const tripBudgetInstruction = 'Separa precios comprobados de estimaciones e identifica junto a cada cifra cualquier supuesto relevante (origen, fechas, viajeros o equipaje). Si no se dio el origen, no lo inventes como dato: pide ese dato y etiqueta cualquier ciudad de ejemplo como supuesto. Un total basado en supuestos o estimaciones no acredita que el viaje quepa en el presupuesto, aunque sea menor que el tope.'
+
 export function needsPublicResearch(goal: string) {
   const text = normalize(goal)
   return !/\b(?:sin (?:consultar|usar) fuentes externas|no (?:busques|consultes|uses) (?:en )?(?:internet|la web|fuentes externas))\b/.test(text) &&
-    (/\b(?:resultado|marcador)\b/.test(text) && /\b(?:final|partido|liga|torneo|campeonato)\b/.test(text) ||
+    (publicSportsResult(goal) ||
       /\b(?:compara|comparame|comparativa)\b/.test(text) && /\b(?:precios?|tarifas?)\b/.test(text) &&
         /\b(?:estudios?|comercios?|tiendas?|empresas?|proveedores?)\b/.test(text) ||
       /\b(?:correos?|emails?)\b/.test(text) && /\b(?:publicad[oa]s?|public[oa]s?|empresariales)\b/.test(text) ||

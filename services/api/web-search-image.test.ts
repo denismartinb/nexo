@@ -32,7 +32,7 @@ test('el marcador de una final requiere una búsqueda pública aunque el plan no
   const queries: string[] = []
   const model: Model = {
     async plan() { return [{ id: 'result', title: 'Marcador', instruction: 'Resume el partido.', tool: 'draft', dependsOn: [], risks: [] }] },
-    async run() { return 'Marcador de prueba 80–72 con fuente.' },
+    async run() { return JSON.stringify([{ quote: 'Marcador de prueba 80–72.', source: 'https://example.org/acb' }]) },
     async expand() { throw new Error('unexpected') },
     async reply() { return 'ok' },
     async verify() { return { ok: true } },
@@ -44,12 +44,13 @@ test('el marcador de una final requiere una búsqueda pública aunque el plan no
         sources: [{ title: 'Marcador', url: 'https://example.org/acb', domain: 'example.org' }] }
     },
   }
-  const engine = new Engine(store, model, makeClock().clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, search)
+  const engine = new Engine(store, model, makeClock().clock, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, search,
+    undefined, undefined, undefined, async url => ({ url, status: 200, body: '<p>Marcador de prueba 80–72.</p>' }))
   await asUser(owner, async () => {
     const mission = await engine.create('acb-public-research', { goal })
     for (let i = 0; i < 5; i++) await engine.work(mission.id)
     const current = await store.read(mission.id)
-    assert.deepEqual(queries, [goal])
+    assert.deepEqual(queries.map(query => query.split('\n')[0]), [goal])
     assert.equal(current?.state, 'completed')
     assert(current?.events.some(event => event.type === 'web.searched'))
   })
