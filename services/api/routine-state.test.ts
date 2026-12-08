@@ -94,6 +94,10 @@ test('P17: modelo por pickModel: la primera ejecución planifica con el ejecutor
   const runAll = routineChoice(M1, false, ALL_MODELS)!
   assert.equal(runAll.model, 'claude-sonnet-5-5')
   assert.equal(routineChoice(M1, false, ['gemini-4-carbon']), undefined, 'sin Claude no se cambia el modelo de siempre')
+  // Tanda 1c: «Noticias de tecnología» planificaba con Haiku; el plan congelado se trata como de varios pasos.
+  const news = routineChoice('Cada mañana a las 8 envíame las 3 noticias tech más importantes', true, DEV19_AVAILABLE)!
+  assert.equal(news.model, 'claude-opus-5-5')
+  assert.equal(routineChoice('Cada mañana a las 8 envíame las 3 noticias tech más importantes', false, DEV19_AVAILABLE)!.model, 'claude-haiku-5-5')
 })
 
 function quietJobs(): RunnerJobs { return { async enqueue() {}, async create() {}, async delete() { return true } } }

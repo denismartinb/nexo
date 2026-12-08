@@ -100,7 +100,7 @@ export class SdkSession implements AgentSession {
     let waiting = false
     const names = chatOnly ? [] : (Object.keys(definitions) as ToolName[]).filter(name =>
       decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable) &&
-      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) && (name !== 'offers_check' || ctx.offers === 'on') && (name !== 'email_self' || !!ctx.emailSelf) && (name !== 'routine_record' || !!ctx.routineRecord) && (name !== 'pagespeed' || !!ctx.pagespeed) && (name !== 'github_repo' || !!ctx.github) && (name !== 'assumption_set' || ctx.dates === 'on') &&
+      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) && (name !== 'offers_check' || ctx.offers === 'on') && (name !== 'email_self' || !!ctx.emailSelf) && (name !== 'routine_record' || !!ctx.routineRecord) && (name !== 'propose_routine' || !!ctx.createRoutine) && (name !== 'pagespeed' || !!ctx.pagespeed) && (name !== 'github_repo' || !!ctx.github) && (name !== 'assumption_set' || ctx.dates === 'on') &&
       (!artifactToolNames.some(artifactTool => artifactTool === name) || !!ctx.artifactEdit))
     const mcp = createSdkMcpServer({ name: 'nexo', version: '1.0.0', tools: names.map(name => {
       const definition = definitions[name]

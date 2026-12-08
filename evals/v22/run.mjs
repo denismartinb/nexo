@@ -43,6 +43,19 @@ export async function runOnce(api, c, { fixtures, pollMs = 5_000, sleep = delay,
   const created = await api('/v1/missions', { method: 'POST', headers: { 'Idempotency-Key': randomUUID() },
     body: { goal: resolveGoal(c, fixtures), attachments: [] } })
   let { m, timedOut } = await settle(api, created.id, { until, pollMs, sleep })
+  // Tanda 1c: M3-a y M3-b se quedaban en «¿Empezamos con esta ficha?». Una persona pulsaría «Empezar»: el driver también,
+  // y lo apunta (`started`) para que el informe diga que hubo que confirmar.
+  const started = []
+  for (let i = 0; i < 2 && !timedOut && m.state === 'waiting_user'; i++) {
+    const listed = await api('/v1/attention')
+    const open = (Array.isArray(listed) ? listed : listed.items ?? []).find(a => a.missionId === created.id && a.state === 'open' &&
+      /^(plan|ficha)-start-/.test(a.id) && a.options?.some(o => o.id === 'start'))
+    if (!open) break
+    const afterSeq = Math.max(0, ...(m.events ?? []).map(e => e.seq))
+    await api(`/v1/attention/${open.id}/resolve`, { method: 'POST', headers: { 'Idempotency-Key': randomUUID() }, body: { choice: 'start' } })
+    started.push(open.id)
+    ;({ m, timedOut } = await settle(api, created.id, { until, pollMs, sleep, afterSeq }))
+  }
   const replies = []
   for (const text of c.followUps ?? []) {
     if (timedOut) { replies.push(''); continue }
@@ -53,7 +66,7 @@ export async function runOnce(api, c, { fixtures, pollMs = 5_000, sleep = delay,
   }
   const [routines, missionsAfter, attention] = await Promise.all([api('/v1/routines'), api('/v1/missions'), api('/v1/attention')])
   const { events = [], artifacts = [], ...mission } = m
-  return { case: c, mission, events, artifacts, routines, routinesBefore, replies, startedAt, fixtures, today,
+  return { case: c, mission, events, artifacts, routines, routinesBefore, replies, started, startedAt, fixtures, today,
     durationMs: Date.now() - startedAt, timedOut,
     missionsCreated: missionsAfter.missions.filter(x => !missionsBefore.has(x.id)).length,
     attention: (Array.isArray(attention) ? attention : attention.items ?? []).filter(a => a.missionId === created.id && a.state === 'open') }

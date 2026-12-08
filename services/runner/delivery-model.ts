@@ -23,6 +23,7 @@ export function modelRequests(remote: Pick<RunnerHttp, 'post' | 'launch'>, store
     pick?: { model: string; effort: string; maxTokens?: number }): Promise<ModelReply> {
     if (!await store.allowed()) throw new Error('No queda presupuesto para revisar la entrega.')
     const timeout = AbortSignal.timeout(modelRequestTimeoutMs)
+    const started = Date.now()
     const reply = await remote.post(route, { launch: remote.launch, payload: {
       // Solo revise usa el tope de la pasarela: devuelve ediciones de varios archivos.
       max_tokens: pick?.maxTokens ?? (route === '/internal/runner/revise' ? reviseOutputTokens : 4096), system, messages: [{ role: 'user', content }],
@@ -30,7 +31,9 @@ export function modelRequests(remote: Pick<RunnerHttp, 'post' | 'launch'>, store
     } }, signal ? AbortSignal.any([signal, timeout]) : timeout)
     const result = await reply.json() as { usage?: Tokens; content?: Block[]; stop_reason?: unknown }
     // El gasto se registra una vez y antes de decidir nada: un corte también se cobra.
-    if (result.usage && !await store.recordTurn(result.usage)) throw new Error('Presupuesto de entrega agotado.')
+    // Tanda 1c: sin `call`, el registro decía `effort: default` aunque se pidiera `medium`.
+    if (result.usage && !await store.recordTurn(result.usage, undefined, { ...(pick ? { effort: pick.effort } : {}),
+      latencyMs: Date.now() - started, stopReason: stopReasonLabel(result.stop_reason), status: reply.status })) throw new Error('Presupuesto de entrega agotado.')
     const output = result.usage?.output_tokens
     return {
       text: result.content?.filter(block => block.type === 'text').map(block => block.text).join('') ?? '',

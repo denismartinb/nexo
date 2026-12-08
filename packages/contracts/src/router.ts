@@ -130,7 +130,7 @@ export function profileMission(goal: string): MissionProfile {
   const action = has(/\b(reserva(me)?|compra(me)?|paga|contrata|publica|cancela|da(me)? de (alta|baja)|rellena|inscribe(me)?)\b/, g)
   const login = has(/\b(inicia sesion|login|mi cuenta|area (de )?clientes?|con mi usuario|portal)\b/, g)
   const site = has(/https?:\/\/|\b[a-z0-9-]+\.(es|com|org|net|io|dev|app)\b|\bmi (web|sitio|pagina)\b/, g)
-  const search = has(/\b(busca|encuentra|compara|investiga|precios?|hoteles?|vuelos?|ofertas?|mejores|cuales son|search|find)\b/, g)
+  const search = has(/\b(busca|encuentra|compara|investiga|precios?|hoteles?|vuelos?|ofertas?|mejores|cuales son|noticias|novedades|actualidad|ultimas (entradas|publicaciones)|search|find|news)\b/, g)
   const M = '(?:e-?mails?|correos?)'
   const self = new RegExp(String.raw`\b(dame|enviame|mandame|avisame|notificame|recibir|me (envies|mandes|avises|llegue))\b[^.]{0,50}\b${M}\b|\b${M} a mi\b|\b(resumen|alertas?|avisos?|informe) por ${M}\b`)
   const others = new RegExp(String.raw`\b(envia|manda|escribe|responde|reenvia)\b[^.]{0,30}\b${M}\b[^.]{0,20}\b(a|para) (?!mi( mismo)?( (con|cada|todos|todas|por|y|el|la|los|las|cuando|si)\b|\s*[.,;!?]|\s*$))\w+|\b(enviale|mandale|escribele)s?\b|\b${M} a (mis|los|las|sus|todos) \w+`)

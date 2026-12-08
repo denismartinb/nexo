@@ -21,15 +21,27 @@ export function summarizeVerifier(all) {
     byDefect: Object.fromEntries([...new Set(bad.map(r => r.defect))].map(d => [d, `${bad.filter(r => r.defect === d && !r.approved).length}/${bad.filter(r => r.defect === d).length}`])) }
 }
 
-export async function runVerifierBattery({ cases = VERIFIER_CASES, deps, available, budgetUsd, spent = { usd: 0 }, log = console.log }) {
+const TRANSIENT = /\b(429|500|502|503|504|529)\b|ECONNRESET|fetch failed|timeout/i
+
+export async function runVerifierBattery({ cases = VERIFIER_CASES, deps, available, budgetUsd, spent = { usd: 0 }, log = console.log, retryDelayMs = 5_000 }) {
   const rows = []
   for (const c of cases) {
     if (spent.usd > budgetUsd - 0.15) { log(`Corte por presupuesto antes de ${c.id}`); break }
     const plan = verificationPlan(c.goal, 'claude-opus-5-5', available)
     let criteria, out
     try {
-      criteria = await writeCriteria(deps, plan.verifier.model, c.goal)
-      out = await verify(deps, { ...c, criteria, files: [] }, plan)
+      // Tanda 1c: dos casos se perdieron por un 502 suelto del modelo. Un error transitorio se reintenta una vez.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          criteria = await writeCriteria(deps, plan.verifier.model, c.goal)
+          out = await verify(deps, { ...c, criteria, files: [] }, plan)
+          break
+        } catch (error) {
+          if (attempt > 1 || !TRANSIENT.test(String(error?.message ?? error))) throw error
+          log(`… ${c.id} → error transitorio, reintento: ${String(error?.message ?? error).slice(0, 120)}`)
+          await new Promise(resolve => setTimeout(resolve, retryDelayMs))
+        }
+      }
     } catch (error) {
       // Un fallo de la llamada (p. ej. 400 de Vertex) se apunta con su motivo; dos seguidos paran la batería.
       rows.push({ id: c.id, expect: c.expect, defect: c.defect, error: String(error?.message ?? error).slice(0, 400) })

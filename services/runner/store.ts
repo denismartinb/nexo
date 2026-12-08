@@ -7,6 +7,8 @@ export type Control = 'pause' | 'cancel'
 export type MissionMessage = { id: string; text: string; createdAt: number; deliveredAt?: number }
 export type Checkpoint = { id: string; object: string }
 export type MissionRecord = {
+  /** «routine»: ejecución de una rutina. No puede crear rutinas (la API lo rechaza y el agente ni ve la herramienta). */
+  origin?: 'user' | 'routine'
   context?: string;
   result?: string;
   attachments?: string[];

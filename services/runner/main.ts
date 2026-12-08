@@ -177,7 +177,8 @@ async function main() {
       connector: remote && (payload => remote.command('connector', payload)),
       browser: remote && (payload => remote.command('browser', payload)),
       artifactEdit: remote && (payload => remote.command('artifact-tool', payload)),
-      createRoutine: remote && (payload => remote.command('routine', payload)),
+      // Tanda 1c: una ejecución de rutina ofrecía `propose_routine` y el agente intentaba volver a programarse.
+      createRoutine: remote && (await store.mission()).origin !== 'routine' ? (payload => remote.command('routine', payload)) : undefined,
       // P16: solo con `email.self` en sombra o encendida; apagada, la herramienta ni se ofrece.
       emailSelf: remote && (state?.email?.mode === 'on' || state?.email?.mode === 'shadow') ? (payload => remote.command('email', payload)) : undefined,
       // P17: solo en ejecuciones de rutina con `routine.state` encendida (la API manda `routine` en el estado).

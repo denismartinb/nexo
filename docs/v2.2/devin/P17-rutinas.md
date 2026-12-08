@@ -11,6 +11,23 @@ La rama `claude/zealous-mayer-ptvxdx` trae el estado de rutina detrás de la ban
 - Sin presupuesto a mitad: la ejecución termina con «No pude terminar…» y, si la rutina manda email y `email.self` está activa, llega un email de «no pude terminar».
 - En sombra no cambia nada de la ejecución; solo se crea el documento y se registran `routine.choice` y `routine.run`.
 
+## Repetición tras la tanda 1c
+
+En la tanda 1c, F quedó a medias por el broker (`d97ffbc`) y por los fallos que se corrigen en el commit «Tanda 1c: arreglos». Para repetir:
+
+- Despliega el commit de esos arreglos o uno posterior: API, Runner y broker.
+- **Repite los pasos 2 a 6.**
+  - La primera ejecución (en sombra o encendida) debe elegir Opus aunque la rutina sea sencilla.
+  - Una ejecución de rutina ya no ve `propose_routine`.
+- **Crea las rutinas desde la web**, no por la API con la frase entera: la instrucción guardada debe ser la que redacta el agente.
+- **Antes de empezar, crea el índice que falta** en las colecciones `agente_v22_`. Por él, `GET /v1/routines/<id>/runs` daba 500 (FAILED_PRECONDITION); el Terraform solo lo crea para `agente_nexo_*`:
+
+```bash
+gcloud firestore indexes composite create --project=mov-dev19 --collection-group=agente_v22_nexo_automation_runs_v1 --query-scope=COLLECTION --field-config=field-path=userId,order=ascending --field-config=field-path=at,order=descending
+```
+
+  Si las otras colecciones de `user-indexes.tf` dan el mismo error, crea su equivalente con el prefijo `agente_v22_`.
+
 ## Qué hacer
 
 1. Despliega la API y el Runner de la rama en dev19 como en las tandas anteriores (mismas colecciones `agente_v22_*`). No toques nada de Devin.

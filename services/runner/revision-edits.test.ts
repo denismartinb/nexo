@@ -101,13 +101,14 @@ test('un parche válido se escribe completo y no toca pruebas ni configuración'
 function model(_t: TestContext, response: object, options: { allowed?: boolean; continue?: boolean } = {}) {
   const posts: { route: string; maxTokens: number }[] = []
   const receipts: unknown[] = []
+  const calls: unknown[] = []
   const request = modelRequests({ launch: { userId: 'synthetic', missionId: 'm', seq: 1 },
     post: async (route: string, body?: unknown) => {
       posts.push({ route, maxTokens: (body as { payload: { max_tokens: number } }).payload.max_tokens })
       return new Response(JSON.stringify(response))
     } } as never,
-  { allowed: async () => options.allowed ?? true, recordTurn: async (usage: unknown) => { receipts.push(usage); return options.continue ?? true } } as never)
-  return { request, posts, receipts }
+  { allowed: async () => options.allowed ?? true, recordTurn: async (usage: unknown, _turn?: string, call?: unknown) => { receipts.push(usage); calls.push(call); return options.continue ?? true } } as never)
+  return { request, posts, receipts, calls }
 }
 
 test('cobra una sola vez la respuesta truncada y solo revise usa el tope global', async t => {
@@ -128,4 +129,14 @@ test('sin presupuesto falla cerrado: no llama al modelo o no devuelve la respues
   const exhausted = model(t, { usage: { output_tokens: 900 }, stop_reason: 'end_turn', content: [{ type: 'text', text: '[]' }] }, { continue: false })
   await assert.rejects(exhausted.request('/internal/runner/revise', 's', []), /Presupuesto de entrega agotado/)
   assert.equal(exhausted.receipts.length, 1)
+})
+
+test('tanda 1c: el registro de la llamada lleva el esfuerzo pedido, la parada y la latencia', async t => {
+  const { request, calls } = model(t, { usage: { input_tokens: 10, output_tokens: 5 }, stop_reason: 'end_turn', content: [{ type: 'text', text: '{}' }] })
+  await request('/internal/model', 's', [], undefined, { model: 'claude-opus-5-5', effort: 'medium' })
+  const call = calls[0] as { effort: string; stopReason: string; latencyMs: number; status: number }
+  assert.equal(call.effort, 'medium')
+  assert.equal(call.stopReason, 'end_turn')
+  assert.equal(call.status, 200)
+  assert.ok(call.latencyMs >= 0)
 })

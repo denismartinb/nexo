@@ -186,7 +186,11 @@ export function routineChoice(instruction: string, first: boolean, available?: M
       return { first, model: choice.model, effort: choice.effort, budgetCents: ROUTINE_RUN_BUDGET_CENTS, why: choice.why }
     }
     const team = planTeam(instruction, { profile, available })
-    const best = team.threads.filter(t => MODE[t.kind] === 'loop' && t.kind !== 'verify' && MODELS[t.choice.model].agentLoop)
+    // Tanda 1c: una rutina sencilla elegía Haiku para la primera ejecución, que es la que deja el plan congelado de todas
+    // las siguientes. Ese plan se trata como el de un encargo de varios pasos (Opus en dev19), nunca por debajo.
+    const frozenPlan = { id: 'plan', kind: 'plan' as const, title: 'Planificar la rutina' }
+    const planner = { ...frozenPlan, choice: pickModel(frozenPlan, { profile: { ...profile, complexity: Math.max(2, profile.complexity) as 2 | 3 }, available }) }
+    const best = [...team.threads, planner].filter(t => MODE[t.kind] === 'loop' && t.kind !== 'verify' && MODELS[t.choice.model].agentLoop)
       .sort((a, b) => MODELS[b.choice.model].tier - MODELS[a.choice.model].tier)[0]
     if (!best) return undefined
     return { first, model: best.choice.model, effort: best.choice.effort, budgetCents: ROUTINE_FIRST_BUDGET_CENTS, why: best.kind + ': ' + best.choice.why }

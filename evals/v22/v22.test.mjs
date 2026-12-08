@@ -143,6 +143,36 @@ test('V-D1/V-D2: 10 correctas y 10 con defecto; el resumen aplica los umbrales d
   assert.equal(e.rows[0].error, 'Claude 400: Unsupported parameter')
   assert.equal(e.summary.errors, 2)
   assert.equal(e.summary.pass, false)
+  // Tanda 1c: un 502 suelto se reintenta una vez y el caso se mide.
+  let calls = 0
+  const flaky = { claude: async (...args) => { if (++calls === 1) throw new Error('Claude 502: El modelo no ha podido completar la solicitud.'); return deps.claude(...args) },
+    gemini: deps.gemini }
+  const f = await runVerifierBattery({ cases: VERIFIER_CASES.slice(0, 1), deps: flaky, available: ['claude-opus-5-5', 'gemini-4-carbon'], budgetUsd: 5, spent: { usd: 0 }, log: () => {}, retryDelayMs: 0 })
+  assert.equal(f.rows[0].error, undefined)
+  assert.equal(typeof f.rows[0].approved, 'boolean')
+})
+
+test('Tanda 1c: el driver pulsa «Empezar» en la tarjeta de ficha o plan, como haría una persona, y lo apunta', async () => {
+  const { runOnce } = await import('./run.mjs')
+  let state = 'waiting_user', resolved = ''
+  const events = [{ seq: 1, type: 'ficha.proposed' }]
+  const api = async (path, init = {}) => {
+    if (path === '/v1/routines') return []
+    if (path === '/v1/missions' && !init.method) return { missions: [] }
+    if (path === '/v1/missions' && init.method === 'POST') return { id: 'm1' }
+    if (path === '/v1/attention') return { items: state === 'waiting_user' ? [{ id: 'ficha-start-m1-1', missionId: 'm1', state: 'open', options: [{ id: 'start' }] }] : [] }
+    if (path === '/v1/attention/ficha-start-m1-1/resolve') {
+      resolved = init.body.choice; state = 'completed'
+      events.push({ seq: 2, type: 'message.completed', role: 'assistant', text: 'Hoteles' })
+      return {}
+    }
+    if (path === '/v1/missions/m1') return { id: 'm1', state, events }
+    throw new Error('ruta inesperada ' + path)
+  }
+  const run = await runOnce(api, { id: 'x', goal: 'g', limits: { minutes: 1 } }, { fixtures: 'http://f/', pollMs: 0, sleep: async () => {} })
+  assert.equal(resolved, 'start')
+  assert.deepEqual(run.started, ['ficha-start-m1-1'])
+  assert.equal(run.mission.state, 'completed')
 })
 
 test('P09: la sonda de búsqueda resume modelo, reservas, redirecciones y coste', async () => {
