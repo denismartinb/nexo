@@ -11,10 +11,34 @@
 
 `npm ci --prefix services/runner` y `npm ci --prefix evals` terminaron con código 0. Se ejecutó el driver original `node evals/v22/verifier-run.mjs evals/v22/resultados/tanda-2/verificador` con una clave efímera en memoria, `EVAL_GCP_PROJECT=mov-dev19` y `EVAL_BUDGET_USD=2`.
 
-El driver terminó con código 1: `Error: Claude 400` en `writeCriteria` para `ok-hoteles`, antes de cualquier veredicto o segunda opinión. No se reintentó. La solicitud de Opus 5.5 incluía `output_config.effort: low` y no enviaba ninguna beta; el proxy ocultó el cuerpo del error de Vertex y la consulta de Cloud Logging no devolvió entradas de auditoría de Vertex para esa cuenta en la ventana. El motivo concreto del 400, incluido si estaba relacionado con `output_config.effort`, no se pudo confirmar. Gemini 4 Carbon no se llamó; no hubo 400/404 de Gemini ni rastro de `gemini.param_rejected` o de un rechazo de `thinkingLevel`.
+**Primer intento.** El driver terminó con código 1: `Error: Claude 400` en `writeCriteria` para `ok-hoteles`, antes de cualquier veredicto o segunda opinión. La solicitud de Opus 5.5 incluía `output_config.effort: low` y no enviaba ninguna beta; el proxy no expuso el cuerpo del error ascendente y la consulta de Cloud Logging no devolvió entradas de auditoría de Vertex para esa cuenta en la ventana. No se pudo confirmar de dónde vino el 400. Gemini 4 Carbon no se llamó; no hubo 400/404 de Gemini ni rastro de `gemini.param_rejected` o de un rechazo de `thinkingLevel`.
 
-No se midió V-D1 ni V-D2. El driver no llegó a escribir el informe habitual; [verifier-report.md](verificador/verifier-report.md) y [verifier-report.json](verificador/verifier-report.json) documentan explícitamente el aborto. Gasto A contabilizado por el driver: **0,00 USD** (sin respuestas exitosas; no es un dato de Facturación). B y C no se ejecutaron ni generaron gasto. Acumulado conservador conocido: **7,60 USD** de la tanda 1 (7,11 USD según su driver).
+**Diagnóstico de Vertex (04:13:24 UTC).** Una única petición directa a `rawPredict` de Vertex `global`, como `claude-deployer`, reutilizó el modelo (`claude-opus-5-5`), el mensaje y el prompt de `writeCriteria` para `ok-hoteles`: `output_config.effort: low`, sin `thinking` ni cabeceras beta, con `anthropic_version: vertex-2023-10-16`. Se redujo `max_tokens` de 4096 a 64. Vertex devolvió **HTTP 200** (`stop_reason: max_tokens`, 250 tokens de entrada y 64 de salida; **0,00228 USD estimados** por uso, fuera del contador del driver). Con este límite Vertex aceptó `effort: low` sin `thinking`. No se reprodujo el 400 original: no hay cuerpo de error ni campo rechazado identificable. No se repitió la batería ni se probaron variantes tras el 200; no se comprobó la petición a través del proxy ni con el límite de 4096.
+
+**Diagnóstico por el proxy del driver (04:14:22 UTC).** Una sola invocación de `writeCriteria` para `ok-hoteles` a través de `startVertex`, con clave efímera de `claude-deployer`, `max_tokens: 4096`, `output_config.effort: low`, sin `thinking` ni betas y sin reintentos del proxy. El cliente de autenticación devolvió **HTTP 400** con este cuerpo antes de enviar el POST de inferencia a Vertex:
+
+```json
+{"error":"invalid_grant","error_description":"Invalid JWT Signature."}
+```
+
+El proxy devolvió ese mismo estado con el mensaje genérico «El modelo no ha podido completar la solicitud.», que el driver convierte en `Error: Claude 400`. En esta prueba el fallo ocurrió al canjear el JWT por un token OAuth, antes de que Vertex pudiera validar los parámetros del modelo. La clave se acababa de crear: un retraso de propagación es compatible con el error, pero no se comprobó; tampoco se conserva el cuerpo del 400 original, así que no se puede demostrar que tuviera la misma causa. No se repitió la batería y este intento no consumió tokens del modelo.
+
+La clave se eliminó inmediatamente. El primer listado aún la mostraba; al repetir solo la comprobación de IAM (sin otra llamada al proxy), la salida fue:
+
+```text
+$ gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter='name~d6b5526df34374594aeaa50f2269f58f3331a2ec$' --format=json
+[]
+```
+
+**Segundo intento (04:15:29 UTC).** Se archivaron los [informes del primer aborto](verificador-intento-1/). Para la nueva clave efímera se validó que el valor entregado al driver en `GCP_SA_KEY_B64` era el JSON de la cuenta de servicio codificado en base64, sin recodificación. La comprobación de OAuth, solo de tokens y con un plazo de hasta tres minutos, devolvió un token al primer intento. El driver original se lanzó una sola vez con `EVAL_BUDGET_USD=2` y salió con código 1 (otra vez `Error: Claude 400` en `writeCriteria` para `ok-hoteles`). No se volvió a ejecutar el caso. El prechequeo confirma que la clave pudo obtener un token antes de lanzar el driver, pero no prueba lo que ocurrió en el proceso del driver: el proxy tampoco expuso el cuerpo de este segundo error.
+
+- **V-D1:** sin medir; 0 de 10 entregas defectuosas evaluadas.
+- **V-D2:** sin medir; 0 de 10 entregas correctas evaluadas. El fallo de `ok-hoteles` fue de ejecución antes del veredicto; no cuenta como rechazo de una entrega correcta. No hubo otros casos ejecutados ni fallos de veredicto que clasificar.
+- **Gemini 4 Carbon:** no se alcanzó la segunda opinión; no hubo llamadas a Carbon, HTTP 400/404 de Gemini ni eventos `gemini.param_rejected` en la ejecución.
+- **Gasto de A:** **0,00 USD contabilizados por el driver** entre ambos intentos, sin respuesta exitosa contabilizada ni dato de Facturación. El diagnóstico directo anterior suma **0,00228 USD estimados**, fuera del contador del driver y de los 7,60 USD conservadores de la tanda 1.
+
+El driver abortó antes de escribir los informes; [verifier-report.md](verificador/verifier-report.md) y [verifier-report.json](verificador/verifier-report.json) documentan este segundo aborto.
 
 ## Pendiente y limpieza
 
-B y C requieren la sesión IAP del propietario y no se cambiaron banderas. No hay datos de misiones, atención ni sobrecoste del verificador frente a la tanda 1. Se borró inmediatamente la clave efímera: [salida de `gcloud iam service-accounts keys list`](keys-list.txt), filtrada por el ID de esa clave: `[]`.
+Este trabajo sobre A no cambió banderas ni inició B o C. Se borraron inmediatamente las claves de ambas ejecuciones: `gcloud iam service-accounts keys list` filtrado por sus respectivos ID devolvió `[]` ([primer intento](keys-list.txt) · [segundo intento](verificador/keys-list.txt)).

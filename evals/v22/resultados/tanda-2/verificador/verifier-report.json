@@ -5,12 +5,19 @@
   "rows": [],
   "summary": null,
   "spentUsd": 0,
+  "budgetUsd": 2,
+  "oauthPreflight": {
+    "base64ServiceAccountJsonValidated": true,
+    "succeeded": true,
+    "attempts": 1
+  },
   "error": {
     "caseId": "ok-hoteles",
     "stage": "writeCriteria",
     "model": "claude-opus-5-5",
     "message": "Claude 400",
-    "httpStatus": 400
+    "httpStatus": 400,
+    "upstreamErrorBodyCaptured": false
   },
   "gemini": {
     "model": "gemini-4-carbon",

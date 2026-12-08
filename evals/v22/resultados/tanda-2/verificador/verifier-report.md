@@ -1,10 +1,12 @@
-# Verificador P08 · V-D1/V-D2 · ejecución abortada
+# Verificador P08 · V-D1/V-D2 · segundo intento abortado
 
-El driver salió con código 1 antes del primer veredicto: **`Error: Claude 400`** al generar los criterios de `ok-hoteles` con Opus 5.5 en Vertex `global`. No se reintentó el caso.
+La clave efímera pasó el intercambio OAuth al primer intento, sin inferencia. Se validó que `GCP_SA_KEY_B64` contenía el JSON de la cuenta de servicio codificado en base64. A continuación se ejecutó el driver original con `EVAL_BUDGET_USD=2`.
+
+El driver salió con código 1: **`Error: Claude 400`** en `writeCriteria` para `ok-hoteles`, antes del primer veredicto. El proxy no expuso el cuerpo de este error. No se volvió a lanzar el driver ni se reintentó el caso.
 
 - **V-D1:** sin medir; 0 de 10 entregas defectuosas evaluadas.
 - **V-D2:** sin medir; 0 de 10 entregas correctas evaluadas.
-- **Gemini 4 Carbon:** no se llegó a llamar. No se observó ningún 400/404 de Gemini ni ningún `gemini.param_rejected`; su funcionamiento no quedó comprobado.
-- **Gasto contabilizado por el driver:** 0,00 USD; no hubo respuestas exitosas ni se consultó Facturación.
+- **Gemini 4 Carbon:** no se llamó. No hubo respuestas 400/404 de Gemini ni eventos `gemini.param_rejected` de esta ejecución.
+- **Gasto contabilizado por el driver:** 0,00 USD; no hubo respuestas exitosas contabilizadas y no se consultó Facturación.
 
-Este informe documenta el fallo. El driver abortó antes de escribir sus informes habituales.
+El driver abortó antes de escribir sus informes; este informe documenta el aborto.
