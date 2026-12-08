@@ -1,0 +1,75 @@
+{
+  "cancellations": [
+    {
+      "id": "7bc9b3d42f2b437aef7014238af79915aae86317c77b4c0f1576facd5452c10f",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:28.241Z"
+    },
+    {
+      "id": "b446d6b73ce74337c2d9d2458b195f37c40774275ba81021ae001dc6a9397c70",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:29.067Z"
+    },
+    {
+      "id": "b7cdd4e2ac9ef2210bc927daace78467db7c70dd3f534b7374a81d013ad045f9",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:29.842Z"
+    },
+    {
+      "id": "d9d3914b68dcf344eed0fdaa0e02628f429786736a63d4691f4b3bfbd68be0fc",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:30.557Z"
+    },
+    {
+      "id": "0dc8eb1a95dc2f3090f385ec507873a202a2d23bc65f0cf58a822585276bf9be",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:31.277Z"
+    },
+    {
+      "id": "b90503cb783dbf4dbd51140593a178cbb0cc69669ce4634d9117b515aa3d11da",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:32.068Z"
+    },
+    {
+      "id": "1d88d5bea22cd489649bca35a17e39859b573de7e19747c844d491574ce8d0f4",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:32.796Z"
+    },
+    {
+      "id": "1d784e2e8c07195119250a5ff5479b6f3794530b48fd37adec682d10f2eba2d4",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:33.525Z"
+    },
+    {
+      "id": "da4de67dafeb1a76a740b3a2b32c459287fe193ebc8d59984fdc4fa1dea9353c",
+      "before": "waiting",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:34.181Z"
+    },
+    {
+      "id": "4731945b8b5cfa0417ce34e82f86f8cd5d97e93a16f6cb4bb9ff99f044b59d04",
+      "before": "waiting",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T05:33:34.968Z"
+    }
+  ],
+  "stillActive": []
+}

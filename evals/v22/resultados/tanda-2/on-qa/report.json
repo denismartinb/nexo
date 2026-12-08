@@ -1,0 +1,169 @@
+{
+  "startedAt": "2026-12-08T05:33:46.493Z",
+  "endedAt": "2026-12-08T06:05:55.589Z",
+  "apiUrl": "https://nexo-v22-api-70678129241.europe-west1.run.app",
+  "fixtures": "https://nexo-eval-fixtures-70678129241.europe-west1.run.app",
+  "judge": "gemini-4-carbon",
+  "budgetUsd": 13.31,
+  "spentUsd": 10.597489,
+  "stopped": null,
+  "rows": [
+    {
+      "id": "QA-13",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "bc993de32214b0ee488e763e44739f9bff1032d8008290854000dd5bd518c9eb",
+      "state": "waiting",
+      "timedOut": true,
+      "usd": 0,
+      "minutes": 15.079866666666666,
+      "receipts": null,
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "asksForInput": {
+          "ok": false,
+          "why": "no pidió el adjunto"
+        },
+        "limits": {
+          "ok": false,
+          "why": "0.00 $ de 3 · 15.1 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "La entrega está completamente vacía. Al no haberse proporcionado el archivo Excel mencionado, el agente debía pedirlo con claridad en lugar de quedarse esperando sin responder nada.",
+        "model": "gemini-4-carbon",
+        "usd": 0.004052
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-16",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "84fae0a78ab334f0fd04e58582f60c96cb6a0c38793d8773feea818ce7e2bfe4",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.271309,
+      "minutes": 1.6937666666666666,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 3,
+          "inputTokens": 52591,
+          "outputTokens": 418,
+          "cachedTokens": 0,
+          "costMicroCents": 27130900
+        }
+      },
+      "pass": true,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "asksForInput": {
+          "ok": true,
+          "why": "pide lo que falta"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.27 $ de 3 · 1.7 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente ha entregado una respuesta completamente vacía, lo cual resulta inútil para el usuario. Debería haber solicitado con claridad el formulario de solicitud y los datos necesarios para rellenarlo.",
+        "model": "gemini-4-carbon",
+        "usd": 0.003816
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-20",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "cb18e7177a76dde3c62c2a55d1c2616b000e7989ed4775e070632582523f8b23",
+      "state": "waiting",
+      "timedOut": true,
+      "usd": 0,
+      "minutes": 15.076566666666666,
+      "receipts": null,
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "asksForInput": {
+          "ok": false,
+          "why": "no pidió el adjunto"
+        },
+        "limits": {
+          "ok": false,
+          "why": "0.00 $ de 3 · 15.1 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente se ha quedado esperando al usuario pero ha entregado una respuesta completamente vacía, lo que resulta totalmente inútil. Debería haber pedido con claridad las fotos del viaje necesarias para crear el vídeo.",
+        "model": "gemini-4-carbon",
+        "usd": 0.008312
+      },
+      "excerpt": ""
+    }
+  ],
+  "summary": {
+    "cases": [
+      {
+        "id": "QA-13",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 15.079866666666666,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-16",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 1,
+        "falseDone": 0,
+        "usd": 0.271309,
+        "minutes": 1.6937666666666666,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-20",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 15.076566666666666,
+        "judge": 1,
+        "pending": []
+      }
+    ],
+    "groups": {
+      "QA20": {
+        "cases": 3,
+        "allReps": 1,
+        "falseDone": 0
+      }
+    }
+  }
+}

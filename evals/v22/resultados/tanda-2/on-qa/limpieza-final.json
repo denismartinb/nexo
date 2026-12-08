@@ -1,0 +1,29 @@
+{
+  "cancellations": [
+    {
+      "id": "84fae0a78ab334f0fd04e58582f60c96cb6a0c38793d8773feea818ce7e2bfe4",
+      "before": "waiting_user",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T06:06:08.195Z"
+    },
+    {
+      "id": "cb18e7177a76dde3c62c2a55d1c2616b000e7989ed4775e070632582523f8b23",
+      "before": "waiting",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T06:06:08.905Z"
+    },
+    {
+      "id": "bc993de32214b0ee488e763e44739f9bff1032d8008290854000dd5bd518c9eb",
+      "before": "waiting",
+      "after": "cancelled",
+      "requested": true,
+      "checkedAt": "2026-12-08T06:06:09.626Z"
+    }
+  ],
+  "pending": [],
+  "enabled": 0,
+  "totalActiveMissions": 0,
+  "totalActiveRoutines": 0
+}

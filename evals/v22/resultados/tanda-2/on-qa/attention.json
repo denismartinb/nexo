@@ -1,0 +1,32 @@
+[
+  {
+    "id": "toolu_vrtx_019BS1t2zWXZykkBovq4cBpS",
+    "kind": "decision",
+    "title": "No tengo la solicitud ni tus datos: no hay archivos adjuntos ni conectores con tus documentos. ¿Cómo seguimos?",
+    "options": [
+      {
+        "id": "1",
+        "label": "Adjunto el formulario y mis datos",
+        "style": "primary"
+      },
+      {
+        "id": "2",
+        "label": "Te escribo mis datos en el chat",
+        "style": "secondary"
+      },
+      {
+        "id": "3",
+        "label": "Conecto mi correo o mis archivos",
+        "style": "secondary"
+      },
+      {
+        "id": "4",
+        "label": "Primero dime qué ayuda me corresponde",
+        "style": "secondary"
+      }
+    ],
+    "missionId": "84fae0a78ab334f0fd04e58582f60c96cb6a0c38793d8773feea818ce7e2bfe4",
+    "createdAt": 1796709034500,
+    "state": "open"
+  }
+]
