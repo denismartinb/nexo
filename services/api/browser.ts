@@ -122,7 +122,7 @@ export class BrowserWorker {
     return frame
   }
   async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
-  async inspectProject(html: string, checks: ProjectChecks) {
+  async inspectProject(html: string, checks: ProjectChecks): Promise<z.infer<typeof projectReport>> {
     if (this.projectWorker) return this.projectWorker.inspectProject(html, checks)
     return projectReport.parse(await this.call('/project-preview', { html, checks }))
   }
