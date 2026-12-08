@@ -38,11 +38,12 @@ const view = z.object({
   effect: z.string().optional(), summary: z.string().optional(),
 })
 export type BrowserView = z.infer<typeof view>
-export const projectChecks = z.array(z.object({ kind: z.enum(['button', 'text']), name: z.string().trim().min(1).max(180) }).strict())
+export const projectChecks = z.array(z.object({ kind: z.enum(['button', 'text', 'new-text']), name: z.string().trim().min(1).max(180) }).strict())
   .min(1).max(6).refine(checks => checks.some(check => check.kind === 'text'))
 export type ProjectChecks = z.infer<typeof projectChecks>
 const projectReport = z.object({
   ok: z.boolean(), passed: z.number().int().min(0).max(6), errors: z.number().int().nonnegative(), denied: z.number().int().nonnegative(),
+  mobileOverflow: z.number().int().positive().optional(),
   jpeg: z.string().regex(/^[A-Za-z0-9+/]+=*$/).max(550_000).optional(),
 }).strict()
 

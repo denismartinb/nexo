@@ -119,7 +119,10 @@ test('genera archivos en paralelo, continúa tras el límite y cambia solo el ar
         assert.equal(previous, prefix + 'export default () => <h1>{title}</h1>')
         return { done: true, code: 'export default () => <h1>corregido</h1>' }
       }
-      if (!current) return { done: false, code: prefix }
+      if (!current) {
+        assert.equal(maxChars, 4000)
+        return { done: false, code: prefix }
+      }
       assert.equal(current, prefix)
       maxCharsSeen.push(maxChars)
       if (maxChars === 2000) throw new OutputLimit()

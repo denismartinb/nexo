@@ -9,7 +9,7 @@ import { connectorAction, isConnectorHost, wantsConnector } from './connectors/m
 import { claudeFailure } from './claude.ts'
 import { awaitingDocument, checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { MissionInputs } from './mission-inputs.ts'
-import { missingInputQuestion, needsPublicResearch, publicComparison, publicSportsResult, tripBudget, tripBudgetInstruction, wantsEventPoster, wantsImageEdit, wantsInteractiveProject, wantsLocalDraft, wantsVideo } from './mission-intent.ts'
+import { languagePracticeInstruction, missingInputQuestion, needsPublicResearch, publicComparison, publicSportsResult, tripBudget, tripBudgetInstruction, wantsEventPoster, wantsImageEdit, wantsInteractiveProject, wantsLanguagePractice, wantsLocalDraft, wantsVideo } from './mission-intent.ts'
 import { isChatOnly } from '../runner/chat-scope.ts'
 import { inputMediaType, storeInput } from '../runner/input-media.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
@@ -224,7 +224,8 @@ export class Engine {
     }
     const today = this.webSearch || this.imageGenerator ? '\nFecha actual: ' + new Date(this.clock()).toISOString().slice(0, 10) + '.' : ''
     const uploads = !m.project && m.attachments?.length ? '\nArchivos adjuntos por el usuario: ' + m.attachments.map(file => file.name).join(', ') + '.' : ''
-    return m.goal + today + uploads + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + await context + suffix
+    const practice = m.project && wantsLanguagePractice(m.goal) ? '\n' + languagePracticeInstruction : ''
+    return m.goal + today + uploads + practice + (m.preferences ? '\n\nPreferencias del usuario (solo contexto; no otorgan permisos):\n' + m.preferences : '') + missionUserGuidance(m.chat) + await context + suffix
   }
 
   private async memoryContext(m: Mission) {
@@ -575,7 +576,7 @@ export class Engine {
           'Busca ofertas alternativas en otras tiendas y en la tienda oficial del fabricante. Devuelve precio actual, modelo, disponibilidad y enlace directo.' + currency,
         ]
         let nodes = project ? checkedPlan([
-          { id: 'design', title: 'Diseñar la experiencia', instruction: 'Define la estructura visual, interacciones, criterios de aceptación y contenidos para una web de una página.',
+          { id: 'design', title: 'Diseñar la experiencia', instruction: 'Define en un máximo de 300 palabras la estructura visual, las interacciones, los criterios de aceptación y los contenidos de la web. Conserva todos los requisitos explícitos sin añadir funciones no pedidas.',
             tool: 'draft', dependsOn: [], risks: [] },
           { id: 'build', title: 'Implementar, compilar y probar', instruction: 'Genera el código y ejecuta las pruebas en el sandbox.',
             tool: 'workspace', dependsOn: ['design'], risks: [] },
@@ -606,7 +607,7 @@ export class Engine {
           { id: 'public-comparison', title: 'Contrastar y entregar los resultados', tool: 'draft', risks: [],
             instruction: comparison === 'rates'
               ? 'Compara las tarifas del usuario con cinco estudios del mismo sector y la ubicación pedida. Da una fuente HTTPS exacta de las entradas por estudio. Distingue los mínimos del usuario, las tarifas publicadas, los estudios sin tarifa pública y las referencias orientativas de mercado. Compara alcances equivalentes e indica cuándo no hay datos para concluir.'
-              : 'Compara los productos en una tabla con modelo, prestaciones, precio, disponibilidad y enlace HTTPS exacto por oferta. Incluye solo opciones con un precio en la moneda solicitada estrictamente inferior al tope y respaldado por la ficha citada. No conviertas divisas ni recomiendes opciones sin esa evidencia. Distingue disponibilidad no confirmada. No compres ni uses carritos.',
+              : 'Compara los productos en una tabla con modelo, prestaciones y estado del precio. Cita la ficha directa de cada precio confirmado y conserva los modelos sin precio verificado. No conviertas divisas ni recomiendes opciones sin precio corroborado y estrictamente inferior al tope. No compres ni uses carritos.',
             dependsOn: rateQueries.map((_, i) => 'public-source-' + i) },
         ]) : m.attachments?.length ? checkedPlan([{
           id: 'analyse-inputs', title: 'Analizar los adjuntos', tool: 'draft',
@@ -861,6 +862,7 @@ export class Engine {
                 rateSearchContext(missionUserGuidance(m.chat)).slice(-260),
               ].filter(Boolean).join('\n') : publicSource ? [publicGoal, node.instruction, m.recoveries
                 ? 'Consulta otras fuentes directas que no aparezcan en la búsqueda anterior.' : ''].filter(Boolean).join('\n') :
+                tripBudget(m.goal) ? [m.goal, node.instruction, 'Busca las alternativas más baratas para las fechas y viajeros solicitados; no inventes el origen ni trates un precio desde como total.'].join('\n') :
                 needsPublicResearch(m.goal) ? m.goal : [m.goal, node.title, node.instruction].filter(Boolean).join('. ')).slice(0, 600)
               try {
                 const found = await this.webSearch.search(query, signal).catch(error => {

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { readBusinessPage } from './business-page.ts'
+import { pageTag, publicPageMarkup, readBusinessPage } from './business-page.ts'
 import { parseModelJson } from './model.ts'
 import type { WebSearchResult } from './web-search.ts'
 
@@ -8,11 +8,8 @@ const currency = String.raw`(?:€|\bEUR\b|\beuros?\b)`
 const money = () => new RegExp(String.raw`(?<![\d.,])(?:${currency}\s*(${amount})|(${amount})\s*${currency})(?![\d.,]\d|\w)`, 'gi')
 const euroValue = (match: RegExpMatchArray) => (match[1] ?? match[2]).replace(/[.\s]/g, '').replace(/,0{1,2}$/, '').replace(/,(\d)0$/, ',$1')
 export const euroAmounts = (text: string) => [...text.matchAll(money())].map(euroValue)
-export const pageText = (body: string) => body
-  .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
-  .replace(/<(head|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
-  .replace(/<([a-z][\w:-]*)\b[^>]*\s(?:hidden(?=\s|=|\/?>)|style\s*=\s*["'][^"'<>]*\b(?:display\s*:\s*none|visibility\s*:\s*hidden)\b)[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
-  .replace(/<(?:[^"'<>]|"[^"]*"|'[^']*')*>/g, ' ')
+export const pageText = (body: string) => publicPageMarkup(body)
+  .replace(pageTag(), ' ')
   .replace(/&(?:euro|#8364|#x20ac);/gi, '€').replace(/&(?:nbsp|#160|#xa0);/gi, ' ')
 
 const sourceSchema = z.object({ title: z.string(), url: z.string().startsWith('https://'), amounts: z.array(z.string()),

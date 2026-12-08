@@ -79,12 +79,19 @@ export function renderOfferComparison(rows: Awaited<ReturnType<typeof corroborat
       models.set(key, { ...row, features: row.features ?? previous?.features })
   }
   if (!models.size) throw new Error('No se encontraron modelos para formar la comparativa.')
-  const textRows = [...models.values()].slice(0, 6).map(({ model, features, offer }) =>
+  const selected = [...models.values()].slice(0, 6)
+  const textRows = selected.map(({ model, features, offer }) =>
     '| ' + [singleLine(model), features && !/[€£$]|\b(?:euros?|EUR|USD|GBP)\b/i.test(features) ? singleLine(features) : 'Sin detalle corroborado',
       offer ? singleLine(offer.price) + (offer.outsideBudget ? ' · Fuera del presupuesto' : '') : 'Precio no confirmado',
       offer ? '[Ficha de tienda](' + offer.url + ')' : 'Sin ficha de tienda que confirme el precio'].join(' | ') + ' |')
+  const bestPrice = selected.flatMap(({ model, offer }) => {
+    const value = offer && !offer.outsideBudget && euroAmounts(offer.price)[0]
+    return value ? [{ model, value: Number(value.replace(',', '.')) }] : []
+  }).sort((a, b) => a.value - b.value)[0]
   return ['### Comparativa de modelos', '| Modelo | Prestaciones | Precio | Fuente del precio |', '| --- | --- | --- | --- |',
-    ...textRows, '', 'Las filas sin un precio confirmado no acreditan que el modelo esté dentro del presupuesto. No he comprado ni añadido nada al carrito.'].join('\n')
+    ...textRows, '',
+    ...(bestPrice ? ['Si priorizas el precio, **' + singleLine(bestPrice.model) + '** es la opción en euros más barata entre las fichas corroboradas y no marcadas fuera del presupuesto.', ''] : []),
+    'Las filas sin un precio confirmado no acreditan que el modelo esté dentro del presupuesto. No he comprado ni añadido nada al carrito.'].join('\n')
 }
 
 export async function factPages(urls: string[], signal: AbortSignal, readPage = readBusinessPage) {
