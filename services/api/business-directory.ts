@@ -1,4 +1,4 @@
-import { readBusinessPage, type BusinessPageReader } from './business-page.ts'
+import { pageTag, publicPageMarkup, readBusinessPage, type BusinessPageReader } from './business-page.ts'
 import type { WebSearcher, WebSearchResult } from './web-search.ts'
 
 const angles = [
@@ -29,10 +29,23 @@ function contacts(result: WebSearchResult) {
 }
 
 function emailMatch(body: string, email: string) {
-  const matches = (text: string) => text.match(emailPattern)?.some(value => value.toLowerCase() === email.toLowerCase())
-  if (matches(body)) return 'literal'
-  for (const [, hex] of body.matchAll(/(?:\bdata-cfemail\s*=\s*["']?|\/cdn-cgi\/l\/email-protection#)([a-f0-9]+)(?![a-f0-9])/gi)) {
-    if (hex.length < 4 || hex.length % 2) continue
+  const markup = publicPageMarkup(body)
+  if (markup.replace(pageTag(), ' ').match(emailPattern)?.some(value => value.toLowerCase() === email)) return 'literal'
+  const encodings: string[] = []
+  for (const [tag] of markup.matchAll(pageTag())) {
+    const anchor = /^<a\b/i.test(tag)
+    for (const [, key, quoted, single, bare] of tag.matchAll(/\s+([^\s=<>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+))/g)) {
+      const value = quoted ?? single ?? bare
+      const attribute = key.toLowerCase()
+      if (attribute === 'data-cfemail') encodings.push(value)
+      if (!anchor || attribute !== 'href') continue
+      if (/^mailto:/i.test(value) && value.slice(7).split('?')[0].toLowerCase() === email) return 'literal'
+      const protectedEmail = /^\/cdn-cgi\/l\/email-protection#([a-f0-9]+)$/i.exec(value)?.[1]
+      if (protectedEmail) encodings.push(protectedEmail)
+    }
+  }
+  for (const hex of encodings) {
+    if (!/^(?:[a-f0-9]{2}){2,}$/i.test(hex)) continue
     const bytes = Buffer.from(hex, 'hex')
     if (Buffer.from(bytes.subarray(1).map(byte => byte ^ bytes[0])).toString('utf8').toLowerCase() === email.toLowerCase()) return 'Cloudflare'
   }
@@ -67,7 +80,7 @@ export async function researchBusinessDirectory(searcher: WebSearcher, goal: str
             pages.set(contact.url, page)
           }
           const result = await page.catch(() => undefined)
-          if (result && result.status >= 200 && result.status < 300) {
+          if (result && result.status >= 200 && result.status < 300 && result.status !== 202) {
             const match = emailMatch(result.body, email)
             if (match) return { ...contact, url: result.url.replaceAll('(', '%28').replaceAll(')', '%29'), status: result.status, match }
           }

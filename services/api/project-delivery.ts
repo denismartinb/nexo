@@ -2,6 +2,7 @@ import { htmlDigest } from './canvas.ts'
 import { projectChecks, type BrowserWorker, type ProjectChecks } from './browser.ts'
 import { Problem, type Mission } from './mission.ts'
 import type { Model } from './model.ts'
+import { wantsLanguagePractice } from './mission-intent.ts'
 import { ProjectProblem, type ProjectWorkspace } from './project.ts'
 import { releaseProject } from './project-release.ts'
 import type { GcsSiteObjects } from './site-release.ts'
@@ -32,8 +33,19 @@ export class ProjectDelivery {
   async check(m: Mission, model: Model, signal?: AbortSignal) {
     if (!model.projectChecks || !m.projectBuild) throw new ProjectProblem(403, 'No hay una compilación lista para probar.')
     const { html, files } = await this.workspace.read(m)
-    const checks = projectChecks.parse(await model.projectChecks(m.goal, files, signal))
+    const practice = wantsLanguagePractice(m.goal)
+    const checks = projectChecks.parse(await model.projectChecks(m.goal + (practice
+      ? '\nIncluye una comprobación text inicial, dos pasos button (elegir respuesta y corregir, en ese orden) y luego new-text con la puntuación o corrección exacta que aparece solo después de corregir.'
+      : ''), files, signal))
+    if (practice && !checks.some((check, index) => check.kind === 'new-text' &&
+      new Set(checks.slice(0, index).filter(previous => previous.kind === 'button').map(previous => previous.name)).size >= 2)) {
+      throw new ProjectPreviewFailure('Falta comprobar que la persona puede responder y obtener la corrección y puntuación de sus ejercicios.')
+    }
     const report = await this.browser.inspectProject(html, checks)
+    if (report.mobileOverflow) {
+      throw new ProjectPreviewFailure('La prueba de navegador detectó un desbordamiento horizontal de ' +
+        report.mobileOverflow + ' px a 320 px de ancho. Ajusta el diseño al ancho disponible sin ocultar contenido.')
+    }
     if (!report.ok || !report.jpeg || report.passed !== checks.length || report.denied || report.errors) {
       throw new ProjectPreviewFailure('La prueba de navegador no pasó: ' + report.passed + '/' + checks.length +
         ' comprobaciones, ' + report.errors + ' errores, ' + report.denied + ' solicitudes bloqueadas.',

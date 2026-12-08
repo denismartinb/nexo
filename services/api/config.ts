@@ -66,6 +66,8 @@ const schema = z.object({
   NEXO_CLAUDE_MONTHLY_FALLBACK_CENTS: count('0'),
   NEXO_BROWSER_URL: optionalUrl,
   NEXO_BROWSER_CA_PEM: optional,
+  NEXO_PROJECT_INSPECT_URL: optionalUrl,
+  NEXO_PROJECT_INSPECT_CA_PEM: optional,
   NEXO_BROWSER_CAPTURE_BUCKET: optional,
   NEXO_BROWSER_BUCKET: optional,
   NEXO_BROWSER_KMS_RING: optional,

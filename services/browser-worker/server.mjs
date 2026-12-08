@@ -16,8 +16,8 @@ const caller = process.env.NEXO_BROWSER_CALLER
 const identities = { web: caller, callbacks: process.env.NEXO_BROWSER_CALLBACKS_CALLER }
 const key = process.env.NEXO_BROWSER_HMAC_KEY
 const projectPreview = !preview && process.env.NEXO_PROJECT_PREVIEW === 'true'
-const previewEndpoint = isolated ? 'http://nexo-agente-browser-preview.nexo-agente-browser.svc.cluster.local:8080/check'
-  : 'http://nexo-project-preview.nexo.svc.cluster.local:8080/check'
+const previewEndpoint = process.env.NEXO_PROJECT_PREVIEW_ENDPOINT ?? (isolated ? 'http://nexo-agente-browser-preview.nexo-agente-browser.svc.cluster.local:8080/check'
+  : 'http://nexo-project-preview.nexo.svc.cluster.local:8080/check')
 const audience = 'nexo-browser-worker'
 if (!preview && (!caller || !process.env.NEXO_BROWSER_TLS)) throw Error('Identidad y TLS son obligatorios.')
 if (isolated && (preview || !identities.callbacks || identities.callbacks === identities.web || (key?.length ?? 0) < 32))
@@ -60,6 +60,7 @@ async function handle(req, res) {
       const identity = bearer ? await oauth.verifyIdToken({ idToken: bearer, audience }).then(token => token.getPayload()).catch(() => null) : null
       if (identity?.email !== caller || identity?.email_verified !== true) throw new Rejected(401, 'Identidad no autorizada.')
     }
+    if (process.env.NEXO_PROJECT_PREVIEW_ONLY === 'true' && (req.method !== 'POST' || req.url !== '/project-preview')) throw new Rejected(404, 'Ruta inexistente.')
     if (req.method === 'POST' && req.url === '/inspect') {
       const { html } = await body(req, 96_000) ?? {}
       if (typeof html !== 'string' || !html || Buffer.byteLength(html) > 90_000) throw new Rejected(400, 'Entregable no válido.')

@@ -1,3 +1,9 @@
+# Inspección de proyectos aislada
+
+La API admite `NEXO_PROJECT_INSPECT_URL` y `NEXO_PROJECT_INSPECT_CA_PEM` para enviar solo las comprobaciones de proyectos a un worker HTTPS privado, autenticado como `nexo-browser-worker`; el navegador normal y el full conservan sus destinos y permisos. Sin estas variables se mantiene el comportamiento anterior.
+
+En ese worker, `NEXO_PROJECT_PREVIEW_ONLY=true` deshabilita las rutas de sesiones y `NEXO_PROJECT_PREVIEW_ENDPOINT` selecciona el servicio interno de inspección. Este último conserva gVisor y su política sin egress; los workers compartidos no se actualizan.
+
 # Operador de navegador
 
 Un paso de navegador se solicita con la URL HTTPS en el formulario de misión. El orquestador entrega a Gemini texto, estructura DOM y una captura con los valores de los campos ocultos. El modelo puede rellenar, preparar un envío o terminar. La web recibe capturas SSE y el titular puede tomar el control, navegar y rellenar sin que el agente actúe al mismo tiempo. Las sesiones no persisten al reiniciar el worker y caducan tras 10 minutos; son navegadores independientes con perfiles temporales.

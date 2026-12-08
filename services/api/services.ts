@@ -109,6 +109,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     capture: captures ? (id, frame) => persistBrowserCapture(captures, id, frame) : undefined,
     fullUrl: config.identityMode ? undefined : config.env.NEXO_BROWSER_FULL_URL,
     fullRoot: config.env.NEXO_BROWSER_FULL_CA_PEM, fullAudience: config.env.NEXO_BROWSER_FULL_AUDIENCE, local: localAccess,
+    project: !config.identityMode && config.env.NEXO_PROJECT_INSPECT_URL
+      ? { url: config.env.NEXO_PROJECT_INSPECT_URL, root: config.env.NEXO_PROJECT_INSPECT_CA_PEM } : undefined,
   })
 
   const configureVertex = (candidate: (typeof vertexModels)[number]) => candidate.publisher === 'anthropic' && /^(claude-opus|claude-haiku)-5-5$/.test(candidate.model)
