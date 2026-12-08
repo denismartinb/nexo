@@ -3,6 +3,7 @@ import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } fro
 import type { OutputThreadItem } from './outputs.js'
 import type { Ficha, fichaAssumption, fichaProposal, fichaSectionUpdate } from './ficha.js'
 import type { z } from 'zod'
+import type { TeamManifest } from './router.js'
 
 export * from './mission-display.js'
 export * from './routine-displays.js'
@@ -159,6 +160,8 @@ export type MissionEvent = Base & (
   | { type: 'mission.completed'; summary: string; artifactIds: string[] }
   | { type: 'mission.failed'; message: string; retryable: boolean }
   | { type: 'mission.cancelled' }
+  /** P25 · Manifiesto de hilos (`team.live`): fase, modelo, esfuerzo, intento, sesión, estado y coste. */
+  | { type: 'team.updated'; team: TeamManifest }
 )
 
 /** Eventos globales del stream por usuario, además de los de misión. */

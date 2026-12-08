@@ -1110,6 +1110,11 @@ export class RunnerService {
             this.openAttention(tx, path, m, at, item)
             continue
           }
+          case 'team.updated':
+            // P25: solo lo escribe el Runner y solo para misiones de usuario (las rutinas eligen su modelo en P17).
+            if (m.origin === 'routine') throw new Problem(409, 'Una ejecución de rutina no lleva equipo.')
+            m.team = event.team
+            break
           case 'plan.updated':
             if (Boolean(event.status) !== (m.display === 'plan') || new Set(event.steps.map(step => step.id)).size !== event.steps.length)
               throw new Problem(409, 'Los pasos no corresponden al plan actual.')

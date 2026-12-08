@@ -1,6 +1,7 @@
 import { callMeta } from '../model-calls.ts'
 import { z } from 'zod'
 import { missionDisplays, missionTemplates, parseOutput } from '@nexo/contracts'
+import { HANDOFF_MAX, MODELS, type ModelId } from '../../../packages/contracts/src/router.ts'
 import { fichaAssumption, fichaProposal, fichaSectionUpdate } from '../../../packages/contracts/src/ficha.ts'
 
 export const segment = z.string().regex(/^[a-zA-Z0-9_.:-]{1,256}$/).refine(value => value !== '.' && value !== '..')
@@ -30,6 +31,17 @@ const attention = z.object({
 })
 const event = <const T extends string, S extends z.ZodRawShape>(type: T, fields: S) =>
   z.object({ type: z.literal(type), parentId: segment.optional(), ...fields }).strict()
+
+// P25: manifiesto de hilos. Modelos de la tabla única; el traspaso se recorta (dato del usuario, caduca con la misión).
+const teamPhase = z.strictObject({
+  id: segment, title: short, kinds: z.array(z.enum(['route', 'plan', 'research', 'browse', 'measure', 'extract', 'analyze', 'code', 'design', 'write', 'verify', 'second_opinion', 'monitor'])).min(1).max(12),
+  model: z.enum(Object.keys(MODELS) as [ModelId, ...ModelId[]]), effort: z.enum(['low', 'medium', 'high', 'xhigh']), why: z.string().max(600),
+  attempt: z.number().int().min(0).max(6), state: z.enum(['pending', 'running', 'done', 'failed']), sessionId: segment.optional(),
+  costCents: z.number().nonnegative().max(1_000_000), handoff: z.string().max(HANDOFF_MAX).optional(),
+})
+export const teamManifestInput = z.strictObject({ version: z.literal(1), phases: z.array(teamPhase).min(1).max(12),
+  current: z.number().int().min(0).max(11), estCents: z.number().nonnegative().max(1_000_000) })
+  .refine(team => team.current < team.phases.length, 'Fase actual fuera del manifiesto.')
 
 const runnerEvent = z.discriminatedUnion('type', [
   event('mission.started', {}), event('mission.resumed', {}),
@@ -72,6 +84,7 @@ const runnerEvent = z.discriminatedUnion('type', [
   event('memory.written', { memoryId: segment, text }),
   event('mission.completed', { summary: text, artifactIds: z.array(segment).max(100) }),
   event('mission.failed', { message: short, retryable: z.boolean() }),
+  event('team.updated', { team: teamManifestInput }),
 ])
 
 export const checkpointInput = z.object({

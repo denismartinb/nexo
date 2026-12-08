@@ -26,6 +26,9 @@ export interface AgentSession {
   restore(checkpoint: Checkpoint): Promise<void>
   turn(text: string, context: ToolContext, remainingCents: number, controller: AbortController, chatOnly?: boolean): Promise<AgentTurn>
   checkpoint(): Promise<Checkpoint | undefined>
+  /** P25: hilo del equipo. Mismo modelo y `sessionId` = reanudar; si no, sesión nueva (no se reanuda con otro modelo). */
+  useThread?(thread: { model: string; effort: Effort; sessionId?: string }): void
+  readonly sessionId?: string
 }
 
 function canonical(value: unknown): string {
@@ -74,6 +77,12 @@ export class SdkSession implements AgentSession {
 
   /** P07: cambio de modelo = hilo nuevo (sin `resume`). El traspaso escrito lo pone el runner en el siguiente mensaje. */
   switchModel(model: string) { this.options.model = model; this.id = undefined }
+  useThread({ model, effort, sessionId }: { model: string; effort: Effort; sessionId?: string }) {
+    this.options.model = model
+    this.options.effort = effortFor(normalizeModel(model) ?? 'claude-opus-5-5', effort)
+    this.id = sessionId
+  }
+  get sessionId() { return this.id }
   get model() { return this.options.model ?? opus }
 
   async checkpoint() {

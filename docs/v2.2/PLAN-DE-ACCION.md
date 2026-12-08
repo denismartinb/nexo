@@ -156,7 +156,7 @@ Tamaño: S ≤ 1 día de Devin · M 2–3 días · L una semana. «Bandera» = s
 
 | PR | Qué hace | Dónde | Depende | Bandera | Tam. |
 |---|---|---|---|---|---|
-| **P25 Hilos** | Una sesión por hilo, resumen de traspaso, manifiesto de reanudación (hilo → sesión, modelo, intento, estado). `planTeam` y `pickModel` en vivo. Prompt y herramientas estables por modelo para aprovechar la caché | `runner.ts`, `session.ts:66-74` | P08 | `team.live` | L |
+| **P25 Hilos** | Una sesión por hilo, resumen de traspaso, manifiesto de reanudación (hilo → sesión, modelo, intento, estado). `planTeam` y `pickModel` en vivo. Prompt y herramientas estables por modelo para aprovechar la caché. *Precisión del 8-dic:* `team.live` solo actúa con `broker.multi` encendida (el broker es quien respeta el modelo pedido); la verificación y la segunda opinión del resultado siguen en el verificador de P08, y la del plan (`plan2`) queda para después de P26 | `runner.ts`, `session.ts:66-74` | P08 | `team.live` | L |
 | **P26 Campeones** | Comparativa en la batería: solo Opus frente a equipo, barrido de esfuerzo, Gemini 4 Neon y Carbon en sus papeles. Resultado en `evals/roles.json`, que `pickModel` lee como `overrides` | `evals/` | P25, P01 | — | M |
 | **P27 Equipo en pantalla** | Sección Equipo en Ver progreso, con coste por hilo y por modelo (panel de coste, datos de P03). Ajustes › Calidad (Automática, Máxima, Ahorro) en lugar de los dos controles actuales. Fuera la etiqueta «Modelo:» | `ui/MissionProgress.tsx:24`, `Settings.tsx:38-57` | P25 | — | S |
 

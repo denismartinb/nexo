@@ -371,6 +371,54 @@ export function planTeam(goal: string, ctx: Omit<PolicyCtx, 'profile'> & { profi
 }
 const round = (n: number) => Math.round(n * 100) / 100
 
+// ───────────────────────────── 4b · Threads (P25) ─────────────────────────────
+// One SDK session per thread, with its own model and effort. Consecutive threads of the same model resume that model's
+// session (warm cache); a model change opens a new session with a written handoff (thinking blocks are bound to the model).
+// Verification and second opinions are not phases: the verifier (P08) runs them with its own context.
+// Single calls on a non-Claude model (extract with Hydrogen, write with Neon) fold into the previous phase.
+
+export type TeamPhaseState = 'pending' | 'running' | 'done' | 'failed'
+export type TeamPhase = {
+  id: string; title: string; kinds: ThreadKind[]; model: ModelId; effort: Effort; why: string
+  attempt: number; state: TeamPhaseState; sessionId?: string; costCents: number; handoff?: string
+}
+/** Resumption manifest: thread → session, model, attempt and state. Lives in the mission (event `team.updated`). */
+export type TeamManifest = { version: 1; phases: TeamPhase[]; current: number; estCents: number }
+export const HANDOFF_MAX = 4_000
+
+export function teamManifest(team: Team): TeamManifest {
+  const phases: TeamPhase[] = []
+  let waiting: TeamThread[] = [] // non-Claude single calls before the first Claude phase: they join it
+  for (const t of team.threads) {
+    if (t.kind === 'verify' || t.kind === 'second_opinion' || t.kind === 'route') continue
+    const m = MODELS[t.choice.model]
+    if (!(m.family === 'claude' && m.agentLoop)) {
+      const last = phases[phases.length - 1]
+      if (last) { last.kinds.push(t.kind); last.title = (last.title + ' · ' + t.title).slice(0, 240) }
+      else waiting.push(t)
+      continue
+    }
+    phases.push({ id: t.id, title: [...waiting, t].map(w => w.title).join(' · ').slice(0, 240), kinds: [...waiting.map(w => w.kind), t.kind],
+      model: t.choice.model, effort: m.efforts.includes(t.choice.effort) ? t.choice.effort : m.defaultEffort,
+      why: t.choice.why.slice(0, 600), attempt: 0, state: 'pending', costCents: 0 })
+    waiting = []
+  }
+  // Without any Claude phase there is no agent loop to run threads in: no team (the Runner works as before).
+  if (phases.length) phases[0].state = 'running'
+  return { version: 1, phases, current: 0, estCents: team.estCents }
+}
+
+/** Session to resume for a phase: the latest earlier phase on the same model, if it already has one. */
+export function sessionFor(manifest: TeamManifest, index: number): string | undefined {
+  const phase = manifest.phases[index]
+  if (phase?.sessionId) return phase.sessionId
+  for (let i = index - 1; i >= 0; i--) {
+    const earlier = manifest.phases[i]
+    if (earlier.model === phase?.model && earlier.sessionId) return earlier.sessionId
+  }
+  return undefined
+}
+
 // ───────────────────────────── 5 · Continue or new ─────────────────────────────
 
 export type Candidate = {

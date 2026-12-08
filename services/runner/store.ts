@@ -1,3 +1,4 @@
+import type { TeamManifest } from '../../packages/contracts/src/router.ts'
 import type { Artifact, AttentionItem, Ficha, MissionDisplay, MissionEvent, MissionState, MissionTemplate, PlanStatus, PlanStep, Usage } from '../../packages/contracts/src/events.ts'
 import type { MissionWait } from '../../packages/contracts/src/v21.ts'
 import { missionEvent, type EventPayload } from './events.ts'
@@ -9,6 +10,8 @@ export type Checkpoint = { id: string; object: string }
 export type MissionRecord = {
   /** «routine»: ejecución de una rutina. No puede crear rutinas (la API lo rechaza y el agente ni ve la herramienta). */
   origin?: 'user' | 'routine'
+  /** P25: manifiesto de hilos, si la misión ya empezó con equipo. */
+  team?: TeamManifest
   context?: string;
   result?: string;
   attachments?: string[];

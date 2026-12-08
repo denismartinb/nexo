@@ -1,3 +1,4 @@
+import type { TeamManifest } from '../../packages/contracts/src/router.ts'
 import type { ModelReceipt } from './model-calls.ts'
 import type { Effort } from '../../packages/contracts/src/router.ts'
 import { randomUUID } from 'node:crypto'
@@ -64,6 +65,8 @@ export type F1Mission = RunnerMission & {
    */
   /** P24: estimación del equipo al crear y tope que se aplica (`budget.ok`). En sombra solo se registra. */
   budgetPlan?: MissionBudgetPlan
+  /** P25: manifiesto de hilos (`team.live`), lo escribe el Runner con `team.updated`. */
+  team?: TeamManifest
   routineState?: { id: string; revision: number; mode: 'shadow' | 'on'; first: boolean; effort?: Effort; unattended?: true; grants?: string[]; closed?: 'completed' | 'failed' | 'budget' }
   /** P15 · Misión anterior cuyo objetivo y resultado entran como contexto (`new` con `contextFrom`). */
   contextFrom?: string

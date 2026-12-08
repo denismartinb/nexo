@@ -421,6 +421,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         // P21: apps con datos en el navegador y verificación que usa la app.
         apps: { mode: await flags.mode('apps.publish', launch.userId), data: await flags.mode('apps.data', launch.userId) },
         design: { mode: await flags.mode('design.rubric', launch.userId) },
+        // P25: un hilo por papel. Solo actúa con `broker.multi` encendida (si no, el broker usa el modelo de la misión).
+        team: { mode: await flags.mode('team.live', launch.userId) },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })
