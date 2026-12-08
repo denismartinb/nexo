@@ -31,7 +31,12 @@ export const fichaBody = z.discriminatedUnion('type', [
 ]).refine(body => body.type !== 'table' || body.rows.every(row => row.length === body.columns.length) &&
   (body.highlightRow === undefined || body.highlightRow < body.rows.length))
 
+/** P10: un supuesto con el que se trabaja (fechas, habitaciones, impuestos, desayuno…). Se ve en la ficha y se puede cambiar. */
+export const fichaAssumption = z.strictObject({ key: z.string().regex(/^[a-z][a-z_]{0,24}$/), label: z.string().trim().min(1).max(40),
+  value: z.string().trim().min(1).max(160) })
+export type FichaAssumption = z.infer<typeof fichaAssumption>
 export const fichaProposal = z.strictObject({ template: z.enum(Object.keys(rows) as MissionTemplate[]), title: label, facts: z.array(label).max(6),
+  assumptions: z.array(fichaAssumption).max(8).refine(items => new Set(items.map(item => item.key)).size === items.length).optional(),
   capCents: amount.positive().optional(), counter: z.strictObject({ done: amount, total: amount.positive(), unit: label })
     .refine(value => value.done <= value.total).optional() })
 export const fichaSectionUpdate = z.strictObject({ key: z.string().regex(/^[a-z][a-z_]{0,24}$/), meta: label.optional(),
@@ -48,4 +53,22 @@ export function updateFicha(ficha: Ficha, entry: z.infer<typeof fichaSectionUpda
   return { ...ficha, sections: ficha.sections.map(row => row.key !== entry.key ? row : {
     ...row, ...entry, state: entry.state ?? 'working',
   }) }
+}
+
+/** P10: cambia o añade un supuesto (máximo 8, uno por clave). */
+export function setAssumption(ficha: Ficha, item: FichaAssumption): Ficha {
+  const current = ficha.assumptions ?? []
+  const exists = current.some(row => row.key === item.key)
+  if (!exists && current.length >= 8) return ficha
+  return { ...ficha, assumptions: exists ? current.map(row => row.key === item.key ? item : row) : [...current, item] }
+}
+
+/** P10: supuestos por defecto de un viaje. Se dicen en la ficha y la persona los cambia con una frase. */
+export function defaultTripAssumptions(dates?: string): FichaAssumption[] {
+  return [
+    ...(dates ? [{ key: 'dates', label: 'Fechas', value: dates }] : []),
+    { key: 'rooms', label: 'Habitaciones', value: 'Las mínimas para todos; si no cabéis en una, varias, y lo digo' },
+    { key: 'taxes', label: 'Precio', value: 'Final, con impuestos y tasa turística incluidos' },
+    { key: 'breakfast', label: 'Desayuno', value: 'No incluido salvo que lo pidas' },
+  ]
 }

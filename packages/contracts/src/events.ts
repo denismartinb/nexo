@@ -1,7 +1,7 @@
 import type { EdgeItem, Milestone, MissionWait } from './v21.js'
 import type { LiveLine, MissionDisplay, MissionSuggestion, MissionTemplate } from './mission-display.js'
 import type { OutputThreadItem } from './outputs.js'
-import type { Ficha, fichaProposal, fichaSectionUpdate } from './ficha.js'
+import type { Ficha, fichaAssumption, fichaProposal, fichaSectionUpdate } from './ficha.js'
 import type { z } from 'zod'
 
 export * from './mission-display.js'
@@ -130,6 +130,7 @@ export type MissionEvent = Base & (
   | { type: 'ficha.proposed'; proposal: z.infer<typeof fichaProposal> }
   | { type: 'ficha.started' }
   | { type: 'section.updated'; section: z.infer<typeof fichaSectionUpdate> }
+  | { type: 'ficha.assumption'; assumption: z.infer<typeof fichaAssumption> }
   | { type: 'mission.display'; display: MissionDisplay; template?: MissionTemplate; estimatedSeconds?: number }
   | { type: 'line.updated'; line: LiveLine }
   | { type: 'thread.item'; item: { kind: 'suggestions'; id: string; items: MissionSuggestion[] }

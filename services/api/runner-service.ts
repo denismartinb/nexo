@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { canTransition, type Artifact, type AttentionItem, type MissionEvent, type MissionMessage, type MissionQuality, type MissionSummary, type RunnerLaunch } from '@nexo/contracts'
-import { newFicha, updateFicha } from '../../packages/contracts/src/ficha.ts'
+import { newFicha, setAssumption, updateFicha } from '../../packages/contracts/src/ficha.ts'
 import { saveFichaReport } from './artifacts/ficha-report.ts'
 import { eachConcurrent } from './concurrency.ts'
 import { qualityModels, type Config } from './config.ts'
@@ -859,6 +859,10 @@ export class RunnerService {
             if (m.ficha?.status !== 'running' || !m.ficha.sections.some(row => row.key === event.section.key))
               throw new Problem(409, 'La sección no corresponde a la ficha.')
             m.ficha = updateFicha(m.ficha, event.section)
+            break
+          case 'ficha.assumption':
+            if (!m.ficha) throw new Problem(409, 'La misión no tiene ficha.')
+            m.ficha = setAssumption(m.ficha, event.assumption)
             break
           case 'line.updated':
             if (m.display !== 'line') throw new Problem(409, 'La misión no usa una línea viva.')

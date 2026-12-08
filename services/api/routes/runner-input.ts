@@ -1,7 +1,7 @@
 import { callMeta } from '../model-calls.ts'
 import { z } from 'zod'
 import { missionDisplays, missionTemplates, parseOutput } from '@nexo/contracts'
-import { fichaProposal, fichaSectionUpdate } from '../../../packages/contracts/src/ficha.ts'
+import { fichaAssumption, fichaProposal, fichaSectionUpdate } from '../../../packages/contracts/src/ficha.ts'
 
 export const segment = z.string().regex(/^[a-zA-Z0-9_.:-]{1,256}$/).refine(value => value !== '.' && value !== '..')
 const short = z.string().min(1).max(240)
@@ -38,6 +38,7 @@ const runnerEvent = z.discriminatedUnion('type', [
   event('status.changed', { phrase: z.string().min(1).max(80) }),
   event('plan.updated', { steps: z.array(planStep).max(40), status: z.enum(['proposed', 'running', 'done']).optional() }),
   event('ficha.proposed', { proposal: fichaProposal }), event('section.updated', { section: fichaSectionUpdate }),
+  event('ficha.assumption', { assumption: fichaAssumption }),
   event('mission.display', { display: z.enum(missionDisplays), template: z.enum(missionTemplates).optional(),
     estimatedSeconds: z.number().int().min(0).max(2_592_000).optional() }),
   event('line.updated', { line: z.strictObject({

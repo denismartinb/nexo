@@ -50,6 +50,10 @@ export function FichaView({ ficha, mission, edit, send, openArtifact, actions }:
   return <section className={s.view} aria-label={fichaTitles[ficha.template]}>
     <p className={s.eyebrow}>{[...ficha.facts, complete ? 'Listo' : pending.length ? 'Espera tu OK' : 'En marcha'].join(' · ')}</p>
     <h1>{ficha.title}</h1>
+    {!!ficha.assumptions?.length && <ul className={s.assumptions} aria-label="Supuestos">
+      {ficha.assumptions.map(item => <li key={item.key}><b>{item.label}:</b> {item.value}</li>)}
+      <li className={s.hint}>¿Algo distinto? Dímelo abajo y lo cambio.</li>
+    </ul>}
     {meter && <div className={s.meter}><progress aria-label="Avance de la ficha" value={meter.value} max={meter.max} /><span>{meter.text}</span></div>}
     {sections.map(section => <article className={s.section} key={section.key} aria-label={section.title} data-waiting={!!attentionFor(section).length}>
       <header><span aria-hidden="true">{icons[section.key] ?? '◇'}</span><h3>{section.title}</h3>

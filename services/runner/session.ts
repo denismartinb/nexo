@@ -7,6 +7,7 @@ import { decide } from './policy.ts'
 import type { Tokens } from './budget.ts'
 import type { RunnerObjects } from './objects.ts'
 import type { Checkpoint } from './store.ts'
+import { datesInstructions } from './dates-context.ts'
 import { definitions, executeTool, toolName, type ToolName } from './tools/index.ts'
 import { investigator } from './tools/subagent.ts'
 import { artifactToolNames, type ToolContext } from './tools/types.ts'
@@ -87,7 +88,8 @@ export class SdkSession implements AgentSession {
     const effort = this.options.effort ?? effortFor(normalizeModel(model) ?? 'claude-opus-5-5', undefined)
     await mkdir(profile, { recursive: true, mode: 0o700 })
     const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8') +
-      (ctx.offers === 'on' ? '\n' + await readFile(new URL('./prompts/offers.md', import.meta.url), 'utf8') : '')
+      (ctx.offers === 'on' ? '\n' + await readFile(new URL('./prompts/offers.md', import.meta.url), 'utf8') : '') +
+      (chatOnly ? '' : await datesInstructions(ctx, text))
     const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions + (this.restoredProject
       ? '\nIMPORTANTE: project/ contiene las fuentes recuperadas del último turno, incluidas las correcciones del revisor. Son el estado de trabajo actual, no una plantilla. Conserva ese trabajo y lee los archivos actuales antes de editar; no los sobrescribas con la plantilla ni con una versión anterior.'
       : '') : instructions
@@ -96,7 +98,7 @@ export class SdkSession implements AgentSession {
     let waiting = false
     const names = chatOnly ? [] : (Object.keys(definitions) as ToolName[]).filter(name =>
       decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable) &&
-      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) && (name !== 'offers_check' || ctx.offers === 'on') &&
+      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) && (name !== 'offers_check' || ctx.offers === 'on') && (name !== 'assumption_set' || ctx.dates === 'on') &&
       (!artifactToolNames.some(artifactTool => artifactTool === name) || !!ctx.artifactEdit))
     const mcp = createSdkMcpServer({ name: 'nexo', version: '1.0.0', tools: names.map(name => {
       const definition = definitions[name]

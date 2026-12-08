@@ -318,7 +318,9 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         // P08: modo del verificador y modelos que responden aquí (para `verifierFor` y la segunda opinión).
         verify: { mode: await flags.mode('verify.block', launch.userId), available: await modelAvailability.available() },
         // P11: matriz de restricciones y datos estructurados.
-        extract: { mode: await flags.mode('extract.matrix', launch.userId) } })
+        extract: { mode: await flags.mode('extract.matrix', launch.userId) },
+        // P10: regla de fechas y supuestos.
+        dates: { mode: await flags.mode('dates.rule', launch.userId) } })
     })
     app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))

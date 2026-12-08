@@ -111,7 +111,7 @@ async function main() {
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
     // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
-    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string } }>('state')
+    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string } }>('state')
       .catch(() => undefined) : undefined
     const broker = state?.broker
     const relay = remote ? await startModelRelay(remote, receipts) : undefined
@@ -163,6 +163,7 @@ async function main() {
           : search!.search({ query }),
       readPage: remote && (async (url, signal) => (await remote.post('/internal/runner/read', { launch: remote.launch, payload: { url } },
         AbortSignal.any([signal, AbortSignal.timeout(45_000)]))).json()),
+      dates: state?.dates?.mode === 'on' || state?.dates?.mode === 'shadow' ? state.dates.mode : 'off',
       offers: state?.extract?.mode === 'on' || state?.extract?.mode === 'shadow' ? state.extract.mode : 'off',
       fetchPage: remote && (async (url, signal) => (await remote.post('/internal/fetch', { launch: remote.launch, payload: { url } },
         AbortSignal.any([signal, AbortSignal.timeout(17_000)]))).json()),

@@ -1,7 +1,7 @@
 import type { AttentionItem, MissionDisplay, MissionEvent, MissionSummary, MissionTemplate, PlanStatus, PlanStep, Usage } from '@nexo/contracts'
 import type { SinceSummary } from '@nexo/contracts/v21'
 import type { Mission } from '../mission-types'
-import { newFicha, updateFicha, type Ficha } from '../../../../packages/contracts/src/ficha.ts'
+import { newFicha, setAssumption, updateFicha, type Ficha } from '../../../../packages/contracts/src/ficha.ts'
 
 export type MissionDocument = MissionSummary & {
   goal?: string
@@ -80,6 +80,9 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         break
       case 'ficha.started':
         if (ficha) ficha = { ...ficha, status: 'running' }
+        break
+      case 'ficha.assumption':
+        if (ficha && (!document.ficha || event.at >= document.updatedAt)) ficha = setAssumption(ficha, event.assumption)
         break
       case 'section.updated':
         if (ficha && (!document.ficha || event.at >= document.updatedAt)) ficha = updateFicha(ficha, event.section)

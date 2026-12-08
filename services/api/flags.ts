@@ -25,6 +25,7 @@ export const FLAGS = {
   'verify.block': { pr: 'P08', shadow: true, about: 'Sin aprobación del verificador no hay «Hecho»' },
   'web.render': { pr: 'P09', shadow: true, about: 'Leer con JavaScript (solo lectura) las páginas que se construyen en el navegador' },
   'extract.matrix': { pr: 'P11', shadow: true, about: 'Matriz restricción a restricción (offers_check) y datos estructurados de las páginas' },
+  'dates.rule': { pr: 'P10', shadow: true, about: 'Fecha de hoy, regla única de fechas y supuestos en la ficha' },
   'router.shadow': { pr: 'P14', shadow: true, about: '/v1/route registra su decisión sin cambiar el destino' },
   'router.live': { pr: 'P15', shadow: false, about: 'Inicio sigue en la misión que decide el enrutador' },
   'email.self': { pr: 'P16', shadow: true, about: 'Email al propio usuario sin OK, destinatario fijado en el servidor' },

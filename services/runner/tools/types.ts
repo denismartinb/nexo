@@ -33,6 +33,10 @@ export type ToolContext = {
   visited?: Map<string, { at: number; via: 'página' | 'búsqueda' }>
   /** P11: bandera `extract.matrix`. Encendida ofrece offers_check y los datos estructurados de web_fetch; en sombra solo los mide. */
   offers?: 'off' | 'shadow' | 'on'
+  /** P10: bandera `dates.rule`. Encendida: fecha de hoy y regla de fechas en las instrucciones, supuestos en la ficha. */
+  dates?: 'off' | 'shadow' | 'on'
+  /** Reloj inyectable para pruebas. */
+  now?: () => Date
   connector?: ConnectorCall
   browser?: BrowserCall
   artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>
