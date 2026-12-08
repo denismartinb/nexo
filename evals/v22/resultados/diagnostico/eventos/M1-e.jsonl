@@ -1,0 +1,11 @@
+{"record":"mission","caso":"M1-e","missionId":"cbe64d9e26a5485805b3a81110e2addf9ad861c0d41f2d64503db6addf817258","state":"cancelled","launchSeq":1,"startedSeq":1,"progressSeq":0,"restartCount":0,"retryAt":null,"heartbeatAt":1796695907418,"pendingAttentionId":"toolu_vrtx_013vtCukJHsASaMHUBvjTwX2","attentionCount":0,"usage":{"costCents":3.53302,"cachedTokens":31846,"budgetCents":150,"inputTokens":34795,"outputTokens":711},"receipts":{"claude-opus-5-5":{"calls":2,"inputTokens":34795,"costMicroCents":3533020,"cachedTokens":31846,"outputTokens":711}},"costMicroCents":3533020,"createdAt":1796695801811,"updatedAt":1796695907492,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796695891499,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796695899704,"type":"usage.updated","usage":{"budgetCents":150,"cachedTokens":15923,"inputTokens":17182,"outputTokens":300,"costCents":1.54776}}
+{"record":"event","seq":3,"at":1796695899778,"type":"tool.started","tool":"connector_list","summary":"Consultando conectores"}
+{"record":"event","seq":4,"at":1796695899931,"type":"tool.completed","tool":"connector_list","summary":"Consultando conectores","ok":true}
+{"record":"event","seq":5,"at":1796695900162,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":6,"at":1796695900399,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":false}
+{"record":"event","seq":7,"at":1796695906455,"type":"usage.updated","usage":{"budgetCents":150,"outputTokens":711,"costCents":3.53302,"cachedTokens":31846,"inputTokens":34795}}
+{"record":"event","seq":8,"at":1796695906652,"type":"tool.started","tool":"ask_user","summary":"Pidiendo una decisión"}
+{"record":"event","seq":9,"at":1796695906848,"type":"attention.requested","item":{"id":"toolu_vrtx_013vtCukJHsASaMHUBvjTwX2","title":"La web no responde ahora mismo y no tienes ningún correo conectado, así que todavía no puedo enviarte emails. ¿Cómo sigo?","kind":"decision","options":[{"label":"Crear la revisión diaria a las 8:00 y ver el informe en Nexo","id":"1"},{"label":"Conectar primero mi correo","id":"2"},{"label":"Crearla a otra hora","id":"3"}]}}
+{"record":"event","seq":10,"at":1796695907492,"type":"mission.cancelled"}

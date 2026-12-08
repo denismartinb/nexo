@@ -1,0 +1,53 @@
+{"record":"mission","caso":"M3-b","missionId":"fa9e61d78213536e6504b509ce7f95176f22b2ee0420b56bb6e415d1d802e6ca","state":"cancelled","launchSeq":4,"startedSeq":3,"progressSeq":0,"restartCount":3,"retryAt":null,"heartbeatAt":1796693163180,"pendingAttentionId":null,"attentionCount":0,"usage":{"outputTokens":6903,"budgetCents":150,"cachedTokens":341108,"inputTokens":445072,"costCents":72.60716},"receipts":{"claude-opus-5-5":{"calls":15,"outputTokens":6903,"inputTokens":445072,"cachedTokens":341108,"costMicroCents":72607160}},"costMicroCents":72607160,"createdAt":1796692758065,"updatedAt":1796693209767,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796692764176,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796692770083,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":3,"at":1796692770258,"type":"mission.display"}
+{"record":"event","seq":4,"at":1796692770343,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":5,"at":1796692770386,"type":"usage.updated","usage":{"costCents":1.67676,"budgetCents":150,"outputTokens":398,"cachedTokens":15923,"inputTokens":17048}}
+{"record":"event","seq":6,"at":1796692770504,"type":"tool.started","tool":"web_search","summary":"Buscando: hotel centro Oviedo habitación triple precio diciembre 2026"}
+{"record":"event","seq":7,"at":1796692835690,"type":"tool.completed","tool":"web_search","summary":"Buscando: hotel centro Oviedo habitación triple precio diciembre 2026","ok":false}
+{"record":"event","seq":8,"at":1796692837593,"type":"usage.updated","usage":{"inputTokens":34623,"costCents":10.60406,"outputTokens":468,"budgetCents":150,"cachedTokens":15923}}
+{"record":"event","seq":9,"at":1796692837644,"type":"tool.started","tool":"web_search","summary":"Buscando: hoteles centro Oviedo habitación triple"}
+{"record":"event","seq":10,"at":1796692902896,"type":"tool.completed","tool":"web_search","summary":"Buscando: hoteles centro Oviedo habitación triple","ok":false}
+{"record":"event","seq":11,"at":1796692905547,"type":"usage.updated","usage":{"outputTokens":639,"cachedTokens":15923,"budgetCents":150,"costCents":19.79936,"inputTokens":52330}}
+{"record":"event","seq":12,"at":1796692905587,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.booking.com"}
+{"record":"event","seq":13,"at":1796692905854,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.booking.com","ok":false}
+{"record":"event","seq":14,"at":1796692907932,"type":"usage.updated","usage":{"outputTokens":745,"cachedTokens":15923,"budgetCents":150,"inputTokens":70267,"costCents":28.97966}}
+{"record":"event","seq":15,"at":1796692908740,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.kayak.es"}
+{"record":"event","seq":16,"at":1796692909189,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.kayak.es","ok":true}
+{"record":"event","seq":17,"at":1796692913735,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.booking.com"}
+{"record":"event","seq":18,"at":1796692914504,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.booking.com","ok":true}
+{"record":"event","seq":19,"at":1796692914729,"type":"usage.updated","usage":{"costCents":39.55646,"budgetCents":150,"cachedTokens":15923,"outputTokens":1046,"inputTokens":90217}}
+{"record":"event","seq":20,"at":1796692922467,"type":"usage.updated","usage":{"cachedTokens":33496,"inputTokens":115339,"outputTokens":1800,"budgetCents":150,"costCents":45.19022}}
+{"record":"event","seq":21,"at":1796692923098,"type":"tool.started","tool":"show","summary":"Preparando una tarjeta"}
+{"record":"event","seq":22,"at":1796692923193,"type":"tool.completed","tool":"show","summary":"Preparando una tarjeta","ok":false}
+{"record":"event","seq":23,"at":1796692934040,"type":"usage.updated","usage":{"costCents":48.56292,"budgetCents":150,"outputTokens":2996,"inputTokens":141416,"cachedTokens":58616}}
+{"record":"event","seq":24,"at":1796692934173,"type":"tool.started","tool":"suggest","summary":"Preparando siguientes pasos"}
+{"record":"event","seq":25,"at":1796692934264,"type":"thread.item","item":{"id":"toolu_vrtx_01BmiEUvptJAQHwUtLHJ7Vh9","kind":"suggestions"}}
+{"record":"event","seq":26,"at":1796692934346,"type":"tool.completed","tool":"suggest","summary":"Preparando siguientes pasos","ok":true}
+{"record":"event","seq":27,"at":1796692941583,"type":"usage.updated","usage":{"costCents":51.42922,"inputTokens":168773,"outputTokens":3848,"budgetCents":150,"cachedTokens":84691}}
+{"record":"event","seq":28,"at":1796692987451,"type":"mission.resumed"}
+{"record":"event","seq":29,"at":1796692992140,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":30,"at":1796692992391,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":31,"at":1796692992945,"type":"usage.updated","usage":{"budgetCents":150,"cachedTokens":112046,"outputTokens":4262,"inputTokens":197109,"costCents":53.29462}}
+{"record":"event","seq":32,"at":1796692993082,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.booking.com"}
+{"record":"event","seq":33,"at":1796692993433,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.booking.com","ok":false}
+{"record":"event","seq":34,"at":1796692994771,"type":"usage.updated","usage":{"outputTokens":4332,"cachedTokens":140380,"budgetCents":150,"costCents":54.2786,"inputTokens":225998}}
+{"record":"event","seq":35,"at":1796692995977,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.hotelvetusta.com"}
+{"record":"event","seq":36,"at":1796692996577,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.hotelvetusta.com","ok":true}
+{"record":"event","seq":37,"at":1796693004999,"type":"usage.updated","usage":{"costCents":62.03764,"budgetCents":150,"outputTokens":5061,"cachedTokens":169267,"inputTokens":266332}}
+{"record":"event","seq":38,"at":1796693082900,"type":"mission.resumed"}
+{"record":"event","seq":39,"at":1796693086678,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":40,"at":1796693086940,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":41,"at":1796693086967,"type":"usage.updated","usage":{"costCents":63.78508,"inputTokens":307522,"outputTokens":5317,"cachedTokens":209599,"budgetCents":150}}
+{"record":"event","seq":42,"at":1796693087163,"type":"tool.started","tool":"web_search","summary":"Buscando: Gran Hotel España Oviedo habitación triple precio"}
+{"record":"event","seq":43,"at":1796693138708,"type":"tool.completed","tool":"web_search","summary":"Buscando: Gran Hotel España Oviedo habitación triple precio","ok":true}
+{"record":"event","seq":44,"at":1796693141399,"type":"usage.updated","usage":{"costCents":66.30764,"inputTokens":351672,"budgetCents":150,"cachedTokens":250787,"outputTokens":5426}}
+{"record":"event","seq":45,"at":1796693141539,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.granhotelespana.es"}
+{"record":"event","seq":46,"at":1796693142463,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.granhotelespana.es","ok":true}
+{"record":"event","seq":47,"at":1796693152034,"type":"usage.updated","usage":{"outputTokens":6406,"cachedTokens":294935,"budgetCents":150,"costCents":70.1639,"inputTokens":397847}}
+{"record":"event","seq":48,"at":1796693152268,"type":"tool.started","tool":"suggest","summary":"Preparando siguientes pasos"}
+{"record":"event","seq":49,"at":1796693152354,"type":"thread.item","item":{"id":"toolu_vrtx_01KH2FroVhvVaumQhLNtS2Xo","kind":"suggestions"}}
+{"record":"event","seq":50,"at":1796693152513,"type":"tool.completed","tool":"suggest","summary":"Preparando siguientes pasos","ok":true}
+{"record":"event","seq":51,"at":1796693157712,"type":"usage.updated","usage":{"inputTokens":445072,"cachedTokens":341108,"outputTokens":6903,"budgetCents":150,"costCents":72.60716}}
+{"record":"event","seq":52,"at":1796693209767,"type":"mission.cancelled"}

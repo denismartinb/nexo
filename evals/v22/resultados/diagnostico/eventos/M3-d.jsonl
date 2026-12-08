@@ -1,0 +1,68 @@
+{"record":"mission","caso":"M3-d","missionId":"bfd3ac854d283ec63ce578b55a436bf86566f81b9258c847091af54fc6948f45","state":"cancelled","launchSeq":4,"startedSeq":4,"progressSeq":0,"restartCount":0,"retryAt":null,"heartbeatAt":1796693789361,"pendingAttentionId":"toolu_vrtx_012sBqRTRuLnSWbNdCMsCnv8","attentionCount":0,"usage":{"outputTokens":4467,"cachedTokens":231181,"budgetCents":150,"costCents":49.58532,"inputTokens":303242},"receipts":{"claude-opus-5-5":{"inputTokens":303242,"costMicroCents":49585320,"calls":14,"cachedTokens":231181,"outputTokens":4467}},"costMicroCents":49585320,"createdAt":1796693393533,"updatedAt":1796693847873,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796693398419,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796693402299,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":3,"at":1796693402483,"type":"mission.display"}
+{"record":"event","seq":4,"at":1796693402565,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":5,"at":1796693402614,"type":"usage.updated","usage":{"outputTokens":231,"costCents":9.0378,"cachedTokens":0,"budgetCents":150,"inputTokens":17152}}
+{"record":"event","seq":6,"at":1796693402682,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":7,"at":1796693402970,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":8,"at":1796693406232,"type":"usage.updated","usage":{"outputTokens":423,"cachedTokens":0,"costCents":18.5241,"budgetCents":150,"inputTokens":35357}}
+{"record":"event","seq":9,"at":1796693406305,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":10,"at":1796693406511,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":11,"at":1796693408792,"type":"usage.updated","usage":{"outputTokens":568,"cachedTokens":15923,"costCents":20.40686,"budgetCents":150,"inputTokens":53829}}
+{"record":"event","seq":12,"at":1796693408934,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":13,"at":1796693529193,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":14,"at":1796693531813,"type":"usage.updated","usage":{"budgetCents":150,"cachedTokens":31846,"costCents":22.43012,"inputTokens":72506,"outputTokens":732}}
+{"record":"event","seq":15,"at":1796693531852,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":16,"at":1796693532072,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":false}
+{"record":"event","seq":17,"at":1796693534167,"type":"usage.updated","usage":{"inputTokens":91409,"costCents":23.39398,"budgetCents":150,"cachedTokens":50049,"outputTokens":857}}
+{"record":"event","seq":18,"at":1796693534932,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":19,"at":1796693535134,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":false}
+{"record":"event","seq":20,"at":1796693537031,"type":"tool.started","tool":"line_update","summary":"Actualizando el progreso"}
+{"record":"event","seq":21,"at":1796693537346,"type":"line.updated"}
+{"record":"event","seq":22,"at":1796693537436,"type":"tool.completed","tool":"line_update","summary":"Actualizando el progreso","ok":true}
+{"record":"event","seq":23,"at":1796693537566,"type":"usage.updated","usage":{"budgetCents":150,"outputTokens":1071,"costCents":24.3158,"inputTokens":110542,"cachedTokens":68950}}
+{"record":"event","seq":24,"at":1796693539060,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":25,"at":1796693539281,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":26,"at":1796693541712,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":27,"at":1796693542020,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":false}
+{"record":"event","seq":28,"at":1796693542510,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":29,"at":1796693542711,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":false}
+{"record":"event","seq":30,"at":1796693543091,"type":"usage.updated","usage":{"outputTokens":1450,"inputTokens":130738,"cachedTokens":68950,"budgetCents":150,"costCents":35.1716}}
+{"record":"event","seq":31,"at":1796693543216,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":32,"at":1796693543410,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":33,"at":1796693547140,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":34,"at":1796693547372,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":35,"at":1796693547703,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":36,"at":1796693547886,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":37,"at":1796693548450,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":38,"at":1796693548614,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":39,"at":1796693549191,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":40,"at":1796693549361,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":41,"at":1796693549952,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":42,"at":1796693550126,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":43,"at":1796693550528,"type":"usage.updated","usage":{"inputTokens":151757,"cachedTokens":87625,"costCents":38.5269,"budgetCents":150,"outputTokens":2355}}
+{"record":"event","seq":44,"at":1796693550619,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":45,"at":1796693550779,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":46,"at":1796693554258,"type":"tool.started","tool":"line_update","summary":"Actualizando el progreso"}
+{"record":"event","seq":47,"at":1796693554419,"type":"line.updated"}
+{"record":"event","seq":48,"at":1796693554486,"type":"tool.completed","tool":"line_update","summary":"Actualizando el progreso","ok":true}
+{"record":"event","seq":49,"at":1796693556805,"type":"usage.updated","usage":{"inputTokens":175481,"cachedTokens":106095,"budgetCents":150,"costCents":42.5451,"outputTokens":2866}}
+{"record":"event","seq":50,"at":1796693556869,"type":"tool.started","tool":"show","summary":"Preparando una tarjeta"}
+{"record":"event","seq":51,"at":1796693556940,"type":"tool.completed","tool":"show","summary":"Preparando una tarjeta","ok":false}
+{"record":"event","seq":52,"at":1796693563639,"type":"usage.updated","usage":{"costCents":44.80984,"outputTokens":3570,"budgetCents":150,"inputTokens":199968,"cachedTokens":129817}}
+{"record":"event","seq":53,"at":1796693612731,"type":"mission.resumed"}
+{"record":"event","seq":54,"at":1796693616910,"type":"usage.updated","usage":{"outputTokens":3757,"costCents":46.12484,"inputTokens":225356,"budgetCents":150,"cachedTokens":154302}}
+{"record":"event","seq":55,"at":1796693616963,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":56,"at":1796693617148,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":57,"at":1796693619718,"type":"usage.updated","usage":{"cachedTokens":179688,"inputTokens":250984,"outputTokens":3931,"budgetCents":150,"costCents":47.10136}}
+{"record":"event","seq":58,"at":1796693619874,"type":"tool.started","tool":"suggest","summary":"Preparando siguientes pasos"}
+{"record":"event","seq":59,"at":1796693619958,"type":"thread.item","item":{"id":"toolu_vrtx_01BcHALFUbFVLi4mCdcG5ppA","kind":"suggestions"}}
+{"record":"event","seq":60,"at":1796693620047,"type":"tool.completed","tool":"suggest","summary":"Preparando siguientes pasos","ok":true}
+{"record":"event","seq":61,"at":1796693623633,"type":"usage.updated","usage":{"cachedTokens":205314,"inputTokens":276853,"outputTokens":4260,"budgetCents":150,"costCents":48.39318}}
+{"record":"event","seq":62,"at":1796693776269,"type":"mission.resumed"}
+{"record":"event","seq":63,"at":1796693784126,"type":"usage.updated","usage":{"inputTokens":303242,"budgetCents":150,"cachedTokens":231181,"costCents":49.58532,"outputTokens":4467}}
+{"record":"event","seq":64,"at":1796693784294,"type":"tool.started","tool":"ask_user","summary":"Pidiendo una decisión"}
+{"record":"event","seq":65,"at":1796693784562,"type":"attention.requested","item":{"id":"toolu_vrtx_012sBqRTRuLnSWbNdCMsCnv8","title":"La búsqueda ya está completa (recomendado: Hostal La Lumbre, 60,50 € por persona y noche). ¿Qué quieres hacer ahora?","kind":"decision","options":[{"label":"Dar la búsqueda por terminada","id":"1"},{"label":"Repetirla con otras fechas","id":"2"},{"label":"Preparar los datos de reserva (sin enviar nada)","id":"3"}]}}
+{"record":"event","seq":66,"at":1796693788779,"type":"message.completed","text":"¿Y si somos 4 y subimos a 120 €?","role":"user","messageId":"user-4612f141c8b96e038e6a6cd2c84dc0871a4ecad799e57e6be4ff5542ec80ba00"}
+{"record":"event","seq":67,"at":1796693847873,"type":"mission.cancelled"}

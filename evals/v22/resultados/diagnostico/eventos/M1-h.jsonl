@@ -1,0 +1,13 @@
+{"record":"mission","caso":"M1-h","missionId":"2dadfb59d7434c102ffd7139c63cbe7ac58cfa7370d199e8c3c7aa1ffe1c8d57","state":"cancelled","launchSeq":1,"startedSeq":1,"progressSeq":0,"restartCount":0,"retryAt":null,"heartbeatAt":1796696911573,"pendingAttentionId":"toolu_vrtx_01HJ9H3KgFDsCzWfMocoBEpr","attentionCount":0,"usage":{"budgetCents":150,"inputTokens":34688,"cachedTokens":0,"costCents":18.4696,"outputTokens":563},"receipts":{"claude-opus-5-5":{"outputTokens":563,"cachedTokens":0,"costMicroCents":18469600,"calls":2,"inputTokens":34688}},"costMicroCents":18469600,"createdAt":1796696828036,"updatedAt":1796696912790,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796696897360,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796696905022,"type":"usage.updated","usage":{"costCents":9.2018,"budgetCents":150,"inputTokens":17124,"cachedTokens":0,"outputTokens":320}}
+{"record":"event","seq":3,"at":1796696906068,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":4,"at":1796696906257,"type":"mission.display"}
+{"record":"event","seq":5,"at":1796696906430,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":6,"at":1796696906564,"type":"tool.started","tool":"connector_list","summary":"Consultando conectores"}
+{"record":"event","seq":7,"at":1796696906720,"type":"tool.completed","tool":"connector_list","summary":"Consultando conectores","ok":true}
+{"record":"event","seq":8,"at":1796696909904,"type":"usage.updated","usage":{"inputTokens":34688,"budgetCents":150,"costCents":18.4696,"cachedTokens":0,"outputTokens":563}}
+{"record":"event","seq":9,"at":1796696909904,"type":"usage.warning"}
+{"record":"event","seq":10,"at":1796696910872,"type":"tool.started","tool":"ask_user","summary":"Pidiendo una decisión"}
+{"record":"event","seq":11,"at":1796696911063,"type":"attention.requested","item":{"id":"toolu_vrtx_01HJ9H3KgFDsCzWfMocoBEpr","title":"Para mandarte el email cada mañana necesito acceso a tu correo, y ahora no hay ninguno conectado. ¿Qué prefieres?","kind":"decision","options":[{"label":"Conecto mi correo y lo vuelvo a pedir","id":"1"},{"label":"Crea la rutina a las 8:00 y muéstrame el informe en Nexo","id":"2"},{"label":"Cancelar","id":"3"}]}}
+{"record":"event","seq":12,"at":1796696912790,"type":"mission.cancelled"}

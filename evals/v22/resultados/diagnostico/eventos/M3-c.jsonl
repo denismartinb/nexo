@@ -1,0 +1,21 @@
+{"record":"mission","caso":"M3-c","missionId":"c4d4ef1a262833d04d28669c1ce46ba3c90365926dc0ca2425495cca1a81f165","state":"cancelled","launchSeq":3,"startedSeq":3,"progressSeq":0,"restartCount":2,"retryAt":null,"heartbeatAt":1796693383563,"pendingAttentionId":"toolu_vrtx_01XCcTdGH7dLPFmdxLPwmLFG","attentionCount":0,"usage":{"costCents":45.62424,"budgetCents":150,"inputTokens":114320,"cachedTokens":34122,"outputTokens":2422},"receipts":{"claude-opus-5-5":{"inputTokens":114320,"cachedTokens":34122,"outputTokens":2422,"calls":6,"costMicroCents":45624240}},"costMicroCents":45624240,"createdAt":1796693214470,"updatedAt":1796693388516,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796693219274,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796693222427,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":3,"at":1796693222624,"type":"mission.display"}
+{"record":"event","seq":4,"at":1796693222750,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":5,"at":1796693222809,"type":"usage.updated","usage":{"costCents":9.0298,"inputTokens":17152,"budgetCents":150,"cachedTokens":0,"outputTokens":227}}
+{"record":"event","seq":6,"at":1796693222909,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":7,"at":1796693223156,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":8,"at":1796693232847,"type":"usage.updated","usage":{"inputTokens":35353,"costCents":19.8901,"cachedTokens":0,"budgetCents":150,"outputTokens":1107}}
+{"record":"event","seq":9,"at":1796693232987,"type":"tool.started","tool":"suggest","summary":"Preparando siguientes pasos"}
+{"record":"event","seq":10,"at":1796693233079,"type":"thread.item","item":{"id":"toolu_vrtx_01RjBWQgxXxEbCDE2nfsvZzi","kind":"suggestions"}}
+{"record":"event","seq":11,"at":1796693233172,"type":"tool.completed","tool":"suggest","summary":"Preparando siguientes pasos","ok":true}
+{"record":"event","seq":12,"at":1796693234358,"type":"usage.updated","usage":{"costCents":29.4614,"inputTokens":54488,"budgetCents":150,"cachedTokens":0,"outputTokens":1109}}
+{"record":"event","seq":13,"at":1796693239344,"type":"usage.updated","usage":{"cachedTokens":15923,"outputTokens":1698,"budgetCents":150,"costCents":32.58666,"inputTokens":73669}}
+{"record":"event","seq":14,"at":1796693288387,"type":"mission.resumed"}
+{"record":"event","seq":15,"at":1796693296146,"type":"usage.updated","usage":{"budgetCents":150,"cachedTokens":15923,"outputTokens":2236,"costCents":43.64296,"inputTokens":93630}}
+{"record":"event","seq":16,"at":1796693378099,"type":"mission.resumed"}
+{"record":"event","seq":17,"at":1796693382853,"type":"usage.updated","usage":{"budgetCents":150,"outputTokens":2422,"cachedTokens":34122,"costCents":45.62424,"inputTokens":114320}}
+{"record":"event","seq":18,"at":1796693382909,"type":"tool.started","tool":"ask_user","summary":"Pidiendo una decisión"}
+{"record":"event","seq":19,"at":1796693383106,"type":"attention.requested","item":{"id":"toolu_vrtx_01XCcTdGH7dLPFmdxLPwmLFG","title":"Con 20 € por persona y noche no hay nada en el centro. ¿Cómo quieres seguir?","kind":"decision","options":[{"label":"Subir a 61 € por persona y noche en el centro","id":"1"},{"label":"Incluir alojamientos fuera del centro","id":"2"},{"label":"Dejarlo así","id":"3"}]}}
+{"record":"event","seq":20,"at":1796693388516,"type":"mission.cancelled"}

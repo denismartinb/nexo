@@ -1,0 +1,25 @@
+{"record":"mission","caso":"M1-c","missionId":"175a67b9437cd3cd336b70cc05533221259c69054bf326b03843e2637d454007","state":"cancelled","launchSeq":1,"startedSeq":1,"progressSeq":0,"restartCount":0,"retryAt":null,"heartbeatAt":1796695765259,"pendingAttentionId":"toolu_vrtx_016aY55VdAmRaaiQE6NLjnCp","attentionCount":0,"usage":{"budgetCents":150,"inputTokens":122520,"cachedTokens":60444,"outputTokens":1675,"costCents":35.59588},"receipts":{"claude-opus-5-5":{"costMicroCents":35595880,"inputTokens":122520,"outputTokens":1675,"cachedTokens":60444,"calls":5}},"costMicroCents":35595880,"createdAt":1796695725287,"updatedAt":1796695768171,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796695736716,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796695742118,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":3,"at":1796695742305,"type":"mission.display"}
+{"record":"event","seq":4,"at":1796695742389,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":5,"at":1796695742517,"type":"tool.started","tool":"connector_list","summary":"Consultando conectores"}
+{"record":"event","seq":6,"at":1796695742675,"type":"tool.completed","tool":"connector_list","summary":"Consultando conectores","ok":true}
+{"record":"event","seq":7,"at":1796695742781,"type":"tool.started","tool":"web_fetch","summary":"Consultando: api.github.com"}
+{"record":"event","seq":8,"at":1796695743138,"type":"usage.updated","usage":{"costCents":1.95676,"inputTokens":17108,"cachedTokens":15923,"outputTokens":523,"budgetCents":150}}
+{"record":"event","seq":9,"at":1796695743217,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: api.github.com","ok":true}
+{"record":"event","seq":10,"at":1796695743331,"type":"tool.started","tool":"web_fetch","summary":"Consultando: api.github.com"}
+{"record":"event","seq":11,"at":1796695744434,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: api.github.com","ok":true}
+{"record":"event","seq":12,"at":1796695748936,"type":"usage.updated","usage":{"budgetCents":150,"cachedTokens":31846,"outputTokens":956,"costCents":5.00952,"inputTokens":36768}}
+{"record":"event","seq":13,"at":1796695749147,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":14,"at":1796695749487,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":15,"at":1796695752731,"type":"usage.updated","usage":{"inputTokens":57472,"costCents":15.74332,"budgetCents":150,"outputTokens":1147,"cachedTokens":31846}}
+{"record":"event","seq":16,"at":1796695753981,"type":"tool.started","tool":"web_fetch","summary":"Consultando: api.github.com"}
+{"record":"event","seq":17,"at":1796695754595,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: api.github.com","ok":true}
+{"record":"event","seq":18,"at":1796695757528,"type":"usage.updated","usage":{"inputTokens":86072,"outputTokens":1310,"cachedTokens":31846,"budgetCents":150,"costCents":30.36912}}
+{"record":"event","seq":19,"at":1796695758457,"type":"tool.started","tool":"web_fetch","summary":"Consultando: api.github.com"}
+{"record":"event","seq":20,"at":1796695759065,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: api.github.com","ok":true}
+{"record":"event","seq":21,"at":1796695763664,"type":"usage.updated","usage":{"inputTokens":122520,"outputTokens":1675,"cachedTokens":60444,"budgetCents":150,"costCents":35.59588}}
+{"record":"event","seq":22,"at":1796695764670,"type":"tool.started","tool":"ask_user","summary":"Pidiendo una decisión"}
+{"record":"event","seq":23,"at":1796695764844,"type":"attention.requested","item":{"id":"toolu_vrtx_016aY55VdAmRaaiQE6NLjnCp","title":"¿A qué hora quieres el resumen diario? (Ahora mismo no hay correo conectado: lo recibirás en Nexo hasta que conectes tu email)","kind":"decision","options":[{"label":"7:00","id":"1"},{"label":"8:00","id":"2"},{"label":"9:00","id":"3"},{"label":"Prefiero conectar el correo primero","id":"4"}]}}
+{"record":"event","seq":24,"at":1796695768171,"type":"mission.cancelled"}

@@ -1,0 +1,73 @@
+{"record":"mission","caso":"M1-a","missionId":"742cb9ccab1db5bc61ea828b54278cbe9e2b2f38c7de208588a33c5c92ccf8ee","state":"cancelled","launchSeq":3,"startedSeq":2,"progressSeq":0,"restartCount":2,"retryAt":null,"heartbeatAt":1796695260292,"pendingAttentionId":null,"attentionCount":0,"usage":{"costCents":49.71156,"cachedTokens":342583,"budgetCents":150,"inputTokens":398654,"outputTokens":7414},"receipts":{"claude-opus-5-5":{"inputTokens":398654,"cachedTokens":342583,"outputTokens":7414,"costMicroCents":49711560,"calls":18}},"costMicroCents":49711560,"createdAt":1796694810930,"updatedAt":1796695263005,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796694815259,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796694820621,"type":"usage.updated","usage":{"cachedTokens":15923,"costCents":1.61526,"outputTokens":344,"inputTokens":17141,"budgetCents":150}}
+{"record":"event","seq":3,"at":1796694821704,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":4,"at":1796694821880,"type":"mission.display"}
+{"record":"event","seq":5,"at":1796694821976,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":6,"at":1796694822122,"type":"tool.started","tool":"connector_list","summary":"Consultando conectores"}
+{"record":"event","seq":7,"at":1796694822288,"type":"tool.completed","tool":"connector_list","summary":"Consultando conectores","ok":true}
+{"record":"event","seq":8,"at":1796694827255,"type":"usage.updated","usage":{"inputTokens":34747,"outputTokens":809,"cachedTokens":33062,"budgetCents":150,"costCents":3.12134}}
+{"record":"event","seq":9,"at":1796694828363,"type":"tool.started","tool":"propose_routine","summary":"Preparando la rutina"}
+{"record":"event","seq":10,"at":1796694829024,"type":"thread.item","item":{"id":"toolu_vrtx_01Ur65eHz4uRXF1Kond2wpyM","kind":"routine_card"}}
+{"record":"event","seq":11,"at":1796694829109,"type":"tool.completed","tool":"propose_routine","summary":"Preparando la rutina","ok":true}
+{"record":"event","seq":12,"at":1796694831277,"type":"usage.updated","usage":{"outputTokens":943,"budgetCents":150,"cachedTokens":33062,"costCents":12.47414,"inputTokens":52917}}
+{"record":"event","seq":13,"at":1796694832809,"type":"tool.started","tool":"line_update","summary":"Actualizando el progreso"}
+{"record":"event","seq":14,"at":1796694833290,"type":"line.updated"}
+{"record":"event","seq":15,"at":1796694833385,"type":"tool.completed","tool":"line_update","summary":"Actualizando el progreso","ok":true}
+{"record":"event","seq":16,"at":1796694838141,"type":"usage.updated","usage":{"budgetCents":150,"costCents":14.7744,"inputTokens":71264,"outputTokens":1328,"cachedTokens":48985}}
+{"record":"event","seq":17,"at":1796694881472,"type":"mission.resumed"}
+{"record":"event","seq":18,"at":1796694885616,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":19,"at":1796694885836,"type":"mission.display"}
+{"record":"event","seq":20,"at":1796694885912,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":21,"at":1796694886082,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":22,"at":1796694886355,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":23,"at":1796694886627,"type":"usage.updated","usage":{"outputTokens":1755,"cachedTokens":64908,"budgetCents":150,"inputTokens":90180,"costCents":17.44316}}
+{"record":"event","seq":24,"at":1796694886740,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":25,"at":1796694886847,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":26,"at":1796694890080,"type":"tool.started","tool":"plan_set","summary":"Preparando el plan"}
+{"record":"event","seq":27,"at":1796694890253,"type":"plan.updated"}
+{"record":"event","seq":28,"at":1796694890323,"type":"tool.completed","tool":"plan_set","summary":"Preparando el plan","ok":true}
+{"record":"event","seq":29,"at":1796694891248,"type":"usage.updated","usage":{"costCents":19.62454,"budgetCents":150,"inputTokens":109851,"cachedTokens":82512,"outputTokens":2153}}
+{"record":"event","seq":30,"at":1796694891361,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":31,"at":1796694892929,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":32,"at":1796694895222,"type":"usage.updated","usage":{"inputTokens":130145,"outputTokens":2324,"cachedTokens":101426,"costCents":21.03462,"budgetCents":150}}
+{"record":"event","seq":33,"at":1796694895446,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":34,"at":1796695015643,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":35,"at":1796695018884,"type":"usage.updated","usage":{"outputTokens":2450,"cachedTokens":101426,"budgetCents":150,"costCents":31.54942,"inputTokens":150671}}
+{"record":"event","seq":36,"at":1796695019014,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":37,"at":1796695019206,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":38,"at":1796695030747,"type":"usage.updated","usage":{"cachedTokens":121950,"outputTokens":3861,"inputTokens":171400,"budgetCents":150,"costCents":34.8842}}
+{"record":"event","seq":39,"at":1796695030951,"type":"tool.started","tool":"files_write","summary":"Guardando un archivo"}
+{"record":"event","seq":40,"at":1796695031159,"type":"tool.completed","tool":"files_write","summary":"Guardando un archivo","ok":false}
+{"record":"event","seq":41,"at":1796695041522,"type":"usage.updated","usage":{"budgetCents":150,"outputTokens":5306,"inputTokens":193641,"cachedTokens":142677,"costCents":38.94554}}
+{"record":"event","seq":42,"at":1796695041742,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":43,"at":1796695161936,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":44,"at":1796695165575,"type":"usage.updated","usage":{"costCents":40.53112,"budgetCents":150,"cachedTokens":164916,"outputTokens":5498,"inputTokens":217394}}
+{"record":"event","seq":45,"at":1796695165779,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":46,"at":1796695191025,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":47,"at":1796695193378,"type":"usage.updated","usage":{"budgetCents":150,"costCents":41.83694,"inputTokens":242107,"cachedTokens":188667,"outputTokens":5673}}
+{"record":"event","seq":48,"at":1796695193494,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":49,"at":1796695223681,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":50,"at":1796695226529,"type":"usage.updated","usage":{"outputTokens":5883,"cachedTokens":213378,"inputTokens":267066,"budgetCents":150,"costCents":42.87496}}
+{"record":"event","seq":51,"at":1796695226753,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":52,"at":1796695237542,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":53,"at":1796695240583,"type":"usage.updated","usage":{"budgetCents":150,"cachedTokens":238335,"outputTokens":6136,"costCents":44.1444,"inputTokens":292552}}
+{"record":"event","seq":54,"at":1796695240720,"type":"tool.started","tool":"web_fetch","summary":"Consultando: www.googleapis.com"}
+{"record":"event","seq":55,"at":1796695241062,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: www.googleapis.com","ok":false}
+{"record":"event","seq":56,"at":1796695244612,"type":"tool.started","tool":"report_progress","summary":"Actualizando un paso"}
+{"record":"event","seq":57,"at":1796695244794,"type":"plan.updated"}
+{"record":"event","seq":58,"at":1796695244887,"type":"tool.completed","tool":"report_progress","summary":"Actualizando un paso","ok":true}
+{"record":"event","seq":59,"at":1796695245392,"type":"usage.updated","usage":{"outputTokens":6555,"budgetCents":150,"cachedTokens":263819,"inputTokens":318353,"costCents":45.65038}}
+{"record":"event","seq":60,"at":1796695245441,"type":"tool.started","tool":"report_progress","summary":"Actualizando un paso"}
+{"record":"event","seq":61,"at":1796695245616,"type":"plan.updated"}
+{"record":"event","seq":62,"at":1796695245721,"type":"tool.completed","tool":"report_progress","summary":"Actualizando un paso","ok":true}
+{"record":"event","seq":63,"at":1796695247655,"type":"usage.updated","usage":{"costCents":46.77766,"budgetCents":150,"cachedTokens":289618,"inputTokens":344699,"outputTokens":6724}}
+{"record":"event","seq":64,"at":1796695249028,"type":"tool.started","tool":"plan_set","summary":"Preparando el plan"}
+{"record":"event","seq":65,"at":1796695249223,"type":"plan.updated"}
+{"record":"event","seq":66,"at":1796695249314,"type":"tool.completed","tool":"plan_set","summary":"Preparando el plan","ok":true}
+{"record":"event","seq":67,"at":1796695256278,"type":"usage.updated","usage":{"inputTokens":371322,"budgetCents":150,"costCents":48.73384,"outputTokens":7369,"cachedTokens":315962}}
+{"record":"event","seq":68,"at":1796695256401,"type":"tool.started","tool":"suggest","summary":"Preparando siguientes pasos"}
+{"record":"event","seq":69,"at":1796695256495,"type":"thread.item","item":{"id":"toolu_vrtx_017j5LQp8VLhfFqDtKVYyYqZ","kind":"suggestions"}}
+{"record":"event","seq":70,"at":1796695256578,"type":"tool.completed","tool":"suggest","summary":"Preparando siguientes pasos","ok":true}
+{"record":"event","seq":71,"at":1796695258037,"type":"usage.updated","usage":{"outputTokens":7414,"cachedTokens":342583,"budgetCents":150,"costCents":49.71156,"inputTokens":398654}}
+{"record":"event","seq":72,"at":1796695263005,"type":"mission.cancelled"}

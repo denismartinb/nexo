@@ -1,0 +1,56 @@
+{"record":"mission","caso":"M1-f","missionId":"6b32d3ec2aa1a5019cd3e57aab4eaaeea89825b7ab772f85509df70bb287e8e9","state":"cancelled","launchSeq":2,"startedSeq":1,"progressSeq":0,"restartCount":1,"retryAt":null,"heartbeatAt":1796696363008,"pendingAttentionId":null,"attentionCount":0,"usage":{"inputTokens":327809,"budgetCents":150,"costCents":54.02966,"outputTokens":6800,"cachedTokens":257233},"receipts":{"claude-opus-5-5":{"inputTokens":327809,"calls":15,"outputTokens":6800,"cachedTokens":257233,"costMicroCents":54029660}},"costMicroCents":54029660,"createdAt":1796695913039,"updatedAt":1796696365178,"statusLine":null,"error":null}
+{"record":"event","seq":1,"at":1796695922573,"type":"mission.resumed"}
+{"record":"event","seq":2,"at":1796695927900,"type":"tool.started","tool":"set_display","summary":"Preparando la misión"}
+{"record":"event","seq":3,"at":1796695928079,"type":"mission.display"}
+{"record":"event","seq":4,"at":1796695928165,"type":"tool.completed","tool":"set_display","summary":"Preparando la misión","ok":true}
+{"record":"event","seq":5,"at":1796695928368,"type":"usage.updated","usage":{"outputTokens":442,"inputTokens":17137,"cachedTokens":15923,"budgetCents":150,"costCents":1.80926}}
+{"record":"event","seq":6,"at":1796695928984,"type":"tool.started","tool":"connector_list","summary":"Consultando conectores"}
+{"record":"event","seq":7,"at":1796695929123,"type":"tool.completed","tool":"connector_list","summary":"Consultando conectores","ok":true}
+{"record":"event","seq":8,"at":1796695929254,"type":"tool.started","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app"}
+{"record":"event","seq":9,"at":1796695929479,"type":"tool.completed","tool":"web_fetch","summary":"Consultando: nexo-eval-fixtures-70678129241.europe-west1.run.app","ok":true}
+{"record":"event","seq":10,"at":1796695934402,"type":"usage.updated","usage":{"outputTokens":833,"costCents":11.51406,"inputTokens":34983,"budgetCents":150,"cachedTokens":15923}}
+{"record":"event","seq":11,"at":1796695934533,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":12,"at":1796695934703,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":13,"at":1796695937272,"type":"usage.updated","usage":{"outputTokens":991,"costCents":12.80106,"cachedTokens":33058,"budgetCents":150,"inputTokens":53375}}
+{"record":"event","seq":14,"at":1796695938425,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":15,"at":1796695941923,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":16,"at":1796695950684,"type":"usage.updated","usage":{"inputTokens":71985,"cachedTokens":51448,"budgetCents":150,"outputTokens":2006,"costCents":15.30866}}
+{"record":"event","seq":17,"at":1796695950886,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":18,"at":1796696071142,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":19,"at":1796696074307,"type":"usage.updated","usage":{"inputTokens":91681,"cachedTokens":51448,"budgetCents":150,"outputTokens":2177,"costCents":25.49846}}
+{"record":"event","seq":20,"at":1796696074524,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":21,"at":1796696114864,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":22,"at":1796696117933,"type":"tool.started","tool":"line_update","summary":"Actualizando el progreso"}
+{"record":"event","seq":23,"at":1796696118151,"type":"line.updated"}
+{"record":"event","seq":24,"at":1796696118258,"type":"tool.completed","tool":"line_update","summary":"Actualizando el progreso","ok":true}
+{"record":"event","seq":25,"at":1796696119300,"type":"usage.updated","usage":{"budgetCents":150,"inputTokens":111657,"costCents":28.61322,"cachedTokens":67371,"outputTokens":2562}}
+{"record":"event","seq":26,"at":1796696119527,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":27,"at":1796696125838,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":28,"at":1796696130744,"type":"usage.updated","usage":{"cachedTokens":67371,"budgetCents":150,"costCents":40.41452,"inputTokens":133520,"outputTokens":2997}}
+{"record":"event","seq":29,"at":1796696130969,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":30,"at":1796696131108,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":31,"at":1796696135042,"type":"usage.updated","usage":{"outputTokens":3352,"costCents":41.81154,"cachedTokens":89232,"inputTokens":155881,"budgetCents":150}}
+{"record":"event","seq":32,"at":1796696136361,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":33,"at":1796696208674,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":34,"at":1796696213684,"type":"usage.updated","usage":{"cachedTokens":111591,"costCents":43.38752,"outputTokens":3807,"budgetCents":150,"inputTokens":178678}}
+{"record":"event","seq":35,"at":1796696213916,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":36,"at":1796696286080,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":37,"at":1796696290590,"type":"usage.updated","usage":{"cachedTokens":134386,"budgetCents":150,"inputTokens":202011,"costCents":44.89822,"outputTokens":4200}}
+{"record":"event","seq":38,"at":1796696290821,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":39,"at":1796696295158,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":40,"at":1796696301361,"type":"usage.updated","usage":{"costCents":46.85714,"budgetCents":150,"inputTokens":225907,"cachedTokens":157717,"outputTokens":4805}}
+{"record":"event","seq":41,"at":1796696301651,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":42,"at":1796696325777,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":43,"at":1796696330112,"type":"usage.updated","usage":{"inputTokens":250484,"budgetCents":150,"cachedTokens":181611,"costCents":48.32032,"outputTokens":5127}}
+{"record":"event","seq":44,"at":1796696330151,"type":"tool.started","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo"}
+{"record":"event","seq":45,"at":1796696341078,"type":"tool.completed","tool":"shell","summary":"Ejecutando una tarea en el espacio de trabajo","ok":true}
+{"record":"event","seq":46,"at":1796696347109,"type":"tool.started","tool":"line_update","summary":"Actualizando el progreso"}
+{"record":"event","seq":47,"at":1796696347302,"type":"line.updated"}
+{"record":"event","seq":48,"at":1796696347391,"type":"tool.completed","tool":"line_update","summary":"Actualizando el progreso","ok":true}
+{"record":"event","seq":49,"at":1796696350743,"type":"usage.updated","usage":{"costCents":50.88912,"cachedTokens":206186,"budgetCents":150,"outputTokens":6060,"inputTokens":275482}}
+{"record":"event","seq":50,"at":1796696353286,"type":"usage.updated","usage":{"inputTokens":301535,"budgetCents":150,"cachedTokens":231182,"outputTokens":6238,"costCents":52.27334}}
+{"record":"event","seq":51,"at":1796696353383,"type":"tool.started","tool":"line_update","summary":"Actualizando el progreso"}
+{"record":"event","seq":52,"at":1796696353578,"type":"line.updated"}
+{"record":"event","seq":53,"at":1796696353667,"type":"tool.completed","tool":"line_update","summary":"Actualizando el progreso","ok":true}
+{"record":"event","seq":54,"at":1796696359756,"type":"usage.updated","usage":{"cachedTokens":257233,"costCents":54.02966,"outputTokens":6800,"budgetCents":150,"inputTokens":327809}}
+{"record":"event","seq":55,"at":1796696365178,"type":"mission.cancelled"}
