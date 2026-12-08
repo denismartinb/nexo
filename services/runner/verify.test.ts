@@ -203,3 +203,13 @@ test('P17 · I-R1: en una rutina los criterios se congelan en la primera ejecuci
   await bad.check({ goal: 'g', result: 'r', deliveries: [], toolLog: [] })
   assert.deepEqual(generic, [])
 })
+
+test('tanda 1b: un motivo largo del revisor de entrega ya no convierte una aprobación en rechazo', async () => {
+  const { reviewMission } = await import('./mission-review.ts')
+  const long = 'Cumple: '.padEnd(450, 'x')
+  const verdict = await reviewMission('g', 'r', [], [], async () => JSON.stringify({ ok: true, reason: long }))
+  assert.equal(verdict.ok, true)
+  assert.equal(verdict.reason.length, 450)
+  const unreadable = await reviewMission('g', 'r', [], [], async () => 'no es JSON')
+  assert.equal(unreadable.ok, false, 'lo ilegible sigue sin aprobar')
+})

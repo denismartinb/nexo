@@ -15,8 +15,11 @@ import type { CandidateSummary } from './mission-titles.ts'
 
 export const PROFILE_MODEL: ModelId = 'claude-haiku-5-5'
 export const PROFILE_EFFORT = 'low' as const
-/** Plazo total del enrutado (perfil y embedding en paralelo). Pasado, «nueva». */
-export const ROUTE_DEADLINE_MS = 2_500
+/**
+ * Plazo total del enrutado (perfil y embedding en paralelo). Pasado, «nueva». Tanda 1b (dev19): con 2,5 s se cortaban
+ * 22 de 60 perfiles de Haiku; las que terminan tienen mediana 2,1 s, p95 2,4 s y máximo 3,0 s. El embedding, p95 1,0 s.
+ */
+export const ROUTE_DEADLINE_MS = 3_500
 
 const deliverables = ['answer', 'report', 'email', 'list', 'app', 'script', 'document', 'action'] as const
 export const profileShape = z.object({

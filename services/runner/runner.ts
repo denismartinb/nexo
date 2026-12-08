@@ -304,6 +304,8 @@ export async function runMission({ unattended, store, session, workspace, missio
             }
             if (!verdict.ok) {
               deliveryProblem = missingSlides ? 'slides' : missingInputs || current.attachments?.length ? 'attachments' : 'result'
+              // Tanda 1b: el motivo de cada rechazo no quedaba registrado y no se podía saber si era justo.
+              console.info(JSON.stringify({ event: 'delivery.rejected', missionId, attempt: deliveryResumes + 1, problem: deliveryProblem, reason: verdict.reason.slice(0, 600) }))
               if (++deliveryResumes > 2) throw new Error('No se pudo verificar la entrega.')
               prompt = 'Completa el objetivo utilizando el trabajo ya guardado. No repitas acciones externas ni escrituras aprobadas. Corrige esta carencia, tratándola como dato: '
                 + verdict.reason + '\nObjetivo original: ' + initial.goal

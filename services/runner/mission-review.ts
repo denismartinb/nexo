@@ -4,7 +4,8 @@ import type { Block } from './delivery-model.ts'
 import { parseModelJson } from './model-json.ts'
 import { inputMediaType } from './input-media.ts'
 
-const verdict = z.object({ ok: z.boolean(), reason: z.string().trim().min(1).max(300) })
+// Tanda 1b: un motivo de más de 300 caracteres invalidaba el veredicto entero y contaba como rechazo. Ahora se recorta.
+const verdict = z.object({ ok: z.boolean(), reason: z.string().trim().min(1).transform(reason => reason.slice(0, 600)) })
 export async function reviewMission(goal: string, result: string, artifacts: Pick<Artifact, 'kind' | 'title'>[],
   files: { name: string; data: string }[],
   ask: (content: Block[]) => Promise<string>) {
@@ -16,5 +17,9 @@ export async function reviewMission(goal: string, result: string, artifacts: Pic
   })
   const text = await ask([{ type: 'text', text: JSON.stringify({ goal, result, artifacts }) }, ...images])
   try { return verdict.parse(parseModelJson(text)) }
-  catch { return { ok: false, reason: 'No se pudo verificar el resultado.' } }
+  catch {
+    // Ilegible sigue siendo «no aprobado», pero queda dicho por qué (vacío, sin JSON u otra forma) en el registro.
+    console.info(JSON.stringify({ event: 'delivery.review_unreadable', chars: text.length, shape: text.trim() ? text.trim().slice(0, 1) === '{' ? 'json' : 'texto' : 'vacío' }))
+    return { ok: false, reason: 'No se pudo verificar el resultado.' }
+  }
 }

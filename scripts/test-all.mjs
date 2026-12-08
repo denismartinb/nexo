@@ -8,6 +8,7 @@ const noBrowser = process.argv.includes('--no-browser')
 const steps = [
   ['reglas propias', 'node', ['scripts/check-rules.mjs']],
   ['secretos', 'node', ['scripts/check-secrets.mjs']],
+  ['imágenes', 'node', ['scripts/check-images.mjs']],
 ]
 for (const p of packages) {
   if (p.needsBrowser && noBrowser) continue
