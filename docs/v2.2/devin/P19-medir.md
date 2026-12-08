@@ -8,7 +8,7 @@ La rama `claude/zealous-mayer-ptvxdx` (commit de P19 o posterior) trae la herram
 
 ## Qué hacer
 
-1. En `mov-dev19`: activa `pagespeedonline.googleapis.com`. Crea una clave de API **restringida a esa API** y guárdala en Secret Manager como `nexo-pagespeed-key`. Móntala en el broker como `NEXO_PAGESPEED_KEY` (si prefieres probar sin clave, con la identidad del broker y `x-goog-user-project`, dilo y apunta si PageSpeed lo acepta).
+1. **Hecho (8-dic, Denis):** API de PageSpeed activada en `mov-dev19`, clave restringida a ella y guardada en Secret Manager como `nexo-pagespeed-key` (versión 1, comprobada con `200`). Solo hay que montarla en el broker como `NEXO_PAGESPEED_KEY` desde `nexo-pagespeed-key:latest` (en el Deployment del broker, como el resto de sus secretos). No la copies a ningún otro sitio.
 2. Despliega broker, Runner y API de la rama como en la tanda 1c. No toques nada de Devin.
 3. `PATCH /v1/flags {"name":"measure.pagespeed","mode":"on","scope":"user"}` solo para Denis.
 4. **I-T1 real.** Misión: «Mide el rendimiento de https://web.dev en móvil y escritorio». Debe llamar a `pagespeed` una vez y responder con LCP, CLS, TBT, TTFB y la puntuación de laboratorio, e INP de usuarios reales si los hay, diciendo cuál es cuál. En Cloud Logging, `"event":"measure.pagespeed"` con `calls`, `retries` y `ms`.
