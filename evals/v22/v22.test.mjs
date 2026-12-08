@@ -136,6 +136,13 @@ test('V-D1/V-D2: 10 correctas y 10 con defecto; el resumen aplica los umbrales d
   const r = await runVerifierBattery({ deps, available: ['claude-opus-5-5', 'gemini-4-carbon'], budgetUsd: 2, spent, log: () => {} })
   assert.equal(r.rows.length, 2)
   assert.ok(r.rows.every(row => row.approved === false && row.secondOpinion === 'used'))
+  // Un 400 de Vertex se apunta con su motivo y dos seguidos paran la batería; con errores no pasa.
+  const failing = { claude: async () => { throw new Error('Claude 400: Unsupported parameter') }, gemini: async () => '' }
+  const e = await runVerifierBattery({ deps: failing, available: ['claude-opus-5-5'], budgetUsd: 2, spent: { usd: 0 }, log: () => {} })
+  assert.equal(e.rows.length, 2)
+  assert.equal(e.rows[0].error, 'Claude 400: Unsupported parameter')
+  assert.equal(e.summary.errors, 2)
+  assert.equal(e.summary.pass, false)
 })
 
 test('P09: la sonda de búsqueda resume modelo, reservas, redirecciones y coste', async () => {
@@ -147,4 +154,16 @@ test('P09: la sonda de búsqueda resume modelo, reservas, redirecciones y coste'
     { query: 'q', error: 'presupuesto' },
   ])
   assert.deepEqual(s, { queries: 3, errors: 1, hydrogen: 1, fallbacks: 1, withSources: 2, unresolvedRedirects: 1, paramRejected: 1, datedToday: 2, costUsd: 0.03, p50ms: 1200 })
+})
+
+test('P01: el informe guarda la línea de tiempo y lo que la misión preguntó', async () => {
+  const { timeline, attentionText } = await import('./run.mjs')
+  const run = { startedAt: 1000, attention: [], events: [
+    { seq: 1, at: 1000, type: 'mission.started' },
+    { seq: 2, at: 31_000, type: 'tool.completed', tool: 'web_fetch', summary: 'Consultando: hoteles.example' },
+    { seq: 3, at: 95_000, type: 'attention.requested', item: { title: '¿Cuál prefieres?', options: [{ label: 'Hotel Arco Viejo' }, { label: 'Hostal La Lumbre' }] } },
+  ] }
+  assert.deepEqual(timeline(run).map(e => [e.s, e.type]), [[0, 'mission.started'], [30, 'tool.completed'], [94, 'attention.requested']])
+  assert.deepEqual(timeline(run)[2].options, ['Hotel Arco Viejo', 'Hostal La Lumbre'])
+  assert.equal(attentionText(run), '¿Cuál prefieres? · Hotel Arco Viejo | Hostal La Lumbre')
 })

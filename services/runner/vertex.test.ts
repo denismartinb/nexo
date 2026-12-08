@@ -37,3 +37,27 @@ test('rechaza límites inválidos o excesivos antes de llamar al proveedor, sin 
   }
   assert.equal(calls.length, 0)
 })
+
+test('un 400 de Vertex devuelve y registra su motivo; un 500 no expone nada', async t => {
+  for (const [status, body, expected] of [
+    [400, JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: must be greater than thinking budget' } }), 'max_tokens: must be greater than thinking budget'],
+    [400, JSON.stringify([{ error: { code: 400, message: 'Unsupported parameter: output_config.effort', status: 'INVALID_ARGUMENT' } }]), 'Unsupported parameter: output_config.effort'],
+    [500, 'interno con datos', 'El modelo no ha podido completar la solicitud.'],
+  ] as const) {
+    const auth = { getClient: async () => ({ request: async () => {
+      throw Object.assign(new Error(String(status)), { response: { status, headers: new Headers(), data: Readable.from([body]) } })
+    } }) } as unknown as GoogleAuth
+    const proxy = await startVertex(auth, 'local-fixture')
+    t.after(proxy.close)
+    const logs: string[] = []
+    const log = console.log
+    console.log = (line: string) => { logs.push(line) }
+    try {
+      const response = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': proxy.key },
+        body: JSON.stringify({ max_tokens: 10, messages: [] }) })
+      assert.equal(response.status, status)
+      assert.equal((await response.json()).error.message, expected)
+    } finally { console.log = log }
+    assert.equal(logs.some(l => l.includes('"model.error"')), status === 400)
+  }
+})

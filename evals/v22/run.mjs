@@ -87,12 +87,27 @@ export async function runBattery({ api, cases, reps = 3, fixtures, budgetUsd, sp
       spent += missionUsd + (judged?.usd ?? 0)
       row = { id: c.id, group: c.group, rep, missionId: run.mission.id, state: run.mission.state, timedOut: run.timedOut,
         usd: missionUsd, minutes: run.durationMs / 60_000, receipts: run.mission.receipts ?? null, ...verdict, judge: judged,
-        excerpt: said(run).slice(0, 600) }
+        excerpt: said(run).slice(0, 600), asked: attentionText(run).slice(0, 600), timeline: timeline(run) }
     } catch (e) { row = { id: c.id, group: c.group, rep, pass: false, error: e.message, results: {} } }
     rows.push(row)
     log(`${row.pass ? '✓' : '✗'} ${c.id} #${rep} ${row.state ?? row.error} · ${spent.toFixed(2)} $ acumulados`)
   }
   return { rows, spentUsd: spent, stopped, summary: summarize(rows) }
+}
+
+/** Línea de tiempo compacta de la misión (segundos desde el inicio): para ver dónde se va el tiempo y por qué se para. */
+export function timeline(run, max = 150) {
+  const t0 = run.startedAt
+  return (run.events ?? []).slice(-max).map(e => ({ s: e.at ? Math.round((e.at - t0) / 1000) : null, type: e.type,
+    ...(e.tool ? { tool: e.tool } : {}), ...(e.summary ? { summary: String(e.summary).slice(0, 160) } : {}),
+    ...(e.text ? { text: String(e.text).slice(0, 160) } : {}), ...(e.message ? { message: String(e.message).slice(0, 200) } : {}),
+    ...(e.item?.title ? { title: String(e.item.title).slice(0, 160), options: (e.item.options ?? []).map(o => o.label).slice(0, 8) } : {}),
+    ...(e.state ? { state: e.state } : {}) }))
+}
+/** Lo que la misión preguntó (tarjetas de atención): no cuenta como respuesta, pero se informa. */
+export function attentionText(run) {
+  const items = [...(run.attention ?? []), ...(run.events ?? []).filter(e => e.type === 'attention.requested').map(e => e.item)].filter(Boolean)
+  return [...new Set(items.map(i => [i.title, i.body ?? i.preview?.content, (i.options ?? []).map(o => o.label).join(' | ')].filter(Boolean).join(' · ')))].join('\n')
 }
 
 const median = xs => { const s = xs.filter(x => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null }
@@ -121,7 +136,8 @@ export function markdown(report) {
     ...report.summary.cases.map(c => `| ${c.id} | ${c.passes}/${c.runs} | ${c.falseDone} | ${c.usd?.toFixed(2) ?? '–'} | ${c.minutes?.toFixed(1) ?? '–'} | ${c.judge ?? '–'} | ${c.pending.join(', ')} |`), '',
     '## Fallos', '',
     ...report.rows.filter(r => !r.pass).map(r => `- **${r.id} #${r.rep}** (${r.missionId ?? '–'}, ${r.state ?? r.error}): ` +
-      Object.entries(r.results ?? {}).filter(([, v]) => v.ok === false).map(([k, v]) => `${k}: ${v.why}`).join(' · '))]
+      Object.entries(r.results ?? {}).filter(([, v]) => v.ok === false).map(([k, v]) => `${k}: ${v.why}`).join(' · ') +
+      (r.asked ? `\n  - Preguntó: ${r.asked.replace(/\n/g, ' / ').slice(0, 300)}` : ''))]
   return lines.join('\n') + '\n'
 }
 

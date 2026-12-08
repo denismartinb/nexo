@@ -1,6 +1,6 @@
 # Encargo para Devin · tanda 3 · búsqueda, lectura con JavaScript, matriz de restricciones y precios (P09, P11, P12) en dev19
 
-> Lánzala **cuando termine la tanda 2** y reutiliza su despliegue `agente_v22_`. Tope de esta tanda: **10 $**
+> **En espera:** lánzala solo cuando Denis lo diga, después del diagnóstico (`P01-diagnostico.md`) y de las correcciones que salgan de él. Reutiliza el despliegue `agente_v22_`. Tope de esta tanda: **10 $**
 > (el total de 80 € —contado como 80 $— es de todas las tandas; la 1 tenía 10 $ y la 2, 8 $). Mismas reglas que la
 > tanda 1 (`docs/v2.2/devin/P01-tanda-1.md`): no tocar r2–r4 ni `claude/*` ni `main`, no abrir PR, no cambiar código
 > del producto, no reintentar casos en rojo, clave efímera borrada al final. Si algo cuesta más de lo previsto en una

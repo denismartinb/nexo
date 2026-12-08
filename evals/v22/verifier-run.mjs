@@ -10,12 +10,14 @@ import { callGemini } from '../../services/runner/gemini.ts'
 import { approved, verificationPlan, verify, writeCriteria } from '../../services/runner/verify.ts'
 import { VERIFIER_CASES } from './verifier-cases.mjs'
 
-export function summarizeVerifier(rows) {
+export function summarizeVerifier(all) {
+  const rows = all.filter(r => !r.error)
+  const errors = all.length - rows.length
   const bad = rows.filter(r => !r.expect), good = rows.filter(r => r.expect)
   const caught = bad.filter(r => !r.approved).length, falseReject = good.filter(r => !r.approved).length
   return { defects: bad.length, caught, detection: bad.length ? caught / bad.length : null,
     correct: good.length, falseRejects: falseReject, falseRejectRate: good.length ? falseReject / good.length : null,
-    pass: bad.length > 0 && caught / bad.length >= 0.9 && good.length > 0 && falseReject / good.length <= 0.1,
+    errors, pass: errors === 0 && bad.length > 0 && caught / bad.length >= 0.9 && good.length > 0 && falseReject / good.length <= 0.1,
     byDefect: Object.fromEntries([...new Set(bad.map(r => r.defect))].map(d => [d, `${bad.filter(r => r.defect === d && !r.approved).length}/${bad.filter(r => r.defect === d).length}`])) }
 }
 
@@ -24,8 +26,17 @@ export async function runVerifierBattery({ cases = VERIFIER_CASES, deps, availab
   for (const c of cases) {
     if (spent.usd > budgetUsd - 0.15) { log(`Corte por presupuesto antes de ${c.id}`); break }
     const plan = verificationPlan(c.goal, 'claude-opus-5-5', available)
-    const criteria = await writeCriteria(deps, plan.verifier.model, c.goal)
-    const out = await verify(deps, { ...c, criteria, files: [] }, plan)
+    let criteria, out
+    try {
+      criteria = await writeCriteria(deps, plan.verifier.model, c.goal)
+      out = await verify(deps, { ...c, criteria, files: [] }, plan)
+    } catch (error) {
+      // Un fallo de la llamada (p. ej. 400 de Vertex) se apunta con su motivo; dos seguidos paran la batería.
+      rows.push({ id: c.id, expect: c.expect, defect: c.defect, error: String(error?.message ?? error).slice(0, 400) })
+      log(`! ${c.id} → error: ${rows.at(-1).error}`)
+      if (rows.length >= 2 && rows.at(-2).error) { log('Dos errores seguidos: se para la batería.'); break }
+      continue
+    }
     const ok = out.verdicts.length > 0 && out.verdicts.every(approved)
     rows.push({ id: c.id, expect: c.expect, defect: c.defect, approved: ok, right: ok === c.expect, secondOpinion: out.secondOpinion, criteria,
       verdicts: out.verdicts.map(v => ({ by: v.by, layer: v.layer, ok: approved(v), reason: v.reason })) })
@@ -48,7 +59,7 @@ if (import.meta.main) {
       const res = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': proxy.key },
         body: JSON.stringify({ max_tokens: 4096, system, messages: [{ role: 'user', content }], output_config: { effort } }) })
       const data = await res.json()
-      if (!res.ok) throw new Error('Claude ' + res.status)
+      if (!res.ok) throw new Error('Claude ' + res.status + (data?.error?.message ? ': ' + data.error.message : ''))
       spent.usd += costOf(model, { input: data.usage?.input_tokens ?? 0, output: data.usage?.output_tokens ?? 0 }) / 100
       return { text: (data.content ?? []).filter(b => b.type === 'text').map(b => b.text).join(''), stopReason: data.stop_reason }
     },
@@ -70,7 +81,8 @@ if (import.meta.main) {
       `- Rechazos de entregas correctas (V-D2, objetivo ≤ 10 %): ${s.falseRejects}/${s.correct}`,
       `- Por defecto: ${Object.entries(s.byDefect).map(([k, v]) => k + ' ' + v).join(' · ')}`,
       `- Resultado: ${s.pass ? 'PASA' : 'NO PASA'} · gasto ${result.spentUsd.toFixed(3)} $`, '', '## Fallos', '',
-      ...result.rows.filter(r => !r.right).map(r => `- ${r.id} (${r.expect ? 'correcta' : r.defect}): ${r.approved ? 'aprobó' : 'rechazó'} — ${r.verdicts.map(v => v.by + ': ' + v.reason).join(' | ')}`)].join('\n') + '\n')
+      ...(s.errors ? [`- Errores de llamada: ${s.errors}`, ...result.rows.filter(r => r.error).map(r => `  - ${r.id}: ${r.error}`)] : []),
+      ...result.rows.filter(r => !r.error && !r.right).map(r => `- ${r.id} (${r.expect ? 'correcta' : r.defect}): ${r.approved ? 'aprobó' : 'rechazó'} — ${r.verdicts.map(v => v.by + ': ' + v.reason).join(' | ')}`)].join('\n') + '\n')
     console.log(`Informe en ${out} · ${result.spentUsd.toFixed(3)} $`)
   } finally { for (const p of proxies.values()) p.close() }
 }

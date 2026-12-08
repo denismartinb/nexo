@@ -15,6 +15,22 @@ export function googleCredentials(raw?: string) {
   return JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'))
 }
 
+/** Motivo legible de un error de Vertex (formato Anthropic o de Google), recortado a 300 caracteres. */
+export async function errorReason(stream: Readable | undefined, limit = 4096): Promise<string | undefined> {
+  if (!stream || typeof stream[Symbol.asyncIterator] !== 'function') return
+  let text = ''
+  try {
+    for await (const chunk of stream) { text += String(chunk); if (text.length >= limit) break }
+  } catch { /* cuerpo ilegible */ }
+  let message: unknown
+  try {
+    const data = JSON.parse(text)
+    const first = Array.isArray(data) ? data[0] : data
+    message = first?.error?.message ?? first?.message
+  } catch { message = text }
+  return typeof message === 'string' && message.trim() ? message.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined
+}
+
 export async function startVertex(auth: GoogleAuth, project: string, model = opus, betas: Set<string> = new Set(), retries = 3) {
   const client = await auth.getClient()
   const key = randomBytes(32).toString('base64url')
@@ -78,8 +94,11 @@ export async function startVertex(auth: GoogleAuth, project: string, model = opu
     } catch (error) {
       const status = (error as { response?: { status?: number; data?: Readable } }).response?.status
       const stream = (error as { response?: { data?: Readable } }).response?.data
+      // Un 4xx de Vertex (salvo 429) es un fallo de la petición: su motivo queda en el registro y vuelve a quien llamó.
+      const reason = status && status >= 400 && status < 500 && status !== 429 ? await errorReason(stream) : undefined
       stream?.destroy?.()
-      fail(status ?? 502, 'El modelo no ha podido completar la solicitud.')
+      if (reason) console.log(JSON.stringify({ event: 'model.error', model, status, reason }))
+      fail(status ?? 502, reason ?? 'El modelo no ha podido completar la solicitud.')
     }
   })
   await new Promise<void>((resolve, reject) => {
