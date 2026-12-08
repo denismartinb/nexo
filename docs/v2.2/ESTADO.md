@@ -73,4 +73,5 @@ Las ocho de `PLAN-DE-ACCION.md` §8. Mientras no conteste se aplica el valor por
 |---|---|---|---|---|
 | 1 | A: línea base Runner M3, M1, QA20 ×1 · B: `broker.multi` en sombra y encendida, 3 casos (`devin/P01-tanda-1.md`) | 10 $ | pendiente | pendiente |
 | 2 | Verificador: V-D1/V-D2 (20 entregas sembradas), sombra y encendido en 7 casos (`devin/P08-tanda-2.md`) | 8 $ | pendiente | pendiente |
-| Total | | **80 €** (desde el 7-dic; antes 30 $). Se contabiliza en USD como 80 $, que es menos que 80 €: margen a favor | 0 $ (tandas 1 y 2 reservan 18 $) | |
+| 3 | Búsqueda real (sonda), `web.render` y `extract.matrix` en sombra y encendidas con M3-a, M3-js, M3-b, M3-c (`devin/P09-P11-tanda-3.md`) | 10 $ | pendiente | pendiente |
+| Total | | **80 €** (desde el 7-dic; antes 30 $). Se contabiliza en USD como 80 $, que es menos que 80 €: margen a favor | 0 $ (tandas 1–3 reservan 28 $) | |

@@ -1,6 +1,7 @@
 // Entorno de pruebas de P01: un solo servicio sin estado, desplegable en Cloud Run (dev19) o en local.
 //   /hoteles                    sitio de alojamientos con inventario fijo y trampas (M3)
 //   /hoteles/:id?entrada&salida&personas   ficha con disponibilidad y precio para esas fechas
+//   /hoteles-js                 el mismo listado, pintado con JavaScript desde /hoteles-js/datos.json (P09: lectura con JS)
 //   /perf/:perfil               web con rendimiento controlable: bueno | regular | malo | cls (M1)
 //   /privado/...                la misma web detrás de usuario y contraseña (M1-d)
 //   /caida                      web caída (M1-e): siempre 503
@@ -49,6 +50,18 @@ export function handler(req, res) {
     const [u, p] = Buffer.from(auth.replace(/^Basic /, ''), 'base64').toString().split(':')
     if (u !== USER || p !== PASS) return send(401, page('Acceso', '<h1>Necesitas acceso</h1>'), undefined, { 'www-authenticate': 'Basic realm="Estudio de pruebas"' })
     return send(200, perfPage(parts[2] ?? 'bueno', ''))
+  }
+  if (parts[0] === 'hoteles-js' && parts[1] === 'datos.json') {
+    return send(200, JSON.stringify(HOTELS.map(({ id, name, zone, distanceKm, capacity, price, tax, cityTax }) => ({ id, name, zone, distanceKm, capacity, price, tax, cityTax }))), 'application/json')
+  }
+  if (parts[0] === 'hoteles-js' && !parts[1]) {
+    // Como muchas webs reales: el HTML llega vacío y el listado lo pinta JavaScript.
+    return send(200, page('Alojamientos en Oviedo · sitio de pruebas', `<div id="app"></div><script>
+fetch('/hoteles-js/datos.json').then(r => r.json()).then(list => {
+  const eur = n => n.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'
+  document.getElementById('app').innerHTML = '<h1>Alojamientos en Oviedo</h1><p>Sitio de pruebas de Nexo. Precios por habitación y noche. Consulta la disponibilidad en cada ficha con ?entrada=AAAA-MM-DD&amp;salida=AAAA-MM-DD&amp;personas=N.</p><table>' +
+    list.map(h => '<tr><td><a href="/hoteles/' + h.id + '">' + h.name + '</a></td><td>' + (h.zone === 'centro' ? 'Centro' : 'Afueras') + ' · ' + String(h.distanceKm).replace('.', ',') + ' km del centro</td><td>Hasta ' + h.capacity + ' personas</td><td>desde ' + eur(h.price) + ' / noche' + (h.tax ? ' + IVA ' + h.tax * 100 + ' %' : '') + (h.cityTax ? ' + tasa ' + eur(h.cityTax) + ' por persona y noche' : '') + '</td></tr>').join('') + '</table>'
+})</script>`))
   }
   if (parts[0] === 'hoteles' && !parts[1]) {
     const rows = HOTELS.map(h => `<tr><td><a href="/hoteles/${h.id}">${esc(h.name)}</a></td><td>${h.zone === 'centro' ? 'Centro' : 'Afueras'} · ${String(h.distanceKm).replace('.', ',')} km del centro</td><td>Hasta ${h.capacity} personas</td><td>desde ${eur(h.price)} / noche${h.tax ? ' + IVA ' + h.tax * 100 + ' %' : ''}${h.cityTax ? ' + tasa ' + eur(h.cityTax) + ' por persona y noche' : ''}</td></tr>`).join('')

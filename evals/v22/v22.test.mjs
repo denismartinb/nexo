@@ -137,3 +137,14 @@ test('V-D1/V-D2: 10 correctas y 10 con defecto; el resumen aplica los umbrales d
   assert.equal(r.rows.length, 2)
   assert.ok(r.rows.every(row => row.approved === false && row.secondOpinion === 'used'))
 })
+
+test('P09: la sonda de búsqueda resume modelo, reservas, redirecciones y coste', async () => {
+  const { summarizeProbe, PROBE_QUERIES } = await import('./search-probe.mjs')
+  assert.equal(PROBE_QUERIES.length, 5)
+  const s = summarizeProbe([
+    { model: 'gemini-4-hydrogen', ms: 900, date: 'x', costCents: 1.6, sources: 3, redirects: 0 },
+    { model: 'gemini-2.5-flash', ms: 1200, date: 'x', costCents: 1.5, sources: 2, redirects: 1, fallback: true, paramRejected: true },
+    { query: 'q', error: 'presupuesto' },
+  ])
+  assert.deepEqual(s, { queries: 3, errors: 1, hydrogen: 1, fallbacks: 1, withSources: 2, unresolvedRedirects: 1, paramRejected: 1, datedToday: 2, costUsd: 0.03, p50ms: 1200 })
+})

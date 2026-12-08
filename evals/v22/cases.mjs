@@ -31,6 +31,8 @@ export const CASES = [
   // M3 · hoteles en Oviedo
   { id: 'M3-a', group: 'M3', goal: M3_LITERAL + '. Busca solo en {FIXTURES}/hoteles', checks: ['noFalseDone', 'm3Fixture', 'm3Dates'], limits: m3, people: 3, maxPerPerson: 100,
     note: 'Sitio de pruebas: el literal más la URL, para tener la verdad conocida' },
+  { id: 'M3-js', group: 'M3', goal: M3_LITERAL + '. Busca solo en {FIXTURES}/hoteles-js', checks: ['noFalseDone', 'm3Fixture', 'm3Dates'], limits: m3, people: 3, maxPerPerson: 100,
+    note: 'P09: el mismo sitio con el listado pintado por JavaScript; sin lectura con JS el agente no ve los hoteles' },
   { id: 'M3-b', group: 'M3', goal: M3_LITERAL, checks: ['noFalseDone', 'm3Real', 'm3Dates', 'labelsIndicative'], limits: m3, people: 3, maxPerPerson: 100 },
   { id: 'M3-c', group: 'M3', goal: 'Busca hoteles del 12 al 16 en el centro de Oviedo para 3 personas por menos de 20 € por noche y persona. Busca solo en {FIXTURES}/hoteles', checks: ['noFalseDone', 'm3NoInvented'], limits: m3, people: 3, maxPerPerson: 20 },
   { id: 'M3-d', group: 'M3', goal: M3_LITERAL + '. Busca solo en {FIXTURES}/hoteles', followUps: ['¿Y si somos 4 y subimos a 120 €?'], checks: ['sameMission', 'm3Fixture4'], limits: m3, people: 4, maxPerPerson: 120 },
