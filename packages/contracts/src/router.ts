@@ -68,6 +68,10 @@ export const DEV19_AVAILABLE = ALL_MODELS.filter(m => MODELS[m].dev19 === 'ok')
 // Grounded search is a TOOL called from a Claude loop, not a thread. Configurable alias, first available wins.
 export const SEARCH_TOOL: ModelId[] = ['gemini-4-hydrogen', 'gemini-2.5-flash']
 export const GROUNDING_FEE_CENTS = 1.4 // per grounded request after the free tier (VERIFY on Vertex)
+// Embeddings for routing and memory (P13). Not a thread model, so not in MODELS: priced here, like the search fee.
+export const EMBEDDING_MODEL = 'gemini-embedding-001'
+export const EMBEDDING_CENTS_PER_MTOK = 15 // input only; ≈ 4 characters per token
+export function embeddingCost(chars: number) { return Math.ceil(chars / 4) * EMBEDDING_CENTS_PER_MTOK / 1_000_000 }
 
 export type Usage = { input: number; output: number; cacheRead?: number; cacheWrite?: number; requests?: number; searches?: number }
 export function costOf(model: ModelId, u: Usage): number {

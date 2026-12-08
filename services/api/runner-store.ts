@@ -37,6 +37,15 @@ export type F1Mission = RunnerMission & {
   longMission?: true
   lastSeenAt?: number
   lastSeenSeq?: number
+  /** P13: 'generated' si el título lo escribió el modelo; 'goal' si es el provisional (los 100 primeros caracteres). */
+  titleSource?: 'generated' | 'goal'
+  titleTriedAt?: number
+  /** P13: último turno del usuario (crear o escribir). No cambia con despertares ni hitos. */
+  lastUserTurnAt?: number
+  /** P13: los 3 últimos turnos del usuario tras el objetivo, recortados a 300 caracteres. */
+  recentTurns?: string[]
+  /** P13: embedding de título + objetivo (gemini-embedding-001, 256 dimensiones). Se borra con la misión; no se exporta. */
+  embedding?: number[]
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }

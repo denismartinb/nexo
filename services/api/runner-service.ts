@@ -10,6 +10,8 @@ import { signRunnerApproval, verifyRunnerApproval, type RunnerApprovalChoice } f
 import { bindScriptedSend, matchesRunnerPolicy, type ActionBinding, type BoundPolicy } from './runner-action.ts'
 import { bindExternalApproval, type RunnerAction, type RunnerApproval, type RunnerApprovalPreview } from './runner-approvals.ts'
 import { requireUserId } from './user-context.ts'
+import { CANDIDATE_WINDOW_MS, cleanTitle, provisionalTitle, pushTurn, TITLE_TIMEOUT_MS, titleCallRecord, type CandidateSummary, type GeneratedTitle, type Titler } from './mission-titles.ts'
+import { embeddingCost, type Candidate } from '../../packages/contracts/src/router.ts'
 import { Problem } from './mission.ts'
 import { missingInputQuestion } from './mission-intent.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
@@ -29,8 +31,23 @@ type F2Hooks = {
   remember?: (uid: string, text: string) => Promise<void>
   notify?: (mission: F1Mission) => Promise<void>
   executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: RunnerApprovalChoice) => Promise<string>
+  /** P13: título generado y embedding al crear. Sin esto, la misión conserva el título provisional. */
+  describe?: DescribeHooks
+}
+export type DescribeHooks = {
+  titler?: Titler
+  /** Lista permitida: solo se llama al modelo del título si la sonda lo da por disponible. */
+  titleModelUsable?: () => Promise<boolean>
+  embed?: (text: string) => Promise<number[]>
+  /** El embedding es de Vertex (se cobra); el local de pruebas no. */
+  embedPaid?: boolean
 }
 const micro = 1_000_000
+export type RoutineCandidateSource = { id: string; userId: string; title: string; goal: string; active: boolean; createdAt: number; updatedAt?: number }
+/** Estado del contrato del enrutador: 'completed' es 'done'. */
+function candidateState(state: F1Mission['state']): Candidate['state'] {
+  return state === 'completed' ? 'done' : state === 'queued' ? 'running' : state
+}
 const dailyZero: DailyUsage = { costMicroCents: 0, extraCents: 0 }
 
 export function runnerSummary(mission: F1Mission): MissionSummary & { browserUrl?: string } {
@@ -45,7 +62,8 @@ export function activeAttentionCount(mission: F1Mission) {
 
 export function runnerPublicMission(source: F1Mission) {
   const { jobToken, routineContext, routineNotice, notificationEmail, notificationPending, notificationPendingSeq,
-    externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, waitSweepAt, retryAt, ...mission } = source
+    externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, waitSweepAt, retryAt,
+    embedding, titleTriedAt, recentTurns, ...mission } = source
   return { ...mission, attentionCount: activeAttentionCount(source) }
 }
 
@@ -229,9 +247,9 @@ export class RunnerService {
       }
       const at = this.now()
       const mission: F1Mission = {
-        ...request, execution, attachments, ...f2, id, userId: uid, title: input.goal.slice(0, 100), origin, state: 'queued',
+        ...request, execution, attachments, ...f2, id, userId: uid, title: provisionalTitle(input.goal), titleSource: 'goal', origin, state: 'queued',
         model: this.scripted ? 'scripted' : override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
-        launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0,
+        launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0, ...(origin === 'user' ? { lastUserTurnAt: at } : {}),
         jobToken: randomBytes(32).toString('hex'),
         usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
       }
@@ -265,6 +283,109 @@ export class RunnerService {
 
   async start(launch: RunnerLaunch) {
     await this.store.withWriter(launch.userId, launch.missionId, mission => this.startMission(launch, mission))
+    // P13: el título se escribe en el primer lanzamiento, dentro de la petición de Cloud Tasks (no en segundo plano).
+    await this.describe(launch.userId, launch.missionId)
+  }
+
+  /**
+   * P13 · Título generado (Haiku 5.5, esfuerzo low) y embedding de la misión. Una vez por misión: se marca antes de
+   * llamar, así un fallo no repite el gasto. Nunca bloquea ni falla la misión; sin título vale el provisional.
+   */
+  async describe(uid: string, id: string) {
+    const hooks = this.f2.describe
+    if (!hooks) return false
+    const m = await this.read(uid, id).catch(() => undefined)
+    if (!m || m.origin !== 'user' || m.titleTriedAt !== undefined || m.titleSource === 'generated') return false
+    const claimed = await this.change(uid, id, async (_tx, current, _path, at) => {
+      if (current.titleTriedAt !== undefined) return false
+      current.titleTriedAt = at
+      return true
+    }).catch(() => false)
+    if (!claimed) return false
+    let generated: GeneratedTitle | undefined, title: string | undefined
+    if (hooks.titler && await (hooks.titleModelUsable?.() ?? Promise.resolve(true)).catch(() => false)) {
+      const timeout = AbortSignal.timeout(TITLE_TIMEOUT_MS)
+      try {
+        generated = await hooks.titler.title(m.goal, timeout)
+        title = cleanTitle(generated.title)
+        if (!title) console.log(JSON.stringify({ event: 'title.rejected', missionId: id, chars: generated.title.length }))
+      } catch (error) {
+        console.log(JSON.stringify({ event: 'title.failed', missionId: id, error: error instanceof Error ? error.constructor.name : typeof error }))
+      }
+    } else if (hooks.titler) console.log(JSON.stringify({ event: 'title.skipped', missionId: id, reason: 'model_unavailable' }))
+    let embedding: number[] | undefined
+    const text = (title ? title + '. ' : '') + m.goal.slice(0, 2000)
+    if (hooks.embed) embedding = await hooks.embed(text).catch(() => undefined)
+    await this.change(uid, id, async (tx, current, _path, at) => {
+      if (generated) {
+        const record = titleCallRecord(id, generated)
+        if (record && generated.tokens && generated.costMicroCents !== undefined) {
+          current.receipts = addReceipt(current.receipts, generated.model, generated.tokens, generated.costMicroCents)
+          await this.charge(tx, current, at, generated.costMicroCents)
+          if (!generated.logged) console.log(JSON.stringify(record))
+          else console.log(JSON.stringify({ event: 'title.charged', missionId: id, costCents: generated.costMicroCents / micro }))
+        }
+      }
+      if (title && current.title === provisionalTitle(current.goal)) {
+        current.title = title
+        current.titleSource = 'generated'
+      }
+      if (embedding?.length) {
+        current.embedding = embedding
+        const cents = hooks.embedPaid ? embeddingCost(text.length) : 0
+        await this.charge(tx, current, at, Math.round(cents * micro))
+      }
+    }).catch(() => undefined)
+    return !!title
+  }
+
+  /** Suma un coste fuera del bucle (título, embedding) a la misión y al día, como recordTurn. */
+  private async charge(tx: RunnerTransaction, m: F1Mission, at: number, costMicroCents: number) {
+    if (!(costMicroCents > 0)) return
+    const location = this.dailyPath(m.userId, at)
+    const daily = await tx.get<DailyUsage>(location) ?? { ...dailyZero }
+    daily.costMicroCents += costMicroCents
+    tx.set(location, daily)
+    m.costMicroCents = (m.costMicroCents ?? 0) + costMicroCents
+    m.usage.costCents = m.costMicroCents / micro
+    // Sin evento propio: el siguiente usage.updated del bucle ya lo lleva.
+  }
+
+  /**
+   * P13 · Candidatas del enrutador: misiones del usuario con un turno suyo en los últimos 14 días y rutinas activas
+   * o en pausa. Las ejecuciones de una rutina no son candidatas: lo es la rutina. Rellena títulos que falten (hasta
+   * `backfill` por llamada).
+   */
+  async candidates(uid: string, routines: RoutineCandidateSource[] = [], { backfill = 3 }: { backfill?: number } = {}): Promise<CandidateSummary[]> {
+    const now = this.now()
+    const since = now - CANDIDATE_WINDOW_MS
+    const missions = (await this.store.list<F1Mission>(this.store.missions(uid), [{ field: 'updatedAt', op: '>=', value: since }]))
+      .filter(m => m.origin === 'user' && (m.lastUserTurnAt ?? m.createdAt) >= since)
+    const missing = missions.filter(m => m.titleSource !== 'generated' && m.titleTriedAt === undefined).slice(0, Math.max(0, backfill))
+    if (missing.length) {
+      await Promise.all(missing.map(m => this.describe(uid, m.id)))
+      const fresh = new Map((await Promise.all(missing.map(m => this.read(uid, m.id)))).filter((m): m is F1Mission => !!m).map(m => [m.id, m]))
+      missions.forEach((m, i) => { const next = fresh.get(m.id); if (next) missions[i] = next })
+    }
+    const open = await Promise.all(missions.map(async m => m.attentionCount > 0
+      ? this.store.list<StoredAttention>(this.store.mission(uid, m.id) + '/attention', [{ field: 'state', op: '==', value: 'open' }])
+      : [] as StoredAttention[]))
+    const rows: CandidateSummary[] = missions.map((m, i) => {
+      const items = open[i]
+      const question = items.find(item => item.kind === 'decision' && item.id === m.pendingAttentionId) ?? items.find(item => item.kind === 'decision')
+      const continuable = m.state !== 'cancelled' && !items.some(item => item.budgetScope)
+      return { kind: 'mission', id: m.id, goal: m.goal, ...(m.titleSource === 'generated' ? { title: m.title } : {}), displayTitle: m.title,
+        recentTurns: m.recentTurns ?? [], state: candidateState(m.state), lastUserTurnAt: m.lastUserTurnAt ?? m.createdAt, continuable,
+        ...(m.projectId ? { projectId: m.projectId } : {}), ...(question ? { pendingQuestion: question.title } : {}),
+        ...(m.embedding ? { embedding: m.embedding } : {}), origin: m.origin, titleSource: m.titleSource ?? 'goal' }
+    })
+    for (const routine of routines) {
+      if (routine.userId !== uid) continue
+      rows.push({ kind: 'routine', id: routine.id, goal: routine.goal, title: routine.title, displayTitle: routine.title, recentTurns: [],
+        state: routine.active ? 'scheduled' : 'paused', lastUserTurnAt: routine.updatedAt ?? routine.createdAt, continuable: true,
+        origin: 'routine', titleSource: 'generated' })
+    }
+    return rows.sort((a, b) => b.lastUserTurnAt - a.lastUserTurnAt)
   }
 
   private wakeDue(m: F1Mission, at: number) {
@@ -378,6 +499,8 @@ export class RunnerService {
         }
       }
       delete m.needsDocument
+      m.lastUserTurnAt = at
+      m.recentTurns = pushTurn(m.recentTurns, message.text)
       tx.set(messagePath, message)
       this.emit(tx, path, m, at, { type: 'message.completed', messageId, role: 'user', text: message.text })
       if (!active(m) && m.state !== 'waiting_external' && m.externalApprovalSweepAt === undefined && !m.deferredAttention) {

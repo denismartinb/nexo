@@ -9,7 +9,8 @@ import { Problem, summary } from '../mission.ts'
 import { missionInputs } from '../mission-inputs.ts'
 import { browserUrl, fullAgentAction } from '../browser.ts'
 import { browserTarget } from '../browser-intent.ts'
-import { runnerPublicMission, runnerSummary, type RunnerService } from '../runner-service.ts'
+import { runnerPublicMission, runnerSummary, type RoutineCandidateSource, type RunnerService } from '../runner-service.ts'
+import type { Rule } from '../automation-types.ts'
 import type { F1Mission, RunnerPurge } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
 import { asUser, requireUserId } from '../user-context.ts'
@@ -47,6 +48,12 @@ export async function brokerPolicy(flags: ApiContext['flags'], availability: Api
   const mode = await flags.mode('broker.multi', userId)
   const allowed = mode === 'off' ? [] : (await availability.available()).filter(m => MODELS[m].family === 'claude')
   return { mode, allowed }
+}
+
+/** P13: las rutinas del usuario como candidatas (objetivo = lo que hace cada disparo). */
+export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateSource[] {
+  return rules.filter(rule => rule.userId === uid).map(rule => ({ id: rule.id, userId: rule.userId, title: rule.title, active: rule.active,
+    goal: rule.action.kind === 'mission' ? rule.action.goal : rule.action.text, createdAt: rule.createdAt }))
 }
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
@@ -209,6 +216,12 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     res.json(await runner.resolve(requireUserId(), segment.parse(req.params.id), { ...input, idempotencyKey }))
   })
   app.get('/v1/me/policies', async (_req, res) => { res.json(await runner.store.policies(requireUserId())) })
+  // P13: candidatas del enrutador (lo usará /v1/route en P14). Sin embeddings en la respuesta: solo si los hay.
+  app.get('/v1/route/candidates', async (_req, res) => {
+    const uid = requireUserId()
+    const rows = await runner.candidates(uid, routineCandidates(uid, await automations.list()))
+    res.set('Cache-Control', 'private, no-store').json({ candidates: rows.map(({ embedding, ...row }) => ({ ...row, hasEmbedding: !!embedding })) })
+  })
 
   app.get('/v1/stream', async (req, res) => {
     const uid = requireUserId()

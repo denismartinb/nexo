@@ -11,6 +11,8 @@ import { z } from 'zod'
 import { Accounts } from './accounts.ts'
 import { Audit } from './audit.ts'
 import { eventId,occurrenceKey,ruleId,type WatchMetric } from './automation-types.ts'
+import { ApiModelGate } from './model-gate.ts'
+import { HaikuTitler, ScriptedTitler, TITLE_MODEL } from './mission-titles.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate,operateFull,type FullBrowserView, type fullAgentAction } from './browser.ts'
 import { persistBrowserCapture } from './browser-captures.ts'
@@ -196,7 +198,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     await new GcsSiteObjects(outputBucket).erasePrefix('outputs/' + missionId + '/')
     if (workspace) await workspaceObjects?.erasePrefix('workspaces/' + missionId + '/')
   })
-  const memories = new Memories(config, memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(project))
+  // P13: puerta de la API para llamadas sueltas (título, embeddings): lista permitida de P04 y registro con coste.
+  const modelGate = new ApiModelGate(project, { location: config.env.NEXO_ANTHROPIC_VERTEX_LOCATION ?? 'global', available: () => modelAvailability.available() })
+  const embeddings = memoryMode ? new LocalEmbeddings() : new VertexEmbeddings(modelGate)
+  const memories = new Memories(config, embeddings)
   const runner: RunnerService | undefined = config.engineMode === 'runner' ? new RunnerService(config, undefined, Date.now, {
     async executeApproved(uid, missionId, id, action, choice) {
       if (action.kind === 'browser') {
@@ -237,6 +242,12 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         JSON.stringify(personal), routine].filter(Boolean).join('\n\n')
     },
     ...(config.env.NEXO_NOTIFICATION_ORIGIN ? { notify: (m: F1Mission) => notifications.captureRunner(m) } : {}),
+    // P13: título con Haiku 5.5 (solo si la sonda lo da por disponible) y embedding de la misión.
+    describe: {
+      titler: scriptedMode ? new ScriptedTitler() : new HaikuTitler(modelGate),
+      titleModelUsable: async () => scriptedMode || await modelGate.usable(TITLE_MODEL),
+      embed: text => embeddings.embed(text, 'RETRIEVAL_DOCUMENT'), embedPaid: !memoryMode,
+    },
   }) : undefined
   const webSearch = !scriptedMode && project ? new VertexWebSearch({ project }) : undefined
   const imageGenerator = !scriptedMode && project ? new VertexImageGenerator({ project }) : undefined

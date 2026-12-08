@@ -34,7 +34,7 @@ const DEUDA = {
   'llamada-a-modelo-fuera-del-broker': {
     'services/runner/artifacts/model.ts': 'P07 (el limitador por modelo exige que todas las llamadas pasen por el broker)',
     'services/claude-worker/server.mjs': 'P05 (se retira la suscripción personal)',
-    'services/api/image-generator.ts': 'P07', 'services/api/review.ts': 'P05', 'services/api/memory.ts': 'P13',
+    'services/api/image-generator.ts': 'P07', 'services/api/review.ts': 'P05',
     'services/api/web-search.ts': 'P05', 'services/api/model.ts': 'P05', 'services/api/services.ts': 'P05 (Legacy en solo lectura)',
     'services/api/video-generator.ts': 'P07', 'services/api/model-catalog.ts': 'P07 (la sonda de P04 vive aquí hasta que el limitador reúna las puertas)',
     'services/browser-worker/full-opus-smoke.mjs': 'P07', 'evals/vertex.mjs': 'P01',
@@ -50,6 +50,8 @@ const EXENTOS = {
     'services/runner/gemini.ts': 'adaptador de llamada única a Gemini del broker',
     'services/runner/session.ts': 'el SDK del agente llama solo al relay del broker (ANTHROPIC_BASE_URL)',
     'services/runner/tools/subagent.ts': 'subagente del SDK: hereda modelo y pasa por el broker',
+    // P13: la puerta de la API para llamadas sueltas (título, embeddings), con la misma lista permitida y registro.
+    'services/api/model-gate.ts': 'puerta de la API: modelo y esfuerzo explícitos, lista permitida de P04 y model.call con coste',
   },
 }
 

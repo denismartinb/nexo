@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { Firestore } from '@google-cloud/firestore'
-import { GoogleAuth } from 'google-auth-library'
+import type { ApiModelGate } from './model-gate.ts'
 import type { Config } from './config.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { Problem } from './mission.ts'
@@ -39,26 +39,11 @@ export class LocalEmbeddings implements Embeddings {
   }
 }
 
+/** Embeddings de Vertex a través de la puerta de la API (model-gate.ts): modelo fijo, registro y coste. */
 export class VertexEmbeddings implements Embeddings {
-  private project: string
-  private auth: GoogleAuth
-  constructor(project: string, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' })) {
-    this.project = project
-    this.auth = auth
-  }
-  async embed(text: string, task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY') {
-    const client = await this.auth.getClient()
-    try {
-      const { data } = await client.request<{ predictions?: { embeddings?: { values?: number[] } }[] }>({
-        url: `https://aiplatform.googleapis.com/v1/projects/${this.project}/locations/global/publishers/google/models/gemini-embedding-001:predict`,
-        method: 'POST', timeout: 10_000, retry: false,
-        data: { instances: [{ content: text, task_type: task }], parameters: { outputDimensionality: 256 } },
-      })
-      const values = data.predictions?.[0]?.embeddings?.values
-      if (values?.length === 256 && values.every(Number.isFinite)) return values
-    } catch {}
-    throw new Problem(503, 'La memoria no está disponible en este momento.')
-  }
+  private gate: Pick<ApiModelGate, 'embed'>
+  constructor(gate: Pick<ApiModelGate, 'embed'>) { this.gate = gate }
+  embed(text: string, task: 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY') { return this.gate.embed(text, task) }
 }
 
 type Entry = { id: string; text: string; source: 'user' | 'mission' | 'review'; createdAt: number; lastUsedAt: number; embedding: number[] }
