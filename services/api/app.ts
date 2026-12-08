@@ -28,6 +28,8 @@ import { registerRunner } from './routes/runner.ts'
 import { registerRoute } from './routes/route.ts'
 import { registerSites } from './routes/sites.ts'
 import { projectsMiddleware } from './routes/projects.ts'
+import { registerAppsData } from './routes/apps-data.ts'
+import { isProjectError } from '../projects/backend.mjs'
 import { registerModels } from './routes/models.ts'
 import { registerNotifications } from './routes/notifications.ts'
 import { registerReview } from './routes/review.ts'
@@ -82,7 +84,8 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
       : origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site')))) return next(new Problem(403, 'Origen no autorizado.'))
     next()
   })
-  if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined)))
+  if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined),
+    context.appsData ? { data: context.appsData.data, enabled: uid => context.flags.isOn('apps.data', uid) } : undefined))
   app.use('/v1', (req, res, next) => {
     if (req.method === 'POST' && req.path === '/email/baja') return next()
     const parser = req.method === 'PATCH' && /^\/me\/avatar\/?$/i.test(req.path) ? photoBody
@@ -111,6 +114,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerGitHub(app, context)
   if (!config.identityMode) registerAuth(app, context)
   registerInternal(app, context)
+  registerAppsData(app, context)
 
   let policy: string | undefined
   app.use((_req, res, next) => {
@@ -129,6 +133,8 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   const handleError: ErrorRequestHandler = (err: unknown, _req, res, next) => {
     if (res.headersSent) return next(err)
     if (err instanceof Problem) { res.status(err.status).json({ error: err.message }); return }
+    // P22: Nexo Data comparte errores con proyectos (`ProjectError`): los 4xx llegan con su mensaje.
+    if (isProjectError(err) && err.status >= 400 && err.status < 500) { res.status(err.status).json({ error: err.message }); return }
     if (err instanceof z.ZodError || (err instanceof SyntaxError && 'status' in err)) {
       res.status(400).json({ error: 'Solicitud no válida.' }); return
     }

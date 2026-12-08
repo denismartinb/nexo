@@ -1,3 +1,4 @@
+import { parseManifest } from './app-manifest.mjs'
 import { newId, projectKey, requireValue, sha256, validSlug } from './projects.mjs'
 
 const hostName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
@@ -8,13 +9,14 @@ const wasRemoved = (receipt, site) => receipt.removed === true ||
   (site?.release === receipt.id && (!site.prefix || site.withdrawn))
 
 export class Publications {
-  constructor({ projects, publicObjects, sitesDomain, sitesOrigin, ask, purge, now = Date.now }) {
+  /** `appData`: P22, `{ data: AppData, enabled(uid) }`; con la bandera, una versión con `nexo-data.json` tiene backend. */
+  constructor({ projects, publicObjects, sitesDomain, sitesOrigin, ask, purge, appData, now = Date.now }) {
     requireValue(!sitesDomain || hostName.test(sitesDomain), 500, 'Dominio público no válido.')
     if (sitesOrigin) {
       const origin = new URL(sitesOrigin)
       requireValue(origin.protocol === 'https:' && origin.origin === sitesOrigin, 500, 'Origen público no válido.')
     }
-    Object.assign(this, { db: projects.db, projects, publicObjects, sitesDomain, sitesOrigin, ask, purge, now })
+    Object.assign(this, { db: projects.db, projects, publicObjects, sitesDomain, sitesOrigin, ask, purge, appData, now })
     // El modo por ruta sirve directamente desde Cloud Run: no tiene una CDN que purgar.
     if (!sitesDomain && sitesOrigin && !purge) this.purge = async () => {}
   }
@@ -58,7 +60,7 @@ export class Publications {
     })
   }
 
-  async publish(uid, id, { approvalId: requestId, version, digest, action = 'publish' }) {
+  async publish(uid, id, { approvalId: requestId, version, digest, action = 'publish', ownerEmail }) {
     this.enabled()
     requireValue(typeof requestId === 'string' && approvalId.test(requestId), 400, 'Aprobación no válida.')
     const key = projectKey(uid, id)
@@ -74,11 +76,13 @@ export class Publications {
     })
     if (receipt.state === 'published') {
       await this.cleanup(receipt)
+      await this.provisionData(uid, id, version, receipt.public, ownerEmail)
       return receipt.public
     }
     const build = await this.projects.version(uid, id, version)
     requireValue(build.digest === digest, 409, 'La huella aprobada no coincide con la versión.')
     requireValue(build.deliveryIntegrityChecked && build.screenshot, 409, 'Falta comprobar la integridad de la entrega y su captura PNG.')
+    const manifest = await this.dataManifest(uid, id, version, build)
     const { slug, url } = receipt
     const prefix = slug + '/' + requestId + '/'
     for (const [name, sha] of Object.entries(build.files)) {
@@ -105,7 +109,22 @@ export class Publications {
       return published
     })
     await this.cleanup(result)
+    if (manifest) await this.provisionData(uid, id, version, result.public, ownerEmail, manifest)
     return result.public
+  }
+
+  /** P22: el manifiesto de datos de esta versión, validado antes de publicar nada. Sin bandera o sin dominio, nada. */
+  async dataManifest(uid, id, version, build) {
+    if (!this.appData || !this.sitesDomain || !Object.hasOwn(build.sourceFiles ?? {}, 'nexo-data.json')) return undefined
+    if (!await this.appData.enabled(uid)) return undefined
+    const bytes = await this.projects.verifiedFile(uid, id, version, 'source/nexo-data.json', build.sourceFiles['nexo-data.json'])
+    try { return parseManifest(bytes.toString('utf8')) } catch (error) { requireValue(false, 409, error.message) }
+  }
+
+  async provisionData(uid, id, version, publication, ownerEmail, manifest) {
+    manifest ??= await this.dataManifest(uid, id, version, await this.projects.version(uid, id, version))
+    if (!manifest || !publication) return
+    await this.appData.data.provision({ slug: publication.slug, uid, project: projectKey(uid, id), url: publication.url, ownerEmail, manifest })
   }
 
   async cleanup({ slug, previousSlug, cleanupPrefix }) {

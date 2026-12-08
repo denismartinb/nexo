@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { RunnerWorkspace } from './workspace.ts'
+import { parseManifest } from '../projects/app-manifest.mjs'
 
 export const projectSandboxLimits = {
   maxBytes: 50_000_000,
@@ -50,6 +51,13 @@ const assertCwd = (cwd: string) => {
   if (cwd !== '.' && !/^[\w-]+(?:\/[\w-]+)*$/.test(cwd)) throw new Error('Ruta de proyecto no válida.')
 }
 
+/** P22: el manifiesto de Nexo Data se valida con el mismo código que la publicación. Sin manifiesto, nada. */
+export async function dataManifestProblems(workspace: Pick<RunnerWorkspace, 'readFile'>, cwd: string) {
+  let raw: Buffer
+  try { raw = await workspace.readFile(cwd + '/nexo-data.json') } catch { return [] }
+  try { parseManifest(raw.toString('utf8')); return [] } catch (error) { return ['Datos: ' + (error as Error).message] }
+}
+
 export async function verifyProject(
   workspace: RunnerWorkspace,
   options: {
@@ -58,6 +66,8 @@ export async function verifyProject(
     title: string
     /** P21: auditoría con la política del sitio publicado y el recorrido `nexo-flow.json`. */
     app?: boolean
+    /** P22: con Nexo Data, `nexo-data.json` (si existe) debe ser válido. */
+    data?: boolean
     review: Review
     auditScript?: string
     startRound?: number
@@ -98,6 +108,7 @@ export async function verifyProject(
     }
 
     await step('Tamaño de fuentes', measure('source'))
+    if (options.data) problems.push(...await dataManifestProblems(workspace, cwd))
     if (!problems.length && template === 'web') {
       await step('Tipos', 'npm run typecheck')
       await step('Lint', 'npm run lint')

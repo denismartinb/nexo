@@ -75,6 +75,10 @@ variable "project_notifications_url" {
   type    = string
   default = null
 }
+variable "apps_session_secret" {
+  type    = string
+  default = null
+}
 
 module "platform" {
   source                             = "../.."
@@ -90,6 +94,7 @@ module "platform" {
   sites_domain                       = var.sites_domain
   sites_captcha_secret               = var.sites_captcha_secret
   project_notifications_url          = var.project_notifications_url
+  apps_session_secret                = var.apps_session_secret
   environment                        = "prod"
   alert_emails                       = var.alert_emails
   daily_cost_limit_usd               = var.daily_cost_limit_usd

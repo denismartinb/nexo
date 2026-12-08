@@ -41,9 +41,13 @@ const artifactRef = (id, version) => `/v1/projects/${id}/versions/${version}`
 export class FirestoreProjects {
   constructor(firestore, usersCollection = 'users') {
     this.firestore = firestore
-    const sitesCollection = (usersCollection.endsWith('users') ? usersCollection.slice(0, -5) : '') + 'nexo_sites_v1'
-    this.path = key => key.startsWith('users/') ? usersCollection + key.slice('users'.length)
-      : key.startsWith('nexo_sites_v1/') ? sitesCollection + key.slice('nexo_sites_v1'.length) : key
+    const prefix = usersCollection.endsWith('users') ? usersCollection.slice(0, -5) : ''
+    // P22: los datos de las apps van en su propia raíz (`nexo_appdata_v1`), con el mismo prefijo que el resto.
+    const roots = { users: usersCollection, nexo_sites_v1: prefix + 'nexo_sites_v1', nexo_appdata_v1: prefix + 'nexo_appdata_v1' }
+    this.path = key => {
+      const [root] = key.split('/', 1)
+      return Object.hasOwn(roots, root) ? roots[root] + key.slice(root.length) : key
+    }
   }
   async get(key) { return (await this.firestore.doc(this.path(key)).get()).data() }
   async list(key) { return (await this.firestore.collection(this.path(key)).get()).docs.map(doc => doc.data()) }
@@ -51,8 +55,11 @@ export class FirestoreProjects {
     return this.firestore.runTransaction(tx => work({
       get: async key => (await tx.get(this.firestore.doc(this.path(key)))).data(),
       set: (key, value) => { tx.set(this.firestore.doc(this.path(key)), value) },
+      delete: key => { tx.delete(this.firestore.doc(this.path(key))) },
     }))
   }
+  /** Borra un documento y todo lo que cuelga de él (P22: datos de una app o de una persona). */
+  async removeTree(key) { await this.firestore.recursiveDelete(this.firestore.doc(this.path(key))) }
 }
 
 export class RunnerUploads {

@@ -177,7 +177,9 @@ resource "google_cloud_run_v2_service" "project_gateway" {
           NEXO_SITES_DOMAIN              = var.sites_domain
           NEXO_SITES_BUCKET              = module.sites.bucket
           NEXO_PROJECT_NOTIFICATIONS_URL = var.project_notifications_url
-        })
+          }, each.key == "public" && var.apps_session_secret != null ? {
+          NEXO_APPS_INTERNAL_URL = module.callbacks.url
+        } : {})
         content {
           name  = env.key
           value = env.value
@@ -189,6 +191,19 @@ resource "google_cloud_run_v2_service" "project_gateway" {
           secret_key_ref {
             secret  = each.key == "preview" ? var.project_preview_signing_secret : var.sites_captcha_secret
             version = "latest"
+          }
+        }
+      }
+      # P22 · Nexo Data: clave de sesión de las apps (ver apps-data.tf).
+      dynamic "env" {
+        for_each = each.key == "public" && var.apps_session_secret != null ? [var.apps_session_secret] : []
+        content {
+          name = "NEXO_APPS_SESSION_SECRET"
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
           }
         }
       }
@@ -206,7 +221,8 @@ resource "google_cloud_run_v2_service" "project_gateway" {
     }
   }
 
-  depends_on = [google_project_service.api["run.googleapis.com"], google_secret_manager_secret_iam_member.project_gateway]
+  depends_on = [google_project_service.api["run.googleapis.com"], google_secret_manager_secret_iam_member.project_gateway,
+  google_secret_manager_secret_iam_member.apps_session]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "project_preview_iap" {

@@ -4,7 +4,9 @@ import { createServer } from 'node:http'
 import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
 import { GcsObjects } from './gcs.mjs'
-import { previewTokens, privatePreview, publicSites } from './http.mjs'
+import { AppData } from './app-data.mjs'
+import { appDataApi } from './app-data-http.mjs'
+import { parseJson, previewTokens, privatePreview, publicSites } from './http.mjs'
 import { FirestoreProjects, Projects } from './projects.mjs'
 import { Publications, SiteForms, verifyCaptcha } from './publication.mjs'
 
@@ -35,7 +37,22 @@ if (env.NEXO_PROJECT_GATEWAY === 'preview') {
         headers: { 'Idempotency-Key': id }, retry: false, timeout: 10_000 })
     },
   })
-  handler = publicSites({ publications, forms, onError })
+  // P22 · Nexo Data en el origen propio de cada app. Sin clave de sesión ni URL interna de la API, no hay `/api/`.
+  // La pasarela solo avisa a la API (correo pendiente, clasificar): qué se envía y a quién lo relee la API del almacén.
+  let appData
+  if (env.NEXO_APPS_SESSION_SECRET && env.NEXO_APPS_INTERNAL_URL) {
+    const internal = new URL(env.NEXO_APPS_INTERNAL_URL).origin
+    const call = async (path, data) => {
+      const client = await auth.getIdTokenClient(env.NEXO_APPS_INTERNAL_AUDIENCE || internal)
+      return (await client.request({ url: internal + path, method: 'POST', data, retry: false, timeout: 10_000 })).data
+    }
+    const data = new AppData({ db, secret: env.NEXO_APPS_SESSION_SECRET,
+      deliver: (slug, id) => call('/internal/apps/deliver', { slug, id }),
+      classifier: (slug, text) => call('/internal/apps/classify', { slug, text }),
+      log: event => console.log(JSON.stringify(event)) })
+    appData = appDataApi({ data, parseJson })
+  }
+  handler = publicSites({ publications, forms, appData, onError })
 } else {
   throw new Error('Modo de pasarela no configurado.')
 }

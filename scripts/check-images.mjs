@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 // Puntos de entrada: los que el Dockerfile ejecuta. `import type` se borra al cargar y no cuenta.
-const images = [{ dockerfile: 'services/runner/Dockerfile', entries: ['services/runner/main.ts', 'services/runner/check-project-bootstrap.ts'] }]
+const images = [{ dockerfile: 'services/runner/Dockerfile', entries: ['services/runner/main.ts', 'services/runner/check-project-bootstrap.ts', 'services/runner/verify-project.ts'] }]
 const importRe = /(?:^|\n)\s*(?:import|export)\s(?!type\s)[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]|import\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)(?!\.)/g
 
 function copied(dockerfile) {

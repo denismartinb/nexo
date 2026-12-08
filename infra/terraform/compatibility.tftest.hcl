@@ -126,3 +126,59 @@ run "existing_workspace_cluster" {
     error_message = "Usa el plano privado existente y conserva el bucket histórico para ambas identidades."
   }
 }
+
+run "apps_data" {
+  command = plan
+
+  variables {
+    project_gateway_image          = "europe-west1-docker.pkg.dev/test-nexo/nexo-agente/nexo-projects@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_app_origin             = "https://nexo.example.com"
+    project_preview_signing_secret = "nexo-agente-preview-signing"
+    sites_domain                   = "apps.example.com"
+    sites_captcha_secret           = "nexo-agente-sites-captcha"
+    project_notifications_url      = "https://callbacks.example.com/internal/projects/notify"
+    apps_session_secret            = "nexo-agente-apps-session"
+  }
+
+  assert {
+    condition = (
+      length(google_cloud_scheduler_job.apps_sweep) == 1 &&
+      google_cloud_scheduler_job.apps_sweep[0].schedule == "7 * * * *" &&
+      length(google_cloud_run_v2_service_iam_member.apps_gateway_callbacks) == 1 &&
+      google_secret_manager_secret_iam_member.apps_session[0].secret_id == "nexo-agente-apps-session"
+    )
+    error_message = "Con clave de sesión, Nexo Data tiene barrido horario, invocación de la API interna y acceso solo a su secreto."
+  }
+
+  assert {
+    condition     = contains([for env in google_cloud_run_v2_service.project_gateway["public"].template[0].containers[0].env : env.name], "NEXO_APPS_SESSION_SECRET")
+    error_message = "La pasarela pública recibe la clave de sesión de Nexo Data."
+  }
+
+  assert {
+    condition     = !contains([for env in google_cloud_run_v2_service.project_gateway["preview"].template[0].containers[0].env : env.name], "NEXO_APPS_SESSION_SECRET")
+    error_message = "La vista previa nunca recibe la clave de Nexo Data."
+  }
+}
+
+run "apps_data_off" {
+  command = plan
+
+  variables {
+    project_gateway_image          = "europe-west1-docker.pkg.dev/test-nexo/nexo-agente/nexo-projects@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_app_origin             = "https://nexo.example.com"
+    project_preview_signing_secret = "nexo-agente-preview-signing"
+    sites_domain                   = "apps.example.com"
+    sites_captcha_secret           = "nexo-agente-sites-captcha"
+    project_notifications_url      = "https://callbacks.example.com/internal/projects/notify"
+  }
+
+  assert {
+    condition = (
+      length(google_cloud_scheduler_job.apps_sweep) == 0 &&
+      length(google_cloud_run_v2_service_iam_member.apps_gateway_callbacks) == 0 &&
+      !contains([for env in google_cloud_run_v2_service.project_gateway["public"].template[0].containers[0].env : env.name], "NEXO_APPS_SESSION_SECRET")
+    )
+    error_message = "Sin clave de sesión no hay Nexo Data."
+  }
+}

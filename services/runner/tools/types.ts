@@ -52,6 +52,8 @@ export type ToolContext = {
   /** P19 · `measure.pagespeed` encendida: medición real con PageSpeed Insights por el broker. Ausente si está apagada. */
   /** P21: con `apps.publish` encendida la entrega web se verifica como app (almacenamiento y recorrido de uso). */
   apps?: 'off' | 'on'
+  /** P22: Nexo Data; el verificador valida `nexo-data.json`. */
+  appsData?: 'off' | 'on'
   pagespeed?: (request: { url: string; strategies?: ('mobile' | 'desktop')[] }, signal: AbortSignal) => Promise<import('../pagespeed.ts').PageSpeedResult>
   /** P20 · `github.read` encendida: lectura de un repo por la API (GitHub App de solo lectura). */
   github?: (repo: string) => Promise<import('./github.ts').GitHubRead>

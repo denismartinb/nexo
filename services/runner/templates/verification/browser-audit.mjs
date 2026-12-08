@@ -139,8 +139,8 @@ async function flowProblems(browser, origin) {
     for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
       const path = join(dir, entry.name)
       if (entry.isDirectory()) await scan(path)
-      else if (/\.(tsx?|jsx?)$/.test(entry.name) && !/\.test\./.test(entry.name) && entry.name !== 'store.ts' &&
-        /\bcreateStore\s*[<(]/.test(await readFile(path, 'utf8'))) usesStore = true
+      else if (/\.(tsx?|jsx?)$/.test(entry.name) && !/\.test\./.test(entry.name) && !['store.ts', 'data.ts'].includes(entry.name) &&
+        /\bcreate(?:Store|Data)\s*[<(]/.test(await readFile(path, 'utf8'))) usesStore = true
     }
   }
   await scan('src')

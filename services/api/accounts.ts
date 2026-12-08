@@ -32,6 +32,8 @@ export class Accounts {
   flags?: Flags
   /** P20: instalaciones de la GitHub App: se exportan y, al borrar la cuenta, se desinstalan. */
   github?: { exportUser(uid: string): Promise<unknown[]>; eraseUser(uid: string): Promise<void> }
+  /** P22: datos de las apps publicadas de esta persona (Nexo Data). */
+  appsData?: { data: { exportAccount(uid: string): Promise<unknown[]>; eraseAccount(uid: string): Promise<void> } }
   private db?: Firestore
   private config: Config
   private deleted = new Set<string>()
@@ -79,7 +81,8 @@ export class Accounts {
       const { routines, occurrences } = this.memory.routines.exportUser(uid)
       const flags = await this.flags?.exportUser(uid) ?? {}
       const github = await this.github?.exportUser(uid) ?? []
-      return { profile, preferences, usage, audit, flags, github, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
+      const apps = await this.appsData?.data.exportAccount(uid) ?? []
+      return { profile, preferences, usage, audit, flags, github, apps, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
         files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
     }
     const [missions, routines, occurrences, f2] = await Promise.all([
@@ -93,7 +96,8 @@ export class Accounts {
     }
     const flags = await this.flags?.exportUser(uid) ?? {}
     const github = await this.github?.exportUser(uid) ?? []
-    return { profile, preferences, usage, audit, flags, github, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
+    const apps = await this.appsData?.data.exportAccount(uid) ?? []
+    return { profile, preferences, usage, audit, flags, github, apps, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
       routines: routines.map(doc => exposedRule(doc.data() as Rule)), occurrences: occurrences.map(doc => doc.data()), ...f2 }
   }
   async erase(uid: string) {
@@ -112,6 +116,7 @@ export class Accounts {
       await this.f2!.erase(uid)
       await this.eraseCredentials?.(uid)
       await this.github?.eraseUser(uid)
+      await this.appsData?.data.eraseAccount(uid)
       for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
       await this.audit.eraseUser(uid)
       for (const name of collections) {
@@ -129,6 +134,7 @@ export class Accounts {
     await this.eraseClaude(uid)
     await this.eraseCredentials?.(uid)
     await this.github?.eraseUser(uid)
+    await this.appsData?.data.eraseAccount(uid)
     if (this.config.identityMode) this.deleted.add(uid)
     await this.audit.eraseUser(uid, this.config.identityMode)
     if (this.memory) {

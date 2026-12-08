@@ -41,7 +41,7 @@ export function previewTokens({ secret, now = Date.now }) {
   }
 }
 
-async function parseJson(request) {
+export async function parseJson(request) {
   requireValue(request.headers.get('Content-Type')?.split(';')[0] === 'application/json', 400, 'Se requiere JSON.')
   const reader = request.body?.getReader()
   requireValue(reader, 400, 'Se requiere un cuerpo JSON.')
@@ -112,7 +112,7 @@ export function projectsApi({ projects, publications, tokens, authenticate, appO
     if (id && post && !versionId) {
       if (action === 'publish' || action === 'rollback') {
         const { version, slug, approvalId, digest } = await parseJson(request)
-        return approvalId ? json(await publications.publish(uid, id, { version, approvalId, digest, action })) :
+        return approvalId ? json(await publications.publish(uid, id, { version, approvalId, digest, action, ownerEmail: session.email })) :
           json(await publications.propose({ uid, id, version, slug: action === 'publish' ? slug : undefined, action }), 202)
       }
       if (action === 'approve') {
@@ -163,7 +163,7 @@ export function sitePolicy({ ownOrigin }) {
 
 const notice = '<!doctype html><html lang="es"><meta charset="utf-8"><title>Sitio retirado</title><main><h1>Sitio retirado</h1><p>Este sitio no está disponible tras una revisión de contenido denunciado.</p></main></html>'
 
-export function publicSites({ publications, forms, captchaSiteKey, onError }) {
+export function publicSites({ publications, forms, captchaSiteKey, appData, onError }) {
   return async request => handle(async () => {
     const url = new URL(request.url)
     const pathSite = url.origin === publications.sitesOrigin && /^\/sites\/([^/]+)(?:\/(.*))?$/.exec(url.pathname)
@@ -175,6 +175,11 @@ export function publicSites({ publications, forms, captchaSiteKey, onError }) {
     requireValue(site.prefix, 404, 'Sitio no encontrado.')
     if (pathSite && pathSite[2] === undefined && ['GET', 'HEAD'].includes(request.method)) {
       return response(null, 308, { Location: url.pathname + '/' + url.search })
+    }
+    // P22 · Nexo Data: solo en el origen propio de la app; en la dirección compartida no hay datos.
+    if (!pathSite && (url.pathname === '/api' || url.pathname.startsWith('/api/'))) {
+      requireValue(appData, 404, 'Ruta no encontrada.')
+      return appData(request, slug)
     }
     const sitePath = pathSite || url.pathname.startsWith('/sites/' + slug + '/') ? url.pathname : '/sites/' + slug + url.pathname
     if (sitePath === '/sites/' + slug + '/forms/config') {

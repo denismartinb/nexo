@@ -48,3 +48,9 @@ export async function prepareProjectWorkspace(workspace: RunnerWorkspace, checko
 export const APPS_GUIDE = 'Si la app guarda datos de la persona (gastos, tareas, notas…), lee project/DATA.md: usa project/src/lib/store.ts ' +
   '(versión y migraciones, exportar y borrar), avisa cuando los datos no se guardan (vista previa) y escribe project/nexo-flow.json ' +
   'con un recorrido que cree un dato, recargue y lo compruebe. El verificador ejecuta ese recorrido en un navegador real y no acepta la entrega si falla.'
+
+/** P22 (`apps.data`): además, backend gestionado por app con acceso por email, avisos y clasificación. */
+export const APPS_DATA_GUIDE = 'Nexo Data está disponible: si la app necesita datos en otro dispositivo, compartirse con otras personas, avisos ' +
+  'por email o clasificar automáticamente, sigue «Datos en el servidor» de project/DATA.md: escribe project/nexo-data.json y usa ' +
+  'project/src/lib/data.ts (acceso con código, exportar y borrar). Sin servidor (vista previa) funciona en el navegador con el mismo código. ' +
+  'Los avisos por email solo llegan a las personas de la app y los compone el servidor: no prometas otros envíos.'

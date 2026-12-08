@@ -419,7 +419,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         // P05: Runner por defecto: fecha, hora y zona en cada turno y navegador disponible sin URL inicial.
         engine: { mode: await flags.mode('engine.runner', launch.userId), browser: !!browser.full },
         // P21: apps con datos en el navegador y verificación que usa la app.
-        apps: { mode: await flags.mode('apps.publish', launch.userId) },
+        apps: { mode: await flags.mode('apps.publish', launch.userId), data: await flags.mode('apps.data', launch.userId) },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })

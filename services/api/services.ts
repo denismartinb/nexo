@@ -30,6 +30,7 @@ import { SelfEmailService, validSelfAddress } from './email-self.ts'
 import { planRevision, ROUTINE_PAUSE_AFTER, RoutineStates, routineChoice, runContext } from './routine-state.ts'
 import { profileMission } from '../../packages/contracts/src/router.ts'
 import { ConnectedGmailTransport, ProjectSenderTransport } from './email-self-transports.ts'
+import { AppsData, appsDataStore } from './apps-data.ts'
 import { missionInputs } from './mission-inputs.ts'
 import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
 import { ConnectorService } from './connectors/connector-service.ts'
@@ -525,6 +526,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const selfEmail = runner ? new SelfEmailService({ store: runner.store, origin: config.env.NEXO_PUBLIC_ORIGIN ?? config.env.NEXO_NOTIFICATION_ORIGIN,
     transports: [new ProjectSenderTransport(email), new ConnectedGmailTransport(connectors)] }) : undefined
   const routineStates: RoutineStates | undefined = runner ? new RoutineStates(runner.store) : undefined
+  // P22: Nexo Data. Solo el remitente de Nexo (nunca el Gmail del dueño) y clasificación por la puerta de modelos.
+  const appsData = runner ? new AppsData({ db: appsDataStore(config.env, memoryMode, project), sender: new ProjectSenderTransport(email),
+    ...(scriptedMode ? {} : { gate: modelGate }), log: event => console.log(JSON.stringify(event)) }) : undefined
+  accounts.appsData = appsData
   // P17: estado de la rutina y modelo de la ejecución. Sombra: documento, cierre y registro de lo que se habría elegido.
   async function routineRunState(routineId: string | undefined, notice: boolean) {
     if (!routineStates || !routineId || notice) return {}
@@ -686,6 +691,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
   // P14: enrutador de Inicio (sombra con router.shadow; el cliente lo aplica con router.live en P15).
   const router = createRouter({ runner, automations, flags, modelGate, embeddings, scriptedMode })
-  return { github, selfEmail, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { github, selfEmail, appsData, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

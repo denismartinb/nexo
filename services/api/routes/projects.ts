@@ -5,11 +5,12 @@ import { isRunnerUserId } from '../../claude-worker/runner-user-id.mjs'
 import { isDeliverableRoute, sharedArtifactsRoute } from '../../runner/artifacts/service.ts'
 import type { Config } from '../config.ts'
 
-export function projectsMiddleware(env: Config['env'], createApplication = projectApplication): RequestHandler {
+export function projectsMiddleware(env: Config['env'], createApplication = projectApplication,
+  appData?: Parameters<typeof projectApplication>[0]['appData']): RequestHandler {
   const origin = new URL(env.NEXO_APP_ORIGIN!)
   const verified = new WeakMap<Request, { uid: string }>()
   const { handler } = createApplication({
-    env,
+    env, ...(appData ? { appData } : {}),
     authenticate: async request => verified.get(request),
     allowedUploadPrefix: ({ uid, missionId, artifactId }) =>
       isRunnerUserId(uid) && /^[\w-]{1,128}$/.test(missionId) && /^[\w-]{1,128}$/.test(artifactId)
