@@ -269,6 +269,54 @@ test('no entrega como hecho un marcador que no puede corroborar en la página ci
   assert.match(saved.result!, /72-70.*equipos\.example/)
 })
 
+test('busca más fuentes deportivas antes de completar y no publica un resultado vacío', async () => {
+  for (const recovers of [false, true]) {
+    const { store, model, clock } = fixture()
+    const urls = Array.from({ length: 3 }, (_, i) => 'https://liga.example/final-' + i)
+    const score = 'Club Oro 84–108 Club Plata'
+    const generic = 'La competición cerró la temporada'
+    let searches = 0
+    let alternateReads = 0
+    model.run = async (_, step, inputs) => {
+      assert.equal(step.id, 'public-result')
+      const page = JSON.parse(inputs[0]!)
+      if (searches === 3 && recovers) {
+        assert.ok(page.excerpts.some((excerpt: string) => excerpt.includes(score)))
+        return JSON.stringify([{ quote: score, source: page.url }])
+      }
+      return JSON.stringify([{ quote: generic, source: page.url }])
+    }
+    model.verify = async (_, result) => {
+      assert.match(result, /84–108/)
+      return { ok: true, reason: 'Marcador comprobado.' }
+    }
+    const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, { async search(query) {
+        if (searches) assert.match(query, /actas, fichas de partido o crónicas alternativas/)
+        const url = urls[searches++]!
+        return { summary: generic, sources: [{ title: 'Final', url }], queries: [query], searchedAt: '2026-12-07' }
+      } }, undefined, undefined, undefined, async url => ({
+        url, status: 200, body: url !== urls[2] || !recovers ? '<p>' + generic + '</p>'
+          : ++alternateReads === 1 ? '<title>One moment, please...</title>'
+          : '<p>' + 'navegación '.repeat(1100) + '</p><p>' + score + '</p>',
+      }))
+    const { id } = await engine.create('sports-alternatives', { goal: 'Sigue la final de la ACB y cuéntame el resultado' })
+    for (let i = 0; i < 12; i++) await engine.work(id)
+    const mission = (await store.read(id))!
+    assert.equal(searches, 3)
+    if (recovers) {
+      assert.equal(alternateReads, 2)
+      assert.equal(mission.state, 'completed')
+      assert.match(mission.result!, /84–108.*final-2/)
+    } else {
+      assert.equal(mission.state, 'waiting')
+      assert.equal(mission.block?.message, 'No he podido confirmar el marcador en las fuentes consultadas.')
+      assert.equal(mission.result, undefined)
+      assert.equal(mission.events.some(event => event.type === 'mission.completed'), false)
+    }
+  }
+})
+
 test('un viaje bajo supuestos no se da por dentro del presupuesto con precios estimados', async () => {
   const { store, model, clock } = fixture()
   model.plan = async () => [node('itinerary')]
@@ -298,18 +346,21 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
   const reply = 'Consulta 150 € (1 hora); proyecto básico 1.500 € (concepto y planos); integral 3.500 € (planos y tres visitas).'
   const url = 'https://estudio.example/'
   let drafts = 0
+  let firstPageReads = 0
   model.plan = async () => assert.fail('La comparación de tarifas tiene plan propio.')
   model.run = async (goal, step, inputs) => {
     assert.ok(goal.includes(reply))
     assert.equal(step.id, 'public-comparison')
     assert.ok(inputs.some(input => input.includes(url)))
+    if (!drafts) assert.ok(inputs.some(input => JSON.parse(input).sources.some((source: { excerpts?: Record<string, string> }) =>
+      source.excerpts?.['900'] === 'Diseño: desde 900 € + IVA')))
     if (++drafts > 1) {
       assert.match(step.instruction, /Faltan estudios comparables/)
       assert.ok(inputs.some(input => input.includes(url + (drafts + 1))))
     }
     return JSON.stringify({ userRates: reply, studies: [url + '1', ...[1, 2, 3, 4].map(i => url + 'estudio-' + i)]
       .map((source, i) => ({ name: 'Estudio ' + i, service: 'Diseño', source,
-        amount: i < 2 ? '900' : '1200', comparison: 'Alcance comparable.' })) })
+        amount: i === 0 ? 'desde 900 € + IVA' : i < 2 ? '900' : '1200', comparison: 'Alcance comparable.' })) })
   }
   model.verify = async (goal, result) => {
     assert.match(goal, /cinco estudios del mismo sector/)
@@ -328,7 +379,8 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
     } }, undefined, undefined, undefined, async source => ({
       url: source,
       status: source.endsWith('estudio-2') ? 202 : 200,
-      body: source === url + '1' ? '<p>Diseño: desde 900 &euro; + IVA</p>'
+      body: source === url + '1' ? ++firstPageReads === 1 ? '<title>One moment, please...</title><p>Diseño: 900 €</p>'
+        : '<p>Diseño: desde 900 &euro; + IVA</p>'
         : source.endsWith('estudio-1') ? '<script>const precio = "900 €";</script><p>Solicita presupuesto.</p>'
         : source.endsWith('estudio-2') ? '<p>1.200 €</p>'
         : source.endsWith('estudio-3') ? '<p style="display: none">1.200 €</p>' : '<p>Diseño.</p>',
@@ -351,6 +403,7 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
   for (let i = 0; i < 4; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
+  assert.equal(firstPageReads, 2)
   assert.match(saved.result!, /\| Estudio 0 \| Diseño \| desde 900 € \+ IVA \|/)
   assert.match(saved.result!, /\| Estudio 1 \| Diseño \| Sin tarifa pública comprobada \|/)
   assert.match(saved.result!, /\| Estudio 2 \| Diseño \| Sin tarifa pública comprobada \|/)
