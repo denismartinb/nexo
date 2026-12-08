@@ -1,6 +1,8 @@
 **
 !services/
 !services/api/
+!services/api/artifacts/
+!services/api/artifacts/editing-schema.ts
 !services/api/monitor.ts
 !services/api/outbound-policy.ts
 !services/claude-worker/
@@ -9,12 +11,18 @@
 !services/runner/**
 !services/projects/
 !services/projects/runner.ts
+!services/projects/screenshot.mjs
+!services/projects/screenshot.d.mts
 !packages/
 !packages/contracts/
 !packages/contracts/src/
 !packages/contracts/src/mission-events.ts
 !packages/contracts/src/mission-display.ts
 !packages/contracts/src/outputs.ts
+!packages/contracts/src/dates.ts
+!packages/contracts/src/ficha.ts
+!packages/contracts/src/router.ts
+!packages/contracts/src/routine-displays.ts
 !apps/
 !apps/web/
 !apps/web/src/
