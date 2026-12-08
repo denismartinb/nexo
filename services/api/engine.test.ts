@@ -77,28 +77,33 @@ test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en
   const { store, model, clock } = fixture()
   const url = 'https://comercio.example/auriculares'
   const press = 'https://revista.example/oferta'
+  const alternative = 'https://marca.example/auriculares'
   const queries: string[] = []
   let drafts = 0
+  let alternativeReads = 0
   model.plan = async () => assert.fail('La comparación pública no necesita un plan abierto.')
   model.run = async (_, step, inputs) => {
     assert.equal(step.id, 'public-comparison')
     assert.ok(inputs.some(input => input.includes(url)))
-    const valid = { model: 'Modelo A', price: '249 €', source: url }
+    const valid = { model: 'Modelo A', price: '249 €', source: alternative }
+    if (drafts > 0) assert.ok(inputs.some(input => input.includes(alternative)))
     return JSON.stringify([{ model: 'Modelo B', price: '329 €', source: press },
       ...(++drafts === 1 ? [] : [valid, { ...valid, price: '149 €' }])])
   }
   model.verify = async (goal, result) => {
     assert.match(goal, /No exijas compra/)
-    assert.ok(result.includes(url))
+    assert.ok(result.includes(alternative))
     return { ok: true, reason: 'La oferta se puede comprobar.' }
   }
   const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
     undefined, undefined, undefined, { async search(query) {
       queries.push(query)
-      return { summary: 'Modelo A: 249 €, disponible.', sources: [{ title: 'Comercio', url }, { title: 'Revista', url: press }],
+      return { summary: 'Modelo A: 249 €, disponible.', sources: [{ title: 'Comercio', url }, { title: 'Revista', url: press },
+        ...(queries.length === 3 ? [{ title: 'Tienda oficial', url: alternative }] : [])],
         queries: [query], searchedAt: '2026-12-07' }
     } }, undefined, undefined, undefined, async source => ({
-      url: source, status: 200, body: source === url ? '<h1>Modelo A</h1><p>249 €</p><script>let oldPrice = "149 €"</script><button>Añadir al carrito</button>'
+      url: source, status: 200, body: source === alternative ? ++alternativeReads === 1 ? '<title>One moment...</title>'
+        : '<h1>Modelo A</h1><p>249 €</p><script>let oldPrice = "149 €"</script><button>Añadir al carrito</button>'
         : '<h1>Modelo B</h1><p>329 € en tiendas</p>',
     }))
   const { id } = await engine.create('auriculares', {
@@ -107,14 +112,44 @@ test('contrasta ofertas públicas sin autorizar compras y corrige las fuentes en
   for (let i = 0; i < 8; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
-  assert.ok(saved.result?.includes(url))
+  assert.ok(saved.result?.includes(alternative))
+  assert.equal(alternativeReads, 2)
   assert.equal(queries.length, 3)
   assert.match(queries[2]!, /otras fuentes directas/)
   assert.equal(drafts, 2)
   assert.match(saved.result!, /249 €/)
   assert.doesNotMatch(saved.result!, /329 €|149 €|revista\.example/)
+  assert.match(saved.result!, /\| Modelo B \| .* \| Precio no confirmado \|/)
+  assert.match(queries[2]!, /Modelo B/)
   assert.deepEqual(saved.decisions, [])
   assert.equal(saved.plan.at(-1)?.nodes.length, 3)
+})
+
+test('entrega una tabla de los modelos aunque ninguna tienda confirme el precio', async () => {
+  const { store, model, clock } = fixture()
+  const press = 'https://revista.example/modelos'
+  const queries: string[] = []
+  model.run = async () => JSON.stringify([
+    { model: 'Auriculares Olmo', features: 'Cancelación activa', price: '129 €', source: press },
+    { model: 'Auriculares Haya', features: 'Plegables', price: null, source: null },
+  ])
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      queries.push(query)
+      return { summary: 'Olmo y Haya', sources: [{ url: press, title: 'Revista' }], queries: [query], searchedAt: '2026-12-08' }
+    } }, undefined, undefined, undefined, async url => ({ url, status: 200, body: '<h1>Auriculares Olmo</h1><p>129 €</p>' }))
+  const { id } = await engine.create('auriculares-sin-precio', {
+    goal: 'Compara auriculares por menos de 350 €. No compres.',
+  })
+  for (let i = 0; i < 6; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.equal(saved.state, 'completed')
+  assert.equal(queries.length, 3)
+  assert.match(queries[2]!, /Auriculares Olmo, Auriculares Haya/)
+  assert.match(saved.result!, /^### Comparativa de modelos/)
+  assert.match(saved.result!, /\| Auriculares Olmo \| Cancelación activa \| Precio no confirmado \|/)
+  assert.match(saved.result!, /\| Auriculares Haya \| Plegables \| Precio no confirmado \|/)
+  assert.doesNotMatch(saved.result!, /129 €|revista\.example/)
 })
 
 test('ofrece un borrador privado y espera todos los proyectos sin pedir aprobación', async () => {
@@ -227,7 +262,7 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
     } }, undefined, undefined, undefined, async source => ({
       url: source,
       status: source.endsWith('estudio-2') ? 202 : 200,
-      body: source === url + '1' ? '<p>Diseño: 900 &euro;</p>'
+      body: source === url + '1' ? '<p>Diseño: desde 900 &euro; + IVA</p>'
         : source.endsWith('estudio-1') ? '<script>const precio = "900 €";</script><p>Solicita presupuesto.</p>'
         : source.endsWith('estudio-2') ? '<p>1.200 €</p>'
         : source.endsWith('estudio-3') ? '<p style="display: none">1.200 €</p>' : '<p>Diseño.</p>',
@@ -250,7 +285,7 @@ test('busca estudios del sector de las tarifas aportadas y amplía las fuentes a
   for (let i = 0; i < 4; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
-  assert.match(saved.result!, /\| Estudio 0 \| Diseño \| 900 € \|/)
+  assert.match(saved.result!, /\| Estudio 0 \| Diseño \| desde 900 € \+ IVA \|/)
   assert.match(saved.result!, /\| Estudio 1 \| Diseño \| Sin tarifa pública comprobada \|/)
   assert.match(saved.result!, /\| Estudio 2 \| Diseño \| Sin tarifa pública comprobada \|/)
   assert.match(saved.result!, /\| Estudio 3 \| Diseño \| Sin tarifa pública comprobada \|/)

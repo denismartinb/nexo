@@ -6,7 +6,8 @@ import type { WebSearchResult } from './web-search.ts'
 const amount = String.raw`(?:\d{1,3}(?:[. \u00a0\u202f]\d{3})+|\d+)(?:,\d{1,2})?`
 const currency = String.raw`(?:€|\bEUR\b|\beuros?\b)`
 const money = () => new RegExp(String.raw`(?<![\d.,])(?:${currency}\s*(${amount})|(${amount})\s*${currency})(?![\d.,]\d|\w)`, 'gi')
-export const euroAmounts = (text: string) => [...text.matchAll(money())].map(match => (match[1] ?? match[2]).replace(/[.\s]/g, '').replace(/,0{1,2}$/, '').replace(/,(\d)0$/, ',$1'))
+const euroValue = (match: RegExpMatchArray) => (match[1] ?? match[2]).replace(/[.\s]/g, '').replace(/,0{1,2}$/, '').replace(/,(\d)0$/, ',$1')
+export const euroAmounts = (text: string) => [...text.matchAll(money())].map(euroValue)
 export const pageText = (body: string) => body
   .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
   .replace(/<(head|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
@@ -14,7 +15,8 @@ export const pageText = (body: string) => body
   .replace(/<(?:[^"'<>]|"[^"]*"|'[^']*')*>/g, ' ')
   .replace(/&(?:euro|#8364|#x20ac);/gi, '€').replace(/&(?:nbsp|#160|#xa0);/gi, ' ')
 
-const sourceSchema = z.object({ title: z.string(), url: z.string().startsWith('https://'), amounts: z.array(z.string()) })
+const sourceSchema = z.object({ title: z.string(), url: z.string().startsWith('https://'), amounts: z.array(z.string()),
+  labels: z.record(z.string(), z.string()).optional() })
 const searchSchema = z.object({ context: z.string(), sources: z.array(sourceSchema) })
 type RateSearch = z.infer<typeof searchSchema>
 
@@ -24,8 +26,18 @@ export async function corroborateRates(result: WebSearchResult, signal: AbortSig
     const candidates = new Set(euroAmounts((citedText ?? []).join('\n')))
     const page = await readPage(url, signal).catch(() => undefined)
     if (!page || page.status < 200 || page.status >= 300) return
-    const amounts = page.status === 202 ? [] : [...new Set(euroAmounts(pageText(page.body)).filter(value => candidates.has(value)))].slice(0, 12)
-    return { title, url: page.url.replaceAll('(', '%28').replaceAll(')', '%29'), amounts }
+    const text = pageText(page.body)
+    const matches = page.status === 202 ? [] : [...text.matchAll(money())]
+    const amounts = [...new Set(matches.map(euroValue).filter(value => candidates.has(value)))].slice(0, 12)
+    const labels: Record<string, string> = {}
+    for (const match of matches) {
+      const value = euroValue(match)
+      if (!amounts.includes(value) || Object.hasOwn(labels, value)) continue
+      const prefix = /\bdesde\s*$/i.exec(text.slice(Math.max(0, match.index - 30), match.index))?.[0].trim()
+      const suffix = /^\s*(?:\+\s*IVA\b|m[aá]s\s+IVA\b|(?:con\s+)?IVA\s+incluido\b)/i.exec(text.slice(match.index + match[0].length))?.[0].trim()
+      if (prefix || suffix) labels[value] = [prefix, match[0].trim(), suffix].filter(Boolean).join(' ').replace(/\s+/g, ' ')
+    }
+    return { title, url: page.url.replaceAll('(', '%28').replaceAll(')', '%29'), amounts, labels }
   }))
   signal.throwIfAborted()
   return {
@@ -45,7 +57,8 @@ export function rateEvidence(inputs: string[]) {
     context.push(parsed.data.context)
     for (const source of parsed.data.sources) {
       const previous = sources.get(source.url)
-      sources.set(source.url, { ...source, amounts: [...new Set([...previous?.amounts ?? [], ...source.amounts])] })
+      sources.set(source.url, { ...source, amounts: [...new Set([...previous?.amounts ?? [], ...source.amounts])],
+        labels: { ...previous?.labels, ...source.labels } })
     }
   }
   return { context, sources: [...sources.values()] }
@@ -75,9 +88,9 @@ export function renderRateComparison(raw: unknown, evidence: ReturnType<typeof r
     const key = study.name.normalize('NFKC').toLocaleLowerCase('es')
     if (!source || seen.has(key)) throw new Error('La comparativa requiere cinco estudios distintos con fuentes de la búsqueda.')
     seen.add(key)
-    const verified = study.amount !== null && source.amounts.includes(study.amount)
+    const verified = study.amount !== null && source.amounts.includes(study.amount) ? study.amount : null
     return '| ' + [stripMoney(study.name), stripMoney(study.service),
-      verified ? study.amount + ' €' : 'Sin tarifa pública comprobada',
+      verified !== null ? source.labels?.[verified] ?? verified + ' €' : 'Sin tarifa pública comprobada',
       verified ? stripMoney(study.comparison) : 'No hay una cifra publicada comparable en esta fuente.',
       '[Fuente](' + source.url + ')'].join(' | ') + ' |'
   })
