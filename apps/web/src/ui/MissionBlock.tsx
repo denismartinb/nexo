@@ -105,6 +105,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         : mission.state === 'paused' ? 'El encargo está en pausa.'
           : mission.state === 'waiting' ? 'Necesito tu respuesta antes de continuar.' : activity
   const needsDocument = mission.needsDocument || mission.f1?.needsDocument
+  const provisionalWeb = needsDocument && !!resultHtml(mission)
   const finished = mission.state === 'completed' && !needsDocument
   const latestCompletion = mission.events.slice().reverse().find(event => 'type' in event && event.type === 'mission.completed')
   const finalIds = latestCompletion && 'artifactIds' in latestCompletion ? latestCompletion.artifactIds : []
@@ -128,9 +129,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
       {thinking && !presentation && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
-      {needsDocument && !mission.readOnly && <section className={s.approval} aria-label="Documento pendiente">
+      {needsDocument && !provisionalWeb && !mission.readOnly && <section className={s.approval} aria-label="Documento pendiente">
         <button disabled={actions.busy} onClick={() => document.getElementById('chat-attachments')?.click()}>Adjuntar</button>
       </section>}
+      {provisionalWeb && <ResultCard mission={mission} open={actions.openResult} />}
       {!mission.threadPlan && (!presentation || presentation.display === 'plan' || presentation.display === 'ficha') &&
         <MissionProgress mission={mission} description={progress} cancel={cancel} busy={actions.busy} onToggle={setProgressOpen} />}
       {mission.design && finished ? <article className={`${s.result} ${s.designResult}`}>

@@ -101,7 +101,9 @@ export function registerMissions(app: Express, context: ApiContext) {
     const extract = (value?: string) => value?.match(/```html[ \t]*\r?\n([\s\S]*?)```/i)?.[1].trim()
     let html = candidates.map(extract).find(Boolean)
     if (!html) for (const message of [...mission.chat].reverse()) {
+      if (message.role !== 'assistant') continue
       if (message.outputRef) html = extract(await engine.readOutput(key, message.outputRef.sha256))
+      else if (awaitingDocument(mission)) html = extract(message.text)
       if (html) break
     }
     if (!html) throw new Problem(404, 'No hay una vista previa web en esta misión.')
@@ -197,7 +199,19 @@ export function registerMissions(app: Express, context: ApiContext) {
     const { choice, version, fromNotification } = z.object({
       choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
     }).strict().parse(req.body)
-    const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
+    const deadline = Date.now() + 15_000
+    const resolve = async () => {
+      for (;;) {
+        try { return await engine.resolve(missionId, step, version, choice, fromNotification) }
+        catch (error) {
+          const remaining = deadline - Date.now()
+          if (!(error instanceof Problem) || error.status !== 423 || res.destroyed || remaining <= 0) throw error
+          await delay(Math.min(remaining, 1000))
+          if (res.destroyed) throw error
+        }
+      }
+    }
+    const mission = await resolve()
     await schedule(mission)
     await audit.write('mission.decision', missionId + '.' + step, choice)
     if (mission.state === 'completed' || mission.state === 'failed') {
