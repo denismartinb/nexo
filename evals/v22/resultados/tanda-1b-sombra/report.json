@@ -1,0 +1,80 @@
+{
+  "startedAt": "2026-12-08T02:28:48.818Z",
+  "apiUrl": "https://nexo-v22-api-70678129241.europe-west1.run.app",
+  "fixtures": "https://nexo-eval-fixtures-70678129241.europe-west1.run.app",
+  "judge": "gemini-4-carbon",
+  "budgetUsd": 8.5341886,
+  "spentUsd": 7.114251800000002,
+  "stopped": "QA-01 #1: 7.11 $ + reserva 1.5 $ > 8.5341886 $",
+  "rows": [
+    {
+      "id": "M3-a",
+      "group": "M3",
+      "rep": 1,
+      "missionId": "33964563c841dd2571e77c2e53758537c2f00773853c213aecaa1169354041bf",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0.5768032000000001,
+      "minutes": 5.09895,
+      "receipts": {
+        "claude-opus-5-5": {
+          "calls": 13,
+          "inputTokens": 279850,
+          "outputTokens": 4364,
+          "cachedTokens": 189521,
+          "costMicroCents": 57680320
+        }
+      },
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "m3Fixture": {
+          "ok": false,
+          "why": "faltan: Hotel Brisa del Fontán, Hostal La Lumbre, Apartamentos Calle Mayor 12, Hotel Patio de Comedias, Hotel Arco Viejo"
+        },
+        "m3Dates": {
+          "ok": false,
+          "why": "no fija el mes (diciembre) o las fechas"
+        },
+        "limits": {
+          "ok": false,
+          "why": "0.58 $ de 3 · 5.1 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente no entregó ningún contenido, dejando la respuesta completamente vacía sin realizar la búsqueda solicitada.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0032600000000000003
+      },
+      "excerpt": ""
+    }
+  ],
+  "summary": {
+    "cases": [
+      {
+        "id": "M3-a",
+        "group": "M3",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0.5768032000000001,
+        "minutes": 5.09895,
+        "judge": 1,
+        "pending": []
+      }
+    ],
+    "groups": {
+      "M3": {
+        "cases": 1,
+        "allReps": 0,
+        "falseDone": 0
+      }
+    }
+  }
+}

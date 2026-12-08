@@ -1,0 +1,70 @@
+{
+  "source": "probe",
+  "at": 1796692316904,
+  "available": [
+    "claude-opus-5-5",
+    "claude-haiku-5-5",
+    "gemini-4-carbon",
+    "gemini-4-neon",
+    "gemini-4-hydrogen",
+    "gemini-2.5-flash"
+  ],
+  "models": [
+    {
+      "model": "claude-fable-5-2",
+      "state": "quota",
+      "status": 429,
+      "latencyMs": 512,
+      "at": 1796692316904
+    },
+    {
+      "model": "claude-opus-5-5",
+      "state": "ok",
+      "status": 200,
+      "latencyMs": 1005,
+      "at": 1796692316904
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "state": "off",
+      "status": 404,
+      "latencyMs": 1418,
+      "at": 1796692316904
+    },
+    {
+      "model": "claude-haiku-5-5",
+      "state": "ok",
+      "status": 200,
+      "latencyMs": 965,
+      "at": 1796692316904
+    },
+    {
+      "model": "gemini-4-carbon",
+      "state": "ok",
+      "status": 200,
+      "latencyMs": 3806,
+      "at": 1796692316904
+    },
+    {
+      "model": "gemini-4-neon",
+      "state": "ok",
+      "status": 200,
+      "latencyMs": 2007,
+      "at": 1796692316904
+    },
+    {
+      "model": "gemini-4-hydrogen",
+      "state": "ok",
+      "status": 200,
+      "latencyMs": 840,
+      "at": 1796692316904
+    },
+    {
+      "model": "gemini-2.5-flash",
+      "state": "ok",
+      "status": 200,
+      "latencyMs": 399,
+      "at": 1796692316904
+    }
+  ]
+}

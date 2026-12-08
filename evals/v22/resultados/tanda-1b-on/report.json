@@ -1,0 +1,14 @@
+{
+  "startedAt": "2026-12-08T02:34:10.902Z",
+  "apiUrl": "https://nexo-v22-api-70678129241.europe-west1.run.app",
+  "fixtures": "https://nexo-eval-fixtures-70678129241.europe-west1.run.app",
+  "judge": "gemini-4-carbon",
+  "budgetUsd": 8.5341886,
+  "spentUsd": 7.114251800000002,
+  "stopped": "M3-a #1: 7.11 $ + reserva 1.5 $ > 8.5341886 $",
+  "rows": [],
+  "summary": {
+    "cases": [],
+    "groups": {}
+  }
+}

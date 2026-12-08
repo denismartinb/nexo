@@ -45,3 +45,45 @@ gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-d
 
 gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~e3c238b493e7327bbe4de04a0f232e5d7826d498$" --format=json
 []
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~aacde3664d2f7e44e238f73797908fca22413cb3$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~530e6cfcf12df7708991403bc416e8c218f7efde$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~4f816db4b36f41f7ec1c7e1ce9619a3e77360c71$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~f86bdd52a152ec65aa2d7c30898d7fe1e9b462a5$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~2d6640a58638d73e9c2ef20e07e7320754adda92$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~86a85bbd644eb3f62648b89a58847bf05178369f$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~24720eee6fc814a36b153235d239284cc3e63486$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~58e16af5ff5c7d3b116d79a1fad727f07f24bdda$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~97d366cc618ad85592721802c435495bcf611f5e$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~309d44856823effc5d8884149da9d5e5272298b0$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~2edc2d3c5b1d082849e59ec4d770e8b4476df748$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~f0bc7e0da7f9e3ff133ae96e86ab5bd248eb4c1e$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~285928b4cb3cb61effbb5ebf55c41d8888f503be$" --format=json
+[]
+
+gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter="name~8050dbf9ff59745c46ddac7e0ec7ff08ab69fc5f$" --format=json
+[]
