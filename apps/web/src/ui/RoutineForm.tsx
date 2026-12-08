@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import type { Rule } from '../live-automations'
+import type { Rule, RoutineGrant } from '../live-automations'
+import { RoutineGrants } from './RoutineGrants'
 import { post } from '../client'
 import { RoutineDialog } from './RoutineDialog'
 import { RoutineNaturalEdit } from './RoutineNaturalEdit'
 import { WatchRoutineForm } from './WatchRoutineForm'
 
-export type RoutineInput = { title: string; instruction: string; timezone?: string; trigger: { kind: 'cron'; expression: string } | { kind: 'interval'; everyMinutes: number } |
+export type RoutineInput = { title: string; instruction: string; timezone?: string; grants?: RoutineGrant[]; trigger: { kind: 'cron'; expression: string } | { kind: 'interval'; everyMinutes: number } |
   { kind: 'watch'; everyMinutes: number; url: string } }
 export type EditableRoutine = Rule & { instruction?: string; timezone?: string }
 export const simpleSchedule = (rule?: EditableRoutine) => rule?.trigger.kind === 'cron'
@@ -23,6 +24,7 @@ function ScheduleForm({ rule, busy, error, save, close, history }: RoutineFormPr
   const [proposal, setProposal] = useState<EditableRoutine | undefined>(rule)
   const [version, setVersion] = useState(0)
   const [interpreting, setInterpreting] = useState(false)
+  const [grants, setGrants] = useState<RoutineGrant[]>(rule?.grants ?? [])
   const schedule = simpleSchedule(proposal)
   const weekday = schedule?.[3]
   const interval = proposal?.trigger.kind === 'interval' || proposal?.trigger.kind === 'schedule' ? proposal.trigger.everyMinutes : undefined
@@ -36,12 +38,13 @@ function ScheduleForm({ rule, busy, error, save, close, history }: RoutineFormPr
       } finally { setInterpreting(false) }
     }} />}
     proposed={version > 0}
+    extra={<RoutineGrants value={grants} change={setGrants} />}
     initial={{ what: proposal?.instruction ?? '', title: proposal?.title, timezone: proposal?.timezone, frequency,
       everyMinutes: interval ?? 5, expression: proposal?.trigger.kind === 'cron' ? proposal.trigger.expression : '',
       day: frequency === 'weekly' ? Number(weekday) % 7 : 1, hour: schedule ? Number(schedule[2]) : 9, minute: schedule ? Number(schedule[1]) : 0 }}
     save={({ what, title, timezone, frequency, day, hour, minute, everyMinutes, expression }) => save({
       title: title ?? (what.length > 55 ? what.slice(0, 55).replace(/\s+\S*$/, '') + '…' : what),
-      instruction: what, ...(timezone ? { timezone } : {}),
+      instruction: what, ...(timezone ? { timezone } : {}), grants,
       trigger: frequency === 'interval' ? { kind: 'interval', everyMinutes: everyMinutes! }
         : { kind: 'cron', expression: frequency === 'custom' ? expression! : `${minute} ${hour} * * ${frequency === 'weekdays' ? '1-5' : frequency === 'weekly' ? day : '*'}` },
     })} />

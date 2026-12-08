@@ -32,6 +32,10 @@ export type Rule = (z.infer<typeof ruleInput> | (RoutineInput & { action: z.infe
   lastRunAt?: number; lastNotice?: string; snapshot?: string; running?: { id: string; until: number; missionId?: string };
   lastDisplay?: RoutineDisplayResult;
   observations?: Observation[];
+  /** P18 · Retraso fijo de esta rutina (0-4 min) para que las de la misma hora no arranquen a la vez. */
+  spreadMs?: number;
+  /** P18 · Por qué la pausó Nexo (no la persona); se borra al reactivarla. */
+  pausedReason?: string;
 }
 export type Occurrence = {
   userId: string;
@@ -64,7 +68,11 @@ export function asRoutine(rule: Rule): Rule & RoutineInput {
 
 export function scheduledAt(rule: Rule, after: number) {
   if (rule.trigger.kind === 'webhook' || rule.trigger.kind === 'event' || !rule.active) return null
-  if (rule.trigger.kind === 'cron' && 'timezone' in rule) return cronNext(rule.trigger.expression, rule.timezone, after)
+  if (rule.trigger.kind === 'cron' && 'timezone' in rule) {
+    // P18: con reparto, la hora de cron más el retraso propio; se busca desde `after - spread` para no saltarse la de hoy.
+    const spread = rule.spreadMs ?? 0
+    return cronNext(rule.trigger.expression, rule.timezone, after - spread) + spread
+  }
   if (rule.trigger.kind === 'cron') return null
   const interval = rule.trigger.everyMinutes * 60_000
   const base = rule.nextAt ?? after
@@ -80,4 +88,10 @@ export function verifySignature(key: string, timestamp: string, id: string, body
       || !eventId.safeParse(id).success || !/^sha256=[a-f0-9]{64}$/.test(signature)) return false
   const actual = createHmac('sha256', key).update(timestamp + '.' + id + '.').update(body).digest()
   return timingSafeEqual(actual, Buffer.from(signature.slice(7), 'hex'))
+}
+
+export const SPREAD_MAX_MS = 240_000
+/** P18 · Retraso estable por rutina, en segundos enteros entre 0 y 4 min (el mismo en cada ejecución). */
+export function spreadFor(id: string) {
+  return createHash('sha256').update('spread:' + id).digest().readUInt32BE(0) % (SPREAD_MAX_MS / 1000) * 1000
 }

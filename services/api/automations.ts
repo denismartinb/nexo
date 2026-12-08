@@ -3,7 +3,7 @@ import { Firestore } from '@google-cloud/firestore'
 import { GoogleAuth } from 'google-auth-library'
 import { firestoreDatabaseId } from './firestore-database.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
-import { type Occurrence, type Rule, type WatchMetric, asRoutine, eventId, occurrenceKey, ruleInput, scheduledAt, verifySignature } from './automation-types.ts'
+import { type Occurrence, type Rule, type WatchMetric, asRoutine, eventId, occurrenceKey, ruleInput, scheduledAt, spreadFor, verifySignature } from './automation-types.ts'
 import type { RoutineDisplayResult } from '@nexo/contracts'
 import { type EmailProvider } from './email.ts'
 import { type Engine } from './engine.ts'
@@ -24,6 +24,8 @@ type RoutineOptions = {
   watch: (rule: RoutineInput, previous: string, current: string) => Promise<{ notice: string; metric?: WatchMetric; display?: RoutineDisplayResult } | undefined>
   readMission: (id: string) => Promise<{ state: string; result?: string } | undefined>
   fetchWatch?: (url: string) => Promise<string>
+  /** P18 · ¿Reparte esta persona sus rutinas de la misma hora? (`routine.unattended` encendida). */
+  spread?: (uid: string) => Promise<boolean>
 }
 const routineQuota = 'Has alcanzado el límite de rutinas de tu plan.'
 export interface AutomationStore {
@@ -290,6 +292,7 @@ export class Automations {
     }
     if (input.trigger.kind === 'webhook' && !this.routines?.signingMaster) throw new Problem(503, 'Webhooks no configurados.')
     const uid = requireUserId()
+    const spread = await this.routines?.spread?.(uid).catch(() => false)
     const rule = await this.store.change<Rule>(id, id, (current, _run, active = 0) => {
       if (current && mode === 'idempotent') return { value: current }
       if (!current && mode === 'replace') throw new Problem(404, 'Rutina inexistente.')
@@ -300,6 +303,9 @@ export class Automations {
         active: current?.active ?? true, nextAt: null, action: current?.action.kind === 'notice'
           ? { ...current.action, text: input.instruction } : { kind: 'mission', goal: input.instruction },
         ...(notificationEmail ? { notificationEmail } : {}),
+        // P18: lo concedido al crear se conserva si una edición no lo trae; un disparo por Gmail o Calendar concede leer su fuente.
+        grants: routineGrantsFor(input, current),
+        ...(spread && input.trigger.kind === 'cron' ? { spreadMs: spreadFor(id) } : {}),
         ...(current?.running ? { running: current.running } : {}),
         ...(current?.lastRunAt !== undefined ? { lastRunAt: current.lastRunAt } : {}),
         ...(input.display === undefined && current && 'instruction' in current && current.display ? { display: current.display } : {}),
@@ -329,12 +335,13 @@ export class Automations {
     await this.schedule(result.rule)
     return result
   }
-  async enable(id: string, active: boolean) {
+  async enable(id: string, active: boolean, reason?: string) {
     const rule = await this.store.change<Rule>(id, id, (current, _run, total = 0) => {
       if (!current) throw new Problem(404, 'Automatización inexistente.')
       if (current.active === active) return { value: current }
       if (active && total >= 20) throw new Problem(409, 'Se permiten hasta 20 rutinas activas.')
-      const rule: Rule = { ...current, active, revision: current.revision + 1, nextAt: null, matched: false }
+      const { pausedReason: _reason, ...rest } = current
+      const rule: Rule = { ...rest, active, revision: current.revision + 1, nextAt: null, matched: false, ...(!active && reason ? { pausedReason: reason.slice(0, 200) } : {}) }
       rule.nextAt = scheduledAt(rule, this.now())
       return { value: rule, rule }
     }, active ? { uid: requireUserId(), active: true } : undefined)
@@ -533,4 +540,11 @@ export class Automations {
       return { value: updated, run: updated }
     })
   }
+}
+
+const sourceProvider = { gmail: 'gmail', calendar: 'google_calendar' } as const
+export function routineGrantsFor(input: RoutineInput, current?: Rule): NonNullable<RoutineInput['grants']> {
+  const chosen = input.grants ?? (current && 'grants' in current ? current.grants : undefined) ?? []
+  const source = input.trigger.kind === 'event' ? sourceProvider[input.trigger.source] : undefined
+  return [...new Set([...chosen, ...(source ? [source] : [])])]
 }

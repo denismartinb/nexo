@@ -249,3 +249,22 @@ test('E2E HTTP scripted: crea una rutina desde texto solo tras aprobar la propue
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('P18 · I-R3: caída del programador de 2 h ⇒ exactamente una recuperación; la pausa de Nexo dice por qué', async () => {
+  const f = fixture()
+  const rule = await f.automations.saveRoutine({ ...monday, trigger: { kind: 'cron', expression: '0 * * * *' } })
+  const first = f.jobs[0]
+  // Dos horas sin programador: pasan dos horas en punto sin ejecutar nada.
+  f.advance(2 * 60 * minute + minute)
+  await f.automations.sweep()
+  await f.automations.sweep()
+  for (const job of [first, ...f.jobs.slice(1)]) await f.automations.process(job)
+  await Promise.all(f.jobs.map(job => f.automations.process(job)))
+  assert.equal(f.messages.length, 1, 'una sola ejecución de recuperación, no una por hora perdida')
+  const after = (await f.store.read(rule.id))!
+  assert.ok(after.nextAt! > f.now(), 'la siguiente ya es en el futuro')
+  const paused = await f.automations.enable(rule.id, false, 'La pausé tras 3 fallos seguidos.')
+  assert.equal(paused.pausedReason, 'La pausé tras 3 fallos seguidos.')
+  const resumed = await f.automations.enable(rule.id, true)
+  assert.equal(resumed.pausedReason, undefined, 'al reactivarla desaparece el motivo')
+})

@@ -22,7 +22,8 @@ La rama `claude/zealous-mayer-ptvxdx` trae el estado de rutina detrás de la ban
 4. **I-R4 tope.** Edita la rutina para que pida algo largo («…y además resume las 10 últimas entradas del blog de web.dev con sus enlaces») y ejecútala. Si la ejecución pasa de 0,50 $, debe acabar en `failed` con «No pude terminar: se agotó el presupuesto de esta ejecución de la rutina», **sin** tarjeta de «Ampliar presupuesto», y debe llegar el email «No pude terminar: …». Si no llega al tope, dilo (no fuerces el gasto); la prueba local ya cubre el camino.
    - Ojo: editar la instrucción cambia la revisión, así que esta ejecución vuelve a planificar con Opus y tope de 1,50 $. Para probar el tope de 0,50 $, ejecútala **dos veces**: la segunda es la que va con Haiku y 0,50 $.
 5. **Borrado.** Borra la rutina desde la web. `GET /v1/routines/<id>/state` debe dar 404 y no debe llegar ningún email más de ella.
-6. Deja `routine.state` en `shadow` para Denis al terminar (no `on`: P18 aún no existe y una ejecución que pregunte se quedaría esperando, aunque en ese caso sí sale en la lista). Revoca la credencial de la tanda.
+6. **P18 desatendida.** Enciende también `routine.unattended` para Denis. Edita la rutina del paso 3 y en «Puede leer sin preguntarte» marca solo Gmail (conectado). Cambia la instrucción a «… y si encuentras algo sobre rendimiento, crea un evento en mi calendario para leerlo» y ejecútala dos veces. Debe: no quedarse esperando «Empezar» ni respuestas, **no** crear el evento (lo deja propuesto en el informe; `connector_call` devuelve el error de «no hago acciones fuera de Nexo» o «no tiene permiso»), ninguna tarjeta de aprobación. Busca `routine.unattended_answer` en los registros si preguntó algo.
+7. Deja `routine.state` y `routine.unattended` en `shadow` para Denis al terminar. Revoca la credencial de la tanda.
 
 ## Qué quiero recibir
 

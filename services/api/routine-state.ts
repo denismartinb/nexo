@@ -7,6 +7,7 @@
 // Dueño: `userId`. Caducidad: `expireAt` (400 días sin ejecutarse). Borrado: con la rutina y con la cuenta (P29);
 // exportación: `GET /v1/routines/:id/state`. La aritmética de las comparaciones corre aquí, no en el modelo.
 import { BUDGET_CENTS, MODE, MODELS, planTeam, pickModel, profileMission, type Effort, type ModelId } from '../../packages/contracts/src/router.ts'
+import { createHash } from 'node:crypto'
 import { asRoutine, type Rule } from './automation-types.ts'
 import type { RoutineInput } from './routine-schedule.ts'
 import type { RunnerStore } from './runner-store.ts'
@@ -252,4 +253,12 @@ export class RoutineStates {
   async remove(uid: string, routineId: string) {
     await this.store.change(async tx => { tx.delete(this.path(uid, routineId)) })
   }
+}
+
+/**
+ * Versión del plan: cambia solo si cambia la instrucción. La revisión de la regla sube también al pausar, reactivar o
+ * renombrar, y eso no debe hacer volver a planificar.
+ */
+export function planRevision(instruction: string) {
+  return parseInt(createHash('sha256').update(instruction.trim()).digest('hex').slice(0, 12), 16)
 }

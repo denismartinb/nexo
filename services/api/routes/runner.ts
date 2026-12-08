@@ -390,7 +390,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     })
     app.post('/internal/runner/routine', express.json({ limit: '4kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
-      const { id, input } = z.strictObject({ id: segment, input: routineInput }).parse(payload)
+      // P18: el agente no concede permisos: la rutina nace sin conexiones concedidas y la persona las añade al editarla.
+      const { id, input: { grants: _grants, ...input } } = z.strictObject({ id: segment, input: routineInput }).parse(payload)
       const mission = await runner.read(launch.userId, launch.missionId)
       runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
       if (mission!.origin === 'routine' || !['cron', 'interval', 'watch'].includes(input.trigger.kind))

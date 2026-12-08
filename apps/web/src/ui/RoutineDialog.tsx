@@ -10,9 +10,9 @@ const modes = { daily: 'Todos los días', weekdays: 'Días laborables', weekly: 
 const pad = (number: number) => String(number).padStart(2, '0')
 export const routineTime = (hour: number, minute: number) => `${pad(hour)}:${pad(minute)}`
 
-export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, busy, error, save, close, history, natural, proposed }: {
+export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, busy, error, save, close, history, natural, proposed, extra }: {
   editing: boolean; initial: RoutineFields; allowWeekdays?: boolean; allowInterval?: boolean; busy: boolean; error: string;
-  save: (fields: RoutineFields) => void; close: () => void; history?: () => void; natural?: ReactNode; proposed?: boolean;
+  save: (fields: RoutineFields) => void; close: () => void; history?: () => void; natural?: ReactNode; proposed?: boolean; extra?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -105,6 +105,7 @@ export function RoutineDialog({ editing, initial, allowWeekdays, allowInterval, 
       {frequency === 'interval' && <label className={s.field}>Cada cuántos minutos<input name="everyMinutes" type="number" min={1} max={10080} required defaultValue={initial.everyMinutes ?? 5} /></label>}
       {frequency === 'custom' && <label className={s.field}>Horario avanzado (cron)<input name="expression" defaultValue={initial.expression} required maxLength={100} /><small>Cinco campos: minuto, hora, día, mes y día de la semana.</small></label>}
       {editing && <label className={s.field}>Zona horaria<input name="timezone" defaultValue={initial.timezone ?? 'Europe/Madrid'} required maxLength={100} /></label>}
+      {extra}
       {timed && validTime && <p className={s.summary} aria-live="polite">{when} a las {routineTime(Number(hour), Number(minute))} se ejecutará esta rutina.</p>}
       </fieldset>
       {error && <p role="alert">{error}</p>}

@@ -38,3 +38,36 @@ test('P17: sin estado (bandera apagada) la historia de la rutina queda como ante
   await expect(page.getByRole('heading', { name: 'Rendimiento de la web' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Último informe' })).toHaveCount(0)
 })
+
+test('P18: la rutina pausada por Nexo dice por qué', async ({ page }) => {
+  await page.route('**/v1/automations', route => route.fulfill({ json: [{ ...rule, active: false, pausedReason: 'La pausé tras 3 fallos seguidos. Último: la web no respondió.' }] }))
+  await page.route('**/v1/routines/' + routineId + '/state', route => route.fulfill({ json: { state: null } }))
+  await page.goto('/chat?rutina=' + routineId)
+  await expect(page.getByRole('status').filter({ hasText: 'En pausa. La pausé tras 3 fallos seguidos.' })).toBeVisible()
+})
+
+test('P18: al editar la rutina se eligen las conexiones que puede leer sola', async ({ page }) => {
+  const saved: unknown[] = []
+  await page.route('**/v1/automations', route => route.fulfill({ json: [{ ...rule, grants: ['gmail'] }] }))
+  await page.route('**/v1/routines', route => route.fulfill({ json: [{ ...rule, grants: ['gmail'] }] }))
+  await page.route('**/v1/connections', route => route.fulfill({ json: { connections: [
+    { provider: 'gmail', displayName: 'Gmail', status: 'connected' }, { provider: 'google_calendar', displayName: 'Google Calendar', status: 'connected' },
+    { provider: 'slack', displayName: 'Slack', status: 'disconnected' }] } }))
+  await page.route('**/v1/routines/' + routineId, route => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    saved.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ...rule, ...route.request().postDataJSON() } })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: rule.title, exact: true }).click()
+  const editor = page.getByRole('dialog', { name: 'Editar rutina' })
+  const group = editor.getByRole('group', { name: 'Puede leer sin preguntarte' })
+  await expect(group.getByRole('checkbox', { name: 'Gmail' })).toBeChecked()
+  await expect(group.getByRole('checkbox', { name: 'Slack' })).toHaveCount(0)
+  await group.getByRole('checkbox', { name: 'Google Calendar' }).check()
+  const axe = await new AxeBuilder({ page }).include('dialog[open]').analyze()
+  expect(axe.violations).toEqual([])
+  await editor.getByRole('button', { name: 'Guardar cambios' }).click()
+  await expect.poll(() => saved.length).toBe(1)
+  expect((saved[0] as { grants: string[] }).grants).toEqual(['gmail', 'google_calendar'])
+})

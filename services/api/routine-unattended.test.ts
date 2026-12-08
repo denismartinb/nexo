@@ -72,3 +72,39 @@ test('P18 · I-R3: tres fallos seguidos de una rutina desatendida la pausan; sin
   assert.ok(events.some(e => e.event === 'routine.paused' && e.failuresInRow === 3))
   assert.ok(events.some(e => e.event === 'routine.unattended' && e.mode === 'on'))
 })
+
+test('P18: herramientas mínimas: solo lectura y solo de lo concedido; lo demás no espera aprobación', async () => {
+  const { unattendedRefusal, unattendedProviders } = await import('./routine-permissions.ts')
+  const { evaluateConnectorPolicy } = await import('./connectors/manifest.ts')
+  const grants = new Set(['gmail'])
+  const read = evaluateConnectorPolicy('gmail.search', { query: 'factura' }, { untrustedContent: true })
+  assert.equal(unattendedRefusal('gmail.search', read, grants), undefined)
+  const send = evaluateConnectorPolicy('gmail.send', { to: ['jefe@example.com'], subject: 'S', body: 'B' }, { untrustedContent: true })
+  assert.match(unattendedRefusal('gmail.send', send, grants)?.text ?? '', /no hago acciones fuera de Nexo/)
+  const calendar = evaluateConnectorPolicy('calendar.list', {}, { untrustedContent: true })
+  assert.match(unattendedRefusal('calendar.list', calendar, grants)?.text ?? '', /no tiene permiso/)
+  assert.deepEqual([...unattendedProviders(['gmail', 'google_calendar'], grants)], ['gmail'])
+})
+
+test('P18: lo concedido se guarda al crear, se conserva al editar y un disparo por Gmail concede leer Gmail; el agente no concede', async () => {
+  const { routineGrantsFor } = await import('./automations.ts')
+  const base = { title: 'T', instruction: 'I', timezone: 'Europe/Madrid', trigger: { kind: 'cron' as const, expression: '0 8 * * *' } }
+  assert.deepEqual(routineGrantsFor({ ...base, grants: ['google_drive'] }), ['google_drive'])
+  assert.deepEqual(routineGrantsFor(base, { grants: ['slack'] } as never), ['slack'], 'una edición sin permisos conserva los de antes')
+  assert.deepEqual(routineGrantsFor({ ...base, grants: [] }, { grants: ['slack'] } as never), [], 'quitarlos todos también vale')
+  assert.deepEqual(routineGrantsFor({ ...base, trigger: { kind: 'event', source: 'gmail' } }), ['gmail'])
+})
+
+test('P18: reparto estable de las rutinas de la misma hora sin saltarse la de hoy', async () => {
+  const { scheduledAt, spreadFor, SPREAD_MAX_MS } = await import('./automation-types.ts')
+  const ids = ['a', 'b', 'c', 'd', 'e'].map(c => '00000000-0000-4000-8000-00000000000' + c)
+  const spreads = ids.map(spreadFor)
+  assert.ok(spreads.every(ms => ms >= 0 && ms < SPREAD_MAX_MS && ms % 1000 === 0))
+  assert.ok(new Set(spreads).size > 1, 'no arrancan todas a la vez')
+  assert.equal(spreadFor(ids[0]), spreads[0], 'siempre el mismo retraso para la misma rutina')
+  const eight = Date.UTC(2026, 11, 8, 7) // 8:00 en Madrid
+  const rule = { id: ids[0], userId: 'u', revision: 1, title: 'T', instruction: 'I', timezone: 'Europe/Madrid', createdAt: 0, active: true, nextAt: null,
+    trigger: { kind: 'cron', expression: '0 8 * * *' }, action: { kind: 'mission', goal: 'I' }, spreadMs: 120_000 } as never
+  assert.equal(scheduledAt(rule, eight + 60_000), eight + 120_000, 'a las 8:01 la de hoy (8:02) aún no ha pasado')
+  assert.equal(scheduledAt(rule, eight + 120_000), eight + 86_400_000 + 120_000)
+})

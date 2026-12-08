@@ -15,6 +15,7 @@ export function RoutineHistory({ runs, open, rule, toggle, busy }: {
       <div className={day.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
         <button type="button" role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>
     </section>}
+    {!rule.active && rule.pausedReason && <p className="surface" role="status">En pausa. {rule.pausedReason}</p>}
     <RoutineStatePanel id={rule.id} />
     {runs.length ? runs.map(run => <article className="surface stack" key={run.id}>
       <time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</time>

@@ -1,12 +1,17 @@
 import { CronExpressionParser } from 'cron-parser'
 import cronstrue from 'cronstrue/i18n.js'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { routineDefaults, routineDraft, routineSource } from '../../packages/contracts/src/routine-displays.ts'
 
 export const minute = 60_000
 export const defaultTimezone = routineDefaults.timezone
 export const source = routineSource
-export const routineInput = routineDraft.superRefine(({ timezone, trigger }, ctx) => {
+/**
+ * P18 · Conexiones que la persona deja **leer** a la rutina al crearla. Las ejecuciones desatendidas no usan ninguna otra
+ * y nunca escriben (enviar, publicar, borrar siguen pidiendo OK, y en una ejecución desatendida no hay a quién pedirlo).
+ */
+export const routineGrants = z.array(z.enum(['gmail', 'google_calendar', 'google_drive', 'slack'])).max(4)
+export const routineInput = routineDraft.extend({ grants: routineGrants.optional() }).superRefine(({ timezone, trigger }, ctx) => {
   try { new Intl.DateTimeFormat('es', { timeZone: timezone }) }
   catch { ctx.addIssue({ code: 'custom', path: ['timezone'], message: 'Zona horaria IANA no válida.' }); return }
   if (trigger.kind !== 'cron') return
