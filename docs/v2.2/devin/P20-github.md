@@ -8,6 +8,9 @@ La rama `claude/zealous-mayer-ptvxdx` (commit de P20 parte 1 o posterior) trae l
 
 ## Qué hacer
 
+> **Decisión de Denis (8-dic-2026): sin GitHub App por ahora.** Se saltan los pasos 1, 2, 5 y 6 (app y repo privado). Se hacen el 3 (sin variables de GitHub), el 4 (repo público: debe salir `via: anonimo`), el 7 y el 8. Si un día hace falta un repo privado, se crea la app con estos pasos o con `scripts/github-app-manifest.mjs`.
+
+
 1. **Crear la GitHub App con un clic** (en el Mac de Denis, con su `gcloud`; no en Cloud Shell, porque GitHub vuelve a `127.0.0.1`):
    `node scripts/github-app-manifest.mjs --web https://<host de la web de dev19> --project mov-dev19`
    Abre `http://127.0.0.1:8765/` en el navegador del Mac. Denis revisa en GitHub lo que se va a crear y pulsa «Create GitHub App»; el nombre debe ser único en GitHub: si está cogido, repite con `--name "Nexo lectura <algo>"`. Con su manifiesto la app queda con Contents, Metadata y Actions de solo lectura, sin webhook, con autorización OAuth al instalar, privada y con las URL de `/v1/github/callback`. El script guarda la clave privada y el client secret en Secret Manager (`nexo-github-app-key`, `nexo-github-client-secret`) sin mostrarlos e imprime solo `NEXO_GITHUB_APP_ID`, `NEXO_GITHUB_APP_SLUG` y `NEXO_GITHUB_CLIENT_ID`.
