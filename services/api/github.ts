@@ -198,9 +198,10 @@ export class GitHubReader {
   /** Lo que se enseña a la persona para dar acceso: la ruta de Nexo que la lleva a GitHub con el estado firmado. */
   accessLink() { return (this.origin ?? '') + '/v1/github/install' }
 
-  async accept(uid: string, input: { installationId: number; code: string; state: string }) {
+  async accept(uid: string, input: { installationId: number; code: string; state?: string }) {
     if (!this.app) throw new Problem(503, 'GitHub no está configurado.')
-    if (!this.validState(uid, input.state)) throw new Problem(400, 'El enlace de instalación caducó. Vuelve a empezar desde Nexo.')
+    // El estado, si viene, tiene que ser de esta persona y vigente; si no viene, decide la comprobación OAuth de abajo.
+    if (input.state !== undefined && !this.validState(uid, input.state)) throw new Problem(400, 'El enlace de instalación caducó. Vuelve a empezar desde Nexo.')
     // Solo se guarda si GitHub confirma que esta persona administra la instalación.
     if (!(await this.app.userInstallations(input.code)).has(input.installationId)) throw new Problem(403, 'Esa instalación de GitHub no es tuya.')
     const found = await this.app.installation(input.installationId)
@@ -258,4 +259,6 @@ export class GitHubReader {
   }
 }
 
-export const githubCallbackInput = z.object({ installation_id: z.coerce.number().int().positive(), code: z.string().min(1).max(200), state: z.string().min(10).max(200) })
+// Con «Request user authorization during installation» GitHub vuelve a la Callback URL (no hay Setup URL) y puede no devolver
+// `state`, p. ej. al cambiar los repos de la instalación («Redirect on update»). Lo que protege es la comprobación OAuth.
+export const githubCallbackInput = z.object({ installation_id: z.coerce.number().int().positive(), code: z.string().min(1).max(200), state: z.string().min(10).max(200).optional() })

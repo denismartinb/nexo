@@ -17,7 +17,7 @@ export function registerGitHub(app: Express, { github }: ApiContext) {
     const uid = requireUserId()
     const input = githubCallbackInput.safeParse(req.query)
     if (!input.success) { res.redirect(302, '/chat?ajustes=1&conexion=github&estado=cancelado'); return }
-    await github.accept(uid, { installationId: input.data.installation_id, code: input.data.code, state: input.data.state })
+    await github.accept(uid, { installationId: input.data.installation_id, code: input.data.code, ...(input.data.state ? { state: input.data.state } : {}) })
     res.redirect(302, '/chat?ajustes=1&conexion=github&estado=conectado')
   })
   app.delete('/v1/github/:id', async (req, res) => {

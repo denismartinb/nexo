@@ -13,7 +13,8 @@ export function manifest({ name, web, redirect }) {
   if (!origin.startsWith('https://')) throw new Error('La web debe ser HTTPS.')
   return {
     name, url: origin, redirect_url: redirect, public: false,
-    callback_urls: [origin + '/v1/github/callback'], setup_url: origin + '/v1/github/callback', setup_on_update: true,
+    // Con autorización OAuth al instalar GitHub no admite Setup URL: vuelve a la Callback URL.
+    callback_urls: [origin + '/v1/github/callback'], setup_on_update: true,
     request_oauth_on_install: true,
     default_permissions: { contents: 'read', metadata: 'read', actions: 'read' }, default_events: [],
   }

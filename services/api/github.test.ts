@@ -124,6 +124,9 @@ test('P20: la instalación solo se guarda si GitHub confirma que es de la person
   await assert.rejects(reader.accept('otra', { installationId: 77, code: 'c', state }), /caducó/, 'el estado va ligado a la persona')
   await assert.rejects(reader.accept('denis', { installationId: 88, code: 'c', state }), /no es tuya/)
   assert.deepEqual(await reader.accept('denis', { installationId: 77, code: 'c', state }), { id: 77, account: 'denis' })
+  // Sin estado (GitHub no lo devuelve al actualizar la instalación): decide la comprobación OAuth.
+  assert.deepEqual(await reader.accept('denis', { installationId: 77, code: 'c' }), { id: 77, account: 'denis' })
+  await assert.rejects(reader.accept('denis', { installationId: 88, code: 'c' }), /no es tuya/)
   assert.deepEqual((await reader.exportUser('denis')).map(r => [r.installationId, r.account]), [[77, 'denis']])
   assert.deepEqual(await reader.exportUser('otra'), [])
   await reader.eraseUser('denis')
