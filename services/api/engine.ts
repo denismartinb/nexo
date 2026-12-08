@@ -533,7 +533,10 @@ export class Engine {
         return
       }
       if (count >= recoveryBudget) {
-        if (node?.tool === 'workspace' || retryKind === 'review') {
+        const productComparison = node?.id === 'public-comparison' && publicComparison(m.goal) === 'products'
+        if (node?.tool === 'workspace' || retryKind === 'review' || productComparison) {
+          const source = productComparison && node.dependsOn.at(-1)
+          if (source) m.steps[source] = { state: 'queued' }
           defer = Math.max(defer, delayedRecovery)
           event(m, 'step.retrying', retryDetail('step.retrying'))
           return
@@ -980,6 +983,8 @@ export class Engine {
               const budget = isFinalNode && tripBudget(m.goal)
               const approvedDraft = node.id === 'approved-final' && m.decisions.some(d => d.stepId === 'approve-draft' && d.choice === 'approve')
               const stepGoal = goal + (budget ? '\n' + tripBudgetInstruction : '') +
+                (isFinalNode && !m.project && m.attachments?.length
+                  ? '\nSi añades un resumen a una tabla, basa cada afirmación del resumen en sus filas y conserva literalmente las cifras, páginas y condiciones: «el día», «hasta el día» y «antes del día» no son equivalentes.' : '') +
                 (approvedDraft ? '\nLa persona ya aprobó el borrador con el control de aprobación. Entrega ahora la versión final en este chat.' : '')
               const run = (rewrite = false) => model.run(
                 concise ? conciseReviewPrompt(stepGoal) : stepGoal,
@@ -1146,7 +1151,7 @@ export class Engine {
                   : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
                 await model.verify(
                 (concise ? conciseReviewPrompt(await this.promptedGoal(m, evidence)) : await this.promptedGoal(m, evidence)) +
-                  (attached ? '\nComprueba que el resultado usa cada adjunto solicitado con observaciones específicas verificables en el archivo. Si lo ignora o dice que falta, marca ok=false.' : '') +
+                  (attached ? '\nComprueba que el resultado usa cada adjunto solicitado con observaciones específicas verificables en el archivo. Si lo ignora, dice que falta o el resumen contradice una fila de la tabla o cambia el sentido de un plazo, marca ok=false.' : '') +
                   (deck ? '\nLa presentación PowerPoint y PDF ya existe. Las entradas de slides son las diapositivas del archivo, no un informe de texto. Revisa su contenido.' : '') +
                   (wantsLocalDraft(m.goal) ? '\nSi falta el requerimiento, admite un borrador provisional utilizable que pida aportarlo, sin suponer requisitos ni afirmar que se ha enviado.' : '') +
                   (plan.nodes.some(node => node.id === 'approved-final') ? '\nLa aprobación del borrador ya se registró. Acepta solo una versión final, no un borrador, una promesa o una solicitud de aprobación.' : '') +

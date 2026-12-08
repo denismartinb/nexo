@@ -16,6 +16,15 @@ test('reconoce el vídeo servido por una misión', () => {
   assert.deepEqual(richBlocks(`![Vídeo](${url})`), [{ kind: 'video', alt: 'Vídeo', url }])
 })
 
+test('interpreta la negrita dentro del énfasis sin borrar asteriscos literales', () => {
+  const text = 'Actúa *(o en representación de **[entidad]**)*, con 2 * 3 copias.'
+  assert.deepEqual(inlineTokens(text), [
+    { kind: 'text', text: 'Actúa ' }, { kind: 'em', text: '(o en representación de **[entidad]**)' },
+    { kind: 'text', text: ', con 2 * 3 copias.' },
+  ])
+  assert.equal(plainInline(text), 'Actúa (o en representación de [entidad]), con 2 * 3 copias.')
+})
+
 test('reconoce separadores y citas en el contenido de un entregable', () => {
   assert.deepEqual(richBlocks('---\n> Saldo a cierre'), [{ kind: 'rule' }, { kind: 'quote', text: 'Saldo a cierre' }])
 })

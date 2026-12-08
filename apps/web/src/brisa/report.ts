@@ -18,10 +18,18 @@ export function readReport(text: string, goal: string) {
   const headline = headlineIndex >= 0 ? table.rows[0]?.[headlineIndex] : undefined
   const keyFacts = headline ? table.rows[0].filter((cell, index) => index !== headlineIndex && cell.trim() &&
     !/^(?:fuentes?|enlace|url|per[ií]odo|fecha)$/i.test(table.headings[index].trim())).join(' · ') : ''
-  const description = headline ? '**' + headline + '**' + (keyFacts ? ' — ' + keyFacts : '') : reportSummary(text)
+  const columns = table.headings.map(heading => plainInline(heading).trim())
+  const topicIndex = columns.findIndex(heading => /^tema$/i.test(heading))
+  const quoteIndex = columns.findIndex(heading => /^qu[eé] dice$/i.test(heading))
+  const pageIndex = columns.findIndex(heading => /^p[aá]ginas?$/i.test(heading))
+  const citedRows = [topicIndex, quoteIndex, pageIndex].every(index => index >= 0)
+  const facts = citedRows ? table.rows.filter(row => row[topicIndex] && row[quoteIndex] && row[pageIndex]).map(row =>
+    row[topicIndex] + ': ' + row[quoteIndex] + ' (pág. ' + row[pageIndex] + ')') : []
+  const description = headline ? '**' + headline + '**' + (keyFacts ? ' — ' + keyFacts : '')
+    : citedRows ? facts.join(' · ') || undefined : reportSummary(text)
   const graph = text.startsWith('<!-- nexo:chart -->') || /\bgr[aá]fic[oa]\b/i.test(goal)
   const prices = /\bprecios?\b/i.test(title + ' ' + goal)
-  return { table, title, description, graph,
+  return { table, title, description, graph, citedRows,
     action: graph ? 'Ver gráfico' : prices ? 'Ver tabla de precios' : 'Abrir informe',
     summary: graph ? 'He preparado el gráfico para que puedas comparar los datos.' : 'He reunido la información en una tabla para que puedas compararla.' }
 }

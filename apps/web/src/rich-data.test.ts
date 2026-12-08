@@ -37,6 +37,15 @@ test('la exportación CSV no activa fórmulas ni rompe comillas y saltos de lín
   assert.equal(safeLink('https://user:password@example.com'), undefined)
 })
 
+test('el resumen de cláusulas citadas conserva el día de vencimiento de la tabla', () => {
+  const text = '## Contrato\n\nPaga antes del día 5.\n\n| Tema | Qué dice | Qué implica para ti | Página |\n' +
+    '| --- | --- | --- | --- |\n| Renta | 700 € al mes | Pago mensual | 7 |\n' +
+    '| Vencimiento | Día 5 de cada mes | Paga como tarde el día 5 | 7 |'
+  const report = readReport(text, 'Resume el contrato adjunto')
+  assert.equal(report?.description, 'Renta: 700 € al mes (pág. 7) · Vencimiento: Día 5 de cada mes (pág. 7)')
+  assert.equal(report?.table.rows[1][2], 'Paga como tarde el día 5')
+})
+
 test('la exportación tabular conserva el texto y los importes sin marcadores Markdown', () => {
   assert.equal(csvText(['**Categoría**', '_Importe_'], [
     ['Alquiler', '600 €'],

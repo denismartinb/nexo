@@ -205,6 +205,39 @@ test('ofrece un borrador privado y espera todos los proyectos sin pedir aprobaci
   assert.equal(final.events.at(-1)?.type, 'mission.completed')
 })
 
+test('la comparativa sigue programada si se agotan los intentos de formato y termina al recuperarse', async () => {
+  const { store, model, clock, advance } = fixture()
+  const url = 'https://catalogo.example/olmo'
+  let available = false
+  let searches = 0
+  model.run = async () => available ? JSON.stringify([{ model: 'Auriculares Olmo', price: null, source: null }]) : 'Sin JSON'
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      searches++
+      return { summary: 'Auriculares Olmo', sources: [{ title: 'Catálogo', url }], queries: [query], searchedAt: '2026-12-08' }
+    } })
+  const { id } = await engine.create('comparacion-diferida', { goal: 'Compara auriculares por menos de 350 €. No compres.' })
+  await engine.work(id)
+  await engine.work(id)
+  for (let i = 0; i < 7; i++) {
+    await engine.work(id)
+    if (i < 6) advance(120_000)
+  }
+  const deferred = (await store.read(id))!
+  assert.equal(deferred.state, 'running')
+  assert.equal(deferred.block, undefined)
+  assert.equal(deferred.nextRunAt, clock() + 120_000)
+  assert.equal(deferred.steps['public-source-1'].state, 'queued')
+  const previousSearches = searches
+  available = true
+  advance(120_000)
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.ok(searches > previousSearches)
+  assert.equal(saved.state, 'completed')
+  assert.match(saved.result!, /Auriculares Olmo.*Precio no confirmado/)
+})
+
 test('no entrega como hecho un marcador que no puede corroborar en la página citada', async () => {
   const { store, model, clock } = fixture()
   const official = 'https://liga.example/final'
@@ -407,10 +440,15 @@ test('analiza un CSV adjunto sin plan de proyecto ni herramientas externas', asy
   const { store, model, clock } = fixture()
   const attachments = [{ name: 'gastos.csv', data: Buffer.from('Rubro,Total\nComida,80').toString('base64') }]
   model.plan = async () => assert.fail('No debe pedir un plan con conectores')
-  model.run = async (_goal, step, _inputs, _progress, context) => {
+  model.run = async (goal, step, _inputs, _progress, context) => {
     assert.equal(step.id, 'analyse-inputs')
     assert.deepEqual(context?.attachments, attachments)
+    assert.match(goal, /«el día», «hasta el día» y «antes del día» no son equivalentes/)
     return 'El mayor gasto fue Comida: 80 €. '
+  }
+  model.verify = async goal => {
+    assert.match(goal, /el resumen contradice una fila de la tabla o cambia el sentido de un plazo/)
+    return { ok: true, reason: 'Cumple el objetivo' }
   }
   const engine = new Engine(store, model, clock)
   const mission = await engine.create('analyse-csv', { goal: 'Analiza este extracto. No accedas a cuentas ni conectores.', attachments })

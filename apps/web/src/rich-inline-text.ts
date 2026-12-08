@@ -2,7 +2,7 @@ type InlineToken = { kind: 'text' | 'strong' | 'em' | 'both' | 'code' | 'strike'
   | { kind: 'link'; text: string; url: string }
 
 export function inlineTokens(text: string): InlineToken[] {
-  return text.split(/(\[[^\]\n]{1,200}\]\(https:\/\/[^\s)]{1,2048}\)|\*\*\*[^*\n]{1,500}\*\*\*|\*\*[^*\n]{1,500}\*\*|(?<!\w)__[^_\n]{1,500}__(?!\w)|(?<!\*)\*[^*\n]{1,500}\*(?!\*)|(?<!\w)_[^_\n]{1,500}_(?!\w)|~~[^~\n]{1,500}~~|`[^`\n]{1,500}`)/g)
+  return text.split(/(\[[^\]\n]{1,200}\]\(https:\/\/[^\s)]{1,2048}\)|\*\*\*[^*\n]{1,500}\*\*\*|\*\*[^*\n]{1,500}\*\*|(?<!\w)__[^_\n]{1,500}__(?!\w)|(?<!\*)\*(?![\s*])(?:[^*\n]|\*\*[^*\n]{1,500}\*\*){1,500}(?<!\s)\*(?!\*)|(?<!\w)_[^_\n]{1,500}_(?!\w)|~~[^~\n]{1,500}~~|`[^`\n]{1,500}`)/g)
     .filter(Boolean).map(part => {
       const link = /^\[([^\]]+)\]\((https:\/\/.+)\)$/.exec(part)
       if (link) return { kind: 'link', text: link[1], url: link[2] }
@@ -17,5 +17,6 @@ export function inlineTokens(text: string): InlineToken[] {
 }
 
 export function plainInline(text: string, keepLinkUrl = false): string {
-  return inlineTokens(text).map(token => token.kind === 'link' && keepLinkUrl ? token.text + ' (' + token.url + ')' : token.text).join('')
+  return inlineTokens(text).map(token => token.kind === 'link' && keepLinkUrl ? token.text + ' (' + token.url + ')'
+    : token.kind === 'em' ? plainInline(token.text, keepLinkUrl) : token.text).join('')
 }
