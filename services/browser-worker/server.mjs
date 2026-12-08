@@ -16,8 +16,8 @@ const caller = process.env.NEXO_BROWSER_CALLER
 const identities = { web: caller, callbacks: process.env.NEXO_BROWSER_CALLBACKS_CALLER }
 const key = process.env.NEXO_BROWSER_HMAC_KEY
 const projectPreview = !preview && process.env.NEXO_PROJECT_PREVIEW === 'true'
-const previewEndpoint = isolated ? 'http://nexo-agente-browser-preview.nexo-agente-browser.svc.cluster.local:8080/check'
-  : 'http://nexo-project-preview.nexo.svc.cluster.local:8080/check'
+const previewEndpoint = process.env.NEXO_PROJECT_PREVIEW_ENDPOINT ?? (isolated ? 'http://nexo-agente-browser-preview.nexo-agente-browser.svc.cluster.local:8080/check'
+  : 'http://nexo-project-preview.nexo.svc.cluster.local:8080/check')
 const audience = 'nexo-browser-worker'
 if (!preview && (!caller || !process.env.NEXO_BROWSER_TLS)) throw Error('Identidad y TLS son obligatorios.')
 if (isolated && (preview || !identities.callbacks || identities.callbacks === identities.web || (key?.length ?? 0) < 32))
