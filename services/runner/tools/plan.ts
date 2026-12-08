@@ -40,8 +40,13 @@ export const planSet = define({
     return { error: true, text: 'Cada paso necesita un identificador y una posición distintos.' }
   await publish(ctx, rows, status)
   if (status === 'proposed') {
-    await ctx.ask(approvalId, { title: '¿Empezamos con este plan?', kind: 'decision',
+    const started = await ctx.ask(approvalId, { title: '¿Empezamos con este plan?', kind: 'decision',
       options: [{ id: 'start', label: 'Empezar', style: 'primary' }] })
+    // P18: en una rutina desatendida el plan arranca sin esperar a nadie.
+    if (started?.choice === 'start' && started.by === 'policy') {
+      await publish(ctx, rows, 'running')
+      return json({ status: 'running', steps: rows.map(({ id, title }) => ({ id, title })) })
+    }
     return { ...json({ status, waiting: true }), waiting: true }
   }
   return json({ status, steps: rows.map(({ id, title }) => ({ id, title })) })

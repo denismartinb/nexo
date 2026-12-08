@@ -13,7 +13,7 @@ import { RunnerHttpError } from './remote.ts'
 import type { ModelReceipts } from './usage-receipts.ts'
 import { isChatOnly } from './chat-scope.ts'
 
-type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'readPage' | 'offers' | 'dates' | 'project' | 'connector' | 'browser' | 'artifactEdit' | 'createRoutine' | 'emailSelf' | 'routineRecord'> & {
+type Settings = { unattended?: boolean } & Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'readPage' | 'offers' | 'dates' | 'project' | 'connector' | 'browser' | 'artifactEdit' | 'createRoutine' | 'emailSelf' | 'routineRecord'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
   // Recibos por respuesta del modelo ya confirmados por el relay: el runner no vuelve a cobrar el turno.
   receipts?: ModelReceipts; checkpointEveryMs?: number
@@ -26,7 +26,7 @@ type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage'
   fallback?: () => Promise<{ from: string; to: string } | undefined>
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, readPage, offers, dates, project, deliverable, connector, browser, artifactEdit, createRoutine, emailSelf, routineRecord, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
+export async function runMission({ unattended, store, session, workspace, missionId, search, fetchPage, readPage, offers, dates, project, deliverable, connector, browser, artifactEdit, createRoutine, emailSelf, routineRecord, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
   const initial = await store.mission()
   if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -118,6 +118,13 @@ export async function runMission({ store, session, workspace, missionId, search,
     usage = (await store.mission()).usage ?? usage
   }
   async function ask(id: string, details: Parameters<ToolContext['ask']>[1], budgetScope?: 'mission' | 'daily') {
+    // P18: rutina desatendida. Nadie puede responder: «Empezar» se da por dado y una pregunta se contesta sola para que
+    // el agente siga y lo cuente en el informe. Presupuesto, bloqueos y aprobaciones siguen el camino normal.
+    const answer = unattended && !budgetScope ? unattendedAnswer(id, details) : undefined
+    if (answer) {
+      console.info(JSON.stringify({ event: 'routine.unattended_answer', missionId, attentionId: id, choice: answer.choice }))
+      return answer
+    }
     const previous = await store.attention(id)
     if (previous?.resolution && previous.state === 'resolved') return previous.resolution
     if (!previous) {
@@ -420,4 +427,12 @@ export async function runMission({ store, session, workspace, missionId, search,
     stopMessages()
     signal.removeEventListener('abort', terminate)
   }
+}
+
+/** P18 · Respuesta de una rutina desatendida a una decisión sin efectos externos (o nada, si necesita a alguien). */
+export function unattendedAnswer(id: string, details: { kind: string; options?: { id: string }[]; action?: unknown }) {
+  if (details.kind !== 'decision' || details.action) return undefined
+  if (/^(?:plan|ficha)-start-/.test(id) && details.options?.some(option => option.id === 'start')) return { choice: 'start', by: 'policy' as const }
+  return { choice: 'unattended', by: 'policy' as const, edit: 'Es una ejecución desatendida de una rutina: nadie puede responder ahora. ' +
+    'Sigue con la opción más prudente, sin efectos fuera de Nexo, y explica en el informe qué habrías preguntado y qué decidiste.' }
 }

@@ -122,3 +122,21 @@ test('P17 · routine_record: sin OK, solo en ejecuciones de rutina, devuelve la 
   const off = await executeTool({ store } as unknown as ToolContext, 'routine_record', 'toolu_r2', { report: 'x' })
   assert.equal(off.error, true)
 })
+
+test('P18 · I-R2: rutina desatendida: «Empezar» se da por dado, una pregunta se contesta sola y lo que necesita a alguien no', async () => {
+  const { unattendedAnswer } = await import('./runner.ts')
+  const start = [{ id: 'start' }]
+  assert.deepEqual(unattendedAnswer('plan-start-m-1', { kind: 'decision', options: start }), { choice: 'start', by: 'policy' })
+  assert.deepEqual(unattendedAnswer('ficha-start-m-1', { kind: 'decision', options: start }), { choice: 'start', by: 'policy' })
+  const question = unattendedAnswer('toolu_q', { kind: 'decision', options: [{ id: '1' }, { id: '2' }] })
+  assert.equal(question?.choice, 'unattended')
+  assert.match(question?.edit ?? '', /sin efectos fuera de Nexo/)
+  assert.equal(unattendedAnswer('verify-3', { kind: 'blocker', options: [{ id: 'retry' }] }), undefined, 'un bloqueo sigue esperando')
+  assert.equal(unattendedAnswer('toolu_a', { kind: 'decision', options: [{ id: '1' }], action: { kind: 'send' } }), undefined, 'una acción externa nunca')
+  // El plan propuesto arranca solo cuando la respuesta es de la política.
+  const { executeTool } = await import('./tools/index.ts')
+  const store = new MemoryRunnerStore('m', { goal: 'Rutina', state: 'running', display: 'plan' } as never)
+  const ctx = { store, missionId: 'm', ask: async () => ({ choice: 'start', by: 'policy' }) } as unknown as ToolContext
+  const result = await executeTool(ctx, 'plan_set', 'toolu_p', { status: 'proposed', steps: [{ id: 'a', title: 'Medir', order: 1 }, { id: 'b', title: 'Informe', order: 2 }] })
+  assert.equal(JSON.parse(result.text).status, 'running')
+})

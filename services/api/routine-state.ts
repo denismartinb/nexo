@@ -12,6 +12,8 @@ import type { RoutineInput } from './routine-schedule.ts'
 import type { RunnerStore } from './runner-store.ts'
 
 export const SERIES_LIMIT = 90
+/** P18: fallos seguidos que pausan una rutina desatendida. */
+export const ROUTINE_PAUSE_AFTER = 3
 export const STATE_RETENTION_MS = 400 * 86_400_000
 export const ROUTINE_FIRST_BUDGET_CENTS = BUDGET_CENTS.simple
 export const ROUTINE_RUN_BUDGET_CENTS = BUDGET_CENTS.routineRun

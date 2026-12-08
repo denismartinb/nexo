@@ -24,7 +24,7 @@ import { createCredentialVault, credentialOrigin } from './credential-vault.ts'
 import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
 import { SelfEmailService, validSelfAddress } from './email-self.ts'
-import { RoutineStates, routineChoice, runContext } from './routine-state.ts'
+import { ROUTINE_PAUSE_AFTER, RoutineStates, routineChoice, runContext } from './routine-state.ts'
 import { profileMission } from '../../packages/contracts/src/router.ts'
 import { ConnectedGmailTransport, ProjectSenderTransport } from './email-self-transports.ts'
 import { missionInputs } from './mission-inputs.ts'
@@ -258,6 +258,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         ...(m.result ? { summary: m.result } : {}) })
       console.log(JSON.stringify({ event: 'routine.run', routineId: run.id, missionId: m.id, mode: run.mode, first: run.first, outcome,
         model: m.model, costCents: m.usage.costCents, budgetCents: m.usage.budgetCents, failuresInRow: state?.runs.failuresInRow }))
+      // P18: tres fallos seguidos de una rutina desatendida la pausan, y se avisa.
+      const paused = run.unattended && state && state.runs.failuresInRow >= ROUTINE_PAUSE_AFTER
+        ? await asUser({ uid: m.userId, email: '' }, () => automations.enable(run.id, false)).then(() => true, () => false) : false
+      if (paused) console.log(JSON.stringify({ event: 'routine.paused', routineId: run.id, failuresInRow: state!.runs.failuresInRow }))
       if (outcome === 'completed' || run.mode !== 'on' || !selfEmail || !m.selfEmail || !state) return
       if (!state.emailed && !profileMission(state.config.instruction).emailToSelf) return
       const mode = await flags.mode('email.self', m.userId)
@@ -265,7 +269,9 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
       const reason = outcome === 'budget' ? 'se agotó el presupuesto de esta ejecución (' + (m.usage.budgetCents / 100).toFixed(2) + ' $)'
         : 'la ejecución falló' + (m.result ? ': ' + m.result.slice(0, 300) : '')
       await selfEmail.send(m, 'routine-unfinished', { subject: 'No pude terminar: ' + m.title.slice(0, 120),
-        body: 'No pude terminar la ejecución de hoy de tu rutina «' + m.title + '»: ' + reason + '.\n\nLa rutina sigue activa y volverá a intentarlo en la siguiente ejecución.' }, mode)
+        body: 'No pude terminar la ejecución de hoy de tu rutina «' + m.title + '»: ' + reason + '.\n\n' + (paused
+          ? 'Es el ' + state.runs.failuresInRow + '.º fallo seguido, así que la he pausado. Cuando lo revises, actívala de nuevo desde Rutinas.'
+          : 'La rutina sigue activa y volverá a intentarlo en la siguiente ejecución.') }, mode)
     },
     ...(config.env.NEXO_NOTIFICATION_ORIGIN ? { notify: (m: F1Mission) => notifications.captureRunner(m) } : {}),
     // P13: título con Haiku 5.5 (solo si la sonda lo da por disponible) y embedding de la misión.
@@ -483,7 +489,11 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     const choice = scriptedMode ? undefined : routineChoice(state.config.instruction, first, await modelAvailability.available().catch(() => undefined))
     console.log(JSON.stringify({ event: 'routine.choice', routineId, mode, first, model: choice?.model, effort: choice?.effort,
       budgetCents: choice?.budgetCents, why: choice?.why }))
-    const routineState = { id: rule.id, revision: rule.revision, mode, first, ...(mode === 'on' && choice ? { effort: choice.effort } : {}) }
+    // P18: desatendida (sin «Empezar», preguntas contestadas solas). Necesita el estado de P17 encendido; en sombra solo se registra.
+    const unattended = mode === 'on' ? await flags.mode('routine.unattended', uid) : 'off'
+    if (unattended !== 'off') console.log(JSON.stringify({ event: 'routine.unattended', routineId, mode: unattended }))
+    const routineState = { id: rule.id, revision: rule.revision, mode, first, ...(mode === 'on' && choice ? { effort: choice.effort } : {}),
+      ...(unattended === 'on' ? { unattended: true as const } : {}) }
     return { routineState, ...(mode === 'on' && choice ? { model: choice.model, budgetCents: choice.budgetCents } : {}) }
   }
   const automations: Automations = new Automations(routineStore, { async create(key, input) {

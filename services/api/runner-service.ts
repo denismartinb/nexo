@@ -918,7 +918,7 @@ export class RunnerService {
     const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
     const earlier = await this.earlierContext(m)
     const routine = m.routineState?.mode === 'on' ? { id: m.routineState.id, revision: m.routineState.revision, first: m.routineState.first,
-      ...(m.routineState.effort ? { effort: m.routineState.effort } : {}) } : undefined
+      ...(m.routineState.effort ? { effort: m.routineState.effort } : {}), ...(m.routineState.unattended ? { unattended: true } : {}) } : undefined
     return { mission, ...(routine ? { routine } : {}), context: [earlier, context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
       messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
   }
@@ -1050,7 +1050,7 @@ export class RunnerService {
           case 'plan.updated':
             if (Boolean(event.status) !== (m.display === 'plan') || new Set(event.steps.map(step => step.id)).size !== event.steps.length)
               throw new Problem(409, 'Los pasos no corresponden al plan actual.')
-            if (event.status && event.status !== 'proposed' && (m.planStatus === 'proposed' ||
+            if (event.status && event.status !== 'proposed' && !m.routineState?.unattended && (m.planStatus === 'proposed' ||
                 m.planStatus === undefined && (m.estimatedSeconds ?? 0) >= 900))
               throw new Problem(409, 'El plan necesita tu confirmación para empezar.')
             if (event.status && m.plan) {
@@ -1073,6 +1073,11 @@ export class RunnerService {
               throw new Problem(409, 'La propuesta no corresponde a esta misión.')
             m.ficha = newFicha(event.proposal)
             break
+          case 'ficha.started':
+            // P18: solo una rutina desatendida arranca su propia ficha; en las demás lo hace la persona con «Empezar».
+            if (!m.routineState?.unattended || m.ficha?.status !== 'proposed') throw new Problem(409, 'La ficha necesita tu confirmación para empezar.')
+            m.ficha.status = 'running'
+            break
           case 'section.updated':
             if (m.ficha?.status !== 'running' || !m.ficha.sections.some(row => row.key === event.section.key))
               throw new Problem(409, 'La sección no corresponde a la ficha.')
@@ -1090,9 +1095,10 @@ export class RunnerService {
             break
           case 'status.changed': m.statusPhrase = event.phrase; break
           case 'mission.completed':
-            if (m.display === 'ficha' && m.ficha?.status !== 'running')
+            // P18: una rutina desatendida no espera «Empezar».
+            if (m.display === 'ficha' && m.ficha?.status !== 'running' && !m.routineState?.unattended)
               throw new Problem(409, 'La ficha necesita tu confirmación para empezar.')
-            if (m.display === 'plan' && (m.planStatus === 'proposed' || !m.planStatus && (m.estimatedSeconds ?? 0) >= 900))
+            if (m.display === 'plan' && !m.routineState?.unattended && (m.planStatus === 'proposed' || !m.planStatus && (m.estimatedSeconds ?? 0) >= 900))
               throw new Problem(409, 'El plan necesita tu confirmación para empezar.')
             if (m.ficha?.status === 'running') event.artifactIds = [...event.artifactIds,
               saveFichaReport(tx, this.store, m.userId, m.id, m.ficha, at)]

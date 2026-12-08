@@ -62,7 +62,7 @@ export type F1Mission = RunnerMission & {
    * de la rutina; encendida, además: modelo y esfuerzo por `pickModel`, tope propio, plan y serie en el contexto,
    * herramienta `routine_record` y fuera de la lista de misiones. `closed` se pone al terminar (una vez).
    */
-  routineState?: { id: string; revision: number; mode: 'shadow' | 'on'; first: boolean; effort?: Effort; closed?: 'completed' | 'failed' | 'budget' }
+  routineState?: { id: string; revision: number; mode: 'shadow' | 'on'; first: boolean; effort?: Effort; unattended?: true; closed?: 'completed' | 'failed' | 'budget' }
   /** P15 · Misión anterior cuyo objetivo y resultado entran como contexto (`new` con `contextFrom`). */
   contextFrom?: string
 }

@@ -11,8 +11,14 @@ export const fichaPropose = define(fichaProposal.shape, 'Propón una ficha y esp
     if (mission.display !== 'ficha' || mission.template !== proposal.template || mission.ficha?.status === 'running')
       return { error: true, text: 'La plantilla no corresponde a una propuesta de esta misión.' }
     await ctx.store.emit({ type: 'ficha.proposed', proposal }, { ficha: newFicha(proposal) })
-    await ctx.ask('ficha-start-' + ctx.missionId + '-' + toolId, { title: '¿Empezamos con esta ficha?', kind: 'decision',
+    const started = await ctx.ask('ficha-start-' + ctx.missionId + '-' + toolId, { title: '¿Empezamos con esta ficha?', kind: 'decision',
       options: [{ id: 'start', label: 'Empezar', style: 'primary' }] })
+    // P18: en una rutina desatendida la respuesta llega al momento y la ficha arranca sola.
+    if (started?.choice === 'start' && started.by === 'policy') {
+      const { ficha } = await ctx.store.mission()
+      await ctx.store.emit({ type: 'ficha.started' }, { ficha: { ...ficha!, status: 'running' } })
+      return { text: 'Ficha iniciada (rutina desatendida): rellena sus secciones.' }
+    }
     return { text: 'Propuesta lista. Esperando tu confirmación.', waiting: true }
   })
 
