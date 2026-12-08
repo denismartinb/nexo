@@ -1,4 +1,5 @@
 import type { Response } from 'express'
+import { missionBudgetPlan } from './mission-budget.ts'
 import { ArtifactStore } from './artifacts/store.ts'
 import { ArtifactCollaboration } from './artifacts/collaboration.ts'
 import { RunnerStore } from './runner-store.ts'
@@ -652,13 +653,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
 
   const conversationProvider = z.enum(['gemini', 'claude'])
 
-  function createRunnerMission(uid: string, key: string, input: Parameters<RunnerService['create']>[2], options: { byRule?: false } = {}) {
+  async function createRunnerMission(uid: string, key: string, input: Parameters<RunnerService['create']>[2], options: { byRule?: false } = {}) {
     if (!runner) throw new Problem(503, 'Runner no configurado.')
     const user = currentUser()
+    // P24: estimación y tope por perfil; en sombra solo se registra.
+    const budgetMode = input.projectId || input.browserUrl ? 'off' : await flags.mode('budget.ok', uid)
+    const budget = budgetMode === 'off' ? undefined
+      : missionBudgetPlan(input.goal, budgetMode, scriptedMode ? undefined : await modelAvailability.available().catch(() => undefined))
     const notificationEmail = config.env.NEXO_NOTIFICATION_ORIGIN && user?.uid === uid ? user.email : undefined
     // P16: destinatario del email propio, fijado aquí con la identidad autenticada; el modelo nunca lo elige.
     const selfEmail = user?.uid === uid && validSelfAddress(user.email) ? user.email : undefined
-    return runner.create(uid, key, input, 'user', { ...(notificationEmail ? { notificationEmail } : {}), ...(selfEmail ? { selfEmail } : {}), ...options })
+    return runner.create(uid, key, input, 'user', { ...(notificationEmail ? { notificationEmail } : {}), ...(selfEmail ? { selfEmail } : {}), ...(budget ? { budget } : {}), ...options })
   }
 
   async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {

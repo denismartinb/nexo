@@ -51,7 +51,7 @@ for (const prof of [p1, p2, p3]) for (const available of avails) for (const kind
 assert.equal(planTeam(M2).threads.find(t => t.kind === 'plan') .choice.model, 'claude-fable-5-2')
 assert.equal(planTeam(M2).threads.find(t => t.id === 'verify') .choice.model, 'claude-fable-5-2')
 assert.equal(planTeam(M2, { available: DEV19_AVAILABLE }).threads.find(t => t.kind === 'plan') .choice.model, 'claude-opus-5-5')
-assert.equal(planTeam(M2).needsBudgetOk, false)
+assert.equal(planTeam(M2).needsBudgetOk, true) // P24: cabe en el tope de app, pero pasa de 3 $ ⇒ OK con la cifra (M2-g)
 assert.equal(planTeam(M3).threads.find(t => t.kind === 'research') .choice.tool, 'gemini-4-hydrogen')
 assert.equal(planTeam('Reserva una mesa para 2 el sábado').threads.find(t => t.kind === 'browse') .choice.model, 'claude-opus-5-5')
 assert.equal(planTeam(M1).threads.find(t => t.kind === 'analyze') .stakes, 'high')

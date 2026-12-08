@@ -303,6 +303,18 @@ const EST: Record<ThreadKind, Usage> = {
   monitor: { input: 15_000, output: 3_000, cacheWrite: 10_000, cacheRead: 40_000, requests: 6 },
 }
 export const BUDGET_CENTS = { simple: 150, multi: 300, app: 1500, routineRun: 50 } as const
+/** P24: por encima de esta estimación Nexo pide OK con la cifra aunque quepa en el tope del perfil (M2-g: una app de ~6 $ pregunta). */
+export const BUDGET_ASK_ABOVE_CENTS = 300
+/** P24: margen sobre lo estimado que el OK autoriza; pasado, nueva pregunta (criterio M2-g: real ≤ 1,3 × estimado). */
+export const BUDGET_MARGIN = 1.3
+/** Tope de una misión: el del perfil o, si se pidió OK, lo estimado con su margen. */
+export function budgetCap(team: Pick<Team, 'estCents' | 'budgetCents' | 'needsBudgetOk'>) {
+  return team.needsBudgetOk ? Math.ceil(team.estCents * BUDGET_MARGIN) : team.budgetCents
+}
+/** «5,89 $»: los precios de MODELS están en dólares. */
+export function formatCents(cents: number) {
+  return (Math.round(cents) / 100).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $'
+}
 
 export function planTeam(goal: string, ctx: Omit<PolicyCtx, 'profile'> & { profile?: MissionProfile } = {}): Team {
   const p = ctx.profile ?? profileMission(goal)
@@ -355,7 +367,7 @@ export function planTeam(goal: string, ctx: Omit<PolicyCtx, 'profile'> & { profi
     perRunCents = round(costOf(mon.model, EST.monitor) + costOf(wr.model, EST.write) + costOf(ver.model, { input: 15_000, output: 2_000, cacheWrite: 8_000, cacheRead: 20_000, requests: 3 }))
   }
   const budgetCents = p.software === 'app' ? BUDGET_CENTS.app : p.complexity >= 2 ? BUDGET_CENTS.multi : BUDGET_CENTS.simple
-  return { profile: p, threads, estCents, perRunCents, budgetCents, needsBudgetOk: estCents > budgetCents }
+  return { profile: p, threads, estCents, perRunCents, budgetCents, needsBudgetOk: estCents > budgetCents || estCents > BUDGET_ASK_ABOVE_CENTS }
 }
 const round = (n: number) => Math.round(n * 100) / 100
 

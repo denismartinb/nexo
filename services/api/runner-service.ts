@@ -13,11 +13,14 @@ import { requireUserId } from './user-context.ts'
 import { CANDIDATE_WINDOW_MS, cleanTitle, provisionalTitle, pushTurn, TITLE_TIMEOUT_MS, titleCallRecord, type CandidateSummary, type GeneratedTitle, type Titler } from './mission-titles.ts'
 import { embeddingCost, type Candidate } from '../../packages/contracts/src/router.ts'
 import { Problem } from './mission.ts'
+import { budgetStartText, budgetStep, formatCents, spendSummary } from './mission-budget.ts'
 import { missingInputQuestion } from './mission-intent.ts'
 import { CloudRunnerJobs, type RunnerJobs } from './runner-jobs.ts'
-import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type RunnerExecution, type RunnerPurge, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
+import { eventKey, RunnerStore, type DailyUsage, type F1Mission, type MissionBudgetPlan, type RunnerExecution, type RunnerPurge, type RunnerTransaction, type StoredAttention } from './runner-store.ts'
 import { runScriptedMission } from './runner-scripted.ts'
 import { storeInput } from '../runner/input-media.ts'
+/** P24: una pregunta de presupuesto abierta (OK previo o tope agotado) para la misión hasta que se responda. */
+const budgetBlocks = (item: StoredAttention) => !!item.budgetScope || item.id.startsWith('budget-start-')
 
 const day = 86_400_000
 const stale = 180_000
@@ -240,11 +243,11 @@ export class RunnerService {
   }
 
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
-    extra: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail' | 'routineState'> & { model?: string; budgetCents?: number; byRule?: false } = {}) {
+    extra: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail' | 'routineState'> & { model?: string; budgetCents?: number; byRule?: false; budget?: MissionBudgetPlan } = {}) {
     const { files, contextFrom, ...request } = input
     // P17: modelo y tope de una ejecución de rutina con estado encendida (los decide `routineChoice`).
     // P05: `byRule: false` (Runner por defecto) quita la pregunta por expresión regular; si falta el documento, lo pide el agente.
-    const { model: routineModel, budgetCents: routineBudget, byRule, ...f2 } = extra
+    const { model: routineModel, budgetCents: routineBudget, byRule, budget, ...f2 } = extra
     // P15: solo una misión propia puede dar contexto; si no existe, se ignora.
     const earlier = contextFrom ? await this.read(uid, contextFrom).catch(() => undefined) : undefined
     const refs = files?.map(inputRef) ?? []
@@ -273,7 +276,9 @@ export class RunnerService {
         model: this.scripted ? 'scripted' : routineModel ?? override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0, ...(origin === 'user' ? { lastUserTurnAt: at } : {}),
         jobToken: randomBytes(32).toString('hex'),
-        usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: routineBudget ?? this.missionBudget },
+        usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0,
+          budgetCents: routineBudget ?? (budget?.mode === 'on' ? budget.capCents : this.missionBudget) },
+        ...(budget && !routineBudget ? { budgetPlan: budget } : {}),
       }
       files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], storeInput(file)))
       const immediate = f2.routineNotice ?? clarification
@@ -287,6 +292,20 @@ export class RunnerService {
         this.emit(tx, path, mission, at, { type: 'message.completed', messageId, role: 'assistant', text: immediate })
         if (!clarification) this.emit(tx, path, mission, at, { type: 'mission.completed', summary: immediate, artifactIds: [] })
       }
+      // P24: con `budget.ok` encendida, una estimación por encima del umbral pide OK con la cifra antes de empezar.
+      if (immediate === undefined && mission.budgetPlan?.mode === 'on' && mission.budgetPlan.needsOk) {
+        const plan = mission.budgetPlan
+        delete mission.jobToken
+        this.openAttention(tx, path, mission, at, {
+          id: 'budget-start-' + id, missionId: id, kind: 'decision', state: 'open', createdAt: at,
+          title: 'Esto costará unos ' + formatCents(plan.estCents) + '. ¿Empiezo?',
+          preview: { type: 'text', editable: false, content: budgetStartText(plan) },
+          options: [{ id: 'start', label: 'Empezar', style: 'primary' }, { id: 'cancel', label: 'No, déjalo', style: 'secondary' }],
+        })
+      }
+      if (mission.budgetPlan) console.log(JSON.stringify({ event: 'budget.plan', missionId: id, mode: mission.budgetPlan.mode,
+        estCents: mission.budgetPlan.estCents, profileCents: mission.budgetPlan.profileCents, capCents: mission.budgetPlan.capCents,
+        needsOk: mission.budgetPlan.needsOk, appliedCents: mission.usage.budgetCents }))
       tx.set(path, mission)
       return mission
     })
@@ -395,7 +414,7 @@ export class RunnerService {
     const rows: CandidateSummary[] = missions.map((m, i) => {
       const items = open[i]
       const question = items.find(item => item.kind === 'decision' && item.id === m.pendingAttentionId) ?? items.find(item => item.kind === 'decision')
-      const continuable = m.state !== 'cancelled' && !items.some(item => item.budgetScope)
+      const continuable = m.state !== 'cancelled' && !items.some(budgetBlocks)
       return { kind: 'mission', id: m.id, goal: m.goal, ...(m.titleSource === 'generated' ? { title: m.title } : {}), displayTitle: m.title,
         recentTurns: m.recentTurns ?? [], state: candidateState(m.state), lastUserTurnAt: m.lastUserTurnAt ?? m.createdAt, continuable,
         ...(m.projectId ? { projectId: m.projectId } : {}), ...(question ? { pendingQuestion: question.title } : {}),
@@ -486,8 +505,8 @@ export class RunnerService {
       let undoable = !stepCommand && !files?.length
       delete m.relaunch
       if (files?.length && m.browserUrl) throw new Problem(409, 'Este encargo de navegador no admite adjuntos.')
-      if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
-        throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
+      if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(budgetBlocks))
+        throw new Problem(429, 'Responde antes a la pregunta del presupuesto.')
       if ((m.planStatus === 'proposed' && m.pendingAttentionId?.startsWith('plan-start-' + m.id + '-') ||
           m.ficha?.status === 'proposed' && m.pendingAttentionId?.startsWith('ficha-start-' + m.id + '-')) && m.pendingAttentionId) {
         const location = path + '/attention/' + m.pendingAttentionId
@@ -591,8 +610,8 @@ export class RunnerService {
       if (m.deferredAttention) throw new Problem(409, 'La misión tiene una decisión pospuesta.')
       if (m.externalApprovalSweepAt !== undefined) throw new Problem(409, 'La misión está esperando una decisión de acción externa.')
       if (action === 'resume' ? m.state !== 'paused' : m.state !== 'failed') throw new Problem(409, 'La misión no se puede reanudar en este estado.')
-      if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(item => item.budgetScope))
-        throw new Problem(429, 'Amplía el presupuesto antes de continuar.')
+      if ((await tx.children<StoredAttention>(path + '/attention', 'state', 'open')).some(budgetBlocks))
+        throw new Problem(429, 'Responde antes a la pregunta del presupuesto.')
       if (m.wait && !m.wait.resolvedAt) m.wait.resolvedAt = at
       m.restartCount = 0
       this.nextLaunch(m, at)
@@ -796,7 +815,12 @@ export class RunnerService {
           throw new Problem(400, 'Solo puedes recordar una acción verificada y aprobada.')
         await this.rememberAction(tx, uid, at, bindScriptedSend({ body: input.edit ?? item.preview.content }).binding)
       }
-      if (item.budgetScope === 'mission') m.usage.budgetCents += this.missionBudget
+      // P24: con plan de presupuesto encendido, cada ampliación suma un tramo calculado y se registra.
+      if (item.budgetScope === 'mission' && input.choice === 'increase') {
+        const step = m.budgetPlan?.mode === 'on' ? budgetStep(m.budgetPlan) : this.missionBudget
+        m.usage.budgetCents += step
+        if (m.budgetPlan?.mode === 'on') console.log(JSON.stringify({ event: 'budget.extended', missionId: m.id, costCents: m.usage.costCents, budgetCents: m.usage.budgetCents, asks: m.budgetPlan.asks }))
+      }
       if (item.budgetScope === 'daily') {
         const dailyPath = this.dailyPath(uid, at)
         const usage = await tx.get<DailyUsage>(dailyPath) ?? dailyZero
@@ -807,6 +831,21 @@ export class RunnerService {
       tx.set(location, resolved)
       m.attentionCount = Math.max(0, m.attentionCount - 1)
       this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: id, resolution })
+      // P24: «No, déjalo» antes de empezar o «Parar aquí» al agotar el tope: la misión se cancela sin gastar más.
+      if ((id === 'budget-start-' + m.id && input.choice === 'cancel') || (item.budgetScope && input.choice === 'stop')) {
+        for (const other of await tx.children<StoredAttention>(path + '/attention', 'state', 'open'))
+          if (other.id !== id) tx.set(path + '/attention/' + other.id, { ...other, state: 'expired' })
+        if (active(m)) m.deleteSeq ??= m.launchSeq
+        m.attentionCount = 0
+        delete m.attentionSweepAt
+        delete m.pendingAttentionId
+        delete m.retryAt
+        delete m.jobToken
+        m.state = 'cancelled'
+        this.emit(tx, path, m, at, { type: 'mission.cancelled' })
+        console.log(JSON.stringify({ event: 'budget.declined', missionId: m.id, at: id.startsWith('budget-start-') ? 'start' : 'pause', costCents: m.usage.costCents }))
+        return save(resolved)
+      }
       if (item.stepId && m.planStatus === 'running' && m.plan?.some(step => step.attentionId === id && step.state === 'waiting_user')) {
         m.plan = m.plan.map(({ attentionId, ...step }) => attentionId === id ? { ...step, state: 'active' } : { ...step, ...(attentionId ? { attentionId } : {}) })
         this.emit(tx, path, m, at, { type: 'plan.updated', steps: m.plan, status: 'running' })
@@ -894,6 +933,21 @@ export class RunnerService {
       m.state = 'failed'
       this.emit(tx, path, m, at, { type: 'mission.failed', retryable: false, message: scope === 'mission'
         ? 'No pude terminar: se agotó el presupuesto de esta ejecución de la rutina.' : 'No pude terminar: se agotó el presupuesto del día.' })
+      return true
+    }
+    const plan = m.budgetPlan?.mode === 'on' ? m.budgetPlan : undefined
+    if (plan && scope === 'mission') {
+      // P24: pausa con resumen de lo gastado; si se había pedido OK, la estimación se quedó corta y se dice.
+      plan.asks++
+      const next = m.usage.budgetCents + budgetStep(plan)
+      this.openAttention(tx, path, m, at, {
+        id: m.id + '-budget-' + (m.eventSeq + 1), missionId: m.id, kind: 'blocker', budgetScope: scope, state: 'open', createdAt: at,
+        title: (plan.needsOk ? 'Mi estimación se quedó corta: llevo ' : 'He llegado al tope: llevo ') + formatCents(m.usage.costCents) +
+          '. ¿Sigo hasta ' + formatCents(next) + '?',
+        preview: { type: 'text', editable: false, content: spendSummary(m, plan) },
+        options: [{ id: 'increase', label: 'Seguir hasta ' + formatCents(next), style: 'primary' }, { id: 'stop', label: 'Parar aquí', style: 'secondary' }],
+      })
+      console.log(JSON.stringify({ event: 'budget.paused', missionId: m.id, costCents: m.usage.costCents, budgetCents: m.usage.budgetCents, estCents: plan.estCents, asks: plan.asks }))
       return true
     }
     this.openAttention(tx, path, m, at, {
@@ -1111,6 +1165,8 @@ export class RunnerService {
               throw new Problem(409, 'El plan necesita tu confirmación para empezar.')
             if (m.ficha?.status === 'running') event.artifactIds = [...event.artifactIds,
               saveFichaReport(tx, this.store, m.userId, m.id, m.ficha, at)]
+            if (m.budgetPlan) console.log(JSON.stringify({ event: 'budget.actual', missionId: m.id, mode: m.budgetPlan.mode,
+              estCents: m.budgetPlan.estCents, costCents: m.usage.costCents, ratio: m.budgetPlan.estCents ? Math.round(m.usage.costCents / m.budgetPlan.estCents * 100) / 100 : null, asks: m.budgetPlan.asks }))
             m.state = 'completed'
             break
           case 'mission.failed': m.state = 'failed'; break

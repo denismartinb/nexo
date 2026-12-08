@@ -62,11 +62,15 @@ export type F1Mission = RunnerMission & {
    * de la rutina; encendida, además: modelo y esfuerzo por `pickModel`, tope propio, plan y serie en el contexto,
    * herramienta `routine_record` y fuera de la lista de misiones. `closed` se pone al terminar (una vez).
    */
+  /** P24: estimación del equipo al crear y tope que se aplica (`budget.ok`). En sombra solo se registra. */
+  budgetPlan?: MissionBudgetPlan
   routineState?: { id: string; revision: number; mode: 'shadow' | 'on'; first: boolean; effort?: Effort; unattended?: true; grants?: string[]; closed?: 'completed' | 'failed' | 'budget' }
   /** P15 · Misión anterior cuyo objetivo y resultado entran como contexto (`new` con `contextFrom`). */
   contextFrom?: string
 }
 
+export type MissionBudgetPlan = { mode: 'shadow' | 'on'; estCents: number; profileCents: number; needsOk: boolean; capCents: number;
+  threads: { title: string; estCents: number }[]; asks: number }
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
 export type RunnerPurge = { userId: string; id: string; deletedAt: number; retryAt: number | null; sequences: number[] }
 export type StoredAttention = AttentionItem & { reminder?: 1 | 3 | 14; budgetScope?: 'mission' | 'daily'; canRemember?: true }

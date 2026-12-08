@@ -38,6 +38,7 @@ export const FLAGS = {
   'apps.publish': { pr: 'P21', shadow: false, about: 'Publicar apps generadas en una URL propia' },
   'apps.data': { pr: 'P22', shadow: false, about: 'Backend gestionado por app (Nexo Data)' },
   'design.rubric': { pr: 'P23', shadow: true, about: 'Guía de diseño propia, rúbrica con capturas en claro y oscuro y escáner de marcas' },
+  'budget.ok': { pr: 'P24', shadow: true, about: 'Tope por perfil, OK con la cifra antes de empezar y pausa con resumen de lo gastado' },
   'team.live': { pr: 'P25', shadow: true, about: 'Un hilo por papel, cada uno con su modelo' },
 } as const satisfies Record<string, { pr: string; shadow: boolean; about: string }>
 export type FlagName = keyof typeof FLAGS

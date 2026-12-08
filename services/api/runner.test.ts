@@ -860,7 +860,7 @@ test('modelo guionizado aplica mensajes, solicita edición y se detiene al agota
   const [blocker] = await runner.attention(uid)
   assert.equal(blocker.title, 'Ampliar presupuesto')
   assert.ok((await runner.store.events(uid, budget.id)).some(e => e.type === 'usage.warning' && e.scope === 'mission'))
-  await assert.rejects(runner.message(uid, budget.id, { text: 'Continúa', attachments: [] }), /Amplía el presupuesto/)
+  await assert.rejects(runner.message(uid, budget.id, { text: 'Continúa', attachments: [] }), /pregunta del presupuesto/)
   await runner.resolve(uid, blocker.id, { choice: 'increase' })
   assert.equal((await until(budget.id, 'completed')).usage.budgetCents, 2 * runner.missionBudget)
 })
