@@ -10,6 +10,7 @@ import { generatedPreviewHeaders } from '../web-policy.ts'
 import { browserTarget } from '../browser-intent.ts'
 import { missionInputs } from '../mission-inputs.ts'
 import { presentationMime } from '../presentation.ts'
+import { assertLegacyWritable } from '../legacy-readonly.ts'
 
 export function registerMissions(app: Express, context: ApiContext) {
   const { config, store, settings, claude, browser, modelCatalog, publicModel, engine, audit, schedule, requireOwner, id, decisionId, input, emit, selectModel } = context
@@ -43,6 +44,8 @@ export function registerMissions(app: Express, context: ApiContext) {
   })
 
   app.post('/v1/missions', async (req, res) => {
+    // P05: con el Runner por defecto no nacen misiones Legacy (la ruta del Runner no desvía; esto es la red).
+    await assertLegacyWritable(context)
     const key = z.string().min(16).max(120).parse(req.get('Idempotency-Key'))
     const config = input.parse(req.body)
     if (!config.browserUrl && !config.recipe && !config.project && !config.design && !config.attachments && browser.available) {
@@ -160,12 +163,14 @@ export function registerMissions(app: Express, context: ApiContext) {
 
   app.post('/v1/missions/:id/retry', async (req, res) => {
     await requireOwner(req, res)
+    await assertLegacyWritable(context)
     const mission = await engine.retry(id.parse(req.params.id))
     await schedule(mission)
     res.json(summary(mission))
   })
 
   app.post(['/v1/missions/:id/chat', '/v1/missions/:id/messages'], async (req, res) => {
+    await assertLegacyWritable(context)
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
     if (mission?.execution?.provider === 'claude') await requireOwner(req, res)
@@ -197,6 +202,7 @@ export function registerMissions(app: Express, context: ApiContext) {
     const { choice, version, fromNotification } = z.object({
       choice: z.enum(['approve', 'reject']), version: z.number().int().positive(), fromNotification: z.literal(true).optional(),
     }).strict().parse(req.body)
+    await assertLegacyWritable(context)
     const mission = await engine.resolve(missionId, step, version, choice, fromNotification)
     await schedule(mission)
     await audit.write('mission.decision', missionId + '.' + step, choice)

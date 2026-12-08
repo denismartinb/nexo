@@ -268,7 +268,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           edit={section => { setPlanContext({ mission: selected, step: { id: section.key, title: section.title } }); focusComposer() }}
           openArtifact={id => openResult(activeMission, `artifact/${id}`)}
           send={activeMission.readOnly || actions.busy ? undefined : actions.send} />
-          : <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, busy: actions.busy,
+          : <Thread key={selected} mission={activeMission} state={missionState} actions={{ openResult, resolve: actions.resolve, resolveAttention: actions.resolveAttention, cancel: actions.cancel, retry: actions.retry, continueAsNew: actions.continueAsNew, busy: actions.busy,
           control: activeMission?.runner && missingControl !== selected ? control : undefined, suggest: actions.send,
           approveConnectors: actions.approveConnectors,
           outputAction: actions.outputAction, planStep: actions.planStep, openFicha: () => switchFicha('ficha'),

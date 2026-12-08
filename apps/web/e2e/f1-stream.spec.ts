@@ -164,6 +164,31 @@ test('runner conserva las réplicas antiguas sin permitir modificaciones', async
   } finally { await api.close() }
 })
 
+test('P05: una misión del motor anterior se sigue como misión nueva con un solo clic', async ({ page, baseURL }) => {
+  const api = await fixture(baseURL!)
+  const id = 'e'.repeat(64)
+  const continued: string[] = []
+  try {
+    await page.route('**/v1/missions/' + id, route => route.fulfill({ json: {
+      id, goal: 'Resume la reunión de ayer', state: 'completed', readOnly: true, continueAsNew: true, events: [],
+      chat: [{ role: 'assistant', text: 'Resumen anterior.' }], plan: [], steps: {}, decisions: [],
+    } }))
+    await page.route('**/v1/missions/' + id + '/continue', route => {
+      continued.push(route.request().method())
+      return route.fulfill({ status: 202, json: { id: 'mission-1', title: 'Resume la reunión de ayer', state: 'queued' } })
+    })
+    await page.goto(api.url + '/chat?m=' + id)
+    const chat = page.getByRole('article', { name: 'Resume la reunión de ayer' })
+    const notice = chat.getByRole('region', { name: 'Misión anterior' })
+    await expect(notice).toContainText('ya no admite cambios')
+    await expect(page.getByRole('textbox')).toHaveCount(0)
+    await accessible(page)
+    await notice.getByRole('button', { name: 'Continuar como misión nueva' }).click()
+    await expect(page).toHaveURL(/\/chat\?m=mission-1$/)
+    expect(continued).toEqual(['POST'])
+  } finally { await api.close() }
+})
+
 test('runner recibe los adjuntos en el DTO F2 al crear el encargo', async ({ page, baseURL }) => {
   const api = await fixture(baseURL!)
   try {

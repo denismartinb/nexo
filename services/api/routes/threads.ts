@@ -8,6 +8,10 @@ import type { ApiContext } from '../services.ts'
 import { runnerSummary } from '../runner-service.ts'
 import { requireUserId } from '../user-context.ts'
 
+/** P05: con `engine.runner` encendida no se usa la suscripción personal de Claude: todo va al Runner. */
+const personalClaude = async (context: Pick<ApiContext, 'runner' | 'flags'>, provider: string) =>
+  provider === 'claude' && !(context.runner && await context.flags.isOn('engine.runner', requireUserId()))
+
 export function registerThreads(app: Express, context: ApiContext) {
   const { project, store, runner, createRunnerMission, threads, gemini, claude, requireOwner, id, emit, threadId, conversationProvider, threadMission } = context
   app.use('/v1/threads', async (req, res, next) => { await requireOwner(req, res); next() })
@@ -44,7 +48,7 @@ export function registerThreads(app: Express, context: ApiContext) {
     if (!thread || index < 0) throw new Problem(404, 'Conversación inexistente.')
     if (thread.active && thread.active.until > Date.now()) throw new Problem(409, 'Espera a que termine la respuesta.')
     const existing = thread.messages.slice(index + 1).find(message => message.missionId)?.missionId
-    if (runner && !existing && provider !== 'claude') {
+    if (runner && !existing && !await personalClaude(context, provider)) {
       const mission = await createRunnerMission(requireUserId(), `thread:${key}:${index + 1}`, {
         goal: thread.messages[index].text, quality: 'equilibrada', attachments: [],
       })
@@ -68,7 +72,7 @@ export function registerThreads(app: Express, context: ApiContext) {
       text: z.string().trim().min(1).max(900), provider: conversationProvider, fallbackCents: z.number().int().min(10).max(10000).optional(),
     }).strict().parse(req.body)
     const { token, messages, turn } = await threads.begin(key, provider, text)
-    if (runner && provider !== 'claude') {
+    if (runner && !await personalClaude(context, provider)) {
       try {
         const mission = await createRunnerMission(requireUserId(), `thread:${key}:${turn}`, { goal: text, quality: 'equilibrada', attachments: [] })
         await threads.finish(key, token, { role: 'assistant', text: 'Misión creada.', missionId: mission.id })

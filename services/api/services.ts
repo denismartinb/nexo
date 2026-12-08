@@ -17,6 +17,7 @@ import { ApiModelGate } from './model-gate.ts'
 import { createRouter } from './routes/route.ts'
 import { HaikuTitler, ScriptedTitler, TITLE_MODEL } from './mission-titles.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
+import { firstBrowserUrl } from './browser-anywhere.ts'
 import { browserUrl,BrowserWorker,operate,operateFull,type FullBrowserView, type fullAgentAction } from './browser.ts'
 import { persistBrowserCapture } from './browser-captures.ts'
 import { Canvases } from './canvas.ts'
@@ -453,8 +454,18 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
 
   async function runnerBrowser(launch: RunnerLaunch, token: string, request: { revision?: number; action?: z.infer<typeof fullAgentAction> }) {
     if (!runner || !browser.full) throw new Problem(404, 'Navegador aislado no disponible.')
-    const mission = await runner.read(launch.userId, launch.missionId)
+    let mission = await runner.read(launch.userId, launch.missionId)
     runner.authorize(mission, launch.seq, token, 'checkpoint')
+    // P05: con el Runner por defecto el navegador no necesita URL inicial: se abre con la primera web a la que va el agente.
+    if (mission && !mission.browserUrl && !mission.routineState?.unattended && await flags.isOn('engine.runner', mission.userId)) {
+      const first = firstBrowserUrl(request.action)
+      if ('refusal' in first) return { unavailable: true, reason: first.refusal }
+      runner.authorize(mission, launch.seq, token)
+      mission = { ...mission, browserUrl: await runner.openBrowser(mission.userId, mission.id, first.url) }
+      console.log(JSON.stringify({ event: 'browser.opened', missionId: mission.id, host: new URL(first.url).hostname }))
+      // La web abierta ya es la pedida: la acción no se repite.
+      request = { ...(request.revision ? { revision: request.revision } : {}) }
+    }
     if (!mission?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
     // P18/P20: una ejecución desatendida solo usa el navegador con el permiso `browser` de la rutina, y solo para leer
     // (con la sesión guardada; con `login`, entrando con la contraseña guardada). Nunca deja nada esperando a nadie.
@@ -636,13 +647,13 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
 
   const conversationProvider = z.enum(['gemini', 'claude'])
 
-  function createRunnerMission(uid: string, key: string, input: Parameters<RunnerService['create']>[2]) {
+  function createRunnerMission(uid: string, key: string, input: Parameters<RunnerService['create']>[2], options: { byRule?: false } = {}) {
     if (!runner) throw new Problem(503, 'Runner no configurado.')
     const user = currentUser()
     const notificationEmail = config.env.NEXO_NOTIFICATION_ORIGIN && user?.uid === uid ? user.email : undefined
     // P16: destinatario del email propio, fijado aquí con la identidad autenticada; el modelo nunca lo elige.
     const selfEmail = user?.uid === uid && validSelfAddress(user.email) ? user.email : undefined
-    return runner.create(uid, key, input, 'user', { ...(notificationEmail ? { notificationEmail } : {}), ...(selfEmail ? { selfEmail } : {}) })
+    return runner.create(uid, key, input, 'user', { ...(notificationEmail ? { notificationEmail } : {}), ...(selfEmail ? { selfEmail } : {}), ...options })
   }
 
   async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {

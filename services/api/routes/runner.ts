@@ -23,6 +23,7 @@ import { deliveryResult, runnerDelivery } from '../runner-delivery.ts'
 import { loginBrowserTarget } from '../browser-login-intent.ts'
 import { routineInput } from '../routine-schedule.ts'
 import { publicComparison, wantsEventPoster, wantsInteractiveProject, wantsVideo } from '../mission-intent.ts'
+import { continueKey, legacyHandover, legacyReadOnly } from '../legacy-readonly.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -81,6 +82,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
     let body = req.body ?? {}
+    // P05: con `engine.runner` encendida todo encargo nuevo es del Runner: sin desvíos a Legacy ni decisiones por expresión regular.
+    if (await flags.isOn('engine.runner', requireUserId())) return createDefault(req, res)
     const withoutAttachments = body.attachments === undefined || Array.isArray(body.attachments) && !body.attachments.length
     if (!config.scriptedMode && config.project && typeof body.goal === 'string' && body.goal.length <= 2000 &&
         !['browserUrl', 'project', 'projectId', 'recipe', 'design', 'execution', 'model'].some(field => Object.hasOwn(body, field)) &&
@@ -130,6 +133,43 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     await shadow
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })
+  /** P05 · Runner por defecto. Nexo elige el modelo (sin `model` ni suscripción personal) y el navegador se abre a mitad de misión. */
+  const defaultInput = z.strictObject({
+    goal: z.string().trim().min(1).max(20_000), attachments: z.union([attachments, missionInputs]).default([]),
+    quality: quality.optional(), projectId: segment.optional(), browserUrl: browserUrl.optional(), contextFrom: segment.optional(),
+  }).refine(value => !value.browserUrl || !value.attachments.length && !value.projectId, 'Un encargo de navegador no admite adjuntos ni proyecto.')
+  async function createDefault(req: express.Request, res: express.Response) {
+    const uid = requireUserId()
+    const legacyOnly = ['recipe', 'design', 'model', 'execution', 'project'].filter(field => Object.hasOwn(req.body ?? {}, field))
+    if (legacyOnly.length) throw new Problem(400, 'Nexo elige cómo hacer cada encargo: cuéntalo en el mensaje (' + legacyOnly.join(', ') + ' ya no se admite).')
+    const { quality: selected, attachments: sources, ...input } = defaultInput.parse(req.body)
+    if (input.browserUrl && !browser.full) throw new Problem(503, 'Navegador no disponible.')
+    const files = sources.length > 0 && typeof sources[0] !== 'string' ? missionInputs.parse(sources) : undefined
+    const saved = await settings.read()
+    const startedAt = Date.now()
+    const creating = createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
+      ...input, execution: { provider: 'gemini' }, attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
+      quality: selected ?? saved.quality ?? 'equilibrada',
+    }, { byRule: false })
+    const shadow = input.browserUrl || input.projectId ? undefined : router.shadowOnCreate(uid, input.goal, startedAt, creating)
+    const mission = await creating
+    await shadow
+    console.log(JSON.stringify({ event: 'engine.default', missionId: mission.id, browser: !!input.browserUrl, files: !!files?.length }))
+    res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
+  }
+  /** P05 · «Continuar como misión nueva»: una misión del Runner con el traspaso escrito de la misión Legacy. */
+  app.post('/v1/missions/:id/continue', async (req, res) => {
+    const uid = requireUserId(), missionId = id.parse(req.params.id)
+    if (!await flags.isOn('engine.runner', uid)) throw new Problem(404, 'No disponible.')
+    if (await runner.read(uid, missionId)) throw new Problem(409, 'Esta misión ya es del motor actual: escríbele directamente.')
+    const old = await store.read(missionId)
+    if (!old || old.userId !== uid) throw new Problem(404, 'Misión inexistente.')
+    const saved = await settings.read()
+    const mission = await createRunnerMission(uid, continueKey(old), { goal: legacyHandover(old), attachments: [],
+      execution: { provider: 'gemini' }, quality: saved.quality ?? 'equilibrada' }, { byRule: false })
+    console.log(JSON.stringify({ event: 'legacy.continued', from: old.id, missionId: mission.id }))
+    res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
+  })
   app.get('/v1/missions', async (req, res) => {
     const state = z.enum(['queued', 'running', 'waiting_user', 'paused', 'completed', 'failed', 'cancelled']).optional().parse(req.query.state)
     const uid = requireUserId()
@@ -151,7 +191,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     if (!mission) {
       const old = await store.read(missionId)
       if (!old) throw new Problem(404, 'Misión inexistente.')
-      res.json(summary(old)); return
+      // P05: con el Runner por defecto, Legacy se ve en solo lectura y se sigue como misión nueva.
+      res.json({ ...summary(old), ...(await legacyReadOnly({ runner, flags }) ? { readOnly: true, continueAsNew: true } : {}) }); return
     }
     const path = runner.store.mission(uid, missionId)
     const cutoff = z.coerce.number().int().nonnegative().optional().parse(req.query.since)
@@ -375,6 +416,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         measure: { mode: await flags.mode('measure.pagespeed', launch.userId) },
         // P20: GitHub de solo lectura.
         github: { mode: await flags.mode('github.read', launch.userId) },
+        // P05: Runner por defecto: fecha, hora y zona en cada turno y navegador disponible sin URL inicial.
+        engine: { mode: await flags.mode('engine.runner', launch.userId), browser: !!browser.full },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })

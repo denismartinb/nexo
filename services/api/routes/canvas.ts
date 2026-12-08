@@ -6,6 +6,7 @@ import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
 import { generatedPreviewHeaders } from '../web-policy.ts'
 import { composeDesign, designProperties, saveDesign } from '../design.ts'
+import { assertLegacyWritable } from '../legacy-readonly.ts'
 
 export function registerCanvas(app: Express, context: ApiContext) {
   const { store, audit, browser, selectModel, canvases, projectWorkspace, projectDelivery, requireOwner, id } = context
@@ -31,6 +32,7 @@ export function registerCanvas(app: Express, context: ApiContext) {
 
   app.post('/v1/missions/:id/design', async (req, res) => {
     await requireOwner(req, res)
+    await assertLegacyWritable(context)
     const key = id.parse(req.params.id)
     const mission = await store.read(key)
     if (!mission?.design || mission.state !== 'completed') throw new Problem(409, 'El encargo aún no tiene un diseño disponible.')

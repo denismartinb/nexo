@@ -14,7 +14,7 @@ export type DesignRevision = {
 }
 export type Node = { id: string; title: string; instruction: string; tool?: string; dependsOn: string[]; risks: (keyof typeof risks)[] }
 export type Mission = Omit<Item, 'pending' | 'blocked'> & {
-  runner?: true; readOnly?: true; routineRun?: boolean; routineId?: string
+  runner?: true; readOnly?: true; continueAsNew?: true; routineRun?: boolean; routineId?: string
   needsDocument?: true
   video?: { sha256: string }
   images?: { sha256: string; alt: string }[]

@@ -153,6 +153,14 @@ export class RunnerService {
     })
   }
 
+  /** P05: el navegador se abre a mitad de misión; la primera web queda como la del navegador de la misión (no la ata a ella). */
+  async openBrowser(uid: string, id: string, url: string) {
+    return this.change(uid, id, async (_tx, m, _path, at) => {
+      if (!m.browserUrl) { m.browserUrl = url; m.updatedAt = at }
+      return m.browserUrl
+    })
+  }
+
   async change<T>(uid: string, id: string, update: (tx: RunnerTransaction, m: F1Mission, path: string, at: number) => Promise<T>) {
     const { result, pending, finished } = await this.store.change(async tx => {
       const path = this.store.mission(uid, id)
@@ -232,15 +240,16 @@ export class RunnerService {
   }
 
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
-    extra: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail' | 'routineState'> & { model?: string; budgetCents?: number } = {}) {
+    extra: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail' | 'routineState'> & { model?: string; budgetCents?: number; byRule?: false } = {}) {
     const { files, contextFrom, ...request } = input
     // P17: modelo y tope de una ejecución de rutina con estado encendida (los decide `routineChoice`).
-    const { model: routineModel, budgetCents: routineBudget, ...f2 } = extra
+    // P05: `byRule: false` (Runner por defecto) quita la pregunta por expresión regular; si falta el documento, lo pide el agente.
+    const { model: routineModel, budgetCents: routineBudget, byRule, ...f2 } = extra
     // P15: solo una misión propia puede dar contexto; si no existe, se ignora.
     const earlier = contextFrom ? await this.read(uid, contextFrom).catch(() => undefined) : undefined
     const refs = files?.map(inputRef) ?? []
     const attachments = files ? refs : request.attachments
-    const clarification = origin === 'user' && !attachments.length && !input.browserUrl && !input.projectId
+    const clarification = origin === 'user' && byRule !== false && !attachments.length && !input.browserUrl && !input.projectId
       ? missingInputQuestion(input.goal) : undefined
     const execution = input.execution ?? { provider: 'gemini' }
     if (execution.provider === 'claude-personal' && (!this.claudeOwner || uid !== this.claudeOwner))

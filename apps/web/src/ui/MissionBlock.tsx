@@ -33,6 +33,7 @@ export type MissionActions = {
   resolveAttention: (id: string, choice: string, edit?: string, remember?: boolean) => void;
   approveConnectors?: (decisions: ConnectorDecision[]) => void;
   cancel: (id: string) => void; retry: (id: string) => void; busy: boolean;
+  continueAsNew?: (id: string) => void;
   control?: (action: 'pause' | 'resume') => void;
   suggest?: (prompt: string) => void;
   editPlan?: (step?: { id: string; title: string }) => void;
@@ -219,6 +220,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
         {actions.control && (thinking || mission.state === 'paused') && <button disabled={actions.busy}
           onClick={() => actions.control?.(mission.state === 'paused' ? 'resume' : 'pause')}>{mission.state === 'paused' ? 'Reanudar' : 'Pausar'}{!mission.f1 && ' misión'}</button>}
         {cancel && (mission.design || !progressOpen) && <button disabled={actions.busy} onClick={cancel}>{copy.cancel}</button>}</div>}
+      {mission.readOnly && mission.continueAsNew && actions.continueAsNew && <section className={s.approval} aria-label="Misión anterior">
+        <p>Esta misión es del motor anterior y ya no admite cambios. Puedes seguirla en una misión nueva, que parte de lo que ya se hizo.</p>
+        <button className="button primary" disabled={actions.busy} onClick={() => actions.continueAsNew?.(mission.id)}>Continuar como misión nueva</button>
+      </section>}
     </div></div>
   </article>
 }

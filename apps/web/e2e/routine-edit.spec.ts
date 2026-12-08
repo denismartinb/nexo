@@ -70,7 +70,7 @@ test('edita intervalos a mano o con lenguaje natural sin crear otra rutina', asy
   await page.route('**/v1/routines/btc', route => {
     expect(route.request().method()).toBe('PATCH')
     expect(route.request().postDataJSON()).toEqual({ title: rule.title, instruction: rule.instruction,
-      timezone: rule.timezone, trigger: { kind: 'interval', everyMinutes: writes ? 15 : 10 } })
+      timezone: rule.timezone, grants: [], trigger: { kind: 'interval', everyMinutes: writes ? 15 : 10 } })
     rule = { ...rule, ...route.request().postDataJSON() }; writes++
     return route.fulfill({ json: rule })
   })

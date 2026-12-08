@@ -41,14 +41,14 @@ test('F2: crea y edita una rutina de horario desde Tu día', async ({ page }, in
   await page.route('**/v1/automations', route => route.fulfill({ json: created ? [rule] : [] }))
   await page.route('**/v1/routines', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: created ? [rule] : [] })
-    expect(route.request().postDataJSON()).toEqual({ title: instruction, instruction, trigger: rule.trigger })
+    expect(route.request().postDataJSON()).toEqual({ title: instruction, instruction, grants: [], trigger: rule.trigger })
     expect(route.request().headers()['idempotency-key']).toHaveLength(36)
     created = true
     return route.fulfill({ status: 201, json: rule })
   })
   await page.route('**/v1/routines/' + rule.id, route => {
     expect(route.request().method()).toBe('PATCH')
-    expect(route.request().postDataJSON()).toEqual({ title: instruction, instruction, timezone: rule.timezone,
+    expect(route.request().postDataJSON()).toEqual({ title: instruction, instruction, timezone: rule.timezone, grants: [],
       trigger: { kind: 'cron', expression: '30 10 * * 1' } })
     rule = { ...rule, trigger: { kind: 'cron', expression: '30 10 * * 1' }, humanSchedule: 'Todos los lunes a las 10:30 (Madrid)' }
     return route.fulfill({ json: rule })

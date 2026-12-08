@@ -39,6 +39,14 @@ export function todayLine(now: Date, timeZone = 'Europe/Madrid') {
   return `Hoy es ${WEEKDAYS[weekday(d)]}, ${longDay(d)} (hora de ${timeZone === 'Europe/Madrid' ? 'Madrid' : timeZone}).`
 }
 
+/** P05: fecha, hora y zona del momento del turno, para que el agente no la suponga. */
+export function clockLine(now: Date, timeZone = 'Europe/Madrid') {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'longOffset' })
+    .formatToParts(now).map(part => [part.type, part.value]))
+  const offset = parts.timeZoneName === 'GMT' ? 'UTC+00:00' : String(parts.timeZoneName).replace('GMT', 'UTC')
+  return todayLine(now, timeZone).replace(/ \(hora de [^)]*\)\.$/, '') + `, ${parts.hour}:${parts.minute} en ${timeZone === 'Europe/Madrid' ? 'Madrid' : timeZone} (${timeZone}, ${offset}).`
+}
+
 /** Próxima vez que ocurre el día `day` desde `today` (hoy cuenta); salta meses que no tienen ese día. */
 export function nextDay(day: number, today: CalendarDay): CalendarDay {
   for (let n = 0; n < 24; n++) {

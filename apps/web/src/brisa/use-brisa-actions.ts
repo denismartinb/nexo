@@ -285,13 +285,16 @@ export function useBrisaActions(options: Options) {
   })
   const cancel = (id: string) => control(id, 'cancel')
   const retry = (id: string) => control(id, 'retry')
+  // P05: una misión del motor anterior (solo lectura) se sigue en una misión nueva con su traspaso escrito.
+  const continueAsNew = (id: string) => void perform(async () => {
+    options.openChat((await post<{ id: string }>('missions/' + encodeURIComponent(id) + '/continue', {})).id); await options.refresh() })
   const resolveEmail = (id: string, choice: 'approve' | 'reject') => void perform(async () => {
     await post('agenda/' + id + '/email', { choice }); if (options.runner) await options.refetchAgenda()
   })
   const toggle = (id: string, active: boolean) => void perform(async () => {
     await post('automations/' + id + '/state', { active }); if (options.runner) await options.refetchRoutines()
   })
-  return { busy, error, setError, perform, send, outputAction, planStep, resolve, resolveAttention, approveConnectors, cancel, retry, toggle, resolveEmail, routineMissing,
+  return { busy, error, setError, perform, send, outputAction, planStep, resolve, resolveAttention, approveConnectors, cancel, retry, continueAsNew, toggle, resolveEmail, routineMissing,
     saveRoutine: (input: RoutineInput, id?: string) => void perform(() => saveRoutine(input, id)),
     routed, choose, elsewhere, dismissRoute: () => setRouted(undefined) }
 }

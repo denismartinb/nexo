@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveDates, todayLine, zonedDay } from '../../packages/contracts/src/dates.ts'
+import { clockLine, resolveDates, todayLine, zonedDay } from '../../packages/contracts/src/dates.ts'
 import { fichaProposal, newFicha, setAssumption } from '../../packages/contracts/src/ficha.ts'
 import { nextOccurrence } from '../../evals/v22/cases.mjs'
 import { datesBlock, datesInstructions } from './dates-context.ts'
@@ -136,4 +136,10 @@ test('P10: contrato de supuestos: claves únicas, máximo 8', () => {
   for (let i = 0; i < 9; i++) ficha = setAssumption(ficha, { key: 'k' + 'abcdefghi'[i], label: 'L', value: 'v' })
   assert.equal(ficha.assumptions!.length, 8)
   assert.equal(setAssumption(ficha, { key: 'ka', label: 'L', value: 'otro' }).assumptions![0].value, 'otro')
+})
+
+test('P05: la hora del turno lleva la zona y su desfase, también en horario de verano y al cambiar de día', () => {
+  assert.equal(clockLine(new Date('2026-12-08T09:32:00Z')), 'Hoy es martes, 8 de diciembre de 2026, 10:32 en Madrid (Europe/Madrid, UTC+01:00).')
+  assert.equal(clockLine(new Date('2026-07-08T22:05:00Z')), 'Hoy es jueves, 9 de julio de 2026, 00:05 en Madrid (Europe/Madrid, UTC+02:00).')
+  assert.equal(clockLine(new Date('2026-12-08T09:32:00Z'), 'UTC'), 'Hoy es martes, 8 de diciembre de 2026, 09:32 en UTC (UTC, UTC+00:00).')
 })

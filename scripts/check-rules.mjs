@@ -26,17 +26,19 @@ const DEUDA = {
     'apps/web/src/brisa/use-theme-settings.ts': 'P27',
   },
   'intencion-por-regex': {
-    // Movidas de P15 a P05 (8-dic): desvían en el servidor hacia capacidades de Legacy; caen con los desvíos.
-    'services/api/browser-intent.ts': 'P05 (con los desvíos a Legacy; la regex queda como pista)',
-    'services/api/mission-intent.ts': 'P05 (con los desvíos a Legacy)',
-    'services/api/connectors/mission-tools.ts': 'P05 (Legacy en solo lectura)',
+    // P05 (8-dic): con `engine.runner` encendida ya no deciden nada (no se llaman). Siguen para el camino apagado, que es la
+    // vuelta atrás mientras la bandera exista; se borran al retirarla tras la aceptación (P32).
+    'services/api/browser-intent.ts': 'tras P32 (P05 la deja sin uso con engine.runner)',
+    'services/api/mission-intent.ts': 'tras P32 (P05 la deja sin uso con engine.runner)',
+    'services/api/connectors/mission-tools.ts': 'tras P32 (Legacy en solo lectura con engine.runner)',
   },
   // Puertas de llamada a modelos que existen hoy. P06 las reúne en el broker con lista permitida.
   'llamada-a-modelo-fuera-del-broker': {
     'services/runner/artifacts/model.ts': 'P07 (el limitador por modelo exige que todas las llamadas pasen por el broker)',
-    'services/claude-worker/server.mjs': 'P05 (se retira la suscripción personal)',
-    'services/api/image-generator.ts': 'P07', 'services/api/review.ts': 'P05',
-    'services/api/web-search.ts': 'P05', 'services/api/model.ts': 'P05', 'services/api/services.ts': 'P05 (Legacy en solo lectura)',
+    // P05: con `engine.runner` no se crean misiones Legacy ni de suscripción personal; el código es la vuelta atrás hasta P32.
+    'services/claude-worker/server.mjs': 'tras P32 (P05 deja de usar la suscripción personal con engine.runner)',
+    'services/api/image-generator.ts': 'P07', 'services/api/review.ts': 'tras P32 (Legacy)',
+    'services/api/web-search.ts': 'tras P32 (Legacy)', 'services/api/model.ts': 'tras P32 (Legacy)', 'services/api/services.ts': 'tras P32 (Legacy en solo lectura)',
     'services/api/video-generator.ts': 'P07', 'services/api/model-catalog.ts': 'P07 (la sonda de P04 vive aquí hasta que el limitador reúna las puertas)',
     'services/browser-worker/full-opus-smoke.mjs': 'P07', 'evals/vertex.mjs': 'P01',
   },
