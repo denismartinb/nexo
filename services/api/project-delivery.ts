@@ -56,7 +56,6 @@ export class ProjectDelivery {
       if (!(error instanceof Problem) || error.status !== 409) throw error
     })
     m.projectPreview = { digest, sha256: htmlDigest(html), checks, passed: report.passed, at: Date.now() }
-    return 'Chromium aislado: ' + report.passed + ' comprobaciones aprobadas, sin errores ni solicitudes externas.'
   }
   async screenshot(m: Mission) {
     if (!m.projectPreview || m.projectPreview.digest !== m.projectBuild?.digest) throw new Problem(404, 'No hay captura verificada.')
@@ -93,7 +92,6 @@ export class ProjectDelivery {
       const report = await this.browser.inspectProject(body, revision.checks)
       return { ok: report.ok && !report.errors && !report.denied && report.passed === revision.checks.length }
     })
-    return 'Versión privada v' + revision.version + ' activada y verificada tras la escritura. Sin publicación pública.'
   }
   async releasedHtml(m: Mission) {
     const revision = m.projectRelease?.revisions.find(item => item.version === m.projectRelease?.active)

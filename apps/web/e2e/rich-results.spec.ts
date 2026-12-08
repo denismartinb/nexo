@@ -1,6 +1,22 @@
 import { expect, test } from '@playwright/test'
 import { accessible, createMission, openMission, waitForState } from './helpers'
 
+test('el contrato conserva el vencimiento de la tabla en el chat y el lienzo', async ({ page }) => {
+  const id = '4'.repeat(64)
+  const goal = 'Resume el contrato adjunto'
+  const result = '## Contrato\n\n| Tema | Qué dice | Qué implica para ti | Página |\n| --- | --- | --- | --- |\n' +
+    '| Vencimiento | Día 5 de cada mes | Paga como tarde el día 5 | 7 |\n\n- **Pago puntual:** antes del día 5.'
+  await page.route('**/v1/missions/' + id, route => route.fulfill({ json: {
+    id, goal, result, state: 'completed', steps: {}, plan: [], decisions: [], events: [],
+    chat: [{ role: 'user', text: goal }, { role: 'assistant', text: result }],
+  } }))
+  await page.goto('/chat?m=' + id)
+  await expect(page.getByText('Vencimiento: Día 5 de cada mes (pág. 7)').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Abrir informe', exact: true }).click()
+  await expect(page.getByRole('cell', { name: 'Paga como tarde el día 5' })).toBeVisible()
+  await expect(page.getByText('antes del día 5', { exact: false })).toHaveCount(0)
+})
+
 test('el lienzo ofrece gráficos, filtros, tabla ordenable, CSV e imágenes sin cargar el chat', async ({ page, request }) => {
   // CI no necesita Internet: prueba la decodificación con un PNG, no con HTML simulado.
   await page.route(/\/v1\/missions\/[^/]+\/media\?url=/, route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9r8AAAAASUVORK5CYII=', 'base64') }))

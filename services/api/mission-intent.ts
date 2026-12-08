@@ -80,6 +80,13 @@ export function wantsLocalDraft(goal: string) {
     /\bno (?:accedas a mis cuentas ni |accedas a mis cuentas y no )?envies nada\b/.test(text)
 }
 
+export function wantsDraftApproval(goal: string) {
+  const text = normalize(goal)
+  return /\bborrador\b/.test(text) &&
+    /\b(?:pide(?:me)?|solicita(?:me)?|espera)\s+(?:a\s+)?(?:mi|nuestra)\s+(?:aprobacion|confirmacion|visto bueno)\b/.test(text) &&
+    /\bantes de\s+(?:preparar|redactar|generar|entregar|hacer)\s+(?:(?:la|el|una|un)\s+)?(?:version|informe|documento|entrega)\s+final\b/.test(text)
+}
+
 export function publicComparison(goal: string) {
   if (!needsPublicResearch(goal)) return
   const text = normalize(goal)

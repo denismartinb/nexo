@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from './test-fixture.ts'
 import { Engine } from './engine.ts'
-import { checkedPlan, OutputLimit, Problem } from './mission.ts'
+import { checkedPlan, OutputLimit, Problem, summary } from './mission.ts'
 import type { Mission, Node } from './mission.ts'
 import type { Model } from './model.ts'
 import { completeVertexText, ModelFormatError, normalizeModelPlan, PromptModel, VertexQuotaError } from './model.ts'
@@ -129,8 +129,10 @@ test('entrega una tabla de los modelos aunque ninguna tienda confirme el precio'
   const { store, model, clock } = fixture()
   const press = 'https://revista.example/modelos'
   const queries: string[] = []
+  const features = 'Cancelación activa; ' + 'modo ambiente y varios niveles de atenuación; '.repeat(5)
   model.run = async () => JSON.stringify([
-    { model: 'Auriculares Olmo', features: 'Cancelación activa', price: '129 €', source: press },
+    { model: 'Auriculares Olmo', features, price: '129 €', source: press },
+    { features: 'Fila sin modelo', source: press },
     { model: 'Auriculares Haya', features: 'Plegables', price: null, source: null },
   ])
   const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
@@ -147,7 +149,7 @@ test('entrega una tabla de los modelos aunque ninguna tienda confirme el precio'
   assert.equal(queries.length, 3)
   assert.match(queries[2]!, /Auriculares Olmo, Auriculares Haya/)
   assert.match(saved.result!, /^### Comparativa de modelos/)
-  assert.match(saved.result!, /\| Auriculares Olmo \| Cancelación activa \| Precio no confirmado \|/)
+  assert.match(saved.result!, /\| Auriculares Olmo \| Cancelación activa; [^|]{1,139}… \| Precio no confirmado \|/)
   assert.match(saved.result!, /\| Auriculares Haya \| Plegables \| Precio no confirmado \|/)
   assert.doesNotMatch(saved.result!, /129 €|revista\.example/)
 })
@@ -157,8 +159,9 @@ test('una consulta de coches eléctricos por presupuesto contrasta el precio exa
   const url = 'https://concesionario.example/brisa'
   const alternative = 'https://fabricante.example/lumen'
   model.plan = async () => assert.fail('Las recomendaciones de vehículos por precio usan el comparador.')
-  model.run = async () => JSON.stringify([
-    { model: 'Brisa E', features: 'Urbano', price: '16.245 €', source: url },
+  let comparisons = 0
+  model.run = async () => ++comparisons === 1 ? 'Sin JSON' : JSON.stringify([
+    { model: 'Brisa E', features: 'Urbano; ' + 'tracción delantera y plazas amplias; '.repeat(6), price: '16.245 €', source: url },
     { model: 'Lumen E', features: 'Familiar', price: '24.300 €', source: alternative },
   ])
   const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
@@ -172,6 +175,7 @@ test('una consulta de coches eléctricos por presupuesto contrasta el precio exa
   for (let i = 0; i < 7; i++) await engine.work(id)
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
+  assert.equal(comparisons, 2)
   assert.match(saved.result!, /Brisa E.*Precio no confirmado/)
   assert.match(saved.result!, /Lumen E.*24\.300 €.*fabricante\.example/)
   assert.match(saved.result!, /Si priorizas el precio, \*\*Lumen E\*\*/)
@@ -199,6 +203,39 @@ test('ofrece un borrador privado y espera todos los proyectos sin pedir aprobaci
   assert.doesNotMatch(final.result!, /Borrador provisional/)
   assert.deepEqual(final.decisions, [])
   assert.equal(final.events.at(-1)?.type, 'mission.completed')
+})
+
+test('la comparativa sigue programada si se agotan los intentos de formato y termina al recuperarse', async () => {
+  const { store, model, clock, advance } = fixture()
+  const url = 'https://catalogo.example/olmo'
+  let available = false
+  let searches = 0
+  model.run = async () => available ? JSON.stringify([{ model: 'Auriculares Olmo', price: null, source: null }]) : 'Sin JSON'
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      searches++
+      return { summary: 'Auriculares Olmo', sources: [{ title: 'Catálogo', url }], queries: [query], searchedAt: '2026-12-08' }
+    } })
+  const { id } = await engine.create('comparacion-diferida', { goal: 'Compara auriculares por menos de 350 €. No compres.' })
+  await engine.work(id)
+  await engine.work(id)
+  for (let i = 0; i < 7; i++) {
+    await engine.work(id)
+    if (i < 6) advance(120_000)
+  }
+  const deferred = (await store.read(id))!
+  assert.equal(deferred.state, 'running')
+  assert.equal(deferred.block, undefined)
+  assert.equal(deferred.nextRunAt, clock() + 120_000)
+  assert.equal(deferred.steps['public-source-1'].state, 'queued')
+  const previousSearches = searches
+  available = true
+  advance(120_000)
+  for (let i = 0; i < 3; i++) await engine.work(id)
+  const saved = (await store.read(id))!
+  assert.ok(searches > previousSearches)
+  assert.equal(saved.state, 'completed')
+  assert.match(saved.result!, /Auriculares Olmo.*Precio no confirmado/)
 })
 
 test('no entrega como hecho un marcador que no puede corroborar en la página citada', async () => {
@@ -403,10 +440,15 @@ test('analiza un CSV adjunto sin plan de proyecto ni herramientas externas', asy
   const { store, model, clock } = fixture()
   const attachments = [{ name: 'gastos.csv', data: Buffer.from('Rubro,Total\nComida,80').toString('base64') }]
   model.plan = async () => assert.fail('No debe pedir un plan con conectores')
-  model.run = async (_goal, step, _inputs, _progress, context) => {
+  model.run = async (goal, step, _inputs, _progress, context) => {
     assert.equal(step.id, 'analyse-inputs')
     assert.deepEqual(context?.attachments, attachments)
+    assert.match(goal, /«el día», «hasta el día» y «antes del día» no son equivalentes/)
     return 'El mayor gasto fue Comida: 80 €. '
+  }
+  model.verify = async goal => {
+    assert.match(goal, /el resumen contradice una fila de la tabla o cambia el sentido de un plazo/)
+    return { ok: true, reason: 'Cumple el objetivo' }
   }
   const engine = new Engine(store, model, clock)
   const mission = await engine.create('analyse-csv', { goal: 'Analiza este extracto. No accedas a cuentas ni conectores.', attachments })
@@ -812,6 +854,13 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   model.projectRelease = async () => ({ private: true })
   model.projectChecks = async () => [{ kind: 'text', name: 'Cafetería' }]
   model.verify = async () => { throw Error('La misión de proyecto se confirma con evidencias, no con texto del modelo.') }
+  const describe = model.run
+  const deliveryText = 'He preparado una web para tu cafetería. Ábrela desde la tarjeta para ver la portada.'
+  model.run = async (goal, step, inputs, progress, context) => {
+    if (step.id !== 'project-delivery') return describe(goal, step, inputs, progress, context)
+    assert.deepEqual(inputs.map(input => JSON.parse(input)), [{ 'src/App.jsx': 'export default () => "Cafetería"' }])
+    return deliveryText
+  }
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({
     ok: true, logs: '1 prueba', html: '<html>Cafetería ' + repairs.length + '</html>',
   }) }, objects)
@@ -824,7 +873,9 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   const engine = new Engine(store, model, clock, undefined, workspace, delivery, undefined, undefined, undefined, 'a'.repeat(32))
   const { id } = await engine.create('project-delivery', { goal: 'Crea la web y despliégala en privado', project: 'web' })
   for (let i = 0; i < 4; i++) await engine.work(id)
-  assert.equal((await store.read(id))?.steps.build.state, 'queued')
+  const repairing = (await store.read(id))!
+  assert.equal(repairing.steps.build.state, 'queued')
+  assert.doesNotMatch(JSON.stringify(summary(repairing)), /Chromium|0\/1 comprobaciones|solicitudes bloqueadas|Primera comprobación fallida/)
   advance(5000)
   for (let i = 0; i < 3; i++) await engine.work(id)
   const waiting = (await store.read(id))!
@@ -833,12 +884,17 @@ test('una misión web corrige el build tras un navegador rojo, espera aprobació
   assert.equal(waiting.decisions[0].projectSha256, waiting.projectPreview?.sha256)
   assert.match(repairs[1]!, /0\/1 comprobaciones/)
   assert.match(repairs[1]!, /Primera comprobación fallida: \{"index":1,"kind":"text","name":"Cafetería"\}/)
+  assert.equal(waiting.steps['project-delivery'].state, 'queued')
   await engine.resolve(id, 'private-release', waiting.decisions[0].version, 'approve')
+  await engine.work(id)
   await engine.work(id)
   await engine.work(id)
   const complete = (await store.read(id))!
   assert.equal(complete.state, 'completed')
   assert.equal(complete.projectRelease?.active, 1)
+  assert.equal(complete.result, deliveryText)
+  assert.equal(complete.chat.at(-1)?.text, deliveryText)
+  for (const id of ['build', 'preview', 'private-release']) assert.equal(complete.steps[id].output, undefined)
   assert.equal(complete.events.find(event => event.type === 'project.release')?.approvedBy, 'test-user')
   assert.equal(inspected.length, 4)
   assert.equal(inspected[2], inspected[3])
@@ -888,6 +944,49 @@ test('un repaso para viajar se planifica como web y no acepta un cuestionario es
   assert.equal(mission.projectPreview?.passed, 4)
 })
 
+test('muestra el borrador, espera una decisión real y solo redacta la versión final si se aprueba', async () => {
+  const { store, model, clock } = fixture()
+  const goal = 'Prepara un informe privado sobre las ventajas del teletrabajo. Muéstrame el borrador y pide mi aprobación antes de preparar la versión final. No publiques, envíes ni compartas nada'
+  const draft = '## Ventajas del teletrabajo\n\nLa flexibilidad reduce los desplazamientos.'
+  const final = '## Informe final: ventajas del teletrabajo\n\nLa flexibilidad reduce los desplazamientos y facilita la organización personal.'
+  let finalRuns = 0
+  model.plan = async () => [node('borrador-sin-decision')]
+  model.run = async (goal, step, inputs) => {
+    if (step.id === 'approval-draft') return draft
+    assert.equal(step.id, 'approved-final')
+    assert.match(goal, /ya aprobó el borrador/)
+    assert.ok(inputs.includes(draft))
+    finalRuns++
+    return final
+  }
+  model.verify = async (goal, result) => {
+    assert.match(goal, /Acepta solo una versión final/)
+    assert.equal(result, final)
+    return { ok: true, reason: 'Informe final entregado' }
+  }
+  const engine = new Engine(store, model, clock)
+  for (const choice of ['reject', 'approve'] as const) {
+    const { id } = await engine.create('aprobacion-borrador-' + choice, { goal })
+    for (let i = 0; i < 5; i++) await engine.work(id)
+    const waiting = (await store.read(id))!
+    assert.equal(waiting.state, 'waiting')
+    assert.equal(waiting.result, undefined)
+    assert.equal(waiting.decisions.length, 1)
+    assert.equal(waiting.events.filter(event => event.type === 'decision.requested').length, 1)
+    const [decision] = waiting.decisions
+    assert.equal(decision.choice, undefined)
+    assert.equal(waiting.chat[decision.chatIndex! - 1].text, '### Borrador para tu revisión\n\n' + draft)
+    assert.equal(finalRuns, 0)
+    await engine.resolve(id, decision.stepId, decision.version, choice)
+    for (let i = 0; i < 5; i++) await engine.work(id)
+    const resolved = (await store.read(id))!
+    assert.equal(resolved.state, choice === 'approve' ? 'completed' : 'failed')
+    assert.equal(resolved.result, choice === 'approve' ? final : undefined)
+    assert.equal(resolved.chat.filter(message => message.text.includes('Borrador para tu revisión')).length, 1)
+    assert.equal(finalRuns, choice === 'approve' ? 1 : 0)
+  }
+})
+
 test('los fallos de tests no consumen el presupuesto genérico y se difieren al agotar el de reparación', async () => {
   const { store, model, clock, advance } = fixture()
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: 'not ok 1 - validarEmail' }) },
@@ -919,17 +1018,24 @@ test('el selector opcional solo sustituye el modelo del paso de código', async 
   const workspace = new ProjectWorkspace({ available: true, run: async () => ({ ok: false, logs: '' }) },
     { put: async () => '1', read: async () => '' })
   const roles: string[] = []
-  model.run = async () => { roles.push('diseño'); return 'Diseño' }
+  model.run = async (_, step) => {
+    if (step.id === 'project-delivery') {
+      roles.push('entrega')
+      return 'Abre tu web desde la tarjeta.'
+    }
+    roles.push('diseño')
+    return 'Diseño'
+  }
   model.verify = async () => { roles.push('verificación'); return { ok: true, reason: 'Cumple' } }
   workspace.build = async (_mission, selected) => {
     assert.equal(selected, code)
     roles.push('código')
-    return 'Compilación verificada'
   }
+  workspace.read = async () => ({ files: {}, html: '<html></html>', logs: 'Compilación verificada' })
   const engine = new Engine(store, model, clock, undefined, workspace, undefined, () => ({ model: code, provider: 'claude' }))
   const { id } = await engine.create('seleccion-por-paso', { goal: 'Crea una web', project: 'web' })
   for (let i = 0; i < 5; i++) await engine.work(id)
-  assert.deepEqual(roles, ['diseño', 'código', 'verificación'])
+  assert.deepEqual(roles, ['diseño', 'código', 'entrega', 'verificación'])
   assert.equal((await store.read(id))?.state, 'completed')
 })
 
