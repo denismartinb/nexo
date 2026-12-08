@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import { z } from 'zod'
 import { normalizeUrl } from '../extract/constraints.ts'
+import { remember } from '../extract/evidence.ts'
 import { structuredOffers } from '../extract/structured.ts'
 import { define, json, type PageRead, type ToolContext } from './types.ts'
 
@@ -110,9 +111,12 @@ export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS
  * con `extract.matrix` encendida los recibe; en sombra se mide cuántos había (`extract.shadow`) y se quitan; apagada se quitan.
  */
 export function withOffers(result: unknown, requested: string, ctx: Pick<ToolContext, 'visited' | 'offers'>) {
-  const page = result as { url?: string; datos?: unknown[] } | undefined
+  const page = result as { url?: string; datos?: unknown[]; markdown?: string } | undefined
   const at = Date.now()
-  for (const href of [requested, page?.url]) if (typeof href === 'string') ctx.visited?.set(normalizeUrl(href), { at, via: 'página' })
+  // P12: el texto leído queda como prueba de precio para offers_check.
+  const text = typeof page?.markdown === 'string' ? page.markdown : undefined
+  for (const href of new Set([requested, page?.url].filter((h): h is string => typeof h === 'string').map(normalizeUrl)))
+    remember(ctx.visited, href, { at, via: 'página', text, url: page?.url ?? requested })
   if (!page || typeof page !== 'object' || !('datos' in page)) return result
   if (ctx.offers === 'on') return result
   if (ctx.offers === 'shadow') {

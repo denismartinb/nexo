@@ -1,4 +1,4 @@
-# Encargo para Devin · tanda 3 · búsqueda, lectura con JavaScript y matriz de restricciones (P09, P11) en dev19
+# Encargo para Devin · tanda 3 · búsqueda, lectura con JavaScript, matriz de restricciones y precios (P09, P11, P12) en dev19
 
 > Lánzala **cuando termine la tanda 2** y reutiliza su despliegue `agente_v22_`. Tope de esta tanda: **10 $**
 > (el total de 80 € —contado como 80 $— es de todas las tandas; la 1 tenía 10 $ y la 2, 8 $). Mismas reglas que la
@@ -74,6 +74,10 @@ En tu rama `devin/p09-p11-tanda-3` (y pegado en el chat `NOTAS.md` y el `summary
     de pruebas (Brisa del Fontán, La Lumbre, Calle Mayor 12, Patio de Comedias, Arco Viejo);
   - **M3-js encendido** debe encontrar los hoteles gracias a `/read`; si no, por qué (¿no llamó, `mode` distinto de
     `on`, error del navegador, tiempo?);
+  - P12: en encendido, cuántos precios salen «verificado» y cuántos «orientativo» en cada caso (campo `preciosVerificados`
+    y `precio.estado` del resultado de `offers_check`). En M3-a y M3-js deberían ser verificados los de los hoteles
+    elegidos (la ficha del sitio de pruebas con fechas y personas muestra el importe); si salen orientativos, pega el
+    `motivo`. Y si la respuesta final escribe «precio orientativo» donde toca;
   - M3-b (web real): cuántas páginas traían datos estructurados (`extract.shadow`) y si los precios citados se abren
     y coinciden;
   - latencia de `/read` (de `flag.shadow.ms` o de los tiempos de `web_fetch`).

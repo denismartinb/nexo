@@ -17,6 +17,8 @@ import { status } from './status.ts'
 import { artifactToolNames, define, json, type ToolContext } from './types.ts'
 import { webFetch } from './web-fetch.ts'
 import { offersCheck } from './offers.ts'
+import { normalizeUrl } from '../extract/constraints.ts'
+import { remember } from '../extract/evidence.ts'
 
 const deliverable = define(deliverableToolInput.shape,
   'Genera un documento, tabla, gráfico o presentación; para corregir, indica el id del entregable.',
@@ -54,6 +56,10 @@ const browserStep = define({ revision: z.number().int().positive().optional(), a
   () => 'Operando el navegador aislado', async (ctx, request) => {
     if (!ctx.browser) return { error: true, text: 'Navegador no disponible.' }
     const result = await ctx.browser(request)
+    // P12: lo que se ve en el navegador en vivo cuenta como prueba de precio (navegador > página > búsqueda).
+    const view = result as { url?: unknown; title?: unknown; tree?: unknown }
+    if (typeof view.url === 'string' && typeof view.tree === 'string')
+      remember(ctx.visited, normalizeUrl(view.url), { at: Date.now(), via: 'navegador', text: String(view.title ?? '') + '\n' + view.tree, url: view.url })
     return { ...json(result), ...(result.state === 'pending' ? { waiting: true as const } : {}) }
   })
 

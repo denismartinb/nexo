@@ -18,6 +18,7 @@ export type BrowserCall = (request: { revision?: number; action?: Record<string,
 export const artifactToolNames = ['pdf_build', 'pdf_patch', 'doc_propose', 'sheet_apply', 'canvas_patch'] as const
 export type ArtifactToolName = typeof artifactToolNames[number]
 
+import type { Seen } from '../extract/evidence.ts'
 export type PageRead = { mode: 'off' | 'shadow' | 'on'; page?: { url: string; status: number; title: string; text: string } }
 export type ToolContext = {
   store: RunnerStore
@@ -30,7 +31,7 @@ export type ToolContext = {
   /** P09: lectura con JavaScript (bandera `web.render`). Solo `mode: 'on'` trae la página. */
   readPage?(url: string, signal: AbortSignal): Promise<PageRead>
   /** P11: URL normalizada → hora y vía de consulta en esta misión. La rellenan web_fetch y web_search. */
-  visited?: Map<string, { at: number; via: 'página' | 'búsqueda' }>
+  visited?: Map<string, Seen>
   /** P11: bandera `extract.matrix`. Encendida ofrece offers_check y los datos estructurados de web_fetch; en sombra solo los mide. */
   offers?: 'off' | 'shadow' | 'on'
   /** P10: bandera `dates.rule`. Encendida: fecha de hoy y regla de fechas en las instrucciones, supuestos en la ficha. */

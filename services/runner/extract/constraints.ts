@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { priceEvidence, type PriceEvidence, type Seen } from './evidence.ts'
 import { euros, nightsBetween, normalizePrice, priceInput, type NormalizedPrice } from './price.ts'
 
 /**
@@ -41,8 +42,8 @@ export const constraint = z.discriminatedUnion('kind', [
 export type Constraint = z.infer<typeof constraint>
 export type Verdict = 'cumple' | 'no cumple' | 'no se sabe'
 export type Cell = { constraint: string; verdict: Verdict; detail: string }
-export type Source = { url: string; checkedAt?: string; via: 'página' | 'búsqueda' | 'sin consultar' }
-export type Row = { name: string; url: string; source: Source; price?: NormalizedPrice; cells: Cell[]; verdict: Verdict }
+export type Source = { url: string; checkedAt?: string; via: 'página' | 'búsqueda' | 'navegador' | 'sin consultar' }
+export type Row = { name: string; url: string; source: Source; price?: NormalizedPrice; evidence?: PriceEvidence; cells: Cell[]; verdict: Verdict }
 export type Stay = { checkIn?: string; checkOut?: string; people: number; rooms?: number; nights?: number }
 
 const fold = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
@@ -121,7 +122,7 @@ export function normalizeUrl(value: string) {
 
 /** Matriz completa. `visited` = URL normalizada → hora y vía de consulta en esta misión (web_fetch o web_search). */
 export function evaluate(offers: Offer[], constraints: Constraint[], stay: Stay | undefined,
-  visited: Map<string, { at: number; via: 'página' | 'búsqueda' }> = new Map(), rates?: Record<string, number>): Row[] {
+  visited: Map<string, Seen> = new Map(), rates?: Record<string, number>, now = Date.now()): Row[] {
   const nights = stay?.nights ?? (stay?.checkIn && stay.checkOut ? nightsBetween(stay.checkIn, stay.checkOut) : 1)
   return offers.map(entry => {
     const seen = visited.get(normalizeUrl(entry.url))
@@ -133,7 +134,9 @@ export function evaluate(offers: Offer[], constraints: Constraint[], stay: Stay 
       return !seen && result.verdict === 'cumple' ? { ...result, verdict: 'no se sabe' as const, detail: result.detail + ' (fuente no consultada en esta misión)' } : result
     })
     const verdict: Verdict = cells.some(c => c.verdict === 'no cumple') ? 'no cumple' : cells.every(c => c.verdict === 'cumple') ? 'cumple' : 'no se sabe'
-    return { name: entry.name, url: entry.url, source, ...(price ? { price } : {}), cells, verdict }
+    // P12: verificado solo si la fuente consultada muestra importe, fechas y personas; si no, orientativo.
+    const evidence = entry.price ? priceEvidence(entry, stay, seen, now) : undefined
+    return { name: entry.name, url: entry.url, source, ...(price ? { price } : {}), ...(evidence ? { evidence } : {}), cells, verdict }
   })
 }
 
@@ -145,7 +148,7 @@ export function matrixTable(rows: Row[], constraints: Constraint[]) {
     type: 'table' as const,
     columns: ['Opción', ...constraints.map(describe).slice(0, 9), 'Total', 'Fuente'].map(c => c.slice(0, 240)),
     rows: sorted.slice(0, 40).map(row => [row.name, ...row.cells.slice(0, 9).map(c => c.verdict === 'cumple' ? '✓ ' + c.detail : c.verdict === 'no cumple' ? '✗ ' + c.detail : '? ' + c.detail),
-      row.price ? euros(row.price.totalCents) + (row.price.complete ? '' : ' (incompleto)') : '—', `${row.url} · ${time(row.source.checkedAt)}`].map(c => c.slice(0, 240))),
+      row.price ? euros(row.price.totalCents) + (row.price.complete ? '' : ' (incompleto)') + (row.evidence?.status === 'verificado' ? ' · verificado' : ' · orientativo') : '—', `${row.url} · ${time(row.source.checkedAt)}`].map(c => c.slice(0, 240))),
     ...(sorted[0]?.verdict === 'cumple' ? { highlightRow: 0 } : {}),
   }
 }

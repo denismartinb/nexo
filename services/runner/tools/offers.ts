@@ -43,10 +43,14 @@ export const offersCheck = define(offersInput,
     return json({
       resumen: `${ok.length} cumplen todo, ${unknown.length} sin confirmar, ${rows.length - ok.length - unknown.length} descartadas.`,
       cumplen: ok.map(row => row.name),
-      instrucciones: 'Recomienda solo las que cumplen. De las «sin confirmar», di qué dato falta. No presentes como verificado lo que no lo está.',
+      preciosVerificados: rows.filter(row => row.evidence?.status === 'verificado').length,
+      instrucciones: 'Recomienda solo las que cumplen. De las «sin confirmar», di qué dato falta. Llama «verificado» solo al precio que aquí lo es; ' +
+        'a los demás, «precio orientativo», con su enlace y la hora de consulta. Para verificar uno, abre su página con las fechas y las personas ' +
+        '(o el navegador si la persona lo pide) y vuelve a comprobar.',
       matriz: rows.map(row => ({ nombre: row.name, enlace: row.url, consulta: row.source.checkedAt ?? 'sin consultar', via: row.source.via, resultado: row.verdict,
         ...(row.price ? { precio: { total: euros(row.price.totalCents), noche: euros(row.price.nightCents), persona: euros(row.price.personCents),
-          personaNoche: euros(row.price.personNightCents), completo: row.price.complete, notas: row.price.notes } } : {}),
+          personaNoche: euros(row.price.personNightCents), completo: row.price.complete, notas: row.price.notes,
+          ...(row.evidence ? { estado: row.evidence.status, motivo: row.evidence.reason } : {}) } } : {}),
         condiciones: row.cells })),
       ...(section ? { ficha: written ? 'Matriz guardada en la ficha.' : 'La ficha no está en marcha o no tiene esa sección.' } : {}),
     })
