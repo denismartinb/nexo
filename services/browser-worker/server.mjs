@@ -60,6 +60,7 @@ async function handle(req, res) {
       const identity = bearer ? await oauth.verifyIdToken({ idToken: bearer, audience }).then(token => token.getPayload()).catch(() => null) : null
       if (identity?.email !== caller || identity?.email_verified !== true) throw new Rejected(401, 'Identidad no autorizada.')
     }
+    if (process.env.NEXO_PROJECT_PREVIEW_ONLY === 'true' && (req.method !== 'POST' || req.url !== '/project-preview')) throw new Rejected(404, 'Ruta inexistente.')
     if (req.method === 'POST' && req.url === '/inspect') {
       const { html } = await body(req, 96_000) ?? {}
       if (typeof html !== 'string' || !html || Buffer.byteLength(html) > 90_000) throw new Rejected(400, 'Entregable no válido.')

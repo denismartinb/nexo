@@ -60,10 +60,12 @@ export class BrowserWorker {
   private fullRoot?: string
   private local: boolean
   private fullKey?: string
+  private projectWorker?: BrowserWorker
   resolveRedirects = resolveBrowserRedirects
   constructor(url?: string, root?: string, options: {
     audience?: string; delegationKey?: string; capture?: (id: string, frame: BrowserView) => Promise<void>;
     fullUrl?: string; fullRoot?: string; fullAudience?: string; local?: boolean;
+    project?: { url: string; root?: string };
   } = {}) {
     this.url = url; this.root = root
     this.audience = options.audience ?? 'nexo-browser-worker'
@@ -71,6 +73,7 @@ export class BrowserWorker {
     this.delegationKey = options.delegationKey; this.fullKey = options.delegationKey
     this.capture = options.capture; this.fullUrl = options.fullUrl; this.fullRoot = options.fullRoot
     this.local = options.local ?? false
+    if (options.project) this.projectWorker = new BrowserWorker(options.project.url, options.project.root)
   }
   get available() { return !!(this.url || this.fullUrl) }
   get full() { return !!this.fullUrl }
@@ -120,6 +123,7 @@ export class BrowserWorker {
   }
   async inspect(html: string) { return z.object({ title: z.string().min(1).max(250) }).parse(await this.call('/inspect', { html })) }
   async inspectProject(html: string, checks: ProjectChecks) {
+    if (this.projectWorker) return this.projectWorker.inspectProject(html, checks)
     return projectReport.parse(await this.call('/project-preview', { html, checks }))
   }
   async action(id: string, actor: 'agent' | 'user', action: z.infer<typeof browserAction> | (z.infer<typeof agentAction> & { revision: number })) {
