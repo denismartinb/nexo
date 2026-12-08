@@ -8,6 +8,7 @@ import { completeVertexText, ModelFormatError, normalizeModelPlan, PromptModel, 
 import { allowedOrigin } from './origin.ts'
 import { ProjectDelivery } from './project-delivery.ts'
 import { ProjectRepairPending, ProjectWorkspace } from './project.ts'
+import { corroborateRates, rateEvidence, renderRateComparison } from './rate-comparison.ts'
 import type { Store } from './store.ts'
 
 const node = (id: string, dependsOn: string[] = []): Node => ({
@@ -179,7 +180,67 @@ test('una consulta de coches eléctricos por presupuesto contrasta el precio exa
   assert.match(saved.result!, /Brisa E.*Precio no confirmado/)
   assert.match(saved.result!, /Lumen E.*24\.300 €.*fabricante\.example/)
   assert.match(saved.result!, /Si priorizas el precio, \*\*Lumen E\*\*/)
+  assert.match(saved.result!, /ciudad o carretera/)
   assert.doesNotMatch(saved.result!, /16\.245 €/)
+})
+
+test('separa los seis modelos sin precio en búsquedas dirigidas y conserva recomendaciones condicionadas al precio', async () => {
+  const { store, model, clock } = fixture()
+  const models = ['Abeto', 'Brezo', 'Cedro', 'Dalia', 'Encina', 'Fresno']
+  const catalog = 'https://revista.example/modelos'
+  const shop = 'https://marca.example/fresno'
+  const groups: string[] = []
+  model.run = async (_, __, inputs) => JSON.stringify([
+    ...models.map(model => ({ model, price: null, source: null })),
+    ...(inputs.some(input => input.includes(shop)) ? [{ model: 'Fresno', price: '249 €', source: shop }] : []),
+  ])
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      if (query.includes('otras fuentes directas')) groups.push(query)
+      const url = query.includes('Dalia, Encina, Fresno') ? shop : catalog
+      return { summary: 'Modelos: ' + models.join(', '), sources: [{ title: 'Catálogo', url }], queries: [query], searchedAt: '2026-12-08' }
+    } }, undefined, undefined, undefined, async url => ({
+      url, status: 200, body: '<h1>Fresno</h1><p>249 €</p><button>Añadir al carrito</button>',
+    }))
+  const { id } = await engine.create('auriculares-seis-modelos', { goal: 'Compara auriculares por menos de 350 €. No compres.' })
+  for (let i = 0; i < 6; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(groups.length, 2)
+  assert.match(groups[0]!, /Abeto, Brezo, Cedro/)
+  assert.match(groups[1]!, /Dalia, Encina, Fresno/)
+  assert.equal(mission.state, 'completed')
+  assert.match(mission.result!, /\| Fresno .*\| 249 € .*marca\.example/)
+  assert.equal(mission.result!.match(/\| Precio no confirmado \|/g)?.length, 5)
+})
+
+test('los coches sin precio corroborado piden datos de uso y un rechazo persistente no deja un bucle programado', async () => {
+  const { store, model, clock } = fixture()
+  const url = 'https://fabricante.example/compacto'
+  let drafts = 0
+  model.run = async (_, step) => {
+    if (++drafts > 2) assert.match(step.instruction, /Corrige esta carencia sin inventar datos/)
+    return JSON.stringify([{ model: 'Compacto E', features: 'Urbano', price: null, source: null }])
+  }
+  let reviews = 0
+  model.verify = async (goal, result) => {
+    assert.match(goal, /comparar candidatos y pedir datos de uso/)
+    assert.match(result, /No puedo recomendar un coche como opción dentro del presupuesto/)
+    assert.match(result, /cuántas plazas necesitas/)
+    assert.doesNotMatch(result, /Si priorizas el precio/)
+    reviews++
+    return { ok: false, reason: 'La tabla no responde a una condición explícita.' }
+  }
+  const engine = new Engine(store, model, clock, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, undefined, { async search(query) {
+      return { summary: 'Compacto E.', sources: [{ title: 'Fabricante', url }], queries: [query], searchedAt: '2026-12-08' }
+    } })
+  const { id } = await engine.create('coche-sin-datos', { goal: 'Investiga qué coche eléctrico me conviene por menos de 35.000 €' })
+  for (let i = 0; i < 15; i++) await engine.work(id)
+  const mission = (await store.read(id))!
+  assert.equal(reviews, 3)
+  assert.equal(mission.state, 'waiting')
+  assert.equal(mission.nextRunAt, null)
+  assert.equal(mission.result, undefined)
 })
 
 test('ofrece un borrador privado y espera todos los proyectos sin pedir aprobación', async () => {
@@ -323,7 +384,19 @@ test('un viaje bajo supuestos no se da por dentro del presupuesto con precios es
   model.run = async goal => {
     assert.match(goal, /etiqueta cualquier ciudad de ejemplo como supuesto/)
     assert.match(goal, /la opción más barata encontrada sin cambiar requisitos fijos/)
-    return 'Supuesto: salida desde Ciudad Ejemplo. Total estimado: 780 €. Indica tu ciudad de origen.'
+    return JSON.stringify({ itinerary: 'Supuesto: salida desde Ciudad Ejemplo. Indica tu ciudad de origen. Total: 780 €.', scenarios: [
+      { name: 'Opción económica', complete: true, items: [
+        { name: 'Desplazamiento local', min: '7,68', max: '7,88', evidence: 'Estimación para el grupo', estimated: true },
+        { name: 'Alojamiento', min: '892,32', max: '892,32', evidence: 'Oferta de ejemplo', estimated: true },
+      ] },
+      { name: 'Por cotizar', complete: false, items: [
+        { name: 'Desplazamiento local', min: '7,68', max: '7,88', evidence: 'Estimación para el grupo', estimated: true },
+        { name: 'Alojamiento', min: null, max: null, evidence: 'Pendiente de disponibilidad', estimated: true },
+      ] },
+      { name: 'Subtotal que supera el tope', complete: false, items: [
+        { name: 'Transporte y alojamiento', min: '950', max: '950', evidence: 'Oferta con tasas pendientes', estimated: false },
+      ] },
+    ] })
   }
   model.verify = async (goal, result) => {
     assert.match(goal, /Un total basado en supuestos o estimaciones no acredita/)
@@ -338,6 +411,25 @@ test('un viaje bajo supuestos no se da por dentro del presupuesto con precios es
   const saved = (await store.read(id))!
   assert.equal(saved.state, 'completed')
   assert.match(saved.result!, /Las estimaciones y los importes bajo supuestos no confirman/)
+  assert.match(saved.result!, /Total mínimo estimado:\*\* 900 € · Coincide con el tope \(no acreditado\)/)
+  assert.match(saved.result!, /Total máximo estimado:\*\* 900,20 € · Supera el tope en 0,20 €/)
+  assert.match(saved.result!, /Subtotal conocido máximo estimado:\*\* 7,88 €\n/)
+  assert.match(saved.result!, /Subtotal conocido mínimo:\*\* 950 € · Supera el tope en al menos 50 €/)
+  assert.doesNotMatch(saved.result!, /780 €/)
+})
+
+test('un extremo de un rango visible no se presenta como tarifa de un estudio', async () => {
+  const sources = Array.from({ length: 5 }, (_, i) => ({
+    title: 'Estudio ' + i, url: 'https://estudio.example/' + i, citedText: ['Plano acotado: 500 €.'],
+  }))
+  const search = await corroborateRates({ summary: 'Planos acotados.', sources, queries: [], searchedAt: '2026-12-08' },
+    new AbortController().signal, async url => ({ url, status: 200, body: url.endsWith('0')
+      ? '<p>Plano acotado de vivienda: entre 200 y 500 €.</p>' : '<p>Plano acotado: solicita presupuesto.</p>' }))
+  const output = renderRateComparison({ userRates: 'Consulta: 150 €.', studies: sources.map(({ title, url }) => ({
+    name: title, service: 'Plano acotado', source: url, amount: '500', comparison: 'Más barato.',
+  })) }, rateEvidence([JSON.stringify(search)]))
+  assert.match(output, /Plano acotado \| Referencia orientativa: entre 200 y 500 € \| No se acredita una tarifa del estudio/)
+  assert.doesNotMatch(output, /\| 500 € \|/)
 })
 
 test('busca estudios del sector de las tarifas aportadas y amplía las fuentes antes de rehacer la comparación', async () => {
