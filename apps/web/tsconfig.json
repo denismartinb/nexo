@@ -4,7 +4,7 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "paths": { "@nexo/contracts": ["../../packages/contracts/src/events.ts"], "@nexo/contracts/v2": ["../../packages/contracts/src/v2.ts"], "@nexo/contracts/v21": ["../../packages/contracts/src/v21.ts"] },
+    "paths": { "@nexo/contracts": ["../../packages/contracts/src/events.ts"], "@nexo/contracts/v2": ["../../packages/contracts/src/v2.ts"], "@nexo/contracts/v21": ["../../packages/contracts/src/v21.ts"], "@nexo/contracts/router": ["../../packages/contracts/src/router.ts"] },
     "jsx": "react-jsx",
     "strict": true,
     "allowImportingTsExtensions": true,

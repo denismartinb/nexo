@@ -15,7 +15,7 @@ const initialState: StreamState = { summaries: new Map(), events: new Map() }
 const missionTypes = {
   'mission.started': true, 'mission.resumed': true, 'mission.paused': true, 'mission.waiting': true,
   'mission.completed': true, 'mission.failed': true, 'mission.cancelled': true,
-  'status.changed': true, 'plan.updated': true, 'message.delta': true, 'message.completed': true,
+  'status.changed': true, 'plan.updated': true, 'message.delta': true, 'message.completed': true, 'message.moved': true,
   'mission.display': true, 'line.updated': true, 'thread.item': true, 'attention.deferred': true,
   'ficha.proposed': true, 'ficha.started': true, 'section.updated': true, 'ficha.assumption': true,
   'tool.started': true, 'tool.completed': true, 'browser.frame': true,

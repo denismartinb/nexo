@@ -1,7 +1,7 @@
 import type { Express } from 'express'
 import { z } from 'zod'
 import type { MatchDecision } from '../../../packages/contracts/src/router.ts'
-import { route, RouteCache, routerMatchEvent, profileWithModel, PROFILE_MODEL, type RouteDeps, type RouteResult } from '../route.ts'
+import { route, RouteCache, routerMatchEvent, profileWithModel, routeTargets, PROFILE_MODEL, type RouteDeps, type RouteResult } from '../route.ts'
 import { routineCandidates } from './runner.ts'
 import type { ApiContext } from '../services.ts'
 import { requireUserId } from '../user-context.ts'
@@ -27,7 +27,9 @@ export function createRouter({ runner, automations, flags, modelGate, embeddings
     if (!runner) return route(text, [], now())
     const rows = await runner.candidates(uid, routineCandidates(uid, await automations.list()), { backfill: 0 })
     // En sombra la misión nueva se crea a la vez: no puede ser su propia candidata.
-    return route(text, createdAfter === undefined ? rows : rows.filter(row => row.kind === 'routine' || row.lastUserTurnAt < createdAfter), now(), deps)
+    const usable = createdAfter === undefined ? rows : rows.filter(row => row.kind === 'routine' || row.lastUserTurnAt < createdAfter)
+    const result = await route(text, usable, now(), deps)
+    return { ...result, targets: routeTargets(result.decision, usable) }
   }
   async function modes(uid: string) {
     const [shadow, live] = await Promise.all([flags.mode('router.shadow', uid), flags.mode('router.live', uid)])
@@ -52,7 +54,7 @@ export type Router = ReturnType<typeof createRouter>
 /** Respuesta pública: la decisión y si el cliente debe aplicarla (solo con `router.live`, P15). */
 export function routeResponse(result: RouteResult, live: boolean) {
   const decision: MatchDecision = result.decision
-  return { decision, apply: live, outcome: result.outcome, profile: result.profile }
+  return { decision, apply: live, outcome: result.outcome, profile: result.profile, targets: result.targets ?? [] }
 }
 
 export function registerRoute(app: Express, router: Router) {

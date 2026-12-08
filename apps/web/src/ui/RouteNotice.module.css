@@ -1,0 +1,9 @@
+.chip { display:flex; flex-wrap:wrap; align-items:center; gap:var(--br-8); margin:0 0 var(--br-8); padding:var(--br-6) var(--br-6) var(--br-6) var(--br-14); border:var(--br-line); border-radius:var(--nx-radius-pill); background:var(--nx-surface); color:var(--nx-ink); font-size:var(--br-13); line-height:var(--br-text-line); }
+.chip > span { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
+.chip button, .sheet button { min-height:var(--br-44); padding:var(--br-chip-pad); border:var(--br-line); border-radius:var(--nx-radius-pill); background:var(--nx-surface); color:var(--nx-ink); font-weight:600; }
+.chip button.close { min-width:var(--br-44); padding:0; border:0; background:transparent; font-size:var(--br-18); font-weight:400; }
+.sheet { display:grid; gap:var(--br-10); margin:0 0 var(--br-8); padding:var(--br-14) var(--br-16); border:var(--br-line); border-radius:var(--nx-radius-20); background:var(--nx-surface); color:var(--nx-ink); }
+.sheet h2 { margin:0; font-size:var(--br-14); font-weight:600; }
+.sheet > div { display:flex; flex-wrap:wrap; gap:var(--br-8); }
+.sheet button { text-align:left; overflow-wrap:anywhere; }
+.sheet button.new { background:var(--nx-ink); color:var(--nx-ink-inverse); border-color:transparent; }

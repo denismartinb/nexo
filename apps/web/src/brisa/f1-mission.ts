@@ -128,6 +128,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         if (presentation && event.role === 'user') delete presentation.suggestions
         chat.set(event.messageId, { role: event.role, text: event.text })
         break
+      case 'message.moved': chat.delete(event.messageId); break
     }
   }
   const items = state === 'waiting' || state === 'running' ? [...attention.values()].filter(item => item.state === 'open') : []

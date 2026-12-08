@@ -43,7 +43,9 @@ async function scriptedApi(origin: string) {
     publish({ type: 'mission.summary', mission: summary(mission) })
   }
   function message(mission: Document, role: 'user' | 'assistant', text: string) {
-    emit(mission, { type: 'message.completed', messageId: randomUUID(), role, text })
+    const messageId = randomUUID()
+    emit(mission, { type: 'message.completed', messageId, role, text })
+    return messageId
   }
   function complete(mission: Document, text = result) {
     emit(mission, { type: 'plan.updated', steps: steps('done') })
@@ -117,15 +119,24 @@ async function scriptedApi(origin: string) {
         json(summary(mission), 202)
       } else if (path === '/v1/missions' && method === 'GET') json({ missions: [...missions.values()].map(summary), nextCursor: null })
       else if (path === '/v1/attention' && method === 'GET') json([...items.values()].filter(item => item.state === 'open'))
-      else {
+      else if (/^\/v1\/missions\/[^/]+\/messages\/[^/]+\/elsewhere$/.test(path) && method === 'POST') {
+        // P15 · «Es otra cosa»: la original pierde el turno y el texto abre una misión nueva.
+        const [, id, messageId] = path.match(/^\/v1\/missions\/([^/]+)\/messages\/([^/]+)\/elsewhere$/)!
+        const original = missions.get(id)
+        const text = original?.events.find(event => event.type === 'message.completed' && event.messageId === messageId)
+        if (!original || !text || text.type !== 'message.completed') return json({ message: 'Mensaje inexistente.' }, 404)
+        emit(original, { type: 'message.moved', messageId, to: 'pendiente' })
+        const next = seed(text.text, 'completed', String(req.headers['idempotency-key']))
+        json({ retracted: true, mission: summary(next) }, 201)
+      } else {
         const [, id, action] = path.match(/^\/v1\/(?:missions|attention)\/([^/]+)(?:\/([^/]+))?$/) ?? []
         const mission = missions.get(id), item = items.get(id)
         if (mission && !action && method === 'GET') json(mission)
         else if (mission && action === 'messages' && method === 'POST') {
           const body = entry.body = JSON.parse(raw.toString())
-          message(mission, 'user', body.text)
+          const messageId = message(mission, 'user', body.text)
           message(mission, 'assistant', 'He incorporado la corrección.')
-          json({ text: body.text }, 202)
+          json({ id: messageId, role: 'user', text: body.text }, 202)
         } else if (item && action === 'resolve' && method === 'POST') {
           const body = entry.body = JSON.parse(raw.toString())
           if (!item.options.some(option => option.id === body.choice)) return json({ message: 'Opción desconocida' }, 400)

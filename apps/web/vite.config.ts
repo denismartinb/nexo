@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: { alias: {
     '@nexo/contracts/v2': fileURLToPath(new URL('../../packages/contracts/src/v2.ts', import.meta.url)),
     '@nexo/contracts/v21': fileURLToPath(new URL('../../packages/contracts/src/v21.ts', import.meta.url)),
+    '@nexo/contracts/router': fileURLToPath(new URL('../../packages/contracts/src/router.ts', import.meta.url)),
     '@nexo/contracts': fileURLToPath(new URL('../../packages/contracts/src/events.ts', import.meta.url)),
   } },
   plugins: [react(), VitePWA({

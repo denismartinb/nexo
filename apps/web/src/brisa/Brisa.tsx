@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { RoutineForm, type EditableRoutine } from '../ui/RoutineForm'
+import { RouteNotice } from '../ui/RouteNotice'
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { optionalRequest, post, RequestError, sessionUserKey } from '../client'
@@ -19,6 +20,7 @@ import { RoutineThreadCard } from '../routines/RoutineThreadCard'
 import { readReport } from './report'
 import { useBrisaData } from './use-brisa-data'
 import { useBrisaActions } from './use-brisa-actions'
+import { useRouterLive } from './use-router-live'
 import { useVisualViewport } from './use-visual-viewport'
 import { preference, savePreference } from './preferences'
 import { MissionChats, missionStatus } from './MissionChats'
@@ -110,10 +112,12 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
   const browserCapability = useQuery({ queryKey: ['brisa', sessionUserKey(), 'browser-capability'], enabled: !chat && !data.runner && ownerAccess !== false,
     queryFn: ({ signal }) => optionalRequest<{ available: boolean }>('browser', { signal }).then(result => result ?? null) })
   const resetPreset = () => { setProject(false); setBrowser(false); setDesign(false) }
-  const actions = useBrisaActions({ missions, runner: data.runner, runnerQuality: theme.loading || theme.unavailable ? undefined : theme.quality,
+  const router = useRouterLive(data.runner && !sessionExpired, data.rules, routineCapability.data)
+  const routerLive = router.live
+  const actions = useBrisaActions({ routerLive, routineInput: router.routineInput, editRoutine: id => openRoutine(id), missions, runner: data.runner, runnerQuality: theme.loading || theme.unavailable ? undefined : theme.quality,
     draft, setDraft, project, browser, design, files,
     planContext: currentPlanContext ? currentPlanContext.step ? (ficha ? 'Sección: ' : 'Paso: ') + currentPlanContext.step.title + ' (' + currentPlanContext.step.id + ')' : ficha ? 'Ficha' : 'Plan' : undefined,
-    routine: !selected && Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
+    routine: !selected && !routerLive && Array.isArray(routineCapability.data) && /\b(?:recuérdame|recuerdame|avísame|avisame|rutina|recordatorio)\b.*\b(?:cada|todos los)\b|^\s*(?:cada|todos los)\b/i.test(draft),
     onRoutine: rule => {
       if (rule) setRoutineSaveCount(count => count + 1)
       setRoutineForm(undefined)
@@ -177,6 +181,8 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
     {...(!chat && !browser && !design || chat && activeMission && !activeMission.readOnly && !activeMission.browserUrl && !activeMission.design
       ? { files, onFiles: setFiles } : {})}
     ready={!sessionExpired && (online || data.runner) && (chat ? !!activeMission && !activeMission.readOnly : data.ready && (data.runner || !!data.models?.models.some(model => model.available)))} />
+  const routed = actions.routed
+  const routeNotice = routed && <RouteNotice routed={routed} busy={actions.busy} elsewhere={actions.elsewhere} choose={actions.choose} dismiss={actions.dismissRoute} />
   const notice = systemNotice && <p className={s.notice} role="status">{systemNotice}
     {sessionExpired && <a href="/?_gcp_iap_clear_login_cookie">Volver a iniciar sesión</a>}</p>
   if (browserMission) return <main className={s.browserPage}>
@@ -225,7 +231,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
       {(pull.distance > 0 || pull.refreshing) && <p className={s.pull} role="status">{pull.refreshing ? 'Actualizando…' : pull.distance >= 60 ? 'Suelta para actualizar' : 'Desliza para actualizar'}</p>}
       <Hero firstName={theme.firstName} loading={loading} state={state} status={status} clock={clock} working={working} pending={pending} typingSignal={typingSignal} burstSignal={burstSignal}
         onChat={() => openChat()} onApproval={pending && waitingId ? () => document.getElementById('day')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth' }) : undefined} onHome={() => navigate('/')} onSettings={() => navigate('/perfil', { viewTransition: true })} onNotificationMode={!sessionExpired && !routineForm ? () => setNotifyModeOpen(true) : undefined} avatar={avatar} />
-      <div className={s.homeComposer}>{composer}</div>
+      <div className={s.homeComposer}><div aria-live="polite">{routed && (routed.kind === 'ask' || routed.kind === 'routine') && routeNotice}</div>{composer}</div>
       <div className={s.presets} role="group" aria-label="Sugerencias de encargo">{copy.presets.filter(preset => preset.id !== 'browser' || !data.runner && browserCapability.data?.available).map(preset => <button key={preset.id} onClick={() => { setDraft(preset.id === 'browser' ? '' : preset.text); setProject(preset.id === 'web'); setBrowser(preset.id === 'browser'); setDesign(preset.id === 'design'); if (preset.id === 'browser' || preset.id === 'design') setFiles([]); typing(); focusComposer() }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d={preset.id === 'web' ? 'M3 5h18v14H3zM3 9h18' : preset.id === 'browser' ? 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18' : preset.id === 'design' ? 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15l5 5' : 'M4 19V9M10 19V5M16 19v-7M22 19H2'} /></svg>{preset.label}</button>)}</div>
       {activity}
@@ -275,6 +281,7 @@ export function Brisa({ ownerAccess, signOut, sessionExpired, canEraseIapData }:
           <p><strong>Para:</strong> {email.delivery?.to}</p><p><strong>Asunto:</strong> {email.title}</p><p><strong>Mensaje:</strong> {email.notice}</p>
           <div><button onClick={() => actions.resolveEmail(email.id, 'reject')} disabled={actions.busy}>{copy.reject}</button><button onClick={() => actions.resolveEmail(email.id, 'approve')} disabled={actions.busy || !email.delivery?.to || !email.notice}>{copy.approve}</button></div></section>)}
         {showChatComposer && <div className={s.chatComposer}>
+          <div aria-live="polite">{routed && 'missionId' in routed && routed.missionId === selected && routeNotice}</div>
           {currentPlanContext && <button className="button secondary" aria-label="Quitar contexto del plan"
             onClick={() => { setPlanContext(undefined); focusComposer() }}>{currentPlanContext.step ? (ficha ? '' : 'Paso: ') + currentPlanContext.step.title : ficha ? 'Ficha' : 'Plan'} ×</button>}
           {composer}</div>}

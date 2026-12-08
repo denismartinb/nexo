@@ -75,6 +75,22 @@ export type RouteResult = {
   candidates: number
   embedding: boolean
   latencyMs: number
+  /** P15: las candidatas que nombra la decisión, con lo que el chip y la hoja necesitan mostrar. */
+  targets?: RouteTarget[]
+}
+export type RouteTarget = { id: string; kind: 'mission' | 'routine'; title: string; pendingQuestion?: string }
+
+/** Ids que nombra una decisión, en orden. */
+export function decisionIds(decision: MatchDecision): string[] {
+  if (decision.kind === 'ask') return decision.candidates.map(c => c.id)
+  if (decision.kind === 'new') return decision.contextFrom ? [decision.contextFrom] : []
+  return [decision.id]
+}
+export function routeTargets(decision: MatchDecision, rows: CandidateSummary[]): RouteTarget[] {
+  return decisionIds(decision).flatMap(id => {
+    const row = rows.find(r => r.id === id)
+    return row ? [{ id, kind: row.kind, title: row.displayTitle, ...(row.pendingQuestion ? { pendingQuestion: row.pendingQuestion.slice(0, 300) } : {}) }] : []
+  })
 }
 
 /** Hash del texto para el registro: nunca el texto. */

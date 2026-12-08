@@ -26,8 +26,9 @@ const DEUDA = {
     'apps/web/src/brisa/use-theme-settings.ts': 'P27',
   },
   'intencion-por-regex': {
-    'services/api/browser-intent.ts': 'P15 (el enrutador decide; la regex queda como pista)',
-    'services/api/mission-intent.ts': 'P15',
+    // Movidas de P15 a P05 (8-dic): desvían en el servidor hacia capacidades de Legacy; caen con los desvíos.
+    'services/api/browser-intent.ts': 'P05 (con los desvíos a Legacy; la regex queda como pista)',
+    'services/api/mission-intent.ts': 'P05 (con los desvíos a Legacy)',
     'services/api/connectors/mission-tools.ts': 'P05 (Legacy en solo lectura)',
   },
   // Puertas de llamada a modelos que existen hoy. P06 las reúne en el broker con lista permitida.

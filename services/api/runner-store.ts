@@ -46,6 +46,14 @@ export type F1Mission = RunnerMission & {
   recentTurns?: string[]
   /** P13: embedding de título + objetivo (gemini-embedding-001, 256 dimensiones). Se borra con la misión; no se exporta. */
   embedding?: number[]
+  /**
+   * P15 · Relanzamiento que provocó un mensaje del usuario, con lo necesario para deshacerlo («Es otra cosa») mientras
+   * el Runner no lo haya leído. Se borra al leerlo (`runnerSnapshot`) o al llegar otro mensaje.
+   */
+  relaunch?: { messageId: string; seq: number; state: F1Mission['state']; restartCount: number; lastUserTurnAt?: number;
+    recentTurns?: string[]; waitResolved?: true }
+  /** P15 · Misión anterior cuyo objetivo y resultado entran como contexto (`new` con `contextFrom`). */
+  contextFrom?: string
 }
 
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }

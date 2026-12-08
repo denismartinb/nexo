@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { Artifact, UserStreamEvent } from '@nexo/contracts'
+import type { Artifact, MissionMessage, UserStreamEvent } from '@nexo/contracts'
 import { buildSince } from '@nexo/contracts/v21'
 import { slideRequest } from '../../../packages/contracts/src/slide-request.ts'
 import express, { type Express } from 'express'
@@ -65,7 +65,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
   const createInput = z.object({
     goal: z.string().trim().min(1).max(20_000), attachments: z.union([attachments, missionInputs]).default([]),
     quality: quality.optional(), projectId: segment.optional(), project: z.literal('web').optional(), model: z.string().max(100).optional(),
-    browserUrl: browserUrl.optional(),
+    browserUrl: browserUrl.optional(), contextFrom: segment.optional(),
     execution: z.object({ provider: z.enum(['gemini', 'claude', 'claude-personal']) }).strict().optional(),
   }).strict().refine(value => !value.browserUrl || !value.attachments.length && !value.project && !value.projectId)
   app.post('/v1/missions', async (req, res, next) => {
@@ -193,6 +193,23 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     res.status(202).json(await runner.message(uid, missionId, {
       text: text || 'Adjunto el documento.', attachments: files ? [] : attachments.parse(sources), ...(files ? { files } : {}),
     }, messageKey))
+  })
+  // P15 · «Es otra cosa»: el mensaje que el enrutador llevó a esta misión pasa a una misión nueva. Si el Runner aún no lo
+  // había leído, la original queda como estaba (`retracted: true`); si ya lo leyó, se crea la nueva igualmente.
+  app.post('/v1/missions/:id/messages/:messageId/elsewhere', async (req, res) => {
+    const uid = requireUserId(), missionId = id.parse(req.params.id), messageId = segment.parse(req.params.messageId)
+    z.strictObject({}).parse(req.body ?? {})
+    if ((await router.modes(uid)).live === 'off') throw new Problem(404, 'No disponible.')
+    const original = await runner.read(uid, missionId)
+    const message = original && await runner.store.get<MissionMessage>(runner.store.mission(uid, missionId) + '/messages/' + messageId)
+    if (!original || !message || message.role !== 'user') throw new Problem(404, 'Mensaje inexistente.')
+    if (message.attachments.length) throw new Problem(409, 'Este mensaje lleva adjuntos: escríbelo de nuevo en Inicio.')
+    const requestKey = key.parse(req.get('Idempotency-Key'))
+    const existing = message.movedTo && await runner.read(uid, message.movedTo)
+    const created = existing || await createRunnerMission(uid, requestKey, { goal: message.text, attachments: [],
+      quality: original.requestedQuality ?? original.quality, execution: original.execution })
+    const { retracted } = await runner.moveMessage(uid, missionId, messageId, created.id)
+    res.status(201).location('/v1/missions/' + created.id).json({ retracted, mission: runnerSummary(created) })
   })
   app.post('/v1/missions/:id/steps/:stepId/:action', async (req, res) => {
     const uid = requireUserId(), missionId = id.parse(req.params.id), stepId = segment.parse(req.params.stepId)

@@ -82,6 +82,8 @@ export type MissionMessage = {
   attachments: string[]
   createdAt: number
   deliveredAt?: number
+  /** P15 · «Es otra cosa»: id de la misión a la que se movió. El texto se vacía y no se entrega. */
+  movedTo?: string
 }
 
 export type RunnerMission = MissionSummary & {
@@ -138,6 +140,8 @@ export type MissionEvent = Base & (
       | OutputThreadItem }
   | { type: 'message.delta'; messageId: string; text: string }
   | { type: 'message.completed'; messageId: string; role: 'assistant' | 'user'; text: string; sources?: { title: string; url: string }[] }
+  /** P15 · «Es otra cosa»: el mensaje del usuario se fue a otra misión (`to`) antes de que el Runner lo leyera. */
+  | { type: 'message.moved'; messageId: string; to: string }
   | { type: 'tool.started'; toolUseId: string; tool: string; summary: string }
   | { type: 'tool.completed'; toolUseId: string; tool: string; ok: boolean; summary: string }
   | { type: 'browser.frame'; href: string; url: string; title: string; mode: 'agent' | 'user' }
