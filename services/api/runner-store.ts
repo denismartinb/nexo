@@ -52,6 +52,10 @@ export type F1Mission = RunnerMission & {
    */
   relaunch?: { messageId: string; seq: number; state: F1Mission['state']; restartCount: number; lastUserTurnAt?: number;
     recentTurns?: string[]; waitResolved?: true }
+  /** P16 · Dirección del propio usuario, fijada por el servidor al crear (identidad autenticada o la de la rutina). */
+  selfEmail?: string
+  /** P16 · Lanzamiento en el que ya salió un email propio (uno por ejecución). */
+  selfEmailSeq?: number
   /** P15 · Misión anterior cuyo objetivo y resultado entran como contexto (`new` con `contextFrom`). */
   contextFrom?: string
 }

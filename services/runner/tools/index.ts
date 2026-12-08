@@ -1,3 +1,4 @@
+import { emailSelf } from './email.ts'
 import { z } from 'zod'
 import { once } from '../effects.ts'
 import { decide } from '../policy.ts'
@@ -71,11 +72,12 @@ export const definitions = {
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
   offers_check: offersCheck, connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
+  email_self: emailSelf,
 }
 export type ToolName = keyof typeof definitions
 /** Extracto del resultado de cada herramienta que llega al verificador (son datos no fiables, como todo el registro). */
 export const TOOL_RESULT_CHARS = 2_000
-const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', ...artifactToolNames])
+const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', 'email_self', ...artifactToolNames])
 
 export function toolName(key: string): key is ToolName { return Object.hasOwn(definitions, key) }
 

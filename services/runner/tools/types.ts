@@ -44,6 +44,8 @@ export type ToolContext = {
   browser?: BrowserCall
   artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>
   createRoutine?: (request: { id: string; input: Record<string, unknown> }) => Promise<{ routineId: string; title: string }>
+  /** P16 · `email.self`: envía (o en sombra, prepara) el email a la propia persona. Ausente si la bandera está apagada. */
+  emailSelf?: (request: { id: string; subject: string; body: string }) => Promise<{ sent: boolean; shadow?: boolean; text: string }>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   waitUntil?(id: string, input: { nextCheckAt: number; reason: string }): boolean
   addSearchUsage(usage: Usage): void

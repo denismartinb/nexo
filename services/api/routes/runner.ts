@@ -58,7 +58,7 @@ export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateS
 }
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -356,7 +356,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         // P11: matriz de restricciones y datos estructurados.
         extract: { mode: await flags.mode('extract.matrix', launch.userId) },
         // P10: regla de fechas y supuestos.
-        dates: { mode: await flags.mode('dates.rule', launch.userId) } })
+        dates: { mode: await flags.mode('dates.rule', launch.userId) },
+        email: { mode: selfEmail ? await flags.mode('email.self', launch.userId) : 'off' } })
     })
     app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
@@ -378,6 +379,17 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const rule = await asUser({ uid: launch.userId, email: mission!.notificationEmail ?? '' },
         () => automations.saveRoutine(input, routineId, 'idempotent'))
       res.json({ routineId: rule.id, title: rule.title })
+    })
+    // P16 · Email al propio usuario. El destinatario sale de la misión (fijado al crearla), nunca de la petición.
+    app.post('/internal/runner/email', express.json({ limit: '64kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { id, subject, body } = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,160}$/),
+        subject: z.string().trim().min(1).max(150), body: z.string().trim().min(1).max(20_000) }).parse(payload)
+      const mission = await runner.read(launch.userId, launch.missionId)
+      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      const mode = await flags.mode('email.self', launch.userId)
+      if (mode === 'off' || !selfEmail) { res.json({ sent: false, text: 'El email propio no está disponible.' }); return }
+      res.json(await selfEmail.send(mission!, id, { subject, body }, mode))
     })
     app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

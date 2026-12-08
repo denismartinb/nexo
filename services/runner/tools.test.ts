@@ -89,3 +89,21 @@ test('si la corrección automática no se completa el agente recibe los problema
   assert.doesNotMatch(body.message, /Se agotaron/)
   assert.deepEqual(Object.keys(body).sort(), ['message', 'problems'])
 })
+
+test('P16 · email_self: sin OK, sin destinatario en la entrada, una sola vez por llamada', async () => {
+  const { executeTool } = await import('./tools/index.ts')
+  assert.deepEqual(decide('email_self'), { decision: 'allow' })
+  assert(!definitions.email_self.input.safeParse({ subject: 'S', body: 'B', to: 'otro@example.com' }).success, 'no admite destinatario')
+  const store = new MemoryRunnerStore('m', { goal: 'Mándamelo por email', state: 'running' })
+  const sent: unknown[] = []
+  const ctx = { store, emailSelf: async (request: unknown) => { sent.push(request); return { sent: true, text: 'Email enviado.' } } } as unknown as ToolContext
+  const first = await executeTool(ctx, 'email_self', 'toolu_1', { subject: 'Informe', body: 'LCP 2,1 s' })
+  assert.equal(first.text, 'Email enviado.')
+  const again = await executeTool(ctx, 'email_self', 'toolu_1', { subject: 'Informe', body: 'LCP 2,1 s' })
+  assert.equal(again.text, 'Email enviado.')
+  assert.deepEqual(sent, [{ id: 'toolu_1', subject: 'Informe', body: 'LCP 2,1 s' }])
+  const off = await executeTool({ store } as unknown as ToolContext, 'email_self', 'toolu_2', { subject: 'S', body: 'B' })
+  assert.equal(off.error, true)
+  const refused = await executeTool({ store, emailSelf: async () => ({ sent: false, text: 'Se dio de baja.' }) } as unknown as ToolContext, 'email_self', 'toolu_3', { subject: 'S', body: 'B' })
+  assert.equal(refused.error, true, 'si no sale, el agente lo ve como error y no dice que lo envió')
+})

@@ -32,6 +32,7 @@ import { registerNotifications } from './routes/notifications.ts'
 import { registerReview } from './routes/review.ts'
 import { registerSettings } from './routes/settings.ts'
 import { registerFlags } from './routes/flags.ts'
+import { registerEmail } from './routes/email.ts'
 import { registerThreads } from './routes/threads.ts'
 import { createServices,type ApiContext } from './services.ts'
 import { legacyOwnerMigration } from './user-backfill.ts'
@@ -71,7 +72,9 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   const photoBody = express.json({ limit: photoBodyLimit })
   app.use('/v1', (req, res, next) => {
     res.set('Cache-Control', 'no-store')
-    if (['POST', 'PATCH'].includes(req.method) && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
+    // P16: la baja del email es un formulario HTML (un botón), sin JavaScript.
+    const form = req.method === 'POST' && req.path === '/email/baja' && req.is('application/x-www-form-urlencoded')
+    if (['POST', 'PATCH'].includes(req.method) && !form && !req.is('application/json')) return next(new Problem(415, 'Se requiere application/json.'))
     const origin = req.get('Origin')
     if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && (config.identityMode
       ? origin !== config.env.NEXO_PUBLIC_ORIGIN
@@ -80,6 +83,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   })
   if (projectHost) app.use(projectsMiddleware(config.env, createProjects ?? (typeof identity === 'function' ? identity : undefined)))
   app.use('/v1', (req, res, next) => {
+    if (req.method === 'POST' && req.path === '/email/baja') return next()
     const parser = req.method === 'PATCH' && /^\/me\/avatar\/?$/i.test(req.path) ? photoBody
       : req.method === 'POST' && /^\/missions(?:\/[^/]+\/(?:messages|chat))?\/?$/i.test(req.path) ? missionBody : regularBody
     parser(req, res, next)
@@ -89,6 +93,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerArtifacts(app, context)
   registerSettings(app, context)
   registerFlags(app, context)
+  registerEmail(app, context)
   registerAudit(app, context.audit)
   registerNotifications(app, context)
   registerMemory(app, context)

@@ -23,6 +23,8 @@ import type { Config } from './config.ts'
 import { createCredentialVault, credentialOrigin } from './credential-vault.ts'
 import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
+import { SelfEmailService, validSelfAddress } from './email-self.ts'
+import { ConnectedGmailTransport, ProjectSenderTransport } from './email-self-transports.ts'
 import { missionInputs } from './mission-inputs.ts'
 import { FirestoreConnectionStore, MemoryConnectionStore } from './connectors/connection-store.ts'
 import { ConnectorService } from './connectors/connector-service.ts'
@@ -441,12 +443,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }, credentials && (uid => credentials.erase(uid)))
   const flags = createFlags(config)
   accounts.flags = flags
+  // P16: email al propio usuario. Primero el remitente de Nexo (si hay secreto); si no, el Gmail que conectó.
+  const selfEmail = runner ? new SelfEmailService({ store: runner.store, origin: config.env.NEXO_PUBLIC_ORIGIN ?? config.env.NEXO_NOTIFICATION_ORIGIN,
+    transports: [new ProjectSenderTransport(email), new ConnectedGmailTransport(connectors)] }) : undefined
   const automations: Automations = new Automations(routineStore, { async create(key, input) {
     if (runner && input.routineRun && input.execution?.provider !== 'claude') {
       return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine', {
         ...(input.routineContext === undefined ? {} : { routineContext: input.routineContext }),
         ...(input.routineNotice === undefined ? {} : { routineNotice: input.routineNotice }),
         ...(input.notificationEmail ? { notificationEmail: input.notificationEmail } : {}),
+        // P16: la rutina guarda la dirección de quien la creó; es la única a la que su email propio puede ir.
+        ...(validSelfAddress(input.notificationEmail) ? { selfEmail: input.notificationEmail } : {}),
       })
     }
     const publicRoutine = currentUser()?.uid.startsWith(identityUidPrefix)
@@ -536,7 +543,9 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (!runner) throw new Problem(503, 'Runner no configurado.')
     const user = currentUser()
     const notificationEmail = config.env.NEXO_NOTIFICATION_ORIGIN && user?.uid === uid ? user.email : undefined
-    return runner.create(uid, key, input, 'user', notificationEmail ? { notificationEmail } : {})
+    // P16: destinatario del email propio, fijado aquí con la identidad autenticada; el modelo nunca lo elige.
+    const selfEmail = user?.uid === uid && validSelfAddress(user.email) ? user.email : undefined
+    return runner.create(uid, key, input, 'user', { ...(notificationEmail ? { notificationEmail } : {}), ...(selfEmail ? { selfEmail } : {}) })
   }
 
   async function threadMission(thread: string, turn: number, goal: string, provider: z.infer<typeof conversationProvider>, fallbackCents?: number, project?: Mission['project']) {
@@ -569,6 +578,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
   // P14: enrutador de Inicio (sombra con router.shadow; el cliente lo aplica con router.live en P15).
   const router = createRouter({ runner, automations, flags, modelGate, embeddings, scriptedMode })
-  return { router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { selfEmail, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

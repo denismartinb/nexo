@@ -65,7 +65,7 @@ export function activeAttentionCount(mission: F1Mission) {
 export function runnerPublicMission(source: F1Mission) {
   const { jobToken, routineContext, routineNotice, notificationEmail, notificationPending, notificationPendingSeq,
     externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, waitSweepAt, retryAt,
-    embedding, titleTriedAt, recentTurns, relaunch, ...mission } = source
+    embedding, titleTriedAt, recentTurns, relaunch, selfEmail, selfEmailSeq, ...mission } = source
   return { ...mission, attentionCount: activeAttentionCount(source) }
 }
 
@@ -225,7 +225,7 @@ export class RunnerService {
   }
 
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
-    f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail'> = {}) {
+    f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail'> = {}) {
     const { files, contextFrom, ...request } = input
     // P15: solo una misión propia puede dar contexto; si no existe, se ignora.
     const earlier = contextFrom ? await this.read(uid, contextFrom).catch(() => undefined) : undefined

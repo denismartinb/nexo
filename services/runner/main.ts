@@ -111,7 +111,7 @@ async function main() {
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
     // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
-    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string } }>('state')
+    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string } }>('state')
       .catch(() => undefined) : undefined
     const broker = state?.broker
     const relay = remote ? await startModelRelay(remote, receipts) : undefined
@@ -159,6 +159,8 @@ async function main() {
       browser: remote && (payload => remote.command('browser', payload)),
       artifactEdit: remote && (payload => remote.command('artifact-tool', payload)),
       createRoutine: remote && (payload => remote.command('routine', payload)),
+      // P16: solo con `email.self` en sombra o encendida; apagada, la herramienta ni se ofrece.
+      emailSelf: remote && (state?.email?.mode === 'on' || state?.email?.mode === 'shadow') ? (payload => remote.command('email', payload)) : undefined,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)

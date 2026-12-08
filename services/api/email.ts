@@ -41,8 +41,9 @@ export class ProjectEmail implements EmailProvider {
   private secret?: string
   private fallback = new LogEmail()
   constructor(secret?: string) { this.secret = secret }
-  async send(email: Email) {
-    if (!this.secret) return this.fallback.send(email)
+  /** Cliente autorizado del remitente de Nexo, o nada si no está configurado. */
+  async sender(): Promise<Pick<OAuth2Client, 'request'> | undefined> {
+    if (!this.secret) return undefined
     const client = await this.auth.getClient()
     let data: { payload: { data: string } }
     try {
@@ -51,16 +52,18 @@ export class ProjectEmail implements EmailProvider {
       })
       data = response.data
     } catch (error) {
-      if (error instanceof Error && 'status' in error && error.status === 404) return this.fallback.send(email)
+      if (error instanceof Error && 'status' in error && error.status === 404) return undefined
       throw error
     }
     const credentials = sender.parse(JSON.parse(Buffer.from(data.payload.data, 'base64').toString('utf8')))
-    if (credentials.type === 'workspace') {
-      return new GmailEmail(new JWT({ email: credentials.client_email, key: credentials.private_key, subject: credentials.subject,
-        scopes: ['https://www.googleapis.com/auth/gmail.send'] })).send(email)
-    }
+    if (credentials.type === 'workspace') return new JWT({ email: credentials.client_email, key: credentials.private_key,
+      subject: credentials.subject, scopes: ['https://www.googleapis.com/auth/gmail.send'] })
     const oauth = new OAuth2Client(credentials.client_id, credentials.client_secret)
     oauth.setCredentials({ refresh_token: credentials.refresh_token })
-    return new GmailEmail(oauth).send(email)
+    return oauth
+  }
+  async send(email: Email) {
+    const client = await this.sender()
+    return client ? new GmailEmail(client).send(email) : this.fallback.send(email)
   }
 }
