@@ -6,8 +6,42 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
+import { Engine } from './engine.ts'
+import { asUser } from './user-context.ts'
+import { createServices } from './services.ts'
 
 const local = { NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_AUTH_MODE: 'local' }
+test('sirve el borrador privado mientras espera y la web final tras recibir los proyectos', async () => {
+  const config = loadConfig(local)
+  const context = createServices(config)
+  const server = createApp(config, undefined, { ...context, schedule: async () => {} }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const post = (path: string, body: object) => fetch(origin + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(body),
+  })
+  try {
+    const created = await post('/v1/missions', {
+      goal: 'Hazme una web para mi estudio con mis 2 últimos proyectos. Prepara un borrador local; no publiques. Pídeme los proyectos que falten.',
+      model: 'scripted',
+    })
+    assert.equal(created.status, 202)
+    const { id, state } = await created.json()
+    assert.equal(state, 'waiting')
+    const path = '/v1/missions/' + id
+    const preview = await fetch(origin + path + '/preview')
+    assert.equal(preview.status, 200)
+    assert.match(await preview.text(), /Borrador provisional/)
+    const final = await post(path + '/chat', { text: '1. Biblioteca\n2. Mercado' })
+    assert.equal(final.status, 200)
+    assert.equal((await final.json()).state, 'completed')
+    assert.match(await (await fetch(origin + path + '/preview')).text(), /<li>Biblioteca<\/li><li>Mercado<\/li>/)
+  } finally {
+    server.close()
+  }
+})
+
 test('config valida el modo de arranque y los límites antes de crear servicios', () => {
   assert.throws(() => loadConfig({}), /autenticación|Configura/)
   assert.throws(() => loadConfig({ ...local, PORT: '-1' }))
@@ -66,5 +100,61 @@ test('la app compuesta conserva las rutas reales y sirve enlaces profundos sin i
     server.closeAllConnections()
     await new Promise<void>(resolve => server.close(() => resolve()))
     await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('un único POST de aprobación espera el fin del trabajo activo y registra la decisión', async t => {
+  const config = loadConfig(local)
+  const context = createServices(config)
+  const engine = new Engine(context.store, {
+    plan: async () => [{ id: 'approve', title: 'Revisar datos', instruction: 'Preparar el resumen.',
+      tool: 'draft', dependsOn: [], risks: ['personal_data'] }],
+    run: async () => 'Resumen', expand: async () => undefined, reply: async () => '', verify: async () => ({ ok: true, reason: 'Válido' }),
+  })
+  const user = { uid: 'local-owner', email: '' }
+  const id = await asUser(user, async () => {
+    const mission = await engine.create(crypto.randomUUID(), { goal: 'Prepara un resumen' })
+    await engine.work(mission.id)
+    await engine.work(mission.id)
+    await context.store.change(mission.id, current => {
+      assert.equal(current?.state, 'waiting')
+      current.lease = { id: 'worker-activo', until: Date.now() + 30_000 }
+      return { value: undefined, mission: current }
+    })
+    return mission.id
+  })
+  const resolve = engine.resolve.bind(engine)
+  const blocked: number[] = []
+  t.mock.method(engine, 'resolve', async (...args: Parameters<typeof resolve>) => {
+    try { return await resolve(...args) }
+    catch (error) {
+      if (error && typeof error === 'object' && 'status' in error && error.status === 423) {
+        blocked.push(error.status)
+        await context.store.change(id, current => {
+          assert.ok(current?.lease)
+          delete current.lease
+          return { value: undefined, mission: current }
+        })
+      }
+      throw error
+    }
+  })
+  const server = createApp(config, undefined, { ...context, engine, schedule: async () => {} }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1/decisions/' + id + '.approve/resolve'
+  const post = (version: number) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ choice: 'approve', version }) })
+  try {
+    assert.equal((await post(2)).status, 409)
+    assert.deepEqual(blocked, [])
+    const response = await post(1)
+    assert.equal(response.status, 200)
+    assert.deepEqual(blocked, [423])
+    const mission = await asUser(user, () => context.store.read(id))
+    assert.equal(mission?.decisions[0].choice, 'approve')
+    assert.equal(mission?.events.filter(event => event.type === 'decision.resolved').length, 1)
+  } finally {
+    server.closeAllConnections()
+    await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })

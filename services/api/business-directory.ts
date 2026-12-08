@@ -28,21 +28,20 @@ function contacts(result: WebSearchResult) {
   }).slice(0, 16)
 }
 
-function pageContainsEmail(body: string, email: string) {
+function emailMatch(body: string, email: string) {
   const matches = (text: string) => text.match(emailPattern)?.some(value => value.toLowerCase() === email.toLowerCase())
-  if (matches(body)) return true
+  if (matches(body)) return 'literal'
   for (const [, hex] of body.matchAll(/(?:\bdata-cfemail\s*=\s*["']?|\/cdn-cgi\/l\/email-protection#)([a-f0-9]+)(?![a-f0-9])/gi)) {
     if (hex.length < 4 || hex.length % 2) continue
     const bytes = Buffer.from(hex, 'hex')
-    if (Buffer.from(bytes.subarray(1).map(byte => byte ^ bytes[0])).toString('utf8').toLowerCase() === email.toLowerCase()) return true
+    if (Buffer.from(bytes.subarray(1).map(byte => byte ^ bytes[0])).toString('utf8').toLowerCase() === email.toLowerCase()) return 'Cloudflare'
   }
-  return false
 }
 
 export async function researchBusinessDirectory(searcher: WebSearcher, goal: string, signal: AbortSignal, readPage = readBusinessPage) {
   const count = wantedCount(goal)
   const task = goal.slice(0, 240)
-  const unique = new Map<string, ReturnType<typeof contacts>[number]>()
+  const unique = new Map<string, ReturnType<typeof contacts>[number] & { status: number; match: string }>()
   const usedEmails = new Set<string>()
   const budget = AbortSignal.any([signal, AbortSignal.timeout(150_000)])
   const pages = new Map<string, ReturnType<BusinessPageReader>>()
@@ -68,8 +67,9 @@ export async function researchBusinessDirectory(searcher: WebSearcher, goal: str
             pages.set(contact.url, page)
           }
           const result = await page.catch(() => undefined)
-          if (result && result.status >= 200 && result.status < 300 && pageContainsEmail(result.body, email)) {
-            return { ...contact, url: result.url.replaceAll('(', '%28').replaceAll(')', '%29') }
+          if (result && result.status >= 200 && result.status < 300) {
+            const match = emailMatch(result.body, email)
+            if (match) return { ...contact, url: result.url.replaceAll('(', '%28').replaceAll(')', '%29'), status: result.status, match }
           }
         }))
         signal.throwIfAborted()
@@ -90,7 +90,7 @@ export async function researchBusinessDirectory(searcher: WebSearcher, goal: str
   return {
     searches,
     text: [`Encontré **${items.length} de ${count}** comercios con correo empresarial publicado y fuente.`,
-      ...items.map(({ name, email, url }, i) => `${i + 1}. **${name}** — \`${email}\` — [Fuente](${url})`),
+      ...items.map(({ name, email, url, status, match }, i) => `${i + 1}. **${name}** — \`${email}\` — [Fuente](${url}) · HTTP ${status} · Coincidencia ${match}`),
       ...(items.length < count ? ['', reason] : []),
       '', 'No he contactado con ningún comercio.'].join('\n'),
   }
