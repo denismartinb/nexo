@@ -73,6 +73,8 @@ export const definitions = {
   offers_check: offersCheck, connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
 }
 export type ToolName = keyof typeof definitions
+/** Extracto del resultado de cada herramienta que llega al verificador (son datos no fiables, como todo el registro). */
+export const TOOL_RESULT_CHARS = 2_000
 const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', ...artifactToolNames])
 
 export function toolName(key: string): key is ToolName { return Object.hasOwn(definitions, key) }
@@ -89,6 +91,7 @@ export async function executeTool(ctx: ToolContext, key: ToolName, id: string, i
     let result: ToolResult
     try { result = await definition.execute(ctx, input, id) }
     catch { result = { error: true, text: 'No he podido completar este paso. Prueba otra opción.' } }
+    ctx.toolResults?.set(id, result.text.slice(0, TOOL_RESULT_CHARS))
     if (!result.waiting) await ctx.store.emit({ type: 'tool.completed', tool: key, toolUseId: id, ok: !result.error, summary })
     return result
   }

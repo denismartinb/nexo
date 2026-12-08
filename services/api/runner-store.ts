@@ -51,6 +51,16 @@ export type F1Mission = RunnerMission & {
 export type DailyUsage = { costMicroCents: number; extraCents: number; warnedAtBudget?: number }
 export type RunnerPurge = { userId: string; id: string; deletedAt: number; retryAt: number | null; sequences: number[] }
 export type StoredAttention = AttentionItem & { reminder?: 1 | 3 | 14; budgetScope?: 'mission' | 'daily'; canRemember?: true }
+/**
+ * Firestore (sin `ignoreUndefinedProperties`) rechaza un `undefined` en cualquier campo y la transacción entera falla.
+ * El almacén en memoria hace lo mismo para que las pruebas lo vean (diagnóstico de la línea base: 500 en cada entrega).
+ */
+export function assertFirestoreValue(value: unknown, path: string, field = ''): void {
+  if (value === undefined) throw new Error(`Firestore no admite undefined: ${path}${field ? ' · ' + field : ''}`)
+  if (Array.isArray(value)) value.forEach((item, i) => assertFirestoreValue(item, path, field + '[' + i + ']'))
+  else if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype)
+    for (const [key, item] of Object.entries(value)) assertFirestoreValue(item, path, field ? field + '.' + key : key)
+}
 export const eventKey = (seq: number) => String(seq).padStart(16, '0')
 
 export interface RunnerTransaction {
@@ -80,7 +90,8 @@ export class RunnerStore {
   constructor(config: Config) {
     this.users = (config.env.NEXO_COLLECTION_PREFIX ?? '') + 'users'
     this.purges = (config.env.NEXO_COLLECTION_PREFIX ?? '') + 'runnerMissionPurges'
-    if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env) })
+    // ignoreUndefinedProperties: red de seguridad; el almacén en memoria sigue rechazando undefined para verlo en pruebas.
+    if (!config.memoryMode) this.db = new Firestore({ projectId: config.project, databaseId: firestoreDatabaseId(config.env), ignoreUndefinedProperties: true })
   }
 
   user(uid: string) { return this.users + '/' + uid }
@@ -112,7 +123,7 @@ export class RunnerStore {
       const writes = new Map<string, object | null>()
       const result = await update({
         get: path => this.get(path),
-        set: (path, value) => writes.set(path, structuredClone(value)),
+        set: (path, value) => { assertFirestoreValue(value, path); writes.set(path, structuredClone(value)) },
         delete: path => writes.set(path, null),
         children: async (path, field, value) => this.memoryQuery(path, [{ field, op: '==', value }]),
       })

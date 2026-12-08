@@ -1,4 +1,3 @@
-import { MODELS } from '../../../packages/contracts/src/router.ts'
 import { createHash } from 'node:crypto'
 import type { Artifact, UserStreamEvent } from '@nexo/contracts'
 import { buildSince } from '@nexo/contracts/v21'
@@ -30,7 +29,7 @@ const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
 const key = z.string().min(16).max(120)
 const action = z.enum(['pause', 'resume', 'cancel', 'retry'])
 
-/** P06: modo de `broker.multi` del usuario y modelos Claude que responden en este entorno (sonda de P04). */
+/** P06: modo de `broker.multi` del usuario y modelos que responden en este entorno (sonda de P04). */
 /** P09: lectura con JavaScript según `web.render`. Apagada no abre nada; en sombra lee y registra un resumen; encendida devuelve la página. */
 export async function runnerRead(flags: ApiContext['flags'], browser: Pick<ApiContext['browser'], 'legacyAvailable' | 'read'>, userId: string, url: string) {
   if (!browser.legacyAvailable) return { mode: 'off' as const }
@@ -46,7 +45,9 @@ export async function runnerRead(flags: ApiContext['flags'], browser: Pick<ApiCo
 
 export async function brokerPolicy(flags: ApiContext['flags'], availability: ApiContext['modelAvailability'], userId: string) {
   const mode = await flags.mode('broker.multi', userId)
-  const allowed = mode === 'off' ? [] : (await availability.available()).filter(m => MODELS[m].family === 'claude')
+  // Todos los disponibles: el broker solo elige entre Claude para el bucle (model-choice.ts), pero la segunda opinión
+  // del verificador va a Gemini por /internal/gemini, que comprueba esta misma lista (antes, solo Claude: siempre 403).
+  const allowed = mode === 'off' ? [] : await availability.available()
   return { mode, allowed }
 }
 

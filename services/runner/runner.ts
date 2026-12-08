@@ -55,9 +55,14 @@ export async function runMission({ store, session, workspace, missionId, search,
   const toolLog: CheckInput['toolLog'] = []
   // P11: visitas de esta ejecución (web_fetch, web_search) para la hora de consulta de offers_check. Tras reanudar, hay que volver a consultar.
   const visited: NonNullable<ToolContext['visited']> = new Map()
+  const toolResults: NonNullable<ToolContext['toolResults']> = new Map()
   const loggedStore = new Proxy(store, { get(target, key) {
     if (key === 'emit') return (event: Parameters<typeof store.emit>[0], patch?: Parameters<typeof store.emit>[1]) => {
-      if (event.type === 'tool.completed') toolLog.push({ tool: event.tool, ok: event.ok, summary: event.summary.slice(0, 300) })
+      if (event.type === 'tool.completed') {
+        const result = toolResults.get(event.toolUseId)
+        toolResults.delete(event.toolUseId)
+        toolLog.push({ tool: event.tool, ok: event.ok, summary: event.summary.slice(0, 300), ...(result ? { result } : {}) })
+      }
       return store.emit(event, patch)
     }
     const value = Reflect.get(target, key)
@@ -142,7 +147,8 @@ export async function runMission({ store, session, workspace, missionId, search,
       slidesRequested ?
         'Para entregar la presentación, usa artifact_generate con kind slides e incluye datos de las hojas en las diapositivas.' : '',
       initial.browserUrl ? 'Usa browser_step para el encargo de navegador solicitado.' : ''].filter(Boolean).join('\n\n')
-    if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)
+    if (attention?.resolution?.choice === 'reply') prompt += '\nA tu pregunta «' + attention.title + '» el usuario no eligió una opción: respondió con el mensaje que sigue.'
+    else if (attention?.resolution) prompt += '\nDecisión del usuario: ' + (attention.options.find(o => o.id === attention.resolution?.choice)?.label ?? attention.resolution.choice)
       + (attention.resolution.edit ? '\nTexto aportado por el usuario: ' + attention.resolution.edit : '')
     if (initial.wait?.resolvedAt) prompt += '\nTerminó la espera programada: ' + initial.wait.reason + '. Revisa lo pendiente y continúa.'
     while (!terminated) {
@@ -197,7 +203,7 @@ export async function runMission({ store, session, workspace, missionId, search,
         const turn = await session.turn([chatOnly
           ? 'Objetivo principal (no modificar): ' + initial.goal + (output ? '\nResultado principal: ' + output : '')
           : prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store: loggedStore, workspace, missionId, search, fetchPage, readPage, offers, dates, visited, project: checkedProject, ask, artifactEdit, createRoutine, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+          { store: loggedStore, workspace, missionId, search, fetchPage, readPage, offers, dates, visited, toolResults, project: checkedProject, ask, artifactEdit, createRoutine, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             waitUntil: (id, input) => {
               const at = Date.now()
               if (waiting || input.nextCheckAt <= at || input.nextCheckAt > at + 30 * 86_400_000) return false

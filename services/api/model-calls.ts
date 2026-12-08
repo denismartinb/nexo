@@ -41,7 +41,10 @@ export function addReceipt(receipts: Record<string, ModelReceipt> | undefined, m
 
 /** Evento model.call: sin contenido, solo contadores. Va a Cloud Logging como JSON estructurado. */
 export function modelCallEvent(missionId: string, turnId: string, model: string, t: CallTokens, costMicroCents: number, meta: CallMeta = {}) {
+  // Sin campos undefined: el registro se guarda en Firestore con el turno, que los rechaza y tumba la transacción
+  // (línea base del 8-dic: 500 en cada entrega, cuyo revisor no manda latencia ni parada).
   return { event: 'model.call', missionId, turnId, thread: 'mision', model, effort: meta.effort ?? 'default',
     inputTokens: t.inputTokens, outputTokens: t.outputTokens, cachedTokens: t.cachedTokens, cacheCreationTokens: t.cacheCreationTokens ?? 0,
-    latencyMs: meta.latencyMs, stopReason: meta.stopReason, retries: meta.retries ?? 0, costCents: costMicroCents / 1_000_000 }
+    ...(meta.latencyMs !== undefined ? { latencyMs: meta.latencyMs } : {}), ...(meta.stopReason !== undefined ? { stopReason: meta.stopReason } : {}),
+    retries: meta.retries ?? 0, costCents: costMicroCents / 1_000_000 }
 }

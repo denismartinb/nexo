@@ -82,7 +82,7 @@ test('P04: lista fija por entorno, tabla del contrato en local y rutas solo para
   }
 })
 
-test('P06: la política del broker sale de la bandera del usuario y de los Claude disponibles', async () => {
+test('P06: la política del broker sale de la bandera del usuario y de los modelos disponibles (Gemini incluido, para la segunda opinión)', async () => {
   const { brokerPolicy } = await import('./routes/runner.ts')
   const { Flags, MemoryFlagBackend } = await import('./flags.ts')
   const flags = new Flags(new MemoryFlagBackend(), {}, undefined, () => {})
@@ -91,7 +91,8 @@ test('P06: la política del broker sale de la bandera del usuario y de los Claud
   await flags.set('broker.multi', 'shadow', { userId: 'u1' })
   const shadow = await brokerPolicy(flags, availability, 'u1')
   assert.equal(shadow.mode, 'shadow')
-  assert.deepEqual([...shadow.allowed].sort(), ['claude-haiku-5-5', 'claude-opus-5-5'])
+  assert.ok(shadow.allowed.includes('claude-opus-5-5') && shadow.allowed.includes('claude-haiku-5-5') && shadow.allowed.includes('gemini-4-carbon'))
+  assert.ok(!shadow.allowed.includes('claude-fable-5-2') && !shadow.allowed.includes('claude-sonnet-5-5'))
   assert.equal((await brokerPolicy(flags, availability, 'otro')).mode, 'off')
 })
 

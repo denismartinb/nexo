@@ -32,6 +32,8 @@ export type ToolContext = {
   readPage?(url: string, signal: AbortSignal): Promise<PageRead>
   /** P11: URL normalizada → hora y vía de consulta en esta misión. La rellenan web_fetch y web_search. */
   visited?: Map<string, Seen>
+  /** P08 · lo que devolvió cada herramienta (por toolUseId), para que el verificador vea evidencias y no solo resúmenes. */
+  toolResults?: Map<string, string>
   /** P11: bandera `extract.matrix`. Encendida ofrece offers_check y los datos estructurados de web_fetch; en sombra solo los mide. */
   offers?: 'off' | 'shadow' | 'on'
   /** P10: bandera `dates.rule`. Encendida: fecha de hoy y regla de fechas en las instrucciones, supuestos en la ficha. */

@@ -43,6 +43,8 @@ export type DescribeHooks = {
   embedPaid?: boolean
 }
 const micro = 1_000_000
+/** Respuesta escrita a una pregunta abierta en lugar de elegir una opción (el texto llega como mensaje). */
+export const REPLIED = 'reply'
 export type RoutineCandidateSource = { id: string; userId: string; title: string; goal: string; active: boolean; createdAt: number; updatedAt?: number }
 /** Estado del contrato del enrutador: 'completed' es 'done'. */
 function candidateState(state: F1Mission['state']): Candidate['state'] {
@@ -468,6 +470,19 @@ export class RunnerService {
         const item = await tx.get<StoredAttention>(location)
         if (item?.state === 'open') {
           const resolution = { choice: 'revise', by: 'user' as const }
+          tx.set(location, { ...item, state: 'resolved', resolution, resolvedAt: at })
+          m.attentionCount = Math.max(0, m.attentionCount - 1)
+          if (!m.attentionCount) delete m.attentionSweepAt
+          this.emit(tx, path, m, at, { type: 'attention.resolved', itemId: item.id, resolution })
+        }
+      }
+      // Línea base (M3-d): con una pregunta abierta (ask_user), un mensaje escrito lanzaba un trabajo que salía sin hacer
+      // nada (el Runner no arranca con atención abierta) y el mensaje se quedaba sin entregar. Escribir es responder.
+      if (m.state === 'waiting_user' && m.pendingAttentionId && !stepCommand && !/^(plan|ficha)-start-/.test(m.pendingAttentionId)) {
+        const location = path + '/attention/' + m.pendingAttentionId
+        const item = await tx.get<StoredAttention>(location)
+        if (item?.state === 'open' && item.kind === 'decision' && !item.budgetScope) {
+          const resolution = { choice: REPLIED, by: 'user' as const }
           tx.set(location, { ...item, state: 'resolved', resolution, resolvedAt: at })
           m.attentionCount = Math.max(0, m.attentionCount - 1)
           if (!m.attentionCount) delete m.attentionSweepAt

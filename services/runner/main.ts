@@ -13,7 +13,7 @@ import { FileRunnerObjects, HttpRunnerObjects } from './objects.ts'
 import { startModelRelay } from './model-relay.ts'
 import { turnLimits } from './model-limits.ts'
 import { fallbackOrder } from './reliability.ts'
-import { createVerification } from './verify.ts'
+import { createVerification, VERIFIER_GEMINI_TOKENS } from './verify.ts'
 import { ModelReceipts } from './usage-receipts.ts'
 import { HttpRunnerStore, RunnerHttp } from './remote.ts'
 import { runMission } from './runner.ts'
@@ -140,9 +140,11 @@ async function main() {
         goal: (await store.mission()).goal, session: broker?.mode === 'on' ? sdk : undefined,
         claude: (model, effort, system, content) => modelRequest('/internal/model', system, content, stop.signal, { model, effort }),
         gemini: broker?.mode === 'on' ? async (model, prompt) => {
-          const reply = await remote.post('/internal/gemini', { launch: remote.launch, payload: { model, effort: 'high', prompt, json: true, thread: 'verificador' } }, stop.signal)
+          // 32K de salida: en Gemini el pensamiento cuenta dentro del tope y con 8K el JSON salía cortado.
+          const reply = await remote.post('/internal/gemini', { launch: remote.launch, payload: { model, effort: 'high', prompt, json: true, thread: 'verificador', maxOutputTokens: VERIFIER_GEMINI_TOKENS } }, stop.signal)
           if (!reply.ok) throw new Error('Segunda opinión no disponible: ' + reply.status)
-          return (await reply.json() as { text: string }).text
+          const { text, finishReason } = await reply.json() as { text: string; finishReason?: string }
+          return { text, ...(finishReason ? { finishReason } : {}) }
         } : undefined })
       : undefined
     await runMission({ store, session, workspace, missionId, dailyBudgetCents, signal: stop.signal, receipts, fallback, verification, ...delivery,

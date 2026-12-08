@@ -22,3 +22,12 @@ test('P03 · recibo por modelo acumula llamadas, tokens y coste sin mutar el ant
   assert.deepEqual(first['claude-haiku-5-5'].calls, 1)
   assert.deepEqual(second['claude-haiku-5-5'], { calls: 2, inputTokens: 11, outputTokens: 6, cachedTokens: 2, costMicroCents: 10 })
 })
+
+test('línea base 8-dic: el registro de una llamada sin latencia ni parada (revisor de entrega) no lleva undefined', async () => {
+  const { modelCallEvent } = await import('./model-calls.ts')
+  const { assertFirestoreValue } = await import('./runner-store.ts')
+  const record = modelCallEvent('m', 't', 'claude-opus-5-5', { inputTokens: 10, outputTokens: 2, cachedTokens: 0 }, 50)
+  assert.doesNotThrow(() => assertFirestoreValue(record, 'turns/t'))
+  assert.equal('latencyMs' in record, false)
+  assert.throws(() => assertFirestoreValue({ a: { b: undefined } }, 'x'), /a\.b/)
+})

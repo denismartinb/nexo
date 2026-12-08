@@ -7,7 +7,7 @@ import { GoogleAuth } from 'google-auth-library'
 import { costOf } from '../../packages/contracts/src/router.ts'
 import { startVertex } from '../../services/runner/vertex.ts'
 import { callGemini } from '../../services/runner/gemini.ts'
-import { approved, verificationPlan, verify, writeCriteria } from '../../services/runner/verify.ts'
+import { approved, verificationPlan, verify, VERIFIER_GEMINI_TOKENS, writeCriteria } from '../../services/runner/verify.ts'
 import { VERIFIER_CASES } from './verifier-cases.mjs'
 
 export function summarizeVerifier(all) {
@@ -64,9 +64,9 @@ if (import.meta.main) {
       return { text: (data.content ?? []).filter(b => b.type === 'text').map(b => b.text).join(''), stopReason: data.stop_reason }
     },
     async gemini(model, prompt) {
-      const r = await callGemini(auth, project, { model, effort: 'high', prompt, json: true, thread: 'verificador' })
+      const r = await callGemini(auth, project, { model, effort: 'high', prompt, json: true, thread: 'verificador', maxOutputTokens: VERIFIER_GEMINI_TOKENS })
       spent.usd += r.costCents / 100
-      return r.text
+      return { text: r.text, finishReason: r.finishReason }
     },
   }
   const available = (process.env.EVAL_AVAILABLE ?? 'claude-opus-5-5,claude-haiku-5-5,gemini-4-carbon').split(',')

@@ -149,3 +149,33 @@ test('P08: createVerification escribe los criterios una vez y escala solo hacia 
   assert.deepEqual(await full.escalate(2), { from: 'claude-opus-5-5', to: 'claude-fable-5-2' })
   assert.equal(model, 'claude-fable-5-2')
 })
+
+test('tanda 2: el veredicto tolera la forma y dice por qué no se lee; Gemini cortado no aprueba', async () => {
+  const { parseVerdict, toolLogEvidence, TOOL_LOG_RESULT_BUDGET } = await import('./verify.ts')
+  const long = JSON.stringify({ ok: true, reason: 'Cumple.', criteria: [{ criterion: 'Fechas', met: 'Yes', evidence: 'x'.repeat(900) }, { criterion: 'Precio', met: 'sí' }] })
+  const v = parseVerdict(long, 'gemini-4-carbon', 'second_opinion', 'STOP')
+  assert.equal(v.ok, true)
+  assert.deepEqual(v.criteria.map(c => c.met), ['yes', 'yes'])
+  assert.equal(v.criteria[0].evidence.length, 500)
+  assert.match(parseVerdict('{"ok":true,"reason":"bien"', 'g', 'second_opinion', 'MAX_TOKENS').reason, /no terminó \(MAX_TOKENS\)/)
+  assert.match(parseVerdict('', 'g', 'second_opinion').reason, /vacío/)
+  assert.match(parseVerdict('{"criteria":[]}', 'g', 'second_opinion').reason, /forma: ok, reason|forma: ok/)
+  // El registro lleva el resultado de las herramientas más recientes, con un tope total.
+  const log = Array.from({ length: 100 }, (_, i) => ({ tool: 'web_fetch', ok: true, summary: 'u' + i, result: String(i).repeat(2_000).slice(0, 2_000) }))
+  const evidence = toolLogEvidence(log) as { summary: string; resultado?: string }[]
+  assert.equal(evidence.length, 80)
+  assert.equal(evidence.at(-1)!.summary, 'u99')
+  assert.ok(evidence.at(-1)!.resultado)
+  assert.equal(evidence.reduce((n, e) => n + (e.resultado?.length ?? 0), 0), TOOL_LOG_RESULT_BUDGET)
+  assert.equal(evidence[0].resultado, undefined)
+})
+
+test('P08: cada herramienta deja su resultado para el registro del verificador', async () => {
+  const { executeTool, TOOL_RESULT_CHARS } = await import('./tools/index.ts')
+  const toolResults = new Map<string, string>()
+  const store = { emit: async () => ({}) }
+  const fetchPage = async () => ({ trust: 'untrusted', url: 'https://x.example/', markdown: 'Precio: 210,00 € ' + 'x'.repeat(5_000) })
+  await executeTool({ store, fetchPage, toolResults } as any, 'web_fetch', 'tool-1', { url: 'https://x.example/' })
+  assert.match(toolResults.get('tool-1')!, /210,00 €/)
+  assert.equal(toolResults.get('tool-1')!.length, TOOL_RESULT_CHARS)
+})

@@ -166,3 +166,22 @@ test('P13: la puerta de la API exige lista permitida, manda modelo y esfuerzo y 
   assert.equal(result.costMicroCents, 1300, '100 × 10 + 6 × 50 céntimos por millón')
   await assert.rejects(() => gate.claude({ model: 'gemini-4-carbon', effort: 'low', system: '', user: '', maxTokens: 1, timeoutMs: 1, purpose: 't' }), ModelUnavailable)
 })
+
+test('línea base M3-d: escribir con una pregunta abierta la responde y relanza la misión', async () => {
+  const launches: number[] = []
+  const runner = new RunnerService(config, { async enqueue(l) { launches.push(l.seq) }, async create() {}, async delete() { return true } }, () => 10)
+  const uid = 'reply-owner'
+  const m = await runner.create(uid, 'reply-1', goal('Busca hoteles en Oviedo'))
+  await runner.start({ userId: uid, missionId: m.id, seq: 1 })
+  await runner.change(uid, m.id, async (tx, mission, path, at) => runner.openAttention(tx, path, mission, at, {
+    id: 'ask-hotel', missionId: m.id, kind: 'decision', title: '¿Cuál prefieres?', state: 'open', createdAt: at,
+    options: [{ id: '1', label: 'La Lumbre', style: 'primary' }, { id: '2', label: 'Brisa', style: 'secondary' }] } as any))
+  await runner.message(uid, m.id, { text: '¿Y si somos 4 y subimos a 120 €?', attachments: [] })
+  const after = (await runner.read(uid, m.id))!
+  assert.equal(after.state, 'queued')
+  assert.equal(after.attentionCount, 0)
+  const item = await runner.store.get<any>(runner.store.mission(uid, m.id) + '/attention/ask-hotel')
+  assert.equal(item.state, 'resolved')
+  assert.equal(item.resolution.choice, 'reply')
+  assert.deepEqual(launches, [1, 2])
+})
