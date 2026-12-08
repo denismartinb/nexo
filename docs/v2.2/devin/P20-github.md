@@ -8,13 +8,10 @@ La rama `claude/zealous-mayer-ptvxdx` (commit de P20 parte 1 o posterior) trae l
 
 ## Qué hacer
 
-1. **Crear la GitHub App** con la cuenta de GitHub de Denis (Settings → Developer settings → GitHub Apps → New). Nombre sin marcas ajenas, por ejemplo «Nexo lectura Denis».
-   - Permisos de repositorio: **Contents: Read-only**, **Metadata: Read-only**, **Actions: Read-only**. Nada más; sin eventos ni webhook.
-   - Marca **«Request user authorization (OAuth) during installation»**.
-   - **Callback URL** y **Setup URL**: `https://<host de la web de dev19>/v1/github/callback`.
-   - «Where can this GitHub App be installed?»: **Only on this account**.
-   - Genera una clave privada (.pem) y un client secret.
-2. En `mov-dev19`, Secret Manager: `nexo-github-app-key` (el .pem) y `nexo-github-client-secret`. En la API (no en el Runner): `NEXO_GITHUB_APP_ID`, `NEXO_GITHUB_APP_SLUG`, `NEXO_GITHUB_CLIENT_ID` y los dos secretos como `NEXO_GITHUB_APP_KEY` y `NEXO_GITHUB_CLIENT_SECRET`. `NEXO_NOTIFICATION_ORIGIN` debe ser el origen de la web.
+1. **Crear la GitHub App con un clic** (en el Mac de Denis, con su `gcloud`; no en Cloud Shell, porque GitHub vuelve a `127.0.0.1`):
+   `node scripts/github-app-manifest.mjs --web https://<host de la web de dev19> --project mov-dev19`
+   Abre `http://127.0.0.1:8765/` en el navegador del Mac. Denis revisa en GitHub lo que se va a crear y pulsa «Create GitHub App»; el nombre debe ser único en GitHub: si está cogido, repite con `--name "Nexo lectura <algo>"`. Con su manifiesto la app queda con Contents, Metadata y Actions de solo lectura, sin webhook, con autorización OAuth al instalar, privada y con las URL de `/v1/github/callback`. El script guarda la clave privada y el client secret en Secret Manager (`nexo-github-app-key`, `nexo-github-client-secret`) sin mostrarlos e imprime solo `NEXO_GITHUB_APP_ID`, `NEXO_GITHUB_APP_SLUG` y `NEXO_GITHUB_CLIENT_ID`.
+2. En la API (no en el Runner): esas tres variables, y los dos secretos como `NEXO_GITHUB_APP_KEY` y `NEXO_GITHUB_CLIENT_SECRET`. `NEXO_NOTIFICATION_ORIGIN` debe ser el origen de la web.
 3. Despliega API, callbacks, broker y Runner de la rama. `PATCH /v1/flags {"name":"github.read","mode":"on","scope":"user"}` solo para Denis.
 4. **Público:** misión «Revisa github.com/microsoft/vscode: duración del último workflow de CI y último release». Debe llamar a `github_repo` y dar la duración y el release con sus fechas. En Cloud Logging, `"event":"github.read"` con `via`.
 5. **Privado sin acceso:** crea un repo privado de prueba con un workflow mínimo y un release. Misión «Revisa mi repo <cuenta>/<repo>: duración del último workflow y último release». Debe abrir **«Necesito algo: acceso de lectura al repo …»** con el enlace. Sigue el enlace, instala la app **solo en ese repo**, vuelve y pulsa «Ya le he dado acceso». Debe leerlo (`via: app`). Captura de la tarjeta y de Ajustes › Conexiones › GitHub.
