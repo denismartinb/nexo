@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import axe from 'axe-core'
 import lighthouse from 'lighthouse'
 import { chromium } from 'playwright-core'
+import { brandScan, darkModeProblems, pageDesign } from './design.mjs'
 import { parseFlow, runFlow } from './flow.mjs'
 
 const types = {
@@ -23,6 +24,8 @@ const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 's
 const appCsp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 const appMode = process.argv.includes('--app')
+// P23 (`--design`): rúbrica de diseño (44 px, tipografía del sistema, modo oscuro, marcas) aparte de `problems`.
+const designMode = process.argv.includes('--design')
 const flags = [
   '--disable-background-networking', '--disable-component-update', '--disable-domain-reliability', '--disable-sync',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
@@ -30,6 +33,7 @@ const flags = [
 const networkFlags = origin => [...flags, '--proxy-server=http://127.0.0.1:9',
   '--proxy-bypass-list=<-loopback>;' + new URL(origin).host]
 const screenshots = { desktop: '.nexo-audit/desktop.png', mobile: '.nexo-audit/mobile.png' }
+const darkScreenshots = { desktopDark: '.nexo-audit/desktop-dark.png', mobileDark: '.nexo-audit/mobile-dark.png' }
 
 function siteServer(root, policy = () => csp) {
   return createServer(async (request, response) => {
@@ -49,7 +53,7 @@ function siteServer(root, policy = () => csp) {
   })
 }
 
-async function inspect(browser, origin, problems, viewport, screenshot) {
+async function inspect(browser, origin, problems, viewport, screenshot, onRoot) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' })
   // Opaque sandbox origins may request same-site assets, but cannot reach any other origin.
   await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
@@ -88,11 +92,33 @@ async function inspect(browser, origin, problems, viewport, screenshot) {
         const audit = await globalThis.axe.run()
         return audit.violations.filter(issue => ['serious', 'critical'].includes(issue.impact)).map(issue => issue.id)
       }, axe.source)) problems.add('axe (' + viewport.width + ' px): ' + issue + ' en ' + url)
-      if (url === origin + '/') await page.screenshot({ path: screenshot, fullPage: true, animations: 'disabled', timeout: 15_000 })
+      if (url === origin + '/') {
+        await page.screenshot({ path: screenshot, fullPage: true, animations: 'disabled', timeout: 15_000 })
+        await onRoot?.(page)
+      }
     }
   } finally {
     await context.close()
   }
+}
+
+/** P23: la portada con el sistema en oscuro: captura, apariencia y contraste (axe, solo color-contrast). */
+async function dark(browser, origin, viewport, screenshot) {
+  const context = await browser.newContext({ viewport, colorScheme: 'dark', serviceWorkers: 'block' })
+  await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
+  try {
+    const page = await context.newPage()
+    await page.goto(origin + '/', { waitUntil: 'load', timeout: 15_000 })
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: screenshot, fullPage: true, animations: 'disabled', timeout: 15_000 })
+    const { appearance } = await pageDesign(page, { mobile: false })
+    const contrast = await page.evaluate(async source => {
+      (0, eval)(source)
+      const audit = await globalThis.axe.run({ runOnly: ['color-contrast'] })
+      return audit.violations.reduce((n, issue) => n + issue.nodes.length, 0)
+    }, axe.source)
+    return { appearance, problems: contrast ? [`Diseño · contraste en oscuro (${viewport.width} px): ${contrast} textos por debajo de AA.`] : [] }
+  } finally { await context.close() }
 }
 
 async function scores(url, executablePath) {
@@ -131,6 +157,7 @@ const root = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--')) ??
 let sandboxed = !appMode
 const server = siteServer(root, () => sandboxed ? csp : appCsp)
 const problems = new Set()
+let design
 
 /** P21: si el código usa el almacén de datos, exige y ejecuta el recorrido de uso. */
 async function flowProblems(browser, origin) {
@@ -168,15 +195,29 @@ try {
     (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : chromium.executablePath())
   const browser = await chromium.launch({ executablePath, chromiumSandbox: true, args: networkFlags(origin) })
   try {
-    await inspect(browser, origin, problems, { width: 1440, height: 900 }, screenshots.desktop)
+    const designProblems = new Set()
+    let light
+    const check = mobile => designMode && (async page => {
+      const result = await pageDesign(page, { mobile })
+      for (const problem of result.problems) designProblems.add(problem)
+      if (mobile) light = result.appearance
+    })
+    await inspect(browser, origin, problems, { width: 1440, height: 900 }, screenshots.desktop, check(false) || undefined)
     if (appMode) for (const problem of await flowProblems(browser, origin)) problems.add(problem)
     sandboxed = true
-    await inspect(browser, origin, problems, { width: 390, height: 844 }, screenshots.mobile)
+    await inspect(browser, origin, problems, { width: 390, height: 844 }, screenshots.mobile, check(true) || undefined)
+    if (designMode) {
+      const desktopDark = await dark(browser, origin, { width: 1440, height: 900 }, darkScreenshots.desktopDark)
+      const mobileDark = await dark(browser, origin, { width: 390, height: 844 }, darkScreenshots.mobileDark)
+      if (light) for (const problem of darkModeProblems(light, mobileDark.appearance)) designProblems.add(problem)
+      for (const problem of [...desktopDark.problems, ...mobileDark.problems, ...await brandScan('.')]) designProblems.add(problem)
+      design = { problems: [...designProblems], screenshots: darkScreenshots }
+    }
     sandboxed = !appMode
   } finally {
     await browser.close()
   }
-  process.stdout.write(JSON.stringify({ ...await scores(origin + '/', executablePath), screenshots, problems: [...problems] }) + '\n')
+  process.stdout.write(JSON.stringify({ ...await scores(origin + '/', executablePath), screenshots, problems: [...problems], ...(design ? { design } : {}) }) + '\n')
 } finally {
   server.close()
 }

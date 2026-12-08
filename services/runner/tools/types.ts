@@ -54,6 +54,8 @@ export type ToolContext = {
   apps?: 'off' | 'on'
   /** P22: Nexo Data; el verificador valida `nexo-data.json`. */
   appsData?: 'off' | 'on'
+  /** P23: rúbrica de diseño del verificador (sombra o encendida). */
+  design?: 'off' | 'shadow' | 'on'
   pagespeed?: (request: { url: string; strategies?: ('mobile' | 'desktop')[] }, signal: AbortSignal) => Promise<import('../pagespeed.ts').PageSpeedResult>
   /** P20 · `github.read` encendida: lectura de un repo por la API (GitHub App de solo lectura). */
   github?: (repo: string) => Promise<import('./github.ts').GitHubRead>

@@ -9,17 +9,27 @@ export const projectSandboxLimits = {
 } as const
 
 export const designPrompt = () => readFile(new URL('./prompts/design.md', import.meta.url), 'utf8')
+/** P23 (`design.rubric`): guía de diseño propia que se suma a las instrucciones del proyecto con la bandera encendida. */
+export const designGuide = () => readFile(new URL('./prompts/design-guide.md', import.meta.url), 'utf8')
 
-type Screenshots = { desktop: string; mobile: string }
+type Screenshots = { desktop: string; mobile: string; desktopDark?: string; mobileDark?: string }
 type BrowserAudit = {
   screenshots: Screenshots
   problems: string[]
   performance: number
   accessibility: number
+  /** P23: rúbrica de diseño (`--design`), aparte para poder ir en sombra. */
+  design?: { problems: string[]; screenshots: { desktopDark: string; mobileDark: string } }
 }
 type Review = (input: { round: number; screenshots: Screenshots; checklist: readonly string[] }) => Promise<string[]>
 
 const checklist = ['alineación', 'desbordes', 'contraste', 'texto cortado', 'foco de teclado'] as const
+/** P23 · Rúbrica de M2-b sobre capturas a 1440 y 390 px, en claro y en oscuro. */
+export const DESIGN_CHECKLIST = [...checklist, 'jerarquía visual', 'espaciado consistente', 'tipografía del sistema',
+  'objetivos táctiles de 44 px', 'estados vacíos', 'contraste AA en claro y en oscuro', 'sin logotipos, fuentes ni recursos de marcas reales'] as const
+
+/** Tipo de cada problema de diseño (lo que va antes de «:»), para el registro en sombra sin texto de la app. */
+export const designKinds = (problems: string[]) => [...new Set(problems.map(problem => problem.split(':')[0].trim().slice(0, 60)))]
 const dependencyDirs = ['node_modules', '.git']
 const outputDir = 'dist'
 
@@ -68,6 +78,8 @@ export async function verifyProject(
     app?: boolean
     /** P22: con Nexo Data, `nexo-data.json` (si existe) debe ser válido. */
     data?: boolean
+    /** P23 (`design.rubric`): en sombra se mide y se registra; encendida, bloquea y la revisión usa la rúbrica. */
+    design?: 'shadow' | 'on'
     review: Review
     auditScript?: string
     startRound?: number
@@ -120,14 +132,16 @@ export async function verifyProject(
     }
     if (!problems.length) await step('Tamaño del build', measure('build'))
     if (!problems.length) {
-      const result = await step('Navegador', 'node ' + auditScript + ' dist' + (options.app ? ' --app' : ''))
+      const result = await step('Navegador', 'node ' + auditScript + ' dist' + (options.app ? ' --app' : '') + (options.design ? ' --design' : ''))
       if (result?.code === 0 && !result.timedOut) {
         let report: BrowserAudit
         try {
           report = JSON.parse(result.stdout)
           if (!Array.isArray(report.problems) || report.problems.some(item => typeof item !== 'string') ||
               !Number.isFinite(report.performance) || !Number.isFinite(report.accessibility) ||
-              report.screenshots?.desktop !== '.nexo-audit/desktop.png' || report.screenshots?.mobile !== '.nexo-audit/mobile.png') {
+              report.screenshots?.desktop !== '.nexo-audit/desktop.png' || report.screenshots?.mobile !== '.nexo-audit/mobile.png' ||
+              (options.design && (!Array.isArray(report.design?.problems) || report.design.problems.some(item => typeof item !== 'string') ||
+                report.design.screenshots?.desktopDark !== '.nexo-audit/desktop-dark.png' || report.design.screenshots?.mobileDark !== '.nexo-audit/mobile-dark.png'))) {
             throw new Error('Formato inválido')
           }
         } catch {
@@ -141,7 +155,15 @@ export async function verifyProject(
         problems.push(...report.problems)
         if (report.performance < 80) problems.push(`Lighthouse rendimiento ${report.performance} < 80.`)
         if (report.accessibility < 90) problems.push(`Lighthouse accesibilidad ${report.accessibility} < 90.`)
-        problems.push(...await review({ round, screenshots, checklist }))
+        if (options.design === 'on' && report.design) {
+          problems.push(...report.design.problems)
+          screenshots = { ...screenshots, desktopDark: cwd + '/' + report.design.screenshots.desktopDark, mobileDark: cwd + '/' + report.design.screenshots.mobileDark }
+          problems.push(...await review({ round, screenshots, checklist: DESIGN_CHECKLIST }))
+        } else {
+          if (options.design === 'shadow' && report.design) console.log(JSON.stringify({ event: 'design.shadow', round,
+            count: report.design.problems.length, kinds: designKinds(report.design.problems) }))
+          problems.push(...await review({ round, screenshots, checklist }))
+        }
       }
     }
     if (!problems.length) {

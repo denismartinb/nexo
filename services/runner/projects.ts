@@ -2,13 +2,15 @@ import { access } from 'node:fs/promises'
 import type { RunnerWorkspace } from './workspace.ts'
 import type { Artifact } from '../../packages/contracts/src/events.ts'
 
-type Screenshots = { desktop: string; mobile: string }
+type Screenshots = { desktop: string; mobile: string; desktopDark?: string; mobileDark?: string }
 export type ProjectVerification = {
   cwd: string; template: 'web' | 'static'; title: string
   /** P21: verificar como app con datos (política publicada, recorrido de uso). */
   app?: boolean
   /** P22: valida `nexo-data.json` si existe. */
   data?: boolean
+  /** P23: rúbrica de diseño en sombra o encendida. */
+  design?: 'shadow' | 'on'
   review(input: { round: number; screenshots: Screenshots; checklist: readonly string[] }): Promise<string[]>
   revise(input: { round: number; problems: string[]; screenshots?: Screenshots }): Promise<void | 'applied' | 'incomplete'>
 }
@@ -16,7 +18,7 @@ type Verified = { ok: true; artifact: Awaited<ReturnType<RunnerWorkspace['upload
 
 export type ProjectTooling = {
   instructions: string
-  verify(options: Pick<ProjectVerification, 'cwd' | 'template' | 'title' | 'app' | 'data'>, signal?: AbortSignal): Promise<Verified>
+  verify(options: Pick<ProjectVerification, 'cwd' | 'template' | 'title' | 'app' | 'data' | 'design'>, signal?: AbortSignal): Promise<Verified>
 }
 
 export async function prepareProjectTools(workspace: RunnerWorkspace, callbacks: Pick<ProjectVerification, 'review' | 'revise'>,

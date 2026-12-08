@@ -51,13 +51,16 @@ export async function deliveryTools(options: { root: string; caFile?: string; ob
       committed = delivery.artifact
       return delivery
     } })
-    async function screenshots(paths?: { desktop: string; mobile: string }): Promise<Block[]> {
+    async function screenshots(paths?: { desktop: string; mobile: string; desktopDark?: string; mobileDark?: string }): Promise<Block[]> {
       if (!paths) return []
       const blocks: Block[] = []
       let encodedBytes = 0
-      for (const [label, path] of [['Escritorio', paths.desktop], ['Móvil', paths.mobile]]) {
+      const views = [['Escritorio', paths.desktop], ['Móvil', paths.mobile],
+        ...(paths.desktopDark ? [['Escritorio en oscuro', paths.desktopDark]] : []), ...(paths.mobileDark ? [['Móvil en oscuro', paths.mobileDark]] : [])]
+      for (const [label, path] of views) {
         const bytes = await workspace.readFile(path)
-        for (const tile of visionTiles(bytes)) {
+        // En oscuro basta con la parte de arriba: juzga el modo, no repite la página entera (coste e imagen máxima).
+        for (const tile of label.endsWith('oscuro') ? visionTiles(bytes).slice(0, 1) : visionTiles(bytes)) {
           encodedBytes += tile.data.length
           if (encodedBytes > 10 * 1024 * 1024) throw new Error('Capturas demasiado grandes para revisar.')
           blocks.push({ type: 'text', text: `${label}: fragmento en x=${tile.left}, y=${tile.top}. Los cortes entre fragmentos no son defectos de la web.` },

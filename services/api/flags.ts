@@ -37,6 +37,7 @@ export const FLAGS = {
   'measure.pagespeed': { pr: 'P19', shadow: false, about: 'Herramienta pagespeed: rendimiento real con PageSpeed Insights (laboratorio y campo)' },
   'apps.publish': { pr: 'P21', shadow: false, about: 'Publicar apps generadas en una URL propia' },
   'apps.data': { pr: 'P22', shadow: false, about: 'Backend gestionado por app (Nexo Data)' },
+  'design.rubric': { pr: 'P23', shadow: true, about: 'Guía de diseño propia, rúbrica con capturas en claro y oscuro y escáner de marcas' },
   'team.live': { pr: 'P25', shadow: true, about: 'Un hilo por papel, cada uno con su modelo' },
 } as const satisfies Record<string, { pr: string; shadow: boolean; about: string }>
 export type FlagName = keyof typeof FLAGS
