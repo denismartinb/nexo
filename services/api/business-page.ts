@@ -5,6 +5,13 @@ import { publicHttpsRedirect, publicHttpsTarget } from './outbound-policy.ts'
 
 export type BusinessPageReader = (url: string, signal: AbortSignal) => Promise<{ url: string; status: number; body: string }>
 
+export const publicPageMarkup = (body: string) => body
+  .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+  .replace(/<(head|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+  .replace(/<([a-z][\w:-]*)\b[^>]*\s(?:hidden(?=\s|=|\/?>)|style\s*=\s*["'][^"'<>]*\b(?:display\s*:\s*none|visibility\s*:\s*hidden)\b)[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+
+export const pageTag = () => /<(?:[^"'<>]|"[^"]*"|'[^']*')*>/g
+
 export const readBusinessPage: BusinessPageReader = async (value, budget) => {
   const signal = AbortSignal.any([budget, AbortSignal.timeout(6500)])
   let url = publicHttpsTarget(value)
