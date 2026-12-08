@@ -39,6 +39,21 @@ $ gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude
 
 El driver abortó antes de escribir los informes; [verifier-report.md](verificador/verifier-report.md) y [verifier-report.json](verificador/verifier-report.json) documentan este segundo aborto.
 
+**Traza separada de OAuth y Vertex (04:17 UTC, sin repetir A).** Con una nueva clave efímera, el primer canje en `https://oauth2.googleapis.com/token` devolvió **HTTP 400** con este cuerpo exacto:
+
+```json
+{"error":"invalid_grant","error_description":"Invalid JWT Signature."}
+```
+
+Sin cambiar la clave ni recodificarla, los dos canjes siguientes, espaciados cinco segundos y sin inferencia, devolvieron HTTP 200. Solo entonces se hizo una invocación de `writeCriteria` para `ok-hoteles` por el proxy real del driver. La traza distinguió **OAuth HTTP 200**, **Vertex `rawPredict` HTTP 200** y **proxy HTTP 200**. Vertex devolvió los criterios con `stop_reason: end_turn` (250 tokens de entrada, 236 de salida; **0,00572 USD estimados**). Aceptó `claude-opus-5-5`, `max_tokens: 4096` y `output_config.effort: low`, sin `thinking` ni betas. No se identificó ningún campo rechazado por Vertex. La transición de 400 a 200 con la misma clave es compatible con un retraso de propagación en OAuth; no demuestra la causa de los dos abortos del driver, cuyos cuerpos no se registraron. Las dos sondas de inferencia suman **0,00800 USD estimados**, aparte de lo contabilizado por el driver de A.
+
+Se eliminó la clave de la traza y se comprobó la revocación:
+
+```text
+$ gcloud iam service-accounts keys list --project=mov-dev19 --iam-account=claude-deployer@mov-dev19.iam.gserviceaccount.com --filter='name~668cd198b2cf5a74a4af29be7e7dc39814b41462$' --format=json
+[]
+```
+
 ## Pendiente y limpieza
 
 Este trabajo sobre A no cambió banderas ni inició B o C. Se borraron inmediatamente las claves de ambas ejecuciones: `gcloud iam service-accounts keys list` filtrado por sus respectivos ID devolvió `[]` ([primer intento](keys-list.txt) · [segundo intento](verificador/keys-list.txt)).
