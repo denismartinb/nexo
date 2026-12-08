@@ -29,6 +29,10 @@ export type ToolContext = {
   fetchPage?(url: string, signal: AbortSignal): Promise<unknown>
   /** P09: lectura con JavaScript (bandera `web.render`). Solo `mode: 'on'` trae la página. */
   readPage?(url: string, signal: AbortSignal): Promise<PageRead>
+  /** P11: URL normalizada → hora y vía de consulta en esta misión. La rellenan web_fetch y web_search. */
+  visited?: Map<string, { at: number; via: 'página' | 'búsqueda' }>
+  /** P11: bandera `extract.matrix`. Encendida ofrece offers_check y los datos estructurados de web_fetch; en sombra solo los mide. */
+  offers?: 'off' | 'shadow' | 'on'
   connector?: ConnectorCall
   browser?: BrowserCall
   artifactEdit?: (request: { name: ArtifactToolName; input: Record<string, unknown> }) => Promise<unknown>

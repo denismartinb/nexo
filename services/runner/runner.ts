@@ -13,7 +13,7 @@ import { RunnerHttpError } from './remote.ts'
 import type { ModelReceipts } from './usage-receipts.ts'
 import { isChatOnly } from './chat-scope.ts'
 
-type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'readPage' | 'project' | 'connector' | 'browser' | 'artifactEdit' | 'createRoutine'> & {
+type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'readPage' | 'offers' | 'project' | 'connector' | 'browser' | 'artifactEdit' | 'createRoutine'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
   // Recibos por respuesta del modelo ya confirmados por el relay: el runner no vuelve a cobrar el turno.
   receipts?: ModelReceipts; checkpointEveryMs?: number
@@ -26,7 +26,7 @@ type Settings = Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage'
   fallback?: () => Promise<{ from: string; to: string } | undefined>
 }
 
-export async function runMission({ store, session, workspace, missionId, search, fetchPage, readPage, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
+export async function runMission({ store, session, workspace, missionId, search, fetchPage, readPage, offers, project, deliverable, connector, browser, artifactEdit, createRoutine, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
   const initial = await store.mission()
   if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -53,6 +53,8 @@ export async function runMission({ store, session, workspace, missionId, search,
   let verifyRejections = 0
   // P08: registro de herramientas para el verificador (qué se hizo de verdad, no lo que el agente dice).
   const toolLog: CheckInput['toolLog'] = []
+  // P11: visitas de esta ejecución (web_fetch, web_search) para la hora de consulta de offers_check. Tras reanudar, hay que volver a consultar.
+  const visited: NonNullable<ToolContext['visited']> = new Map()
   const loggedStore = new Proxy(store, { get(target, key) {
     if (key === 'emit') return (event: Parameters<typeof store.emit>[0], patch?: Parameters<typeof store.emit>[1]) => {
       if (event.type === 'tool.completed') toolLog.push({ tool: event.tool, ok: event.ok, summary: event.summary.slice(0, 300) })
@@ -195,7 +197,7 @@ export async function runMission({ store, session, workspace, missionId, search,
         const turn = await session.turn([chatOnly
           ? 'Objetivo principal (no modificar): ' + initial.goal + (output ? '\nResultado principal: ' + output : '')
           : prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store: loggedStore, workspace, missionId, search, fetchPage, readPage, project: checkedProject, ask, artifactEdit, createRoutine, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+          { store: loggedStore, workspace, missionId, search, fetchPage, readPage, offers, visited, project: checkedProject, ask, artifactEdit, createRoutine, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             waitUntil: (id, input) => {
               const at = Date.now()
               if (waiting || input.nextCheckAt <= at || input.nextCheckAt > at + 30 * 86_400_000) return false

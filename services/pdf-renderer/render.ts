@@ -23,7 +23,7 @@ export async function render(spec: PdfSpec, title: string) {
   active++
   let context
   try {
-    browser ??= chromium.launch({headless:true})
+    browser ??= chromium.launch({headless:true, executablePath: process.env.NEXO_CHROMIUM || undefined})
     const engine = await browser.catch(error => { browser=undefined; throw error })
     context = await engine.newContext({ javaScriptEnabled:true })
     await context.route('**/*', route => /^(data:|about:)/.test(route.request().url()) ? route.continue() : route.abort())

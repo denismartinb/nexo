@@ -24,6 +24,7 @@ export const FLAGS = {
   'broker.multi': { pr: 'P06', shadow: true, about: 'Modelo y esfuerzo por llamada con lista permitida' },
   'verify.block': { pr: 'P08', shadow: true, about: 'Sin aprobación del verificador no hay «Hecho»' },
   'web.render': { pr: 'P09', shadow: true, about: 'Leer con JavaScript (solo lectura) las páginas que se construyen en el navegador' },
+  'extract.matrix': { pr: 'P11', shadow: true, about: 'Matriz restricción a restricción (offers_check) y datos estructurados de las páginas' },
   'router.shadow': { pr: 'P14', shadow: true, about: '/v1/route registra su decisión sin cambiar el destino' },
   'router.live': { pr: 'P15', shadow: false, about: 'Inicio sigue en la misión que decide el enrutador' },
   'email.self': { pr: 'P16', shadow: true, about: 'Email al propio usuario sin OK, destinatario fijado en el servidor' },

@@ -16,6 +16,7 @@ import { shell } from './shell.ts'
 import { status } from './status.ts'
 import { artifactToolNames, define, json, type ToolContext } from './types.ts'
 import { webFetch } from './web-fetch.ts'
+import { offersCheck } from './offers.ts'
 
 const deliverable = define(deliverableToolInput.shape,
   'Genera un documento, tabla, gráfico o presentación; para corregir, indica el id del entregable.',
@@ -63,7 +64,7 @@ export const definitions = {
   ficha_propose: fichaPropose, section_update: sectionUpdate, milestone, wait_until: waitUntil, propose_routine: proposeRoutine,
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
-  connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
+  offers_check: offersCheck, connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
 }
 export type ToolName = keyof typeof definitions
 const durable = new Set<ToolName>(['files_write', 'shell', 'artifact_save', 'artifact_generate', ...artifactToolNames])

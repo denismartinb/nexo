@@ -86,7 +86,8 @@ export class SdkSession implements AgentSession {
     const limits = this.options.limits ?? turnLimits('off')
     const effort = this.options.effort ?? effortFor(normalizeModel(model) ?? 'claude-opus-5-5', undefined)
     await mkdir(profile, { recursive: true, mode: 0o700 })
-    const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8')
+    const instructions = await readFile(new URL('./prompts/agent.md', import.meta.url), 'utf8') +
+      (ctx.offers === 'on' ? '\n' + await readFile(new URL('./prompts/offers.md', import.meta.url), 'utf8') : '')
     const systemPrompt = ctx.project ? instructions + '\n\n' + ctx.project.instructions + (this.restoredProject
       ? '\nIMPORTANTE: project/ contiene las fuentes recuperadas del último turno, incluidas las correcciones del revisor. Son el estado de trabajo actual, no una plantilla. Conserva ese trabajo y lee los archivos actuales antes de editar; no los sobrescribas con la plantilla ni con una versión anterior.'
       : '') : instructions
@@ -95,7 +96,7 @@ export class SdkSession implements AgentSession {
     let waiting = false
     const names = chatOnly ? [] : (Object.keys(definitions) as ToolName[]).filter(name =>
       decide(name, { allowShell }).decision === 'allow' && (name !== 'artifact_generate' || !!ctx.deliverable) &&
-      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) &&
+      (!name.startsWith('connector_') || !!ctx.connector) && (name !== 'browser_step' || !!ctx.browser) && (name !== 'offers_check' || ctx.offers === 'on') &&
       (!artifactToolNames.some(artifactTool => artifactTool === name) || !!ctx.artifactEdit))
     const mcp = createSdkMcpServer({ name: 'nexo', version: '1.0.0', tools: names.map(name => {
       const definition = definitions[name]

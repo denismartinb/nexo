@@ -30,7 +30,8 @@ Node 24 (`.nvmrc`; en este contenedor está en `/opt/node24/bin`). La raíz solo
 
 ```sh
 npm run setup                                 # npm ci de los 11 paquetes + compilación de contratos y web
-npm test                                      # L0 + L1: reglas propias, secretos, tipos y unitarias (--no-browser para saltar los que usan Chromium)
+npm test                                      # L0 + L1: reglas propias, secretos, tipos y unitarias (--no-browser para saltar los que usan Chromium;
+                                              #   con NEXO_CHROMIUM=/opt/pw-browsers/chromium corren también navegador y PDF)
 npm run check:rules                           # reglas propias; la deuda vive en scripts/check-rules.mjs con su PR
 npm run audit                                 # vulnerabilidades altas de producción
 NEXO_CHROMIUM=/opt/pw-browsers/chromium npm run test:e2e   # Playwright con el Chromium preinstalado; no lo reinstales

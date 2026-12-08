@@ -1,7 +1,9 @@
 import { lookup } from 'node:dns/promises'
 import { request } from 'node:https'
 import { z } from 'zod'
-import { define, json, type PageRead } from './types.ts'
+import { normalizeUrl } from '../extract/constraints.ts'
+import { structuredOffers } from '../extract/structured.ts'
+import { define, json, type PageRead, type ToolContext } from './types.ts'
 
 const maxBytes = 200_000
 const allAddresses = { all: true, family: 4 } as const
@@ -87,7 +89,8 @@ export async function fetchPublic(raw: string, signal: AbortSignal) {
     let text = html ? markdown(result.body) : result.body
     if (json) { try { text = JSON.stringify(JSON.parse(result.body), null, 1) } catch { /* JSON cortado o no válido: se devuelve tal cual */ } }
     const js = html && needsJavaScript(result.body, text)
-    return { trust: 'untrusted', url: url.href, ...(json ? { format: 'json' } : {}),
+    const structured = html ? structuredOffers(result.body, url.href) : []
+    return { trust: 'untrusted', url: url.href, ...(json ? { format: 'json' } : {}), ...(structured.length ? { datos: structured } : {}),
       ...(js ? { aviso: 'La página se construye con JavaScript y aquí se ve casi vacía. No deduzcas que no tiene datos: busca su API o una fuente alternativa, o dilo.' } : {}),
       markdown: Buffer.from(text).subarray(0, maxBytes).toString('utf8') }
   }
@@ -96,7 +99,30 @@ export async function fetchPublic(raw: string, signal: AbortSignal) {
 
 export const webFetch = define({ url: z.url().max(4096) }, 'Visita una URL HTTPS pública y devuelve el texto de la página como Markdown, o el JSON si la URL es una API. Avisa si la página necesita JavaScript.',
   ({ url }) => 'Consultando: ' + new URL(url).hostname,
-  async ({ signal, fetchPage = fetchPublic, readPage }, { url }) => json(await withJavaScript(await fetchPage(url, signal), readPage, signal)))
+  async (ctx, { url }) => {
+    const { signal, fetchPage = fetchPublic, readPage } = ctx
+    const result = await withJavaScript(await fetchPage(url, signal), readPage, signal)
+    return json(withOffers(result, url, ctx))
+  })
+
+/**
+ * P11: anota la visita (para la hora de consulta de offers_check) y decide qué ve el agente de los datos estructurados:
+ * con `extract.matrix` encendida los recibe; en sombra se mide cuántos había (`extract.shadow`) y se quitan; apagada se quitan.
+ */
+export function withOffers(result: unknown, requested: string, ctx: Pick<ToolContext, 'visited' | 'offers'>) {
+  const page = result as { url?: string; datos?: unknown[] } | undefined
+  const at = Date.now()
+  for (const href of [requested, page?.url]) if (typeof href === 'string') ctx.visited?.set(normalizeUrl(href), { at, via: 'página' })
+  if (!page || typeof page !== 'object' || !('datos' in page)) return result
+  if (ctx.offers === 'on') return result
+  if (ctx.offers === 'shadow') {
+    const kinds = (page.datos ?? []).map(item => (item as { kind?: string }).kind)
+    console.info(JSON.stringify({ event: 'extract.shadow', host: (() => { try { return new URL(page.url ?? requested).hostname } catch { return '' } })(),
+      candidates: kinds.length, lodging: kinds.filter(k => k === 'lodging').length, product: kinds.filter(k => k === 'product').length, flight: kinds.filter(k => k === 'flight').length }))
+  }
+  const { datos: _omitted, ...rest } = page
+  return rest
+}
 
 /**
  * P09: si la página se construye con JavaScript, se pide al navegador en modo lectura. Con la bandera apagada o en
