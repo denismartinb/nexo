@@ -282,7 +282,6 @@ export class ProjectWorkspace {
     mission.projectBuild = { digest, at: Date.now() }
     delete mission.projectRepair
     delete mission.projectTestFailures
-    return 'Compilación de React correcta en gVisor. Pruebas unitarias aprobadas. Workspace privado: ' + digest.slice(0, 12) + '.'
   }
   private async save(id: string, document: string) {
     const digest = htmlDigest(document)

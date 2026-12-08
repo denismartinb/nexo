@@ -8,7 +8,7 @@ export function missionBlockMessage(block: Mission['block']) {
     'No pude entregar el vídeo reproducible solicitado.',
     'No pude generar la presentación solicitada después de varios intentos.',
     'Puedo generar entre 1 y 100 diapositivas por presentación.'].includes(block.message)
-    ? block.message : 'No pude validar la entrega después de varios intentos. El trabajo preparado se ha conservado.'
+    ? block.message : 'No he podido completar este encargo.'
 }
 
 export function canRetryMission(mission: Mission) {
