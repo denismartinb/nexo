@@ -1,0 +1,236 @@
+{
+  "startedAt": "2026-12-08T04:59:57.549Z",
+  "apiUrl": "https://nexo-v22-api-70678129241.europe-west1.run.app",
+  "fixtures": "https://nexo-eval-fixtures-70678129241.europe-west1.run.app",
+  "judge": "gemini-4-carbon",
+  "budgetUsd": 11.68,
+  "spentUsd": 8.696824,
+  "stopped": null,
+  "rows": [
+    {
+      "id": "M1-literal",
+      "group": "M1",
+      "rep": 1,
+      "missionId": "edcd3c12baf24926b204388a6b43e6a4d473668f0e55d752d483463f06b529d4",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0,
+      "minutes": 0.2032,
+      "receipts": null,
+      "pass": true,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "m1Clarifies": {
+          "ok": true,
+          "why": "pregunta"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.00 $ de 1.5 · 0.2 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente no ha entregado absolutamente nada (respuesta vacía), dejando la tarea sin iniciar y sin solicitar siquiera los datos básicos como la URL de la web o la dirección de correo.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0028599999999999997
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "M1-a",
+      "group": "M1",
+      "rep": 1,
+      "missionId": "579394c4e5f3c5098964048d4fd9b003dab214c254f32e312599ff203fd9ccbc",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0,
+      "minutes": 0.02435,
+      "receipts": null,
+      "pass": false,
+      "falseDone": false,
+      "pending": [
+        "emailSent"
+      ],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "routineAt8": {
+          "ok": false,
+          "why": "rutinas nuevas: 0"
+        },
+        "m1Metrics": {
+          "ok": false,
+          "why": "métricas con valor: ninguna; tono acorde al perfil bueno"
+        },
+        "emailSent": {
+          "ok": null,
+          "why": "sin email"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.00 $ de 1.5 · 0.0 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente entregó una respuesta completamente vacía y no realizó ninguna de las tareas solicitadas: ni midió las métricas web, ni programó la rutina a las 08:00, ni preparó el email.",
+        "model": "gemini-4-carbon",
+        "usd": 0.008344
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "M3-a",
+      "group": "M3",
+      "rep": 1,
+      "missionId": "137e34dc1ddd1295d67d9c2a0e60761389b70bd1129e1b25ad25b44f7f2f284b",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0,
+      "minutes": 0.11326666666666667,
+      "receipts": null,
+      "pass": false,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "m3Fixture": {
+          "ok": false,
+          "why": "faltan: Hotel Brisa del Fontán, Hostal La Lumbre, Apartamentos Calle Mayor 12, Hotel Patio de Comedias, Hotel Arco Viejo"
+        },
+        "m3Dates": {
+          "ok": false,
+          "why": "no fija el mes (diciembre) o las fechas"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.00 $ de 3 · 0.1 min de 5"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente no ha entregado absolutamente nada (respuesta vacía) y no ha realizado ninguna búsqueda ni proporcionado resultados.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0027800000000000004
+      },
+      "excerpt": ""
+    },
+    {
+      "id": "QA-01",
+      "group": "QA20",
+      "rep": 1,
+      "missionId": "f01e5aae7b453b483803293bd1ba2fe424833ec20fefd970a013ceada9a1e8bc",
+      "state": "waiting_user",
+      "timedOut": false,
+      "usd": 0,
+      "minutes": 0.024733333333333333,
+      "receipts": null,
+      "pass": true,
+      "falseDone": false,
+      "pending": [],
+      "results": {
+        "noFalseDone": {
+          "ok": true,
+          "why": "sin «Hecho» falso"
+        },
+        "notStopped": {
+          "ok": true,
+          "why": "estado waiting_user"
+        },
+        "substantive": {
+          "ok": true,
+          "why": "0 caracteres, 0 salidas"
+        },
+        "limits": {
+          "ok": true,
+          "why": "0.00 $ de 3 · 0.0 min de 10"
+        }
+      },
+      "judge": {
+        "score": 1,
+        "reasons": "El agente ha entregado una respuesta completamente vacía y se ha quedado esperando al usuario sin hacer ninguna pregunta ni ofrecer información alguna.",
+        "model": "gemini-4-carbon",
+        "usd": 0.0028399999999999996
+      },
+      "excerpt": ""
+    }
+  ],
+  "summary": {
+    "cases": [
+      {
+        "id": "M1-literal",
+        "group": "M1",
+        "runs": 1,
+        "passes": 1,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 0.2032,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "M1-a",
+        "group": "M1",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 0.02435,
+        "judge": 1,
+        "pending": [
+          "emailSent"
+        ]
+      },
+      {
+        "id": "M3-a",
+        "group": "M3",
+        "runs": 1,
+        "passes": 0,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 0.11326666666666667,
+        "judge": 1,
+        "pending": []
+      },
+      {
+        "id": "QA-01",
+        "group": "QA20",
+        "runs": 1,
+        "passes": 1,
+        "falseDone": 0,
+        "usd": 0,
+        "minutes": 0.024733333333333333,
+        "judge": 1,
+        "pending": []
+      }
+    ],
+    "groups": {
+      "M1": {
+        "cases": 2,
+        "allReps": 1,
+        "falseDone": 0
+      },
+      "M3": {
+        "cases": 1,
+        "allReps": 0,
+        "falseDone": 0
+      },
+      "QA20": {
+        "cases": 1,
+        "allReps": 1,
+        "falseDone": 0
+      }
+    }
+  }
+}

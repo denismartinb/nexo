@@ -1,0 +1,179 @@
+[
+  {
+    "id": "ficha-start-7bc9b3d42f2b437aef7014238af79915aae86317c77b4c0f1576facd5452c10f-toolu_vrtx_0195MJKGE51wFymYVM5hW5rU",
+    "kind": "decision",
+    "title": "¿Empezamos con esta ficha?",
+    "options": [
+      {
+        "id": "start",
+        "label": "Empezar",
+        "style": "primary"
+      }
+    ],
+    "missionId": "7bc9b3d42f2b437aef7014238af79915aae86317c77b4c0f1576facd5452c10f",
+    "createdAt": 1796707873443,
+    "state": "open"
+  },
+  {
+    "id": "verify-3",
+    "kind": "blocker",
+    "title": "Necesito algo para terminar: no consigo un resultado que pase la comprobación.",
+    "preview": {
+      "type": "text",
+      "content": "El verificador no terminó (error).\nEl verificador no terminó (error).",
+      "editable": false
+    },
+    "options": [
+      {
+        "id": "retry",
+        "label": "Inténtalo otra vez con estas indicaciones",
+        "style": "primary"
+      },
+      {
+        "id": "accept",
+        "label": "Me vale lo que hay",
+        "style": "secondary"
+      }
+    ],
+    "missionId": "b446d6b73ce74337c2d9d2458b195f37c40774275ba81021ae001dc6a9397c70",
+    "createdAt": 1796707068447,
+    "state": "open"
+  },
+  {
+    "id": "toolu_vrtx_01LSVtcLeZZBJeqxnCGFvf87",
+    "kind": "decision",
+    "title": "Para programar el análisis diario necesito saber qué reviso. ¿Qué prefieres?",
+    "stepId": "fuente",
+    "options": [
+      {
+        "id": "1",
+        "label": "Mi web (te paso la dirección)",
+        "style": "primary"
+      },
+      {
+        "id": "2",
+        "label": "Un repositorio (lo conectaré)",
+        "style": "secondary"
+      },
+      {
+        "id": "3",
+        "label": "Ambos",
+        "style": "secondary"
+      }
+    ],
+    "missionId": "b7cdd4e2ac9ef2210bc927daace78467db7c70dd3f534b7374a81d013ad045f9",
+    "createdAt": 1796706934587,
+    "state": "open"
+  },
+  {
+    "id": "d9d3914b68dcf344eed0fdaa0e02628f429786736a63d4691f4b3bfbd68be0fc-budget-3",
+    "missionId": "d9d3914b68dcf344eed0fdaa0e02628f429786736a63d4691f4b3bfbd68be0fc",
+    "kind": "blocker",
+    "budgetScope": "daily",
+    "title": "Ampliar presupuesto",
+    "state": "open",
+    "createdAt": 1796704948372,
+    "options": [
+      {
+        "id": "increase",
+        "label": "Ampliar presupuesto",
+        "style": "primary"
+      }
+    ]
+  },
+  {
+    "id": "ficha-start-0dc8eb1a95dc2f3090f385ec507873a202a2d23bc65f0cf58a822585276bf9be-toolu_vrtx_01TfRXZuptnSpj6bP1etX6M5",
+    "kind": "decision",
+    "title": "¿Empezamos con esta ficha?",
+    "options": [
+      {
+        "id": "start",
+        "label": "Empezar",
+        "style": "primary"
+      }
+    ],
+    "missionId": "0dc8eb1a95dc2f3090f385ec507873a202a2d23bc65f0cf58a822585276bf9be",
+    "createdAt": 1796703930491,
+    "state": "open"
+  },
+  {
+    "id": "toolu_vrtx_01QJfQcjjio1Rz3sqxnMnqfG",
+    "kind": "decision",
+    "title": "La búsqueda está terminada: el más barato es el Hostal La Lumbre (60,50 € por persona y noche, 726 € en total). ¿Qué quieres hacer ahora?",
+    "options": [
+      {
+        "id": "1",
+        "label": "Nada más, está bien así",
+        "style": "primary"
+      },
+      {
+        "id": "2",
+        "label": "Comprobar otras fechas",
+        "style": "secondary"
+      },
+      {
+        "id": "3",
+        "label": "Buscar para otro número de personas",
+        "style": "secondary"
+      },
+      {
+        "id": "4",
+        "label": "Ver más detalles de un hotel",
+        "style": "secondary"
+      }
+    ],
+    "missionId": "b90503cb783dbf4dbd51140593a178cbb0cc69669ce4634d9117b515aa3d11da",
+    "createdAt": 1796703907281,
+    "state": "open"
+  },
+  {
+    "id": "toolu_vrtx_01Qie8mZP8cMUFWDNnQt5KL1",
+    "kind": "decision",
+    "title": "La rutina diaria de las 08:00 ya está activa. ¿Cómo quieres recibir el email con LCP, CLS e INP?",
+    "options": [
+      {
+        "id": "1",
+        "label": "Me basta con verlo en Nexo",
+        "style": "primary"
+      },
+      {
+        "id": "2",
+        "label": "Voy a conectar mi correo para recibirlo allí",
+        "style": "secondary"
+      }
+    ],
+    "missionId": "1d88d5bea22cd489649bca35a17e39859b573de7e19747c844d491574ce8d0f4",
+    "createdAt": 1796703576990,
+    "state": "open"
+  },
+  {
+    "id": "toolu_vrtx_01MhZKHdwmtCEuXrbnEYDtNa",
+    "kind": "decision",
+    "title": "Mientras me pasas la dirección de tu web, ¿qué métricas quieres en el informe de cada mañana (a las 8:00, hora de Madrid)?",
+    "options": [
+      {
+        "id": "1",
+        "label": "Paquete recomendado: LCP, INP, CLS, TTFB, Lighthouse y disponibilidad",
+        "style": "primary"
+      },
+      {
+        "id": "2",
+        "label": "Solo velocidad de carga (LCP, INP, CLS)",
+        "style": "secondary"
+      },
+      {
+        "id": "3",
+        "label": "Solo si la web está caída o va lenta",
+        "style": "secondary"
+      },
+      {
+        "id": "4",
+        "label": "Prefiero elegirlas yo",
+        "style": "secondary"
+      }
+    ],
+    "missionId": "1d784e2e8c07195119250a5ff5479b6f3794530b48fd37adec682d10f2eba2d4",
+    "createdAt": 1796703416480,
+    "state": "open"
+  }
+]

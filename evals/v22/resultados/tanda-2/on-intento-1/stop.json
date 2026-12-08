@@ -1,0 +1,143 @@
+{
+  "startedAt": "2026-12-08T04:59:57.549Z",
+  "stoppedAt": "2026-12-08T05:11:26.253Z",
+  "spentUsd": 8.696824,
+  "results": [
+    {
+      "caseId": "M1-literal",
+      "id": "edcd3c12baf24926b204388a6b43e6a4d473668f0e55d752d483463f06b529d4",
+      "initialState": "waiting_user",
+      "finalState": "cancelled",
+      "usageUsd": 0,
+      "changedAt": "2026-12-08T05:11:45.822Z"
+    },
+    {
+      "caseId": "M1-a",
+      "id": "579394c4e5f3c5098964048d4fd9b003dab214c254f32e312599ff203fd9ccbc",
+      "initialState": "waiting_user",
+      "finalState": "cancelled",
+      "usageUsd": 0,
+      "changedAt": "2026-12-08T05:11:46.613Z"
+    },
+    {
+      "caseId": "M3-a",
+      "id": "137e34dc1ddd1295d67d9c2a0e60761389b70bd1129e1b25ad25b44f7f2f284b",
+      "initialState": "waiting_user",
+      "finalState": "cancelled",
+      "usageUsd": 0,
+      "changedAt": "2026-12-08T05:11:47.378Z"
+    },
+    {
+      "caseId": "QA-01",
+      "id": "f01e5aae7b453b483803293bd1ba2fe424833ec20fefd970a013ceada9a1e8bc",
+      "initialState": "waiting_user",
+      "finalState": "cancelled",
+      "usageUsd": 0,
+      "changedAt": "2026-12-08T05:11:48.178Z"
+    },
+    {
+      "caseId": "QA-13",
+      "id": "0dbbcdc22c0854618912ecd6f52c5281f170892a3c327fd8755d5d28ddba044b",
+      "initialState": "waiting",
+      "finalState": "cancelled",
+      "usageUsd": 0,
+      "changedAt": "2026-12-08T05:11:48.890Z"
+    }
+  ],
+  "missing": [],
+  "flags": {
+    "flags": [
+      {
+        "name": "engine.runner",
+        "pr": "P05",
+        "about": "El Runner es el motor por defecto; Legacy queda en solo lectura",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "broker.multi",
+        "pr": "P06",
+        "about": "Modelo y esfuerzo por llamada con lista permitida",
+        "mode": "on",
+        "source": "global"
+      },
+      {
+        "name": "verify.block",
+        "pr": "P08",
+        "about": "Sin aprobación del verificador no hay «Hecho»",
+        "mode": "on",
+        "source": "global"
+      },
+      {
+        "name": "web.render",
+        "pr": "P09",
+        "about": "Leer con JavaScript (solo lectura) las páginas que se construyen en el navegador",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "extract.matrix",
+        "pr": "P11",
+        "about": "Matriz restricción a restricción (offers_check) y datos estructurados de las páginas",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "dates.rule",
+        "pr": "P10",
+        "about": "Fecha de hoy, regla única de fechas y supuestos en la ficha",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "router.shadow",
+        "pr": "P14",
+        "about": "/v1/route registra su decisión sin cambiar el destino",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "router.live",
+        "pr": "P15",
+        "about": "Inicio sigue en la misión que decide el enrutador",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "email.self",
+        "pr": "P16",
+        "about": "Email al propio usuario sin OK, destinatario fijado en el servidor",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "routine.unattended",
+        "pr": "P18",
+        "about": "Rutinas que corren sin pedir «Empezar»",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "apps.publish",
+        "pr": "P21",
+        "about": "Publicar apps generadas en una URL propia",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "apps.data",
+        "pr": "P22",
+        "about": "Backend gestionado por app (Nexo Data)",
+        "mode": "off",
+        "source": "default"
+      },
+      {
+        "name": "team.live",
+        "pr": "P25",
+        "about": "Un hilo por papel, cada uno con su modelo",
+        "mode": "off",
+        "source": "default"
+      }
+    ]
+  }
+}

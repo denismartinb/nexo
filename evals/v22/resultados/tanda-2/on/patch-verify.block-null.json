@@ -1,0 +1,95 @@
+{
+  "flags": [
+    {
+      "name": "engine.runner",
+      "pr": "P05",
+      "about": "El Runner es el motor por defecto; Legacy queda en solo lectura",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "broker.multi",
+      "pr": "P06",
+      "about": "Modelo y esfuerzo por llamada con lista permitida",
+      "mode": "on",
+      "source": "global"
+    },
+    {
+      "name": "verify.block",
+      "pr": "P08",
+      "about": "Sin aprobación del verificador no hay «Hecho»",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "web.render",
+      "pr": "P09",
+      "about": "Leer con JavaScript (solo lectura) las páginas que se construyen en el navegador",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "extract.matrix",
+      "pr": "P11",
+      "about": "Matriz restricción a restricción (offers_check) y datos estructurados de las páginas",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "dates.rule",
+      "pr": "P10",
+      "about": "Fecha de hoy, regla única de fechas y supuestos en la ficha",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "router.shadow",
+      "pr": "P14",
+      "about": "/v1/route registra su decisión sin cambiar el destino",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "router.live",
+      "pr": "P15",
+      "about": "Inicio sigue en la misión que decide el enrutador",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "email.self",
+      "pr": "P16",
+      "about": "Email al propio usuario sin OK, destinatario fijado en el servidor",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "routine.unattended",
+      "pr": "P18",
+      "about": "Rutinas que corren sin pedir «Empezar»",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "apps.publish",
+      "pr": "P21",
+      "about": "Publicar apps generadas en una URL propia",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "apps.data",
+      "pr": "P22",
+      "about": "Backend gestionado por app (Nexo Data)",
+      "mode": "off",
+      "source": "default"
+    },
+    {
+      "name": "team.live",
+      "pr": "P25",
+      "about": "Un hilo por papel, cada uno con su modelo",
+      "mode": "off",
+      "source": "default"
+    }
+  ]
+}
