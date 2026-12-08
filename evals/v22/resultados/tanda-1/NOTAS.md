@@ -23,15 +23,17 @@ Commit previsto: `4b2a57d733084a832beaac807f45dfa780031db3`, último `HEAD` obse
 - API y callbacks: `NEXO_ENGINE=runner`, `NEXO_FIRESTORE_DATABASE=nexo`, `NEXO_COLLECTION_PREFIX=agente_v22_`, `NEXO_RUNNER_MISSION_BUDGET_CENTS=150`, `NEXO_RUNNER_DAILY_BUDGET_CENTS=800`, `NEXO_RUNNER_BALANCED_MODEL=claude-opus-5-5`, `NEXO_ANTHROPIC_VERTEX_LOCATION=global`, sin `NEXO_FLAGS`. Cola `nexo-v22-runner` para el Runner y `nexo-v22-automations` para automatizaciones y misiones; ambas en estado `RUNNING`.
 - `NEXO_RUNNER_ARTIFACT_BUCKET=mov-dev19-nexo-v22-artifacts`; `NEXO_OUTPUT_BUCKET=nexo-agente-artifacts-v22-mov-dev19` con `roles/storage.objectUser` para ambas SA. El nombre del primer bucket no cumple la validación de `GcsSiteObjects` como bucket de salidas y, al usarlo para ambos, callbacks falló al arrancar con `ZodError`. El segundo bucket permite arrancar sin cambiar el producto ni leer del bucket de otro entorno.
 - GKE: `NEXO_RUNNER_NAMESPACE=nexo-agente-v22-runner`; broker `nexo-v22-broker` (una réplica lista), identidad vinculada a la SA de callbacks, TLS y políticas propias de red y admisión. El Runner y el broker fijan el digest `sha256:e5aaa24819a639e6541f9651c12325840b51a0e104cf2f4792111c60de2e0c66` de `europe-west1-docker.pkg.dev/mov-dev19/nexo/nexo-v22-runner`. No se creó ningún Job de misión.
-- Fixtures: `/caida` → 503; la ficha de La Lumbre → 200 y `60,50 €`. `/healthz` devuelve 404 de Google en las dos URL de Cloud Run; el mismo handler local devuelve `HTTP 200 ok`. Callbacks privados: el GET anónimo a `/internal/claude/health` devuelve 403 en Cloud Run; contra la imagen local devuelve 404. No se habilitó acceso anónimo.
+- Fixtures: `/caida` → 503; la ficha de La Lumbre → 200 y `60,50 €`. `/healthz` devuelve 404 de Google en las dos URL públicas: es una ruta reservada por el frontend de Cloud Run, no un fallo del fixture. El mismo handler local devuelve `HTTP 200 ok`. Callbacks privados: el GET anónimo a `/internal/claude/health` devuelve 403 en Cloud Run; contra la imagen local devuelve 404. No se habilitó acceso anónimo.
 
-## Bloqueo actual · IAP
+## IAP corregido · falta iniciar sesión en Chrome
 
-El PATCH de `iapSettings` sin `updateMask` devolvió HTTP 200. El GET anónimo de `/v1/health` devuelve HTTP 302 hacia Google con el cliente OAuth propio. Chrome quedó en `Error 400: redirect_uri_mismatch` al seguir esa redirección: la sesión de Google no llegó a autenticarse en el API. No se usaron cookies ni tokens del usuario. El propietario del cliente OAuth debe añadir esta URI exacta a **URI de redireccionamiento autorizados** del cliente existente, sin quitar las demás:
+Los GET de `iapSettings` de `nexo-agente`, `nexo-api` y `nexo-v22-api` devolvieron HTTP 200. El cliente de v2.2 carecía del sufijo `.apps.googleusercontent.com`, presente en ambos servicios de referencia. El hash del secreto de v2.2 coincidía con el de `nexo-agente`; ninguno tenía `loginHint` ni `programmaticClients`. El PATCH sin `updateMask` corrigió el ID solo en v2.2 (HTTP 200, confirmado por GET). El GET anónimo de `/v1/health` devuelve HTTP 302 a Google con `client_id=70678129241-00jl20it60k12e5e6326jkjfd7rrg9ue.apps.googleusercontent.com` y la misma URI de redirección que ambos servicios de referencia:
 
 ```text
-https://iap.googleapis.com/v1/oauth/clientIds/70678129241-00jl20it60k12e5e6326jkjfd7rrg9ue:handleRedirect
+https://iap.googleapis.com/v1/oauth/clientIds/70678129241-00jl20it60k12e5e6326jkjfd7rrg9ue.apps.googleusercontent.com:handleRedirect
 ```
+
+Chrome ya no muestra `redirect_uri_mismatch`: llega al selector de Google para Movistar Studio. La cuenta de Denis aparece como `Signed out` y, al seleccionarla, Google pide autenticación. Dejé Chrome ahí. No hay sesión IAP autenticada para la tanda y no se extrajeron cookies ni tokens. No hace falta editar el cliente OAuth en la consola.
 
 ## Evaluación y coste
 
