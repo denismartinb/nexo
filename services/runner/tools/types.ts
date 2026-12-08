@@ -50,6 +50,8 @@ export type ToolContext = {
   routineRecord?: (request: { plan?: string; measurements?: { name: string; value: number; unit?: string }[]; report: string }) =>
     Promise<{ recorded: boolean; text?: string; planFrozen?: boolean; planKept?: boolean; comparisons?: unknown[] }>
   /** P19 · `measure.pagespeed` encendida: medición real con PageSpeed Insights por el broker. Ausente si está apagada. */
+  /** P21: con `apps.publish` encendida la entrega web se verifica como app (almacenamiento y recorrido de uso). */
+  apps?: 'off' | 'on'
   pagespeed?: (request: { url: string; strategies?: ('mobile' | 'desktop')[] }, signal: AbortSignal) => Promise<import('../pagespeed.ts').PageSpeedResult>
   /** P20 · `github.read` encendida: lectura de un repo por la API (GitHub App de solo lectura). */
   github?: (repo: string) => Promise<import('./github.ts').GitHubRead>

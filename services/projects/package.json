@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "scripts": { "start": "node gateway.mjs", "test": "node --test ../../services/workspace/projects.test.mjs" },
+  "scripts": { "start": "node gateway.mjs", "test": "node --test ../workspace/projects.test.mjs ../workspace/sites.test.mjs ../workspace/runner.test.mjs" },
   "dependencies": {
     "@google-cloud/firestore": "^7.11.0",
     "google-auth-library": "^10.0.0"

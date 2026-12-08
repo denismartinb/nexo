@@ -56,6 +56,8 @@ export async function verifyProject(
     cwd: string
     template: 'web' | 'static'
     title: string
+    /** P21: auditoría con la política del sitio publicado y el recorrido `nexo-flow.json`. */
+    app?: boolean
     review: Review
     auditScript?: string
     startRound?: number
@@ -107,7 +109,7 @@ export async function verifyProject(
     }
     if (!problems.length) await step('Tamaño del build', measure('build'))
     if (!problems.length) {
-      const result = await step('Navegador', 'node ' + auditScript + ' dist')
+      const result = await step('Navegador', 'node ' + auditScript + ' dist' + (options.app ? ' --app' : ''))
       if (result?.code === 0 && !result.timedOut) {
         let report: BrowserAudit
         try {

@@ -19,7 +19,7 @@ export const BROWSER_ANYWHERE = 'Tienes un navegador aislado (browser_step) con 
   'la búsqueda o la lectura de páginas no basten (webs que necesitan JavaScript, iniciar sesión o interactuar): ábrelo con ' +
   'action {kind: "navigate", url} y luego puedes ir a otras webs. Comprar, enviar o publicar sigue pidiendo aprobación.'
 
-type Settings = { unattended?: boolean; clock?: boolean; browserAnywhere?: boolean; now?: () => Date } & Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'readPage' | 'offers' | 'dates' | 'project' | 'connector' | 'browser' | 'artifactEdit' | 'createRoutine' | 'emailSelf' | 'routineRecord' | 'pagespeed' | 'github'> & {
+type Settings = { unattended?: boolean; apps?: 'off' | 'on'; clock?: boolean; browserAnywhere?: boolean; now?: () => Date } & Pick<ToolContext, 'store' | 'missionId' | 'search' | 'fetchPage' | 'readPage' | 'offers' | 'dates' | 'project' | 'connector' | 'browser' | 'artifactEdit' | 'createRoutine' | 'emailSelf' | 'routineRecord' | 'pagespeed' | 'github'> & {
   session: AgentSession; workspace: LocalRunnerWorkspace; signal: AbortSignal; dailyBudgetCents?: number; deliverable?: DeliverableTool
   // Recibos por respuesta del modelo ya confirmados por el relay: el runner no vuelve a cobrar el turno.
   receipts?: ModelReceipts; checkpointEveryMs?: number
@@ -32,7 +32,7 @@ type Settings = { unattended?: boolean; clock?: boolean; browserAnywhere?: boole
   fallback?: () => Promise<{ from: string; to: string } | undefined>
 }
 
-export async function runMission({ unattended, clock, browserAnywhere, now = () => new Date(), store, session, workspace, missionId, search, fetchPage, readPage, offers, dates, project, deliverable, connector, browser, artifactEdit, createRoutine, emailSelf, routineRecord, pagespeed, github, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
+export async function runMission({ unattended, apps, clock, browserAnywhere, now = () => new Date(), store, session, workspace, missionId, search, fetchPage, readPage, offers, dates, project, deliverable, connector, browser, artifactEdit, createRoutine, emailSelf, routineRecord, pagespeed, github, review, signal, dailyBudgetCents = 2500, receipts, checkpointEveryMs = 60_000, fallback, verification }: Settings) {
   const initial = await store.mission()
   if (['paused', 'waiting_external', 'cancelled', 'completed', 'failed'].includes(initial.state)) return
   const attention = initial.pendingAttentionId ? await store.attention(initial.pendingAttentionId) : undefined
@@ -219,7 +219,7 @@ export async function runMission({ unattended, clock, browserAnywhere, now = () 
         const turn = await session.turn([clock ? clockLine(now()) : '', chatOnly
           ? 'Objetivo principal (no modificar): ' + initial.goal + (output ? '\nResultado principal: ' + output : '')
           : prompt, ...delivered.map(message => 'Mensaje del usuario: ' + message.text)].filter(Boolean).join('\n\n'),
-          { store: loggedStore, workspace, missionId, search, fetchPage, readPage, offers, dates, visited, toolResults, project: checkedProject, ask, artifactEdit, createRoutine, emailSelf, routineRecord, pagespeed, github, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
+          { store: loggedStore, workspace, missionId, search, fetchPage, readPage, offers, dates, visited, toolResults, project: checkedProject, apps, ask, artifactEdit, createRoutine, emailSelf, routineRecord, pagespeed, github, addSearchUsage: item => { extraCents += item.costCents }, signal: childSignal,
             waitUntil: (id, input) => {
               const at = Date.now()
               if (waiting || input.nextCheckAt <= at || input.nextCheckAt > at + 30 * 86_400_000) return false

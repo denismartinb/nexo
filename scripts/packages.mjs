@@ -3,7 +3,8 @@ export const packages = [
   { dir: 'packages/contracts', build: true, test: 'test' },
   { dir: 'packages/sheet' },
   { dir: 'packages/pdf' },
-  { dir: 'services/projects' },
+  // P21: sus pruebas (proyectos, sitios publicados, runner de proyectos) no corrían en `npm test`.
+  { dir: 'services/projects', test: 'test' },
   { dir: 'services/runner', check: true, test: 'test' },
   { dir: 'services/api', check: true, test: 'test' },
   { dir: 'apps/web', build: true, test: 'test' },

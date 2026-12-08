@@ -161,3 +161,20 @@ test('un contacto se entrega una sola vez al chat de su dueño, sin arrancar un 
   await assert.rejects(notify({ ...contact, uid: 'otro' }), { status: 403 })
   assert.equal(records.size, 4)
 })
+
+test('P21 · S-5: con subdominio propio la app guarda datos en su origen; en dirección compartida va en caja de arena', async () => {
+  const objects = { read: async name => Buffer.from(name.endsWith('.html') ? '<h1>Gastos</h1>' : 'x') }
+  const own = publicSites({ publications: { sitesDomain: 'sites.example', site: async () => ({ prefix: 'p/' }), publicObjects: objects } })
+  const page = await own(new Request('https://gastos.sites.example/'))
+  assert.equal(page.status, 200)
+  const policy = page.headers.get('Content-Security-Policy')
+  assert.doesNotMatch(policy, /sandbox/, 'origen propio: el navegador deja guardar')
+  assert.match(policy, /connect-src 'self'/)
+  assert.match(policy, /frame-ancestors 'none'/)
+  assert.doesNotMatch(policy, /connect-src[^;]*\*/, 'sin conexiones a cualquier sitio')
+  assert.equal(page.headers.get('X-Content-Type-Options'), 'nosniff')
+  const shared = publicSites({ publications: { sitesOrigin: 'https://sites.run.app', site: async () => ({ prefix: 'p/' }), publicObjects: objects } })
+  const sandboxed = (await shared(new Request('https://sites.run.app/sites/gastos/index.html'))).headers.get('Content-Security-Policy')
+  assert.match(sandboxed, /sandbox allow-scripts/)
+  assert.doesNotMatch(sandboxed, /allow-same-origin/, 'dirección compartida: sin almacenamiento, para no ver los datos de otra app')
+})

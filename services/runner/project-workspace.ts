@@ -43,3 +43,8 @@ export async function prepareProjectWorkspace(workspace: RunnerWorkspace, checko
   await copy(template)
   return 'Tienes una plantilla React/TypeScript completa en project/. Lee project/AGENTS.md. Si la misión requiere una web, adáptala y sustituye su contenido inicial; no entregues la plantilla sin personalizar. Los adjuntos están en inputs/. Usa project como cwd de shell para instalar, construir y verificar. Para entregar llama a artifact_save con path="project", template="web" y el título de la misión.'
 }
+
+/** P21 (`apps.publish`): una app que guarda datos de la persona en su navegador y se verifica usándola. */
+export const APPS_GUIDE = 'Si la app guarda datos de la persona (gastos, tareas, notas…), lee project/DATA.md: usa project/src/lib/store.ts ' +
+  '(versión y migraciones, exportar y borrar), avisa cuando los datos no se guardan (vista previa) y escribe project/nexo-flow.json ' +
+  'con un recorrido que cree un dato, recargue y lo compruebe. El verificador ejecuta ese recorrido en un navegador real y no acepta la entrega si falla.'

@@ -151,6 +151,16 @@ export function privatePreview({ projects, tokens, appOrigin, onError }) {
   }, onError)
 }
 
+// P21 · Política de un sitio publicado. Con subdominio propio la app es su propio origen y puede guardar datos en el
+// navegador sin ver los de otras apps; en una dirección compartida (/sites/<slug>/) va en caja de arena y no guarda.
+const recaptcha = 'https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/'
+export function sitePolicy({ ownOrigin }) {
+  const base = "default-src 'none'; script-src 'self' 'unsafe-inline' " + recaptcha + "; style-src 'self' 'unsafe-inline'; " +
+    "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; frame-src " + recaptcha + "; " +
+    "connect-src 'self' " + recaptcha + "; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
+  return ownOrigin ? base : base + '; sandbox allow-scripts allow-forms allow-popups allow-downloads'
+}
+
 const notice = '<!doctype html><html lang="es"><meta charset="utf-8"><title>Sitio retirado</title><main><h1>Sitio retirado</h1><p>Este sitio no está disponible tras una revisión de contenido denunciado.</p></main></html>'
 
 export function publicSites({ publications, forms, captchaSiteKey, onError }) {
@@ -188,6 +198,8 @@ export function publicSites({ publications, forms, captchaSiteKey, onError }) {
     return response(request.method === 'HEAD' ? null : asset, 200, {
       'Content-Type': typeFor(name),
       'Cache-Control': 'public, max-age=0, s-maxage=15, must-revalidate',
+      'Content-Security-Policy': sitePolicy({ ownOrigin: !pathSite }),
+      'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
     })
   }, onError)
 }

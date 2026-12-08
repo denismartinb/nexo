@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join, resolve, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import axe from 'axe-core'
 import lighthouse from 'lighthouse'
 import { chromium } from 'playwright-core'
+import { parseFlow, runFlow } from './flow.mjs'
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -18,6 +19,10 @@ const types = {
 }
 const csp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; sandbox allow-scripts"
+// P21 (`--app`): la política del sitio publicado en su propio origen, que deja guardar datos en el navegador.
+const appCsp = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const appMode = process.argv.includes('--app')
 const flags = [
   '--disable-background-networking', '--disable-component-update', '--disable-domain-reliability', '--disable-sync',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
@@ -26,7 +31,7 @@ const networkFlags = origin => [...flags, '--proxy-server=http://127.0.0.1:9',
   '--proxy-bypass-list=<-loopback>;' + new URL(origin).host]
 const screenshots = { desktop: '.nexo-audit/desktop.png', mobile: '.nexo-audit/mobile.png' }
 
-function siteServer(root) {
+function siteServer(root, policy = () => csp) {
   return createServer(async (request, response) => {
     try {
       if (request.method !== 'GET' && request.method !== 'HEAD') return response.writeHead(405).end()
@@ -37,7 +42,7 @@ function siteServer(root) {
       const body = await readFile(file)
       response.writeHead(200, {
         'Content-Type': types[extname(file)] ?? 'application/octet-stream',
-        'Content-Security-Policy': csp, 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': policy(), 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff',
       })
       response.end(request.method === 'HEAD' ? undefined : body)
     } catch { response.writeHead(404).end() }
@@ -120,9 +125,40 @@ async function scores(url, executablePath) {
   }
 }
 
-const root = resolve(process.argv[2] ?? 'dist')
-const server = siteServer(root)
+const root = resolve(process.argv.slice(2).find(arg => !arg.startsWith('--')) ?? 'dist')
+// En modo app, escritorio y recorrido van con la política publicada (con almacenamiento) y móvil con la de la
+// vista previa (caja de arena, sin almacenamiento): la app debe funcionar en los dos.
+let sandboxed = !appMode
+const server = siteServer(root, () => sandboxed ? csp : appCsp)
 const problems = new Set()
+
+/** P21: si el código usa el almacén de datos, exige y ejecuta el recorrido de uso. */
+async function flowProblems(browser, origin) {
+  let usesStore = false
+  const scan = async dir => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) await scan(path)
+      else if (/\.(tsx?|jsx?)$/.test(entry.name) && !/\.test\./.test(entry.name) && entry.name !== 'store.ts' &&
+        /\bcreateStore\s*[<(]/.test(await readFile(path, 'utf8'))) usesStore = true
+    }
+  }
+  await scan('src')
+  const raw = await readFile('nexo-flow.json', 'utf8').catch(() => undefined)
+  if (raw === undefined) return usesStore ? ['La app guarda datos pero falta nexo-flow.json con un recorrido de uso (crear, recargar, comprobar). Lee DATA.md.'] : []
+  let parsed
+  try { parsed = parseFlow(JSON.parse(raw)) } catch { return ['nexo-flow.json no es JSON válido.'] }
+  if (parsed.problems) return parsed.problems
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })
+  await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
+  try {
+    const page = await context.newPage()
+    const errors = []
+    page.on('pageerror', error => errors.push('Recorrido de uso, JavaScript: ' + error.message))
+    await page.goto(origin + '/', { waitUntil: 'load', timeout: 15_000 })
+    return [...await runFlow(page, parsed.steps), ...errors]
+  } finally { await context.close() }
+}
 try {
   await rm('.nexo-audit', { recursive: true, force: true })
   await mkdir('.nexo-audit')
@@ -133,7 +169,10 @@ try {
   const browser = await chromium.launch({ executablePath, chromiumSandbox: true, args: networkFlags(origin) })
   try {
     await inspect(browser, origin, problems, { width: 1440, height: 900 }, screenshots.desktop)
+    if (appMode) for (const problem of await flowProblems(browser, origin)) problems.add(problem)
+    sandboxed = true
     await inspect(browser, origin, problems, { width: 390, height: 844 }, screenshots.mobile)
+    sandboxed = !appMode
   } finally {
     await browser.close()
   }

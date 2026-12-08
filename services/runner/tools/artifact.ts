@@ -5,11 +5,11 @@ export const artifact = define({
   kind: z.enum(['document', 'table', 'chart', 'web', 'file']), title: z.string().trim().min(1).max(120), path: filePath,
   template: z.enum(['web', 'static']).optional(),
 }, 'Guarda un entregable: ruta al archivo o, para web, directorio del proyecto y plantilla web o static.',
-({ title }) => 'Guardando: ' + title, async ({ workspace, store, missionId, project, signal }, { kind, title, path, template }, toolUseId) => {
+({ title }) => 'Guardando: ' + title, async ({ workspace, store, missionId, project, signal, apps }, { kind, title, path, template }, toolUseId) => {
   let upload
   if (kind === 'web') {
     if (!project || !template) return { error: true, text: 'La entrega web requiere una plantilla y una verificación habilitada.' }
-    const result = await project.verify({ cwd: path, title, template }, signal)
+    const result = await project.verify({ cwd: path, title, template, ...(apps === 'on' && template === 'web' ? { app: true } : {}) }, signal)
     if (!result.ok) return { error: true, text: JSON.stringify({
       message: result.reason === 'revision_incomplete'
         ? 'La corrección automática no se completó y no se ha cambiado ningún archivo. Corrige tú estos problemas editando los archivos de ' + path + '/ y después vuelve a llamar a artifact_save; no lo repitas sin cambios.'
