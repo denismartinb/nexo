@@ -4,7 +4,8 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { GoogleAuth } from 'google-auth-library'
-import { body, callbackAuthentication, startBroker } from './broker.ts'
+import { readdirSync, readFileSync } from 'node:fs'
+import { body, callbackAuthentication, endpoints, startBroker } from './broker.ts'
 
 test('el broker obtiene el ID token para una audiencia distinta del destino, o usa el origen por defecto', async t => {
   const auth = new GoogleAuth()
@@ -98,4 +99,17 @@ test('Claude personal transmite SSE y herramientas al relay, solo para el UID au
   assert.equal(request.headers['x-nexo-owner-uid'], ownerUid)
   assert.equal(request.headers['x-nexo-runner-token'], undefined)
   assert.deepEqual(request.data, { ...payload, model: 'claude-opus-5-5' })
+})
+
+test('el broker reenvía cada ruta /internal/runner/* que usa el Runner (P16/P17 faltaban)', () => {
+  const files = [...readdirSync('.').filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts')),
+    ...readdirSync('tools').filter(f => f.endsWith('.ts')).map(f => 'tools/' + f)]
+  const used = new Set<string>()
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8')
+    for (const m of source.matchAll(/command(?:<[^(]*?>)?\('([a-z-]+)'/g)) used.add(m[1])
+    for (const m of source.matchAll(/'\/internal\/runner\/([a-z-]+)'/g)) if (!['review', 'revise'].includes(m[1])) used.add(m[1])
+  }
+  assert.ok(used.size > 10, 'encuentra las rutas: ' + [...used].join(', '))
+  assert.deepEqual([...used].filter(path => !endpoints.has(path)), [])
 })
