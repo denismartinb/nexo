@@ -6,8 +6,8 @@ import type { WebSearchResult } from './web-search.ts'
 const amount = String.raw`(?:\d{1,3}(?:[. \u00a0\u202f]\d{3})+|\d+)(?:,\d{1,2})?`
 const currency = String.raw`(?:€|\bEUR\b|\beuros?\b)`
 const money = () => new RegExp(String.raw`(?<![\d.,])(?:${currency}\s*(${amount})|(${amount})\s*${currency})(?![\d.,]\d|\w)`, 'gi')
-const euros = (text: string) => [...text.matchAll(money())].map(match => (match[1] ?? match[2]).replace(/[.\s]/g, '').replace(/,0{1,2}$/, '').replace(/,(\d)0$/, ',$1'))
-const pageText = (body: string) => body
+export const euroAmounts = (text: string) => [...text.matchAll(money())].map(match => (match[1] ?? match[2]).replace(/[.\s]/g, '').replace(/,0{1,2}$/, '').replace(/,(\d)0$/, ',$1'))
+export const pageText = (body: string) => body
   .replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
   .replace(/<(head|template|noscript)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
   .replace(/<([a-z][\w:-]*)\b[^>]*\s(?:hidden(?=\s|=|\/?>)|style\s*=\s*["'][^"'<>]*\b(?:display\s*:\s*none|visibility\s*:\s*hidden)\b)[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
@@ -21,10 +21,10 @@ type RateSearch = z.infer<typeof searchSchema>
 export async function corroborateRates(result: WebSearchResult, signal: AbortSignal, readPage = readBusinessPage): Promise<RateSearch> {
   const sources = await Promise.all(result.sources.map(async ({ title, url, citedText }) => {
     if (new URL(url).hostname === 'vertexaisearch.cloud.google.com') return
-    const candidates = new Set(euros((citedText ?? []).join('\n')))
+    const candidates = new Set(euroAmounts((citedText ?? []).join('\n')))
     const page = await readPage(url, signal).catch(() => undefined)
     if (!page || page.status < 200 || page.status >= 300) return
-    const amounts = page.status === 202 ? [] : [...new Set(euros(pageText(page.body)).filter(value => candidates.has(value)))].slice(0, 12)
+    const amounts = page.status === 202 ? [] : [...new Set(euroAmounts(pageText(page.body)).filter(value => candidates.has(value)))].slice(0, 12)
     return { title, url: page.url.replaceAll('(', '%28').replaceAll(')', '%29'), amounts }
   }))
   signal.throwIfAborted()

@@ -101,7 +101,9 @@ export function registerMissions(app: Express, context: ApiContext) {
     const extract = (value?: string) => value?.match(/```html[ \t]*\r?\n([\s\S]*?)```/i)?.[1].trim()
     let html = candidates.map(extract).find(Boolean)
     if (!html) for (const message of [...mission.chat].reverse()) {
+      if (message.role !== 'assistant') continue
       if (message.outputRef) html = extract(await engine.readOutput(key, message.outputRef.sha256))
+      else if (awaitingDocument(mission)) html = extract(message.text)
       if (html) break
     }
     if (!html) throw new Problem(404, 'No hay una vista previa web en esta misión.')

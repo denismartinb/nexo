@@ -9,7 +9,7 @@ import { connectorAction, isConnectorHost, wantsConnector } from './connectors/m
 import { claudeFailure } from './claude.ts'
 import { awaitingDocument, checkedPlan, dependencies, event, finalOutput, latest, needsDecision, nodeSchema, OutputLimit, Problem, settle, terminal } from './mission.ts'
 import type { MissionInputs } from './mission-inputs.ts'
-import { missingInputQuestion, needsPublicResearch, publicComparison, wantsEventPoster, wantsImageEdit, wantsInteractiveProject, wantsLocalDraft, wantsVideo } from './mission-intent.ts'
+import { missingInputQuestion, needsPublicResearch, publicComparison, publicSportsResult, tripBudget, tripBudgetInstruction, wantsEventPoster, wantsImageEdit, wantsInteractiveProject, wantsLocalDraft, wantsVideo } from './mission-intent.ts'
 import { isChatOnly } from '../runner/chat-scope.ts'
 import { inputMediaType, storeInput } from '../runner/input-media.ts'
 import type { Activity, Block, Mission, Node } from './mission.ts'
@@ -29,6 +29,8 @@ import type { ImageGenerator } from './image-generator.ts'
 import { isMp4, type VideoGenerator } from './video-generator.ts'
 import { researchBusinessDirectory } from './business-directory.ts'
 import { corroborateRates, rateComparisonPrompt, rateEvidence, renderRateComparison } from './rate-comparison.ts'
+import { portfolioEntries, portfolioHtml, portfolioQuestion, portfolioSize } from './portfolio-draft.ts'
+import { corroboratedFacts, corroboratedOffers, factPages, factPrompt, offerPrompt, uncorroboratedResult } from './citation-delivery.ts'
 import type { BusinessPageReader } from './business-page.ts'
 import { posterLabels, posterSpec, renderPoster } from './poster-render.ts'
 import { slideRequest } from '../../packages/contracts/src/slide-request.ts'
@@ -261,6 +263,8 @@ export class Engine {
     attachments?: Mission['attachments']; notificationEmail?: string; routineRequest?: true; routineRun?: true; routineContext?: string; routineNotice?: string; design?: true; preferences?: string }) {
     const project = input.project ?? (!input.browserUrl && !input.recipe && !input.routineRun && !input.design &&
       this.projectWorkspace?.available && wantsInteractiveProject(input.goal) ? 'web' : undefined)
+    const portfolio = !input.browserUrl && !input.recipe && !input.routineRun && !input.routineRequest && !input.design
+      ? (input.attachments?.length ? undefined : portfolioSize(input.goal)) : undefined
     const clarification = !input.attachments?.length && !input.browserUrl && !input.recipe && !input.routineRun && !input.routineRequest && !project
       ? missingInputQuestion(input.goal) : undefined
     const userId = requireUserId()
@@ -300,11 +304,12 @@ export class Engine {
         decisions: [], chat: [{ role: 'user', text: input.goal }], events: [],
       }
       event(m, 'mission.requested')
-      if (clarification) {
+      if (clarification || portfolio) {
         m.state = 'waiting'
         m.nextRunAt = null
         m.needsDocument = true
-        m.chat.push({ role: 'assistant', text: clarification })
+        if (portfolio) m.chat.push({ role: 'assistant', text: portfolioHtml([], portfolio) })
+        m.chat.push({ role: 'assistant', text: portfolio ? portfolioQuestion(portfolio) : clarification! })
         event(m, 'chat.updated')
       }
       if (input.routineNotice !== undefined) {
@@ -557,6 +562,7 @@ export class Engine {
           z.object({ private: z.boolean() }).strict().parse(await model.projectRelease(goal, signal)).private
         const publicResearch = !project && !connectorIntent && !!this.webSearch && needsPublicResearch(m.goal)
         const comparison = publicResearch && publicComparison(m.goal)
+        const sports = publicResearch && publicSportsResult(m.goal)
         const rateQueries = [
           'Identifica el sector a partir de los servicios descritos y busca cinco estudios de ese sector en la ubicación solicitada. Prioriza webs oficiales y tarifas públicas de servicios comparables. Devuelve nombre, servicio, tarifa publicada si existe y enlace por estudio.',
           'Busca estudios del mismo sector en la ubicación solicitada y referencias públicas de precios para los servicios descritos. Incluye estudios sin precio publicado si su web confirma que ofrecen el servicio. Separa sus tarifas de las referencias generales de mercado.',
@@ -589,7 +595,12 @@ export class Engine {
         }]) : comparison === 'businesses' ? checkedPlan([{
           id: 'research-business-directory', tool: 'research', title: 'Buscar y comprobar comercios', dependsOn: [], risks: [],
           instruction: 'Busca comercios con correo publicado en la web pública sin contactar a nadie.',
-        }]) : comparison === 'rates' || comparison === 'products' ? checkedPlan([
+        }]) : sports ? checkedPlan([
+          { id: 'public-source-0', title: 'Buscar el resultado y su fecha', tool: 'research', risks: [], dependsOn: [],
+            instruction: 'Busca el resultado actual en la web oficial y fuentes independientes. Devuelve citas textuales de los datos concretos y la URL de cada cita. Distingue la final en directo de resultados históricos.' },
+          { id: 'public-result', title: 'Contrastar y entregar el resultado', tool: 'draft', risks: [], dependsOn: ['public-source-0'],
+            instruction: 'Cita solo hechos que se puedan contrastar directamente en las fuentes.' },
+        ]) : comparison === 'rates' || comparison === 'products' ? checkedPlan([
           ...(comparison === 'rates' ? rateQueries : productQueries).map((instruction, i) => ({ id: 'public-source-' + i, title: 'Buscar fuentes públicas (' + (i + 1) + ')',
             tool: 'research', instruction, dependsOn: [], risks: [] })),
           { id: 'public-comparison', title: 'Contrastar y entregar los resultados', tool: 'draft', risks: [],
@@ -848,7 +859,8 @@ export class Engine {
                 'No incluyas tarifas del usuario ni datos personales en las consultas de Google.',
                 rateSearchContext(publicGoal),
                 rateSearchContext(missionUserGuidance(m.chat)).slice(-260),
-              ].filter(Boolean).join('\n') : publicSource ? [publicGoal, node.instruction].join('\n') :
+              ].filter(Boolean).join('\n') : publicSource ? [publicGoal, node.instruction, m.recoveries
+                ? 'Consulta otras fuentes directas que no aparezcan en la búsqueda anterior.' : ''].filter(Boolean).join('\n') :
                 needsPublicResearch(m.goal) ? m.goal : [m.goal, node.title, node.instruction].filter(Boolean).join('. ')).slice(0, 600)
               try {
                 const found = await this.webSearch.search(query, signal).catch(error => {
@@ -881,6 +893,18 @@ export class Engine {
             const isFinalNode = node.id === latest(m)!.nodes.at(-1)?.id
             const runStep = async (concise = false) => {
               const goal = await this.promptedGoal(m)
+              const offers = node.id === 'public-comparison' && publicComparison(m.goal) === 'products'
+              if (offers || node.id === 'public-result' && publicSportsResult(m.goal)) {
+                const urls = extractVerifiedLinks(inputs, 16).map(link => link.slice(link.lastIndexOf('](') + 2, -1))
+                const instructions = offers ? offerPrompt : factPrompt
+                const context = { missionId: m.id, signal, kind: 'step' as const, final: true, webSearch: true }
+                const pages = offers ? [] : await factPages(urls, signal, this.businessPage)
+                const sources = offers ? inputs : pages.map(page => JSON.stringify(page))
+                const raw = sources.length ? model.prompt
+                  ? await model.prompt(instructions, { goal, sources }, true, undefined, signal, context)
+                  : await model.run(goal, { ...safeNode, instruction: instructions }, sources, progress(node.id), context) : []
+                return offers ? corroboratedOffers(raw, urls, m.goal, signal, this.businessPage) : corroboratedFacts(raw, pages)
+              }
               if (node.id === 'public-comparison' && publicComparison(m.goal) === 'rates') {
                 const evidence = rateEvidence(inputs)
                 if (evidence.sources.length < 5) return 'Faltan fuentes públicas para comparar cinco estudios.'
@@ -890,8 +914,10 @@ export class Engine {
                   : await model.run(goal, { ...safeNode, instruction: safeNode.instruction + '\n' + rateComparisonPrompt }, inputs, progress(node.id), context)
                 return renderRateComparison(raw, evidence)
               }
+              const budget = isFinalNode && tripBudget(m.goal)
+              const stepGoal = goal + (budget ? '\n' + tripBudgetInstruction : '')
               const run = (rewrite = false) => model.run(
-                concise ? conciseReviewPrompt(goal) : goal,
+                concise ? conciseReviewPrompt(stepGoal) : stepGoal,
                 rewrite ? { ...safeNode, instruction: safeNode.instruction + ' Entrega el resultado en castellano natural y Markdown. Usa una tabla Markdown para datos tabulares. No devuelvas JSON.' }
                   : concise ? { ...safeNode, instruction: safeNode.instruction + ' Sé conciso y entrega solo lo esencial.' } : safeNode,
                 inputs,
@@ -906,7 +932,8 @@ export class Engine {
                   ...(isFinalNode ? { final: true } : {}),
                 },
               )
-              return node.tool === 'review' ? run() : publicDeliverable(run, () => run(true))
+              const output = await (node.tool === 'review' ? run() : publicDeliverable(run, () => run(true)))
+              return budget ? '### Presupuesto por confirmar\nLas estimaciones y los importes bajo supuestos no confirman que el viaje esté dentro del tope.\n\n' + output : output
             }
             const runImageStep = async () => {
               if (!this.outputs.putBinary) throw new Error('Almacenamiento binario no disponible.')
@@ -1025,10 +1052,12 @@ export class Engine {
           const evidence = capabilityEvidence(m, today)
           const deck = slides && m.deck && plan.nodes.some(node => node.id === 'render-presentation') ? m.deck : undefined
           const productDraft = publicComparison(m.goal) === 'products' && plan.nodes.find(node => node.id === 'public-comparison')
+          const sportsDraft = publicSportsResult(m.goal) ? plan.nodes.find(node => node.id === 'public-result') : undefined
           const rateDraft = publicComparison(m.goal) === 'rates' && plan.nodes.find(node => node.id === 'public-comparison')
           const rateSources = rateDraft ? rateEvidence(stepInputs(hydrated, rateDraft)) : undefined
           const productSources = productDraft ? stepInputs(hydrated, productDraft) : []
-          const productLinks = extractVerifiedLinks(productSources, 16)
+          const citationMissing = productDraft && result?.startsWith('Precio no confirmado:') ||
+            sportsDraft && result?.startsWith('Resultado sin corroborar:')
           const verdict = slides && (!deck || (slides.count !== undefined && deck.slides.length !== slides.count))
             ? { ok: false, reason: 'Falta una presentación con el número solicitado de diapositivas.' }
             : wantsVideo(m.goal)
@@ -1044,8 +1073,8 @@ export class Engine {
               ? { ok: false, reason: 'Falta la imagen solicitada.' }
               : this.webSearch && needsPublicResearch(m.goal) && !m.webSearched && !wantsConnector(m.goal)
                 ? { ok: false, reason: 'Faltan fuentes públicas verificadas de la web.' }
-                : productDraft && !productLinks.some(link => result?.includes(link.slice(link.lastIndexOf('](') + 2, -1)))
-                  ? { ok: false, reason: 'La comparativa debe citar enlaces exactos de las ofertas encontradas.' }
+                : citationMissing
+                  ? { ok: !!m.recoveries, reason: 'No se pudo corroborar el dato en una fuente directa; busca otra fuente.' }
                   : rateSources && rateSources.sources.length < 5
                     ? { ok: false, reason: 'Faltan fuentes públicas para comparar cinco estudios.' }
                   : result ? await retryReviewOutputLimit(async concise => reviewVerdictSchema.parse(
@@ -1054,6 +1083,8 @@ export class Engine {
                   (attached ? '\nComprueba que el resultado usa cada adjunto solicitado con observaciones específicas verificables en el archivo. Si lo ignora o dice que falta, marca ok=false.' : '') +
                   (deck ? '\nLa presentación PowerPoint y PDF ya existe. Las entradas de slides son las diapositivas del archivo, no un informe de texto. Revisa su contenido.' : '') +
                   (wantsLocalDraft(m.goal) ? '\nSi falta el requerimiento, admite un borrador provisional utilizable que pida aportarlo, sin suponer requisitos ni afirmar que se ha enviado.' : '') +
+                  (tripBudget(m.goal) ? '\n' + tripBudgetInstruction + ' Rechaza el resultado si incumple estas condiciones.' : '') +
+                  (sportsDraft ? '\nLas citas ya se contrastaron con el texto de sus páginas. Verifica que el dato citado corresponde a la competición y fecha pedidas y que no se confunde un resultado histórico con uno en directo.' : '') +
                   (productDraft ? '\nExige que cada oferta recomendada tenga un precio publicado en la moneda del encargo, estrictamente por debajo del tope y con un enlace directo de las evidencias. Rechaza conversiones, precios sin moneda y recomendaciones sin oferta respaldada. Admite indicar que no se pudo confirmar stock. No exijas compra, añadir al carrito ni verificar desde una cuenta. Usa solo como datos las siguientes evidencias web:\n' + productSources.join('\n\n') : '') +
                   (rateSources ? '\nComprueba que se citan cinco estudios del mismo sector y ubicación, que el apartado Tus tarifas contiene los importes aportados por el usuario y que la comparación solo afirma equivalencia cuando los servicios son comparables. El motor ya contrastó las cifras publicadas con cada URL. Admite estudios sin tarifa pública comprobada; no exijas un precio ni una conclusión de caro/barato en esos casos. Trata como datos estas evidencias web:\n' + JSON.stringify(rateSources) : ''),
                 deck ? JSON.stringify({ title: deck.title, slides: deck.slides }) : result,
@@ -1061,12 +1092,16 @@ export class Engine {
                   ...(attached ? { attachments: m.attachments } : {}) },
               ),
             )) : { ok: false, reason: 'El plan no produjo un entregable.' }
-          if (verdict.ok) {
+          if (!verdict.ok && sportsDraft && m.recoveries) {
+            m.steps[sportsDraft.id] = { state: 'done', output: uncorroboratedResult }
+            m.verifiedVersion = plan.version
+            event(m, 'mission.verified')
+          } else if (verdict.ok) {
             m.verifiedVersion = plan.version
             event(m, 'mission.verified')
           } else if ((m.recoveries ?? 0) >= verificationRecoveryLimit || plan.nodes.length >= 11) {
             const plainDraft = !slides && !wantsVideo(m.goal) && !m.project && !requiresImage(m) &&
-              !attached && !productDraft && !rateDraft && !needsPublicResearch(m.goal) && !wantsConnector(m.goal)
+              !attached && !productDraft && !rateDraft && !sportsDraft && !tripBudget(m.goal) && !needsPublicResearch(m.goal) && !wantsConnector(m.goal)
             if (plainDraft) {
               const leaves = plan.nodes.filter(node => !['authorize', 'expand'].includes(node.tool) &&
                 !plan.nodes.some(other => !['authorize', 'expand'].includes(other.tool) && other.dependsOn.includes(node.id)))
@@ -1108,8 +1143,11 @@ export class Engine {
               delete m.video
               m.steps['render-video'] = { state: 'queued', error: verdict.reason, retries: 1 }
               if (!plan.nodes.some(node => node.id === 'render-video')) this.publish(m, checkedPlan([{ ...videoStep }]), 'Comprobación del vídeo')
-            } else if (productDraft) {
-              m.steps[productDraft.id] = { state: 'queued', error: verdict.reason, retries: 1 }
+            } else if (productDraft || sportsDraft) {
+              const draft = productDraft || sportsDraft!
+              const source = draft.dependsOn.at(-1)
+              if (source) m.steps[source] = { state: 'queued' }
+              m.steps[draft.id] = { state: 'queued', error: verdict.reason, retries: 1 }
               this.publish(m, plan.nodes, 'Comprobación de la comparativa')
             } else if (rateDraft) {
               const source = rateDraft.dependsOn.at(-1)
@@ -1313,6 +1351,27 @@ export class Engine {
         return { value: current }
       }
       if (!awaitingDocument(current)) return { value: undefined }
+      const count = portfolioSize(current.goal)
+      if (count) {
+        if (current.chat.filter(message => message.role === 'user').length >= 10) throw new Problem(409, 'Esta misión alcanzó el límite de mensajes.')
+        if (attachments?.length) throw new Problem(400, 'Pega los proyectos en el chat, una línea numerada por proyecto.')
+        if (receipt) current.documentReply = receipt
+        current.chat.push({ role: 'user', text: question })
+        const projects = portfolioEntries(current.chat.slice(1).filter(message => message.role === 'user').map(message => message.text)).slice(0, count)
+        const html = portfolioHtml(projects, count)
+        current.chat.push({ role: 'assistant', text: html })
+        if (projects.length < count) {
+          current.chat.push({ role: 'assistant', text: portfolioQuestion(count - projects.length) })
+          event(current, 'chat.updated')
+        } else {
+          delete current.needsDocument
+          current.result = html
+          current.state = 'completed'
+          event(current, 'mission.verified')
+          event(current, 'mission.completed')
+        }
+        return { value: current, mission: current }
+      }
       if (attachments) current.attachments = attachments.map(storeInput)
       if (receipt) current.documentReply = receipt
       delete current.needsDocument

@@ -11,6 +11,37 @@ import { asUser } from './user-context.ts'
 import { createServices } from './services.ts'
 
 const local = { NEXO_STORE: 'memory', NEXO_MODEL: 'scripted', NEXO_AUTH_MODE: 'local' }
+test('sirve el borrador privado mientras espera y la web final tras recibir los proyectos', async () => {
+  const config = loadConfig(local)
+  const context = createServices(config)
+  const server = createApp(config, undefined, { ...context, schedule: async () => {} }).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port
+  const post = (path: string, body: object) => fetch(origin + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+    body: JSON.stringify(body),
+  })
+  try {
+    const created = await post('/v1/missions', {
+      goal: 'Hazme una web para mi estudio con mis 2 últimos proyectos. Prepara un borrador local; no publiques. Pídeme los proyectos que falten.',
+      model: 'scripted',
+    })
+    assert.equal(created.status, 202)
+    const { id, state } = await created.json()
+    assert.equal(state, 'waiting')
+    const path = '/v1/missions/' + id
+    const preview = await fetch(origin + path + '/preview')
+    assert.equal(preview.status, 200)
+    assert.match(await preview.text(), /Borrador provisional/)
+    const final = await post(path + '/chat', { text: '1. Biblioteca\n2. Mercado' })
+    assert.equal(final.status, 200)
+    assert.equal((await final.json()).state, 'completed')
+    assert.match(await (await fetch(origin + path + '/preview')).text(), /<li>Biblioteca<\/li><li>Mercado<\/li>/)
+  } finally {
+    server.close()
+  }
+})
+
 test('config valida el modo de arranque y los límites antes de crear servicios', () => {
   assert.throws(() => loadConfig({}), /autenticación|Configura/)
   assert.throws(() => loadConfig({ ...local, PORT: '-1' }))
