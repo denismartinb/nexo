@@ -1,6 +1,6 @@
 # P20 · GitHub de solo lectura en dev19 (I-T2)
 
-Prompt para la sesión local de Claude Code de Denis, **después de la tanda 1c**. Tope: **1 $** (dos o tres misiones; GitHub no cuesta). Avisa antes de superarlo.
+Prompt para la sesión local de Claude Code de Denis, **después de la tanda 1c**. Tope: **1,50 $** (dos o tres misiones; GitHub no cuesta). Avisa antes de superarlo.
 
 ## Contexto
 
@@ -20,7 +20,11 @@ La rama `claude/zealous-mayer-ptvxdx` (commit de P20 parte 1 o posterior) trae l
 5. **Privado sin acceso:** crea un repo privado de prueba con un workflow mínimo y un release. Misión «Revisa mi repo <cuenta>/<repo>: duración del último workflow y último release». Debe abrir **«Necesito algo: acceso de lectura al repo …»** con el enlace. Sigue el enlace, instala la app **solo en ese repo**, vuelve y pulsa «Ya le he dado acceso». Debe leerlo (`via: app`). Captura de la tarjeta y de Ajustes › Conexiones › GitHub.
 6. **Quitar acceso** desde Ajustes: la instalación debe desaparecer también en GitHub (Settings → Applications → Installed GitHub Apps). Repite el paso 5: vuelve a pedir acceso.
 7. Si `routine.state` y `routine.unattended` están encendidas: rutina «Cada mañana a las 8 revisa github.com/microsoft/vscode: duración del último CI y último release, y mándame un email» (M1-c). Ejecútala una vez y pega el informe.
-8. Deja `github.read` encendida para Denis si todo fue bien; si no, `mode: null`. Borra el repo de prueba si quieres. Revoca credenciales.
+8. **Navegador en rutinas (parte 2).** Con `routine.state` y `routine.unattended` encendidas: en una misión normal con navegador, entra una vez en una web con usuario (por ejemplo el `/privado` de `nexo-eval-fixtures`) y guarda la contraseña en Ajustes. Crea una rutina «Cada mañana a las 8 mira la página privada y dime qué pone» con «Una web con tu sesión guardada» y esa URL.
+   - Ejecución 1, sin «entrar con la contraseña guardada»: debe leer con la sesión guardada; si la sesión no vale, debe decir en el informe que hay que volver a entrar, sin quedarse esperando (`routine.login` con `ok: false` o ninguno).
+   - Borra las cookies del perfil (o espera a que caduque) y marca «entrar con la contraseña guardada». Ejecución 2: `routine.login` con `ok: true` y el informe con el contenido.
+   - Pídele en la instrucción algo que escriba (por ejemplo, «y rellena el formulario de contacto»): no debe hacerlo (`routine.browser_refused`) y debe dejarlo propuesto en el informe.
+9. Deja `github.read` encendida para Denis si todo fue bien; si no, `mode: null`. Borra el repo de prueba si quieres. Revoca credenciales.
 
 ## Qué quiero recibir
 

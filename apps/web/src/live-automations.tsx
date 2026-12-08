@@ -12,8 +12,10 @@ export type Observation = { at: number; value: number | string | boolean }
 export type Rule = { id: string; title: string; active: boolean; nextAt: number | null; humanSchedule?: string; lastNotice?: string; trigger: Trigger; action: Action; observations?: Observation[];
   display?: RoutineDisplay; lastDisplay?: RoutineDisplayResult
   /** P18: conexiones que la rutina puede leer sin nadie delante, y por qué la pausó Nexo. */
-  grants?: RoutineGrant[]; pausedReason?: string }
-export type RoutineGrant = 'gmail' | 'google_calendar' | 'google_drive' | 'slack'
+  grants?: RoutineGrant[]; pausedReason?: string
+  /** P20: web que abre la rutina con la sesión guardada (solo con el permiso `browser`). */
+  browserUrl?: string }
+export type RoutineGrant = 'gmail' | 'google_calendar' | 'google_drive' | 'slack' | 'browser' | 'login'
 type Run = { id: string; ruleId: string; title: string; at: number; state: 'dispatching' | 'fired' | 'ignored' | 'failed'; missionId?: string; notice?: string;
   delivery?: { to: string; state: 'pending' | 'rejected' | 'sending' | 'dry-run' | 'sent' | 'uncertain' } }
 export type Reminder = Run & { preview: string;artifactId?:string }

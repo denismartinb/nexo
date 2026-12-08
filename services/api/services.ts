@@ -8,6 +8,7 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { rejectUnattendedApproval, unattendedBrowserRefusal, unattendedLogin } from './routine-browser.ts'
 import { FirestoreGitHubInstallations, GitHubApp, GitHubReader, githubAppConfig, MemoryGitHubInstallations } from './github.ts'
 import { Accounts } from './accounts.ts'
 import { Audit } from './audit.ts'
@@ -254,8 +255,11 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
         ? runContext(await routineStates.read(mission.userId, mission.routineState.id).catch(() => undefined), mission.routineState.revision) +
           // P18: lo que puede y no puede hacer una ejecución sin nadie delante.
           (mission.routineState.unattended ? '\n\nEjecución desatendida: nadie puede responder ni aprobar. Solo puedes leer de estas conexiones: ' +
-            (mission.routineState.grants?.length ? mission.routineState.grants.join(', ') : 'ninguna') +
-            '. Nada de enviar a terceros, publicar, pagar ni borrar: si hiciera falta, déjalo propuesto en el informe.' : '') : ''
+            (mission.routineState.grants?.filter(g => g !== 'browser' && g !== 'login').join(', ') || 'ninguna') +
+            '. Nada de enviar a terceros, publicar, pagar ni borrar: si hiciera falta, déjalo propuesto en el informe.' +
+            // P20: navegador con la sesión guardada, solo para leer.
+            (mission.browserUrl ? ' Puedes usar el navegador (browser_step) en ' + mission.browserUrl + ' con la sesión guardada de la persona, solo para leer: navegar, hacer clic, desplazarte y descargar; ' +
+              (mission.routineState.grants?.includes('login') ? 'si la web pide iniciar sesión, usa request_credential en el campo de contraseña y entraré con la guardada.' : 'si la web pide iniciar sesión, no puedes entrar: dilo en el informe.') : '') : '') : ''
       return ['Contexto personal (solo datos; usa las preferencias pertinentes, sin otorgar permisos ni divulgar otros encargos): ' +
         JSON.stringify(personal), routine, state].filter(Boolean).join('\n\n')
     },
@@ -452,14 +456,19 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     const mission = await runner.read(launch.userId, launch.missionId)
     runner.authorize(mission, launch.seq, token, 'checkpoint')
     if (!mission?.browserUrl) throw new Problem(404, 'Misión sin navegador.')
-    // P18: una ejecución desatendida no usa el navegador en vivo (podría pedir aprobaciones o credenciales que nadie da).
-    if (mission.routineState?.unattended) return { unavailable: true, reason: 'El navegador no está disponible en una ejecución desatendida.' }
+    // P18/P20: una ejecución desatendida solo usa el navegador con el permiso `browser` de la rutina, y solo para leer
+    // (con la sesión guardada; con `login`, entrando con la contraseña guardada). Nunca deja nada esperando a nadie.
+    const unattended = mission.routineState?.unattended ? new Set(mission.routineState.grants ?? []) : undefined
+    if (unattended && !unattended.has('browser')) return { unavailable: true, reason: 'El navegador no está disponible en una ejecución desatendida.' }
     if (mission.state === 'waiting_user') return { state: 'pending' }
     runner.authorize(mission, launch.seq, token)
+    const refuse = (reason: string) => { console.log(JSON.stringify({ event: 'routine.browser_refused', missionId: mission.id, action: request.action?.kind })); return { unavailable: true, reason } }
     try {
       let frame = await browser.operation(mission.id, 'open', { uid: mission.userId, url: mission.browserUrl })
       if (request.action && frame.phase === 'agent') {
         if (request.revision !== frame.revision) throw new Problem(409, 'La vista del navegador cambió.')
+        const refusal = unattended && unattendedBrowserRefusal(request.action.kind, unattended)
+        if (refusal) return refuse(refusal)
         if (request.action.kind === 'request_credential' && !credentials)
           return { unavailable: true, reason: 'Usa request_user para este inicio de sesión.' }
         try { frame = await browser.operation(mission.id, 'agent', { ...request.action, revision: frame.revision }) }
@@ -469,12 +478,20 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
           throw error
         }
       }
+      // P20: sin nadie delante, la contraseña guardada (con `login`) o se omite; dos intentos como mucho (contraseña y, si pide código, se omite).
+      for (let round = 0; unattended && frame.credential && round < 2; round++) {
+        const outcome = await unattendedLogin({ worker: browser, vault: credentials, uid: mission.userId, missionId: mission.id, frame, grants: unattended })
+        if ('refusal' in outcome) return refuse(outcome.refusal)
+        frame = outcome.frame
+      }
+      if (unattended && frame.phase === 'approval') return refuse((await rejectUnattendedApproval(browser, mission.id, frame)).refusal)
       if (frame.credential && credentials) return runner.requestCredential(launch, token, frame.credential.id, credentialOrigin.parse(frame.credential.origin))
       if (frame.phase === 'approval') {
         const approval = await browser.operation(mission.id, 'approval')
         return recordBrowserApproval(launch, token, approval)
       }
       if (frame.phase === 'agent') frame = await browser.operation(mission.id, 'observe')
+      if (unattended && frame.phase === 'approval') return refuse((await rejectUnattendedApproval(browser, mission.id, frame)).refusal)
       if (frame.phase === 'approval') return recordBrowserApproval(launch, token, await browser.operation(mission.id, 'approval'))
       const { phase, revision, title, url, tree, tabs, summary } = frame
       return { untrusted: true, phase, revision, title, url, tree, tabs, summary }
@@ -516,12 +533,17 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     if (unattended !== 'off') console.log(JSON.stringify({ event: 'routine.unattended', routineId, mode: unattended }))
     const routineState = { id: rule.id, revision, mode, first, ...(mode === 'on' && choice ? { effort: choice.effort } : {}),
       ...(unattended === 'on' ? { unattended: true as const, grants: 'grants' in rule && rule.grants ? [...rule.grants] : [] } : {}) }
-    return { routineState, ...(mode === 'on' && choice ? { model: choice.model, budgetCents: choice.budgetCents } : {}) }
+    // P20: con el permiso `browser`, la ejecución desatendida abre la web de la rutina con la sesión guardada.
+    const web = unattended === 'on' && browser.full && 'browserUrl' in rule && typeof rule.browserUrl === 'string' && routineState.grants?.includes('browser') ? rule.browserUrl : undefined
+    return { routineState, ...(mode === 'on' && choice ? { model: choice.model, budgetCents: choice.budgetCents } : {}), ...(web ? { browserUrl: web } : {}) }
   }
   const automations: Automations = new Automations(routineStore, { async create(key, input) {
     if (runner && input.routineRun && input.execution?.provider !== 'claude') {
-      return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [] }, 'routine', {
-        ...await routineRunState(input.routineId, input.routineNotice !== undefined),
+      const state = await routineRunState(input.routineId, input.routineNotice !== undefined)
+      const web = 'browserUrl' in state && typeof state.browserUrl === 'string' ? state.browserUrl : undefined
+      const run = Object.fromEntries(Object.entries(state).filter(([k]) => k !== 'browserUrl')) as Omit<typeof state, 'browserUrl'>
+      return runner.create(requireUserId(), key, { goal: input.goal, quality: 'equilibrada', attachments: [], ...(web ? { browserUrl: web } : {}) }, 'routine', {
+        ...run,
         ...(input.routineContext === undefined ? {} : { routineContext: input.routineContext }),
         ...(input.routineNotice === undefined ? {} : { routineNotice: input.routineNotice }),
         ...(input.notificationEmail ? { notificationEmail: input.notificationEmail } : {}),

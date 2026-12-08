@@ -310,6 +310,9 @@ export class Automations {
         ...(current?.lastRunAt !== undefined ? { lastRunAt: current.lastRunAt } : {}),
         ...(input.display === undefined && current && 'instruction' in current && current.display ? { display: current.display } : {}),
         ...(input.trigger.kind === 'webhook' && current?.signingKey ? { signingKey: current.signingKey } : {}) }
+      // P20: la web del navegador solo con el permiso `browser` (nunca un campo indefinido: Firestore lo rechaza).
+      const web = routineBrowserFor(input, current)
+      if (web) Object.assign(rule, { browserUrl: web }); else delete (rule as { browserUrl?: string }).browserUrl
       rule.nextAt = scheduledAt(rule, now)
       return { value: rule, rule }
     }, { uid, active: true })
@@ -540,6 +543,14 @@ export class Automations {
       return { value: updated, run: updated }
     })
   }
+}
+
+/** P20: la web del navegador se conserva si una edición no trae ni permisos ni web; sin el permiso `browser`, se quita. */
+export function routineBrowserFor(input: RoutineInput, current?: Rule): string | undefined {
+  if (!routineGrantsFor(input, current).includes('browser')) return undefined
+  const url = input.browserUrl ?? (current && 'browserUrl' in current ? current.browserUrl as string | undefined : undefined)
+  if (!url) throw new Problem(400, 'Para usar el navegador, di qué web abrir.')
+  return url
 }
 
 const sourceProvider = { gmail: 'gmail', calendar: 'google_calendar' } as const
