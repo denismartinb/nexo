@@ -46,8 +46,10 @@ variable "callbacks_service_account_unique_id" {
 }
 
 module "cluster" {
-  source                              = "../../../cluster"
-  nexo_runner_image                   = var.nexo_runner_image
+  source            = "../../../cluster"
+  nexo_runner_image = var.nexo_runner_image
+  # Reserva caliente de 8:00 a 23:00 (hora de Madrid), decisión de Denis del 8-dic-2026.
+  nexo_runner_warm                    = {}
   nexo_runner_callbacks_url           = var.nexo_runner_callbacks_url
   nexo_runner_broker_tls_secret       = var.nexo_runner_broker_tls_secret
   callbacks_service_account_unique_id = var.callbacks_service_account_unique_id

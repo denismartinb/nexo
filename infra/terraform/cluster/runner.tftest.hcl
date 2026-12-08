@@ -90,3 +90,52 @@ run "private_claude_relay" {
     error_message = "El broker solo monta la CA configurada en modo lectura y pasa las variables requeridas por F1."
   }
 }
+
+run "reserva_caliente_apagada_por_defecto" {
+  command = plan
+
+  assert {
+    condition     = length(kubernetes_deployment_v1.runner_warm) == 0 && length(kubernetes_manifest.runner_warm_schedule) == 0
+    error_message = "Sin nexo_runner_warm no hay reserva caliente."
+  }
+}
+
+run "reserva_caliente_en_horario" {
+  command = plan
+
+  variables {
+    nexo_runner_warm = {}
+  }
+
+  assert {
+    condition = (
+      tonumber(kubernetes_deployment_v1.runner_warm[0].spec[0].replicas) == 0 &&
+      kubernetes_deployment_v1.runner_warm[0].spec[0].template[0].spec[0].runtime_class_name == "gvisor" &&
+      kubernetes_deployment_v1.runner_warm[0].spec[0].template[0].spec[0].container[0].image == var.nexo_runner_image &&
+      kubernetes_deployment_v1.runner_warm[0].spec[0].template[0].spec[0].container[0].resources[0].requests["cpu"] == "2" &&
+      kubernetes_deployment_v1.runner_warm[0].spec[0].template[0].spec[0].container[0].resources[0].requests["memory"] == "4Gi" &&
+      kubernetes_priority_class_v1.runner_warm[0].value < 0 &&
+      kubernetes_priority_class_v1.runner_warm[0].preemption_policy == "Never"
+    )
+    error_message = "La reserva ocupa el hueco exacto de un Runner, con gVisor, su imagen y prioridad negativa."
+  }
+
+  assert {
+    condition = (
+      kubernetes_manifest.runner_warm_schedule["subir"].manifest.spec.schedule == "0 8 * * *" &&
+      kubernetes_manifest.runner_warm_schedule["bajar"].manifest.spec.schedule == "0 23 * * *" &&
+      kubernetes_manifest.runner_warm_schedule["subir"].manifest.spec.timeZone == "Europe/Madrid" &&
+      kubernetes_manifest.runner_warm_schedule["bajar"].manifest.spec.jobTemplate.spec.template.spec.containers[0].env[0].value == "0"
+    )
+    error_message = "La reserva sube a las 8:00 y baja a las 23:00, hora de Madrid."
+  }
+
+  assert {
+    condition = (
+      toset(one(kubernetes_role_v1.runner_warm[0].rule).resource_names) == toset(["nexo-agente-runner-reserva"]) &&
+      toset(one(kubernetes_role_v1.runner_warm[0].rule).verbs) == toset(["get", "patch"]) &&
+      toset(one(kubernetes_role_v1.runner_warm[0].rule).resources) == toset(["deployments/scale"])
+    )
+    error_message = "El horario solo puede escalar la reserva."
+  }
+}
