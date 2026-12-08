@@ -118,7 +118,7 @@ export function fold(s: string) { return s.normalize('NFD').replace(/[̀-ͯ]/g, 
 export function profileMission(goal: string): MissionProfile {
   const g = fold(goal)
   const schedule = has(/\b(todas? las? (mananas|noches|tardes|semanas|dias)|cada (dia|manana|noche|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|mes|hora)|diari(o|a|amente)|semanal(mente)?|a diario|todos los (dias|lunes|martes|miercoles|jueves|viernes|meses)|every (day|morning|week))\b/, g)
-  const watch = has(/\b(monitoriza|vigila|avisame (si|cuando)|cuando (baje|suba|cambie|haya|salga)|cada vez que)\b/, g)
+  const watch = has(/\b(monitoriza|vigila|avisame( por (e-?mail|correo))? (si|cuando)|cuando (baje|suba|cambie|haya|salga)|cada vez que)\b/, g)
   // Software needs a BUILD verb and a software noun: «programa una reunión» is not software.
   const buildVerb = /\b(desarrolla|construye|crea|creame|hazme|haz|implementa|programa|monta|disena|build|develop|create)\b/
   const appNoun = /\b(webapp|web app|aplicacion web|aplicacion|app|mini-?app|dashboard|plataforma|landing|sitio web|pagina web)\b/
@@ -399,7 +399,10 @@ export function tokens(s: string): string[] {
 const topical = (s: string) => new Set(tokens(s).filter(w => !/^\d/.test(w))) // numbers change in a follow-up
 
 // Strong cues refer back to something. Ordinary openers («ahora», «pero», «mejor», «añade»…) prove nothing alone.
-const STRONG = /^(y\s|y$|en vez de|en lugar de|tambien|lo mismo|eso\b|esa\b|ese\b|esto\b|otra vez|repite|sigue|continua|vale,? (y|pero))/
+const STRONG = /^(y\s|y$|en vez de|en lugar de|tambien|lo mismo|eso\b|esa\b|ese\b|esto\b|otra vez|repite|sigue|continua|vale,? (y|pero))|\b(esos|esas|estos|estas|de eso|lo mismo|lo anterior|la anterior|el anterior)\b/
+// A short reply to an open question has no request of its own (P14 calibration: «Busca vuelos de Madrid a Oporto»
+// is 3 content words but a new request, not an answer).
+const REQUEST = /^(busca|buscame|encuentra|crea|creame|hazme|haz|dame|escribe|escribeme|explica|explicame|resume|resumeme|calcula|compara|traduce|planifica|recomienda|recomiendame|dime|prepara|organiza|programa|reserva|find|search|make|create|write|explain|book|nueva mision|otra cosa)\b/
 const NEWCUE = /^(nueva mision|nuevo encargo|otra cosa|otro tema|aparte|cambiando de tema|empieza de cero|desde cero)\b/
 
 export function entities(s: string): string[] {
@@ -421,20 +424,28 @@ export function scoreCandidate(input: string, m: Candidate, now: number, inputEm
   const tt = m.title ? [...topical(m.title)] : []
   const th = tt.filter(w => a.has(w)).length
   const title = tt.length >= 2 && th >= 2 ? th / tt.length : 0   // one shared word (a city) does not name a mission
-  const ei = entities(input), eb = entities(body)
+  // Entities of the mission come from its goal, turns and title (a title's first word is not a name).
+  const ei = entities(input), eb = [...new Set([...entities([m.goal, ...m.recentTurns].join(' ')), ...(m.title ? entities(m.title) : [])])]
   const entityHit = ei.filter(e => eb.includes(e)).length
-  // The input names places/sites/repos and none is in this mission, which has its own: another subject.
-  const mismatch = ei.length > 0 && eb.length > 0 && entityHit === 0
+  // The input names places/sites/repos and none is in this mission, which has its own: another subject. Also when
+  // both sides name something the other lacks (Madrid→Oporto against Madrid→Lisboa): a shared origin is not the subject.
+  const conflict = ei.some(e => !eb.includes(e)) && eb.some(e => !ei.includes(e) && !fold(input).includes(e))
+  const mismatch = ei.length > 0 && eb.length > 0 && (entityHit === 0 || conflict)
   const semantic = inputEmbedding && m.embedding ? Math.max(0, Math.min(1, (cosine(inputEmbedding, m.embedding) - 0.45) / 0.4)) : undefined
-  let topic = Math.max(lexical, 0.9 * title, semantic ?? 0)
+  // Two or more shared content words name the subject even when the input adds details of its own.
+  const shared = [...a].filter(w => b.has(w)).length
+  const subject = shared >= 2 ? Math.min(0.8, 0.55 + 0.1 * (shared - 2)) : 0
+  let topic = Math.max(lexical, subject, 0.9 * title, semantic ?? 0)
   // Schedule vocabulary («a las 7», «cada lunes», «pausa») points at a routine, if the input also names its subject.
-  if (m.kind === 'routine' && topic > 0 && /\b(hora|a las \d|cada |diari|semanal|pausa|deja de|reanuda|frecuencia)/.test(fold(input))) topic = Math.min(1, topic + 0.3)
+  const schedule = m.kind === 'routine' && topic > 0 && /\b(hora|a las \d|cada |diari|semanal|pausa|deja de|reanuda|frecuencia|stop|pause|every|daily|weekly|at \d|atura|setmanal|les \d)/.test(fold(input))
+  if (schedule) topic = Math.min(1, topic + 0.3)
   if (mismatch) topic *= 0.3
   const ageH = Math.max(0, (now - m.lastUserTurnAt) / 3_600_000)
-  const recency = Math.pow(0.5, ageH / MATCH.halfLifeH)
+  // A routine lives on: its age says nothing about whether the user means it.
+  const recency = m.kind === 'routine' ? 1 : Math.pow(0.5, ageH / MATCH.halfLifeH)
   // Recency multiplies topical evidence; it never creates a match on its own.
   const score = Math.min(1, topic * (0.75 + 0.25 * recency) + (entityHit > 0 && topic > 0 ? 0.1 : 0))
-  return { score, parts: { lexical, title, entityHit, mismatch, recency, ageH, ...(semantic !== undefined ? { semantic } : {}) } }
+  return { score, parts: { lexical, title, entityHit, mismatch, recency, ageH, schedule, ...(semantic !== undefined ? { semantic } : {}) } }
 }
 
 export function matchMission(input: string, all: Candidate[], now: number, inputEmbedding?: number[]): MatchDecision {
@@ -454,7 +465,8 @@ export function matchMission(input: string, all: Candidate[], now: number, input
   if (waiting.length === 1 && !strong) {
     const q = topical(waiting[0].pendingQuestion!)
     const overlap = own.size ? [...own].filter(w => q.has(w)).length / own.size : 0
-    if ((tokens(text).length <= 3 && ranked[0].score < MATCH.askAt) || overlap >= 0.34)
+    const bare = text.split(/\s+/).length <= 4 && !REQUEST.test(f) && !/https?:\/\//.test(f) && !entities(text).some(e => !q.has(e))
+    if ((bare && ranked[0].score < MATCH.askAt) || (overlap >= 0.34 && !REQUEST.test(f)))
       return { kind: 'answer_pending', id: waiting[0].id, why: 'Answers the question this mission is waiting on.' }
   }
 
@@ -473,10 +485,15 @@ export function matchMission(input: string, all: Candidate[], now: number, input
 
   const [top, second] = ranked
   const margin = top.score - (second?.score ?? 0)
-  const evidence = top.parts.title >= 0.5 || top.parts.lexical >= 0.5 || (top.parts.semantic ?? 0) >= 0.7
+  // Schedule words plus the routine's subject are evidence enough to change THAT routine.
+  const evidence = top.parts.title >= 0.5 || top.parts.lexical >= 0.5 || (top.parts.semantic ?? 0) >= 0.7 || top.parts.schedule
   if (top.score >= MATCH.continueAt && margin >= MATCH.margin && evidence && !top.parts.mismatch) return finish(top.m, top.score, 'Same subject.')
-  if (top.score >= MATCH.askAt) return { kind: 'ask', why: 'Could be a continuation; better to ask than to mix missions.',
-    candidates: ranked.filter(r => r.score >= MATCH.askAt).slice(0, 2).map(r => ({ id: r.m.id, kind: r.m.kind, score: round(r.score) })) }
+  // Asking only makes sense about missions that can take the message.
+  const askable = ranked.filter(r => r.score >= MATCH.askAt && (r.m.kind === 'routine' || r.m.continuable))
+  if (top.score >= MATCH.askAt && !top.m.continuable && top.m.kind === 'mission' && !askable.length)
+    return { kind: 'new', contextFrom: top.m.id, why: 'Close to a mission that cannot take more turns: new mission with its context.' }
+  if (askable.length) return { kind: 'ask', why: 'Could be a continuation; better to ask than to mix missions.',
+    candidates: askable.slice(0, 2).map(r => ({ id: r.m.id, kind: r.m.kind, score: round(r.score) })) }
   return { kind: 'new', why: 'No open mission is about this.' }
 }
 

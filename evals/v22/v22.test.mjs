@@ -167,3 +167,24 @@ test('P01: el informe guarda la línea de tiempo y lo que la misión preguntó',
   assert.deepEqual(timeline(run)[2].options, ['Hotel Arco Viejo', 'Hostal La Lumbre'])
   assert.equal(attentionText(run), '¿Cuál prefieres? · Hotel Arco Viejo | Hostal La Lumbre')
 })
+
+test('U-R2 (P14): ≥ 300 casos etiquetados; fusiones erróneas ≤ 1 % y preguntas ≤ 15 % sin embeddings', async () => {
+  const { calibrationCases, evaluateRouter } = await import('./router-calibration.mjs')
+  const cases = calibrationCases()
+  assert.ok(cases.length >= 300, String(cases.length))
+  for (const group of ['inglés', 'catalán', 'pregunta abierta', 'rutina', '0 candidatas', '50 candidatas', 'cancelada', '13 días', 'sin título', 'mismo tema', 'cortos'])
+    assert.ok(cases.some(c => c.group === group), group)
+  const { summary } = evaluateRouter(cases)
+  assert.ok(summary.wrongMergeRate <= 0.01, JSON.stringify(summary))
+  assert.ok(summary.askRate <= 0.15, JSON.stringify(summary))
+  // Continuaciones: 70 % sin semántica (inglés, catalán y una sola palabra de sujeto). El 80 % se mide con
+  // embeddings reales en dev19 (router-run.mjs). Suelo para no retroceder:
+  assert.ok(summary.continuationHits >= 0.68, JSON.stringify(summary))
+})
+
+test('U-R4 (P14): 60 objetivos etiquetados; la pista instantánea acierta en español', async () => {
+  const { PROFILE_CASES, scoreProfiles, heuristicProfiles } = await import('./profile-cases.mjs')
+  assert.equal(PROFILE_CASES.length, 60)
+  const { summary } = scoreProfiles(PROFILE_CASES, heuristicProfiles())
+  assert.ok(summary.es >= 0.95, JSON.stringify(summary))
+})

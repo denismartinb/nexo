@@ -12,6 +12,7 @@ import { Accounts } from './accounts.ts'
 import { Audit } from './audit.ts'
 import { eventId,occurrenceKey,ruleId,type WatchMetric } from './automation-types.ts'
 import { ApiModelGate } from './model-gate.ts'
+import { createRouter } from './routes/route.ts'
 import { HaikuTitler, ScriptedTitler, TITLE_MODEL } from './mission-titles.ts'
 import { Automations,FirestoreAutomations,GoogleTriggers,MemoryAutomations,type TriggerJob } from './automations.ts'
 import { browserUrl,BrowserWorker,operate,operateFull,type FullBrowserView, type fullAgentAction } from './browser.ts'
@@ -566,6 +567,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }
   const artifacts=new ArtifactStore(runner?.store??new RunnerStore(config))
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
-  return { flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  // P14: enrutador de Inicio (sombra con router.shadow; el cliente lo aplica con router.live en P15).
+  const router = createRouter({ runner, automations, flags, modelGate, embeddings, scriptedMode })
+  return { router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

@@ -58,7 +58,7 @@ export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateS
 }
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -107,11 +107,16 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     if (provider === 'claude-personal' && uid === config.env.NEXO_CLAUDE_OWNER_UID) await requireOwner(req, res)
     const vertexQuality = saved.vertexModel === 'claude-haiku-5-5' ? 'rapida' :
       saved.vertexModel === 'claude-sonnet-5-5' ? 'equilibrada' : 'maxima'
-    const mission = await createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
+    const startedAt = Date.now()
+    const creating = createRunnerMission(uid, key.parse(req.get('Idempotency-Key')), {
       ...input, execution: { provider }, attachments: files ? [] : z.array(z.string()).parse(sources), ...(files ? { files } : {}),
       quality: selected ?? (provider === 'gemini' && saved.vertexModel ? vertexQuality : saved.quality) ??
         (provider === 'gemini' ? vertexQuality : 'equilibrada'),
     })
+    // P14: en sombra, el enrutador decide a la vez y solo lo registra; la misión nueva se crea igual.
+    const shadow = input.browserUrl || input.projectId ? undefined : router.shadowOnCreate(uid, input.goal, startedAt, creating)
+    const mission = await creating
+    await shadow
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })
   app.get('/v1/missions', async (req, res) => {

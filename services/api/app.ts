@@ -24,6 +24,7 @@ import { registerInternal } from './routes/internal.ts'
 import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
 import { registerRunner } from './routes/runner.ts'
+import { registerRoute } from './routes/route.ts'
 import { registerSites } from './routes/sites.ts'
 import { projectsMiddleware } from './routes/projects.ts'
 import { registerModels } from './routes/models.ts'
@@ -93,6 +94,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerMemory(app, context)
   registerReview(app, context)
   if (context.runner) registerRunner(app, context.runner, context)
+  registerRoute(app, context.router)
   registerSites(app, config)
   registerMissions(app, context)
   if (!config.identityMode) registerThreads(app, context)

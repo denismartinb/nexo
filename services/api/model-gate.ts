@@ -14,6 +14,8 @@ export type ClaudeCall = {
   model: ModelId; effort: Effort; system: string; user: string; maxTokens: number; timeoutMs: number
   /** Para el registro: misión y propósito (title, route…). */
   missionId?: string; purpose: string; signal?: AbortSignal
+  /** Salida estructurada (`output_config.format`). Si Vertex la rechaza (400), se repite sin ella y se recuerda. */
+  schema?: Record<string, unknown>
 }
 export type ClaudeResult = { text: string; model: ModelId; tokens: CallTokens; costMicroCents: number; latencyMs: number; stopReason?: string }
 
@@ -25,6 +27,8 @@ export class ApiModelGate {
   private readonly location: string
   private readonly auth: GoogleAuth
   private readonly available: () => Promise<ModelId[]>
+  /** Vertex rechazó `output_config.format` una vez: no se vuelve a mandar en este proceso. */
+  private formatRejected = false
   constructor(project: string, { location = 'global', available, auth = new GoogleAuth({ scopes: 'https://www.googleapis.com/auth/cloud-platform' }) }:
     { location?: string; available: () => Promise<ModelId[]>; auth?: GoogleAuth }) {
     this.project = project; this.location = location; this.available = available; this.auth = auth
@@ -44,10 +48,18 @@ export class ApiModelGate {
     let status: number | undefined
     try {
       const client = await this.auth.getClient()
-      const { data } = await client.request<VertexResponse>({
+      const send = (format: boolean) => client.request<VertexResponse>({
         url, method: 'POST', headers: traceHeaders(), timeout: call.timeoutMs, retry: false, signal: call.signal,
         data: { anthropic_version: 'vertex-2023-10-16', max_tokens: call.maxTokens, system: call.system,
-          output_config: { effort: call.effort }, messages: [{ role: 'user', content: call.user }] },
+          output_config: { effort: call.effort, ...(format ? { format: { type: 'json_schema', schema: call.schema } } : {}) },
+          messages: [{ role: 'user', content: call.user }] },
+      })
+      const structured = !!call.schema && !this.formatRejected
+      const { data } = await send(structured).catch(async error => {
+        if (!structured || (error as { response?: { status?: number } }).response?.status !== 400) throw error
+        this.formatRejected = true
+        console.log(JSON.stringify({ event: 'claude.param_rejected', thread: call.purpose, model: call.model, param: 'output_config.format' }))
+        return send(false)
       })
       const u = data.usage ?? {}
       const cachedTokens = u.cache_read_input_tokens ?? 0, cacheCreationTokens = u.cache_creation_input_tokens ?? 0
