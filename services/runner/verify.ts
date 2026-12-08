@@ -119,6 +119,7 @@ export type VerifyDeps = {
   gemini?: (model: ModelId, prompt: string) => Promise<string | { text: string; finishReason?: string }>
 }
 
+const GENERIC_CRITERION = 'El resultado cumple el encargo completo, con evidencia de cada acción pedida.'
 export async function writeCriteria(deps: VerifyDeps, model: ModelId, goal: string): Promise<string[]> {
   const reply = await deps.claude(model, 'low', CRITERIA_SYSTEM, [{ type: 'text', text: JSON.stringify({ encargo: goal }) }])
   // Sin criterios legibles, uno genérico y estricto: nunca se verifica «contra nada».
@@ -142,14 +143,17 @@ export async function verify(deps: VerifyDeps, e: Evidence, plan: ReturnType<typ
 
 /** El verificador que usa el Runner: criterios una vez por ejecución, verificación y escalada con `pickModel(attempt)`. */
 export function createVerification(o: VerifyDeps & { mode: 'shadow' | 'on'; available: string[]; executor: () => string;
-  files: { name: string; data: string }[]; goal: string; session?: { switchModel(model: string): void; model: string } }) {
-  let criteria: Promise<string[]> | undefined
+  files: { name: string; data: string }[]; goal: string; session?: { switchModel(model: string): void; model: string }
+  /** P17: criterios ya congelados (rutina) y aviso al escribirlos por primera vez. */
+  criteria?: string[]; onCriteria?: (criteria: string[]) => void }) {
+  let criteria: Promise<string[]> | undefined = o.criteria?.length ? Promise.resolve(o.criteria) : undefined
   const plan = () => verificationPlan(o.goal, o.executor(), o.available)
   return {
     mode: o.mode,
     async check(e: Pick<Evidence, 'goal' | 'result' | 'deliveries' | 'toolLog'>) {
       const p = plan()
-      criteria ??= writeCriteria(o, p.verifier.model, o.goal).catch(() => { criteria = undefined; return ['El resultado cumple el encargo completo, con evidencia de cada acción pedida.'] })
+      criteria ??= writeCriteria(o, p.verifier.model, o.goal).then(list => { if (list[0] !== GENERIC_CRITERION) o.onCriteria?.(list); return list },
+        () => { criteria = undefined; return ['El resultado cumple el encargo completo, con evidencia de cada acción pedida.'] })
       return verify(o, { ...e, criteria: await criteria, files: o.files }, p)
     },
     /** Escalada del ejecutor: el modelo que diga `pickModel` para ese intento, en un hilo nuevo. Sin sesión (broker apagado), nada. */

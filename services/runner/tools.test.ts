@@ -107,3 +107,18 @@ test('P16 · email_self: sin OK, sin destinatario en la entrada, una sola vez po
   const refused = await executeTool({ store, emailSelf: async () => ({ sent: false, text: 'Se dio de baja.' }) } as unknown as ToolContext, 'email_self', 'toolu_3', { subject: 'S', body: 'B' })
   assert.equal(refused.error, true, 'si no sale, el agente lo ve como error y no dice que lo envió')
 })
+
+test('P17 · routine_record: sin OK, solo en ejecuciones de rutina, devuelve la comparación del servidor', async () => {
+  const { executeTool } = await import('./tools/index.ts')
+  assert.deepEqual(decide('routine_record'), { decision: 'allow' })
+  const store = new MemoryRunnerStore('m', { goal: 'Mide el LCP cada mañana', state: 'running' })
+  const recorded: unknown[] = []
+  const ctx = { store, routineRecord: async (request: unknown) => { recorded.push(request); return { recorded: true, planFrozen: true, comparisons: [{ name: 'LCP', value: 2.4, first: false, mean7: 2, deltaPct: 20 }] } } } as unknown as ToolContext
+  const result = await executeTool(ctx, 'routine_record', 'toolu_r1', { plan: '1. Medir', measurements: [{ name: 'LCP', value: 2.4, unit: 's' }], report: 'LCP 2,4 s' })
+  assert.equal(result.error, undefined)
+  assert.match(result.text, /"deltaPct":20/)
+  assert.deepEqual(recorded, [{ plan: '1. Medir', measurements: [{ name: 'LCP', value: 2.4, unit: 's' }], report: 'LCP 2,4 s' }])
+  assert(!definitions.routine_record.input.safeParse({ report: 'x', measurements: [{ name: 'LCP', value: Number.NaN }] }).success, 'solo números finitos')
+  const off = await executeTool({ store } as unknown as ToolContext, 'routine_record', 'toolu_r2', { report: 'x' })
+  assert.equal(off.error, true)
+})

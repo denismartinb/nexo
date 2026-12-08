@@ -11,7 +11,12 @@ import { currentUser,requireUserId } from '../user-context.ts'
 import { documentReminders } from '../artifacts/reminders.ts'
 
 export function registerAutomations(app: Express, context: ApiContext) {
-  const { automations, audit, engine, modelCatalog, schedule } = context
+  const { automations, audit, engine, modelCatalog, schedule, routineStates } = context
+  // P17: el estado de la rutina se borra con ella (y con él, sus mediciones e informes).
+  const removeRoutine = async (id: string) => {
+    await automations.remove(id)
+    await routineStates?.remove(requireUserId(), id)
+  }
   app.get('/v1/automations', async (_req, res) => { res.json((await automations.list()).map(exposedRule)) })
 
   app.get('/v1/agenda', async (_req, res) => {
@@ -37,7 +42,7 @@ export function registerAutomations(app: Express, context: ApiContext) {
   })
 
   app.post('/v1/automations/:id/delete', async (req, res) => {
-    await automations.remove(ruleId.parse(req.params.id))
+    await removeRoutine(ruleId.parse(req.params.id))
     res.json({ deleted: true })
   })
 
@@ -89,8 +94,17 @@ export function registerAutomations(app: Express, context: ApiContext) {
     if (origin && !allowedOrigin(origin, req.get('Host'), req.get('Sec-Fetch-Site'))) {
       throw new Problem(403, 'Origen no autorizado.')
     }
-    await automations.remove(ruleId.parse(req.params.id))
+    await removeRoutine(ruleId.parse(req.params.id))
     res.status(204).end()
+  })
+  // P17: estado de la rutina (plan congelado, serie, línea base, último informe). También es su ruta de exportación.
+  app.get('/v1/routines/:id/state', async (req, res) => {
+    const id = ruleId.parse(req.params.id)
+    if (!await automations.read(id)) throw new Problem(404, 'Rutina inexistente.')
+    const state = await routineStates?.read(requireUserId(), id)
+    if (!state) { res.json({ state: null }); return }
+    const { closed: _closed, ...visible } = state
+    res.json({ state: visible })
   })
   app.post('/v1/routines/:id/run', async (req, res) => {
     await automations.runNow(ruleId.parse(req.params.id))

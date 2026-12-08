@@ -179,3 +179,27 @@ test('P08: cada herramienta deja su resultado para el registro del verificador',
   assert.match(toolResults.get('tool-1')!, /210,00 €/)
   assert.equal(toolResults.get('tool-1')!.length, TOOL_RESULT_CHARS)
 })
+
+test('P17 · I-R1: en una rutina los criterios se congelan en la primera ejecución y la segunda no llama a nadie para escribirlos', async () => {
+  const calls: string[] = []
+  const frozen: string[][] = []
+  const claude = async (_m: string, _e: string, system: string) => {
+    if (system.startsWith('Escribe los criterios')) { calls.push('criterios'); return { text: '{"criteria":["Email con LCP, CLS e INP"]}', stopReason: 'end_turn' } }
+    return { text: JSON.stringify(yes()), stopReason: 'end_turn' }
+  }
+  const first = createVerification({ mode: 'on', available: ['claude-opus-5-5'], executor: () => 'claude-opus-5-5', files: [], goal: 'Mide el rendimiento cada mañana',
+    claude, onCriteria: list => frozen.push(list) })
+  await first.check({ goal: 'g', result: 'r', deliveries: [], toolLog: [] })
+  assert.deepEqual(frozen, [['Email con LCP, CLS e INP']])
+  const second = createVerification({ mode: 'on', available: ['claude-opus-5-5'], executor: () => 'claude-haiku-5-5', files: [], goal: 'Mide el rendimiento cada mañana',
+    claude, criteria: frozen[0] })
+  await second.check({ goal: 'g', result: 'r', deliveries: [], toolLog: [] })
+  assert.deepEqual(calls, ['criterios'], 'la segunda ejecución usa los criterios congelados')
+  // Criterios ilegibles: se usa el genérico y no se congela.
+  const generic: string[][] = []
+  const bad = createVerification({ mode: 'on', available: ['claude-opus-5-5'], executor: () => 'claude-opus-5-5', files: [], goal: 'Mide',
+    claude: async (_m, _e, system) => system.startsWith('Escribe los criterios') ? { text: 'no', stopReason: 'end_turn' } : { text: JSON.stringify(yes()), stopReason: 'end_turn' },
+    onCriteria: list => generic.push(list) })
+  await bad.check({ goal: 'g', result: 'r', deliveries: [], toolLog: [] })
+  assert.deepEqual(generic, [])
+})

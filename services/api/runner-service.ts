@@ -33,6 +33,8 @@ type F2Hooks = {
   executeApproved?: (uid: string, missionId: string, id: string, action: RunnerAction, choice: RunnerApprovalChoice) => Promise<string>
   /** P13: título generado y embedding al crear. Sin esto, la misión conserva el título provisional. */
   describe?: DescribeHooks
+  /** P17: una ejecución de rutina con estado terminó (una vez por ejecución). */
+  routineFinished?: (mission: F1Mission) => Promise<void>
 }
 export type DescribeHooks = {
   titler?: Titler
@@ -65,7 +67,7 @@ export function activeAttentionCount(mission: F1Mission) {
 export function runnerPublicMission(source: F1Mission) {
   const { jobToken, routineContext, routineNotice, notificationEmail, notificationPending, notificationPendingSeq,
     externalApprovalSweepAt, browserFrameSequence, deferredAttention, lastSeenAt, lastSeenSeq, waitSweepAt, retryAt,
-    embedding, titleTriedAt, recentTurns, relaunch, selfEmail, selfEmailSeq, ...mission } = source
+    embedding, titleTriedAt, recentTurns, relaunch, selfEmail, selfEmailSeq, routineState, ...mission } = source
   return { ...mission, attentionCount: activeAttentionCount(source) }
 }
 
@@ -152,15 +154,20 @@ export class RunnerService {
   }
 
   async change<T>(uid: string, id: string, update: (tx: RunnerTransaction, m: F1Mission, path: string, at: number) => Promise<T>) {
-    const { result, pending } = await this.store.change(async tx => {
+    const { result, pending, finished } = await this.store.change(async tx => {
       const path = this.store.mission(uid, id)
       const m = await tx.get<F1Mission>(path)
       if (!m) throw new Problem(404, 'Misión inexistente.')
+      const wasClosed = !!m.routineState?.closed
       const result = await update(tx, m, path, this.now())
+      // P17: la ejecución de una rutina con estado se cierra una sola vez, al llegar a un estado final.
+      const finished = !!m.routineState && !wasClosed && ['completed', 'failed', 'cancelled'].includes(m.state)
+      if (finished) m.routineState!.closed ??= m.state === 'completed' ? 'completed' : 'failed'
       tx.set(path, m)
-      return { result, pending: m.notificationPending && m }
+      return { result, pending: m.notificationPending && m, finished: finished ? structuredClone(m) : undefined }
     })
     if (pending) await this.captureNotification(pending)
+    if (finished) await this.f2.routineFinished?.(finished).catch(() => console.warn(JSON.stringify({ event: 'routine.close_failed', missionId: id })))
     return result
   }
 
@@ -225,8 +232,10 @@ export class RunnerService {
   }
 
   async create(uid: string, key: string, input: MissionInput, origin: F1Mission['origin'] = 'user',
-    f2: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail'> = {}) {
+    extra: Pick<F1Mission, 'routineContext' | 'routineNotice' | 'notificationEmail' | 'selfEmail' | 'routineState'> & { model?: string; budgetCents?: number } = {}) {
     const { files, contextFrom, ...request } = input
+    // P17: modelo y tope de una ejecución de rutina con estado encendida (los decide `routineChoice`).
+    const { model: routineModel, budgetCents: routineBudget, ...f2 } = extra
     // P15: solo una misión propia puede dar contexto; si no existe, se ignora.
     const earlier = contextFrom ? await this.read(uid, contextFrom).catch(() => undefined) : undefined
     const refs = files?.map(inputRef) ?? []
@@ -252,10 +261,10 @@ export class RunnerService {
       const at = this.now()
       const mission: F1Mission = {
         ...request, execution, attachments, ...f2, ...(earlier && earlier.id !== id ? { contextFrom: earlier.id } : {}), id, userId: uid, title: provisionalTitle(input.goal), titleSource: 'goal', origin, state: 'queued',
-        model: this.scripted ? 'scripted' : override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
+        model: this.scripted ? 'scripted' : routineModel ?? override ?? qualityModels[input.quality], attentionCount: 0, createdAt: at, updatedAt: at, heartbeatAt: at,
         launchSeq: 1, eventSeq: 0, progressSeq: 0, restartCount: 0, ...(origin === 'user' ? { lastUserTurnAt: at } : {}),
         jobToken: randomBytes(32).toString('hex'),
-        usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: this.missionBudget },
+        usage: { inputTokens: 0, outputTokens: 0, cachedTokens: 0, costCents: 0, budgetCents: routineBudget ?? this.missionBudget },
       }
       files?.forEach((file, i) => tx.set(path + '/inputs/' + refs[i], storeInput(file)))
       const immediate = f2.routineNotice ?? clarification
@@ -870,6 +879,14 @@ export class RunnerService {
     const scope = (m.costMicroCents ?? 0) >= m.usage.budgetCents * micro ? 'mission'
       : daily.costMicroCents >= (this.dailyBudget + daily.extraCents) * micro ? 'daily' : undefined
     if (!scope) return false
+    // P17: una ejecución de rutina con estado no espera a nadie: sin presupuesto, termina y se avisa («no pude terminar»).
+    if (m.routineState?.mode === 'on') {
+      m.routineState.closed = 'budget'
+      m.state = 'failed'
+      this.emit(tx, path, m, at, { type: 'mission.failed', retryable: false, message: scope === 'mission'
+        ? 'No pude terminar: se agotó el presupuesto de esta ejecución de la rutina.' : 'No pude terminar: se agotó el presupuesto del día.' })
+      return true
+    }
     this.openAttention(tx, path, m, at, {
       id: m.id + '-budget-' + (m.eventSeq + 1), missionId: m.id, kind: 'blocker', budgetScope: scope,
       title: 'Ampliar presupuesto', state: 'open', createdAt: at,
@@ -900,7 +917,9 @@ export class RunnerService {
     const context = await this.f2.context?.(m)
     const approved = m.pendingAttentionId && await this.store.get<RunnerApproval>(path + '/externalApprovals/' + m.pendingAttentionId)
     const earlier = await this.earlierContext(m)
-    return { mission, context: [earlier, context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
+    const routine = m.routineState?.mode === 'on' ? { id: m.routineState.id, revision: m.routineState.revision, first: m.routineState.first,
+      ...(m.routineState.effort ? { effort: m.routineState.effort } : {}) } : undefined
+    return { mission, ...(routine ? { routine } : {}), context: [earlier, context, approved && approved.result].filter(Boolean).join('\n\n') || undefined,
       messages: messages.filter(message => message.role === 'user' && message.deliveredAt === undefined).sort((a, b) => a.createdAt - b.createdAt), attention, policies, artifactIds: artifacts.map(item => item.id) }
   }
 

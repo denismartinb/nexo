@@ -29,6 +29,7 @@ export const FLAGS = {
   'router.shadow': { pr: 'P14', shadow: true, about: '/v1/route registra su decisión sin cambiar el destino' },
   'router.live': { pr: 'P15', shadow: false, about: 'Inicio sigue en la misión que decide el enrutador' },
   'email.self': { pr: 'P16', shadow: true, about: 'Email al propio usuario sin OK, destinatario fijado en el servidor' },
+  'routine.state': { pr: 'P17', shadow: true, about: 'Rutina con estado: plan congelado, mediciones, modelo por pickModel y tope por ejecución' },
   'routine.unattended': { pr: 'P18', shadow: true, about: 'Rutinas que corren sin pedir «Empezar»' },
   'apps.publish': { pr: 'P21', shadow: false, about: 'Publicar apps generadas en una URL propia' },
   'apps.data': { pr: 'P22', shadow: false, about: 'Backend gestionado por app (Nexo Data)' },

@@ -1,3 +1,4 @@
+import { effortFor, normalizeModel } from './model-choice.ts'
 import { rmSync } from 'node:fs'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -111,12 +112,14 @@ async function main() {
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
     // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
-    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string } }>('state')
+    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[] } }>('state')
       .catch(() => undefined) : undefined
     const broker = state?.broker
     const relay = remote ? await startModelRelay(remote, receipts) : undefined
     const sdk = scripted ? undefined : new SdkSession({ cwd: work, profile, objects,
       model: process.env.NEXO_RUNNER_MODEL, limits: turnLimits(broker?.mode === 'on' ? 'on' : 'off'),
+      // P17: una ejecución de rutina con estado lleva el esfuerzo que eligió `pickModel` para su modelo.
+      ...(state?.routine?.effort ? { effort: effortFor(normalizeModel(process.env.NEXO_RUNNER_MODEL) ?? 'claude-opus-5-5', state.routine.effort) } : {}),
       allowShell: !!remote, inputs,
       refreshInputs,
       proxy: proxy = relay ?? await startVertex(auth!, project),
@@ -137,6 +140,9 @@ async function main() {
     const verifyMode = state?.verify?.mode === 'on' || state?.verify?.mode === 'shadow' ? state.verify.mode : 'off'
     const verification = modelRequest && remote && sdk && verifyMode !== 'off'
       ? createVerification({ mode: verifyMode, available: state?.verify?.available ?? [], executor: () => sdk.model, files: inputs,
+        // P17: en una rutina los criterios se escriben en la primera ejecución y las siguientes los reutilizan sin llamar a nadie.
+        ...(state?.routine ? { criteria: state.routine.criteria, onCriteria: state.routine.criteria ? undefined
+          : (criteria: string[]) => { remote.command('routine-state', { criteria }).catch(() => undefined) } } : {}),
         goal: (await store.mission()).goal, session: broker?.mode === 'on' ? sdk : undefined,
         claude: (model, effort, system, content) => modelRequest('/internal/model', system, content, stop.signal, { model, effort }),
         gemini: broker?.mode === 'on' ? async (model, prompt) => {
@@ -161,6 +167,8 @@ async function main() {
       createRoutine: remote && (payload => remote.command('routine', payload)),
       // P16: solo con `email.self` en sombra o encendida; apagada, la herramienta ni se ofrece.
       emailSelf: remote && (state?.email?.mode === 'on' || state?.email?.mode === 'shadow') ? (payload => remote.command('email', payload)) : undefined,
+      // P17: solo en ejecuciones de rutina con `routine.state` encendida (la API manda `routine` en el estado).
+      routineRecord: remote && state?.routine ? (payload => remote.command('routine-state', payload)) : undefined,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)

@@ -46,6 +46,9 @@ export type ToolContext = {
   createRoutine?: (request: { id: string; input: Record<string, unknown> }) => Promise<{ routineId: string; title: string }>
   /** P16 · `email.self`: envía (o en sombra, prepara) el email a la propia persona. Ausente si la bandera está apagada. */
   emailSelf?: (request: { id: string; subject: string; body: string }) => Promise<{ sent: boolean; shadow?: boolean; text: string }>
+  /** P17 · `routine.state` encendida y misión de rutina: guarda plan, mediciones e informe en el estado de la rutina. */
+  routineRecord?: (request: { plan?: string; measurements?: { name: string; value: number; unit?: string }[]; report: string }) =>
+    Promise<{ recorded: boolean; text?: string; planFrozen?: boolean; planKept?: boolean; comparisons?: unknown[] }>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   waitUntil?(id: string, input: { nextCheckAt: number; reason: string }): boolean
   addSearchUsage(usage: Usage): void

@@ -11,7 +11,7 @@ import { assumptionSet, fichaPropose, sectionUpdate } from './ficha.ts'
 import { listFiles, readFile, writeFile } from './files.ts'
 import { plan, planSet, reportProgress } from './plan.ts'
 import { lineUpdate, setDisplay, show, suggest } from './presentation.ts'
-import { proposeRoutine } from './routine.ts'
+import { proposeRoutine, routineRecord } from './routine.ts'
 import { webSearch } from './search.ts'
 import { shell } from './shell.ts'
 import { status } from './status.ts'
@@ -72,7 +72,7 @@ export const definitions = {
   files_read: readFile, files_write: writeFile, files_list: listFiles, shell,
   artifact_save: artifact, artifact_generate: deliverable, ask_user: askUser,
   offers_check: offersCheck, connector_list: connectorList, connector_call: connectorCall, browser_step: browserStep,
-  email_self: emailSelf,
+  email_self: emailSelf, routine_record: routineRecord,
 }
 export type ToolName = keyof typeof definitions
 /** Extracto del resultado de cada herramienta que llega al verificador (son datos no fiables, como todo el registro). */

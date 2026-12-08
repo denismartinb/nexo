@@ -8,7 +8,7 @@ import { Problem, summary } from '../mission.ts'
 import { missionInputs } from '../mission-inputs.ts'
 import { browserUrl, fullAgentAction } from '../browser.ts'
 import { browserTarget } from '../browser-intent.ts'
-import { runnerPublicMission, runnerSummary, type RoutineCandidateSource, type RunnerService } from '../runner-service.ts'
+import { activeAttentionCount, runnerPublicMission, runnerSummary, type RoutineCandidateSource, type RunnerService } from '../runner-service.ts'
 import type { Rule } from '../automation-types.ts'
 import type { F1Mission, RunnerPurge } from '../runner-store.ts'
 import type { ApiContext } from '../services.ts'
@@ -52,13 +52,24 @@ export async function brokerPolicy(flags: ApiContext['flags'], availability: Api
 }
 
 /** P13: las rutinas del usuario como candidatas (objetivo = lo que hace cada disparo). */
+/** P17: una ejecución de rutina con estado encendida no aparece en la lista de misiones, salvo si te necesita. */
+export const listed = (mission: F1Mission) => mission.routineState?.mode !== 'on' || activeAttentionCount(mission) > 0
+const routineMeasurement = z.strictObject({ name: z.string().trim().min(1).max(60), value: z.number().finite(), unit: z.string().trim().max(12).optional() })
+export const routineRecordInput = z.strictObject({
+  plan: z.string().trim().min(1).max(4_000).optional(),
+  measurements: z.array(routineMeasurement).max(20).optional(),
+  report: z.string().trim().min(1).max(4_000),
+})
+
+const routineCriteriaInput = z.strictObject({ criteria: z.array(z.string().trim().min(3).max(300)).min(1).max(10) })
+
 export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateSource[] {
   return rules.filter(rule => rule.userId === uid).map(rule => ({ id: rule.id, userId: rule.userId, title: rule.title, active: rule.active,
     goal: rule.action.kind === 'mission' ? rule.action.goal : rule.action.text, createdAt: rule.createdAt }))
 }
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail, routineStates }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -129,7 +140,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
     ], { field: 'updatedAt', direction: 'desc', limit: 31 })
     const old = cursor ? [] : (await store.list()).filter(m => !state || m.state === state || m.state === 'waiting' && state === 'waiting_user')
     res.json({
-      missions: [...items.slice(0, 30).map(runnerSummary), ...old.map(summary)],
+      // P17: las ejecuciones de una rutina con estado no son misiones de la lista; se ven en la historia de la rutina.
+      missions: [...items.slice(0, 30).filter(listed).map(runnerSummary), ...old.map(summary)],
       nextCursor: items.length > 30 ? items[29].updatedAt : null,
     })
   })
@@ -273,6 +285,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       const remaining = new Set(watches.keys())
       for (const mission of missions) {
         remaining.delete(mission.id)
+        if (!listed(mission)) continue
         const item = runnerSummary(mission), serialized = JSON.stringify(item)
         if (snapshots.get(mission.id) !== serialized) {
           snapshots.set(mission.id, serialized)
@@ -357,8 +370,16 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         extract: { mode: await flags.mode('extract.matrix', launch.userId) },
         // P10: regla de fechas y supuestos.
         dates: { mode: await flags.mode('dates.rule', launch.userId) },
-        email: { mode: selfEmail ? await flags.mode('email.self', launch.userId) : 'off' } })
+        email: { mode: selfEmail ? await flags.mode('email.self', launch.userId) : 'off' },
+        // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
+        ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })
+    // P17: criterios congelados de la revisión vigente (solo cuando la ejecución no vuelve a planificar).
+    async function routineSnapshot(uid: string, routine: { id: string; revision: number; first: boolean; effort?: string }) {
+      const { id, revision, ...visible } = routine
+      const state = routineStates && !routine.first ? await routineStates.read(uid, id).catch(() => undefined) : undefined
+      return { ...visible, ...(state?.criteria?.revision === revision ? { criteria: state.criteria.list } : {}) }
+    }
     app.post('/internal/runner/inputs', express.json({ limit: '4kb' }), async (req, res) => {
       res.json(await runner.runnerInputs(launchInput.parse(req.body), token(req.get('X-Nexo-Runner-Token'))))
     })
@@ -389,7 +410,27 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
       const mode = await flags.mode('email.self', launch.userId)
       if (mode === 'off' || !selfEmail) { res.json({ sent: false, text: 'El email propio no está disponible.' }); return }
-      res.json(await selfEmail.send(mission!, id, { subject, body }, mode))
+      // P17: rutina borrada mientras corría ⇒ ningún email más.
+      const routine = mission!.routineState
+      if (routine && routineStates && !await routineStates.read(launch.userId, routine.id)) {
+        res.json({ sent: false, text: 'La rutina se ha borrado: no se envía nada.' }); return
+      }
+      const result = await selfEmail.send(mission!, id, { subject, body }, mode)
+      if (routine && routineStates && result.sent) await routineStates.markEmailed(launch.userId, routine.id).catch(() => undefined)
+      res.json(result)
+    })
+    // P17: lo que deja una ejecución en el estado de su rutina (plan la primera vez, mediciones, informe).
+    app.post('/internal/runner/routine-state', express.json({ limit: '32kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const input = routineRecordInput.or(routineCriteriaInput).parse(payload)
+      const mission = await runner.read(launch.userId, launch.missionId)
+      runner.authorize(mission, launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      const routine = mission!.routineState
+      if (!routine || routine.mode !== 'on' || !routineStates) { res.json({ recorded: false, text: 'Esta misión no es una ejecución de rutina.' }); return }
+      if ('criteria' in input) { res.json({ recorded: await routineStates.freezeCriteria(launch.userId, routine.id, routine.revision, input.criteria) }); return }
+      const result = await routineStates.record(launch.userId, routine.id, mission!.id, routine.revision, input)
+      if (!result) { res.json({ recorded: false, text: 'La rutina ya no existe.' }); return }
+      res.json({ recorded: true, planFrozen: result.planFrozen, planKept: result.planKept, comparisons: result.comparisons })
     })
     app.post('/internal/runner/browser', express.json({ limit: '8kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

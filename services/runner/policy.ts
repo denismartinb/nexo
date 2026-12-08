@@ -9,6 +9,8 @@ const risks: Record<string, readonly Risk[]> = {
   ficha_propose: [], section_update: [], offers_check: [], assumption_set: [], milestone: [], wait_until: [], propose_routine: [],
   // P16: sin riesgo «send»: el destinatario lo fija el servidor y solo puede ser la propia persona.
   email_self: [],
+  // P17: escribe solo en el estado de su propia rutina.
+  routine_record: [],
 }
 const alwaysAsk = new Set<Risk>(['money', 'send', 'publish', 'delete', 'credentials'])
 

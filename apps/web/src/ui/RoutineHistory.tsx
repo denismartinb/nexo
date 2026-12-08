@@ -1,6 +1,7 @@
 import type { Agenda, Rule } from '../live-automations'
 import { copy } from '../copy/es'
 import { TopicObservation } from './TopicObservation'
+import { RoutineStatePanel } from './RoutineStatePanel'
 import day from './DaySection.module.css'
 import s from '../brisa/MissionChats.module.css'
 
@@ -14,6 +15,7 @@ export function RoutineHistory({ runs, open, rule, toggle, busy }: {
       <div className={day.switchRow}><span>{rule.active ? 'Activa' : 'En pausa'}</span>
         <button type="button" role="switch" aria-checked={rule.active} aria-label={rule.title} disabled={busy} onClick={() => toggle(rule.id, !rule.active)}><span /></button></div>
     </section>}
+    <RoutineStatePanel id={rule.id} />
     {runs.length ? runs.map(run => <article className="surface stack" key={run.id}>
       <time dateTime={new Date(run.at).toISOString()}>{new Date(run.at).toLocaleString('es-ES', { dateStyle: 'medium', timeStyle: 'short' })}</time>
       <p>{run.notice ?? copy.routineRun[run.state]}</p>
