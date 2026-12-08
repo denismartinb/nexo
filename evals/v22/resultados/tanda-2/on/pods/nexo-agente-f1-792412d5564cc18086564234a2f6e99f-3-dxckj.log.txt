@@ -1,0 +1,4 @@
+2026-12-08T05:25:44.513683934Z {"event":"verify.verdict","mode":"on","step":"retry","rejections":1,"verdicts":[{"by":"claude-opus-5-5","layer":"claude","ok":false},{"by":"gemini-4-carbon","layer":"second_opinion","ok":false}]}
+2026-12-08T05:26:01.689700181Z {"event":"verify.verdict","mode":"on","step":"retry","rejections":2,"verdicts":[{"by":"claude-opus-5-5","layer":"claude","ok":false},{"by":"gemini-4-carbon","layer":"second_opinion","ok":false}]}
+2026-12-08T05:26:18.409669544Z {"event":"verify.verdict","mode":"on","step":"need_help","rejections":3,"verdicts":[{"by":"claude-opus-5-5","layer":"claude","ok":false},{"by":"gemini-4-carbon","layer":"second_opinion","ok":false}]}
+2026-12-08T05:26:18.580777849Z {"event":"runner.turn_failed","stage":"delivery","code":"RUNNER_TURN_FAILED"}

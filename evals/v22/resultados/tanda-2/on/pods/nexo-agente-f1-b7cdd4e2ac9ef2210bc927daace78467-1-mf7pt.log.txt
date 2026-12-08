@@ -1,0 +1,1 @@
+2026-12-08T05:15:28.269562113Z {"event":"verify.verdict","mode":"on","step":"retry","rejections":1,"verdicts":[{"by":"claude-opus-5-5","layer":"claude","ok":false},{"by":"gemini-4-carbon","layer":"second_opinion","ok":false}]}
