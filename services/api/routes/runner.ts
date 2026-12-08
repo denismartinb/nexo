@@ -69,7 +69,7 @@ export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateS
 }
 
 export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail, routineStates }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail, routineStates, github }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -373,6 +373,8 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         email: { mode: selfEmail ? await flags.mode('email.self', launch.userId) : 'off' },
         // P19: herramienta `pagespeed` (el broker vuelve a comprobarlo antes de medir).
         measure: { mode: await flags.mode('measure.pagespeed', launch.userId) },
+        // P20: GitHub de solo lectura.
+        github: { mode: await flags.mode('github.read', launch.userId) },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })
@@ -405,6 +407,17 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
       res.json({ routineId: rule.id, title: rule.title })
     })
     // P16 · Email al propio usuario. El destinatario sale de la misión (fijado al crearla), nunca de la petición.
+    // P20: lectura de un repo de GitHub para el agente (también en rutinas desatendidas: es solo lectura).
+    app.post('/internal/runner/github', express.json({ limit: '8kb' }), async (req, res) => {
+      const { launch, payload } = envelope.parse(req.body)
+      const { repo } = z.strictObject({ repo: z.string().trim().min(3).max(300) }).parse(payload)
+      runner.authorize(await runner.read(launch.userId, launch.missionId), launch.seq, token(req.get('X-Nexo-Runner-Token')))
+      if (await flags.mode('github.read', launch.userId) !== 'on') { res.json({ ok: false, repo, problem: 'github', text: 'GitHub no está disponible.' }); return }
+      const result = await github.read(launch.userId, repo)
+      console.log(JSON.stringify({ event: 'github.read', missionId: launch.missionId, ok: result.ok, via: result.ok ? result.via : undefined,
+        ...(!result.ok ? { reason: 'necesita' in result ? 'acceso' : result.problem } : {}) }))
+      res.json(result)
+    })
     app.post('/internal/runner/email', express.json({ limit: '64kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
       const { id, subject, body } = z.strictObject({ id: z.string().regex(/^[A-Za-z0-9_-]{1,160}$/),

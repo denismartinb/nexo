@@ -8,6 +8,7 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
+import { FirestoreGitHubInstallations, GitHubApp, GitHubReader, githubAppConfig, MemoryGitHubInstallations } from './github.ts'
 import { Accounts } from './accounts.ts'
 import { Audit } from './audit.ts'
 import { eventId,occurrenceKey,ruleId,type WatchMetric } from './automation-types.ts'
@@ -93,6 +94,10 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const storageQuota = new StorageQuota(config)
   const settings = new SettingsStore(config)
   const credentials = createCredentialVault(config)
+  // P20: GitHub de solo lectura. Sin la configuración de la app, solo repos públicos y anónimo.
+  const githubConfig = githubAppConfig(config.env)
+  const github = new GitHubReader({ app: githubConfig ? new GitHubApp(githubConfig) : undefined, origin: config.env.NEXO_NOTIFICATION_ORIGIN,
+    store: config.memoryMode ? new MemoryGitHubInstallations() : new FirestoreGitHubInstallations(config.project, config.env) })
   const audit = new Audit(config)
   const email = new ProjectEmail(config.env.NEXO_EMAIL_SECRET)
   const notifications = new Notifications(memoryMode ? new MemoryNotifications() : new FirestoreNotifications(project),
@@ -487,6 +492,7 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   }, credentials && (uid => credentials.erase(uid)))
   const flags = createFlags(config)
   accounts.flags = flags
+  accounts.github = github
   // P16: email al propio usuario. Primero el remitente de Nexo (si hay secreto); si no, el Gmail que conectó.
   const selfEmail = runner ? new SelfEmailService({ store: runner.store, origin: config.env.NEXO_PUBLIC_ORIGIN ?? config.env.NEXO_NOTIFICATION_ORIGIN,
     transports: [new ProjectSenderTransport(email), new ConnectedGmailTransport(connectors)] }) : undefined
@@ -647,6 +653,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
   // P14: enrutador de Inicio (sombra con router.shadow; el cliente lo aplica con router.live en P15).
   const router = createRouter({ runner, automations, flags, modelGate, embeddings, scriptedMode })
-  return { selfEmail, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { github, selfEmail, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

@@ -15,6 +15,7 @@ import type { ModelCatalog } from '../mission-types'
 import type { useProfileAvatar } from './use-profile-avatar'
 import { CredentialSettings } from './CredentialSettings'
 import { EmailSettings } from './EmailSettings'
+import { GitHubConnection } from './GitHubConnection'
 import { clearOfflineData } from './offline-store'
 
 export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme, runner }: {
@@ -66,7 +67,7 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
       <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></details>
     <details className="surface"><summary>Notificaciones</summary><NotificationSettings />{runner && <EmailSettings />}</details>
     {runner && <CredentialSettings />}
-    <details className="surface stack" open={params.has('conexion') || undefined}><summary>Conexiones</summary><ConnectionsPanel ownerAccess={ownerAccess} />{showClaude && (
+    <details className="surface stack" open={params.has('conexion') || undefined}><summary>Conexiones</summary><ConnectionsPanel ownerAccess={ownerAccess} /><GitHubConnection />{showClaude && (
       claude.data ? <LiveClaude status={claude.data} setStatus={status => { cache.setQueryData(key, status); void cache.invalidateQueries({ queryKey: ['brisa', sessionUserKey(), 'models'] }) }} post={post} />
         : claude.error ? <div role="alert"><p>No he podido leer la conexión.</p><button className="button" onClick={() => void claude.refetch()}>Reintentar</button></div> : claude.isPending ? <p role="status">Leyendo tu conexión…</p> : null)}</details>
     {ownerAccess !== false && <details className="surface"><summary>Registro de auditoría</summary><Audit /></details>}

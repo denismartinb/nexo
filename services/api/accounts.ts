@@ -30,6 +30,8 @@ function exportMission(mission: Mission) {
 export class Accounts {
   /** Banderas por usuario (P02): se exportan y se borran con la cuenta. */
   flags?: Flags
+  /** P20: instalaciones de la GitHub App: se exportan y, al borrar la cuenta, se desinstalan. */
+  github?: { exportUser(uid: string): Promise<unknown[]>; eraseUser(uid: string): Promise<void> }
   private db?: Firestore
   private config: Config
   private deleted = new Set<string>()
@@ -76,7 +78,8 @@ export class Accounts {
       const missions = await this.memory.missions.list()
       const { routines, occurrences } = this.memory.routines.exportUser(uid)
       const flags = await this.flags?.exportUser(uid) ?? {}
-      return { profile, preferences, usage, audit, flags, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
+      const github = await this.github?.exportUser(uid) ?? []
+      return { profile, preferences, usage, audit, flags, github, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
         files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
     }
     const [missions, routines, occurrences, f2] = await Promise.all([
@@ -89,7 +92,8 @@ export class Accounts {
         files.push({ key: name, generation, text: await objects.read(name, generation) })
     }
     const flags = await this.flags?.exportUser(uid) ?? {}
-    return { profile, preferences, usage, audit, flags, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
+    const github = await this.github?.exportUser(uid) ?? []
+    return { profile, preferences, usage, audit, flags, github, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
       routines: routines.map(doc => exposedRule(doc.data() as Rule)), occurrences: occurrences.map(doc => doc.data()), ...f2 }
   }
   async erase(uid: string) {
@@ -107,6 +111,7 @@ export class Accounts {
       if (browserBucket && browserRing) await eraseBrowserProfile(uid, browserBucket, browserRing)
       await this.f2!.erase(uid)
       await this.eraseCredentials?.(uid)
+      await this.github?.eraseUser(uid)
       for (const mission of missions) for (const { bucket, prefix } of this.buckets(mission.id)) await new GcsSiteObjects(bucket).erasePrefix(prefix)
       await this.audit.eraseUser(uid)
       for (const name of collections) {
@@ -123,6 +128,7 @@ export class Accounts {
     }
     await this.eraseClaude(uid)
     await this.eraseCredentials?.(uid)
+    await this.github?.eraseUser(uid)
     if (this.config.identityMode) this.deleted.add(uid)
     await this.audit.eraseUser(uid, this.config.identityMode)
     if (this.memory) {

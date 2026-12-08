@@ -17,7 +17,7 @@ import { measurePageSpeed, pagespeedInput, psiClient, type PsiCall } from './pag
 
 // Rutas de /internal/runner/* que el broker reenvía a callbacks. Cada `remote.command(...)` del Runner tiene que estar aquí
 // (lo comprueba broker.test.ts): P16 (`email`) y P17 (`routine-state`) faltaban y en dev19 habrían dado 404.
-export const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine', 'read', 'email', 'routine-state'])
+export const endpoints = new Set(['state', 'inputs', 'project', 'connector', 'browser', 'signals', 'checkpoint', 'budget', 'turn', 'effect', 'object', 'delivery', 'artifact-tool', 'routine', 'read', 'email', 'routine-state', 'github'])
 const modelEndpoints = new Set(['/internal/model', '/internal/runner/review', '/internal/runner/revise'])
 const models = z.enum(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'])
 const brokerPolicy = z.object({ mode: z.enum(['off', 'shadow', 'on']), allowed: z.array(z.string()) })

@@ -51,6 +51,8 @@ export type ToolContext = {
     Promise<{ recorded: boolean; text?: string; planFrozen?: boolean; planKept?: boolean; comparisons?: unknown[] }>
   /** P19 · `measure.pagespeed` encendida: medición real con PageSpeed Insights por el broker. Ausente si está apagada. */
   pagespeed?: (request: { url: string; strategies?: ('mobile' | 'desktop')[] }, signal: AbortSignal) => Promise<import('../pagespeed.ts').PageSpeedResult>
+  /** P20 · `github.read` encendida: lectura de un repo por la API (GitHub App de solo lectura). */
+  github?: (repo: string) => Promise<import('./github.ts').GitHubRead>
   ask(id: string, item: AttentionRequest): Promise<AttentionItem['resolution']>
   waitUntil?(id: string, input: { nextCheckAt: number; reason: string }): boolean
   addSearchUsage(usage: Usage): void

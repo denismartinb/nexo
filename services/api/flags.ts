@@ -32,6 +32,8 @@ export const FLAGS = {
   'routine.state': { pr: 'P17', shadow: true, about: 'Rutina con estado: plan congelado, mediciones, modelo por pickModel y tope por ejecución' },
   'routine.unattended': { pr: 'P18', shadow: true, about: 'Rutinas que corren sin pedir «Empezar»' },
   // Sin sombra: es una herramienta nueva que solo lee; apagada, el agente ni la ve.
+  // Sin sombra: herramienta nueva de solo lectura; apagada, el agente ni la ve.
+  'github.read': { pr: 'P20', shadow: false, about: 'GitHub de solo lectura (repo, releases y GitHub Actions) con una GitHub App' },
   'measure.pagespeed': { pr: 'P19', shadow: false, about: 'Herramienta pagespeed: rendimiento real con PageSpeed Insights (laboratorio y campo)' },
   'apps.publish': { pr: 'P21', shadow: false, about: 'Publicar apps generadas en una URL propia' },
   'apps.data': { pr: 'P22', shadow: false, about: 'Backend gestionado por app (Nexo Data)' },

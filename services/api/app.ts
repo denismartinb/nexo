@@ -20,6 +20,7 @@ import { registerAutomations } from './routes/automations.ts'
 import { registerBrowser } from './routes/browser.ts'
 import { registerCanvas } from './routes/canvas.ts'
 import { registerConnections } from './routes/connections.ts'
+import { registerGitHub } from './routes/github.ts'
 import { registerInternal } from './routes/internal.ts'
 import { registerMemory } from './routes/memory.ts'
 import { registerMissions } from './routes/missions.ts'
@@ -107,6 +108,7 @@ export function createApp(config: Config = loadConfig(), identity?: Parameters<t
   registerCanvas(app, context)
   registerBrowser(app, context)
   registerConnections(app, context)
+  registerGitHub(app, context)
   if (!config.identityMode) registerAuth(app, context)
   registerInternal(app, context)
 

@@ -14,6 +14,7 @@ export const firestoreCollections = {
   userConnections: 'nexo_user_connections_v1',
   userCredentials: 'nexo_user_credentials_v1',
   userFlags: 'nexo_user_flags_v1',
+  githubInstallations: 'nexo_github_installations_v1',
   threadArtifacts: 'artifacts',
 } as const
 

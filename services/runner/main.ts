@@ -112,7 +112,7 @@ async function main() {
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
     // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
-    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; measure?: { mode?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[]; unattended?: boolean } }>('state')
+    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; measure?: { mode?: string }; github?: { mode?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[]; unattended?: boolean } }>('state')
       .catch(() => undefined) : undefined
     const broker = state?.broker
     const relay = remote ? await startModelRelay(remote, receipts) : undefined
@@ -176,6 +176,8 @@ async function main() {
         if (!reply.ok) throw new Error('Medición no disponible: ' + reply.status)
         return reply.json()
       } : undefined,
+      // P20: GitHub de solo lectura por la API, solo con `github.read` encendida.
+      github: remote && state?.github?.mode === 'on' ? (repo => remote.command('github', { repo })) : undefined,
       search: query => scripted ? Promise.resolve({ provider: 'google-search-vertex', text: 'Fuente guionizada.',
         sources: [{ title: 'Fuente de prueba', url: 'https://example.com' }], usage: { inputTokens: 1, outputTokens: 1 } })
         : remote ? remote.post('/internal/search', { launch: remote.launch, payload: { query } }, AbortSignal.timeout(65_000)).then(response => response.json() as Promise<SearchResult>)

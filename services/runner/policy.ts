@@ -13,6 +13,8 @@ const risks: Record<string, readonly Risk[]> = {
   routine_record: [],
   // P19: solo lee (PageSpeed abre la web pública desde Google).
   pagespeed: [],
+  // P20: solo lectura; el token de GitHub se pide solo con permisos de lectura.
+  github_repo: [],
 }
 const alwaysAsk = new Set<Risk>(['money', 'send', 'publish', 'delete', 'credentials'])
 
