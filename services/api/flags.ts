@@ -41,6 +41,8 @@ export const FLAGS = {
   'design.rubric': { pr: 'P23', shadow: true, about: 'Guía de diseño propia, rúbrica con capturas en claro y oscuro y escáner de marcas' },
   'budget.ok': { pr: 'P24', shadow: true, about: 'Tope por perfil, OK con la cifra antes de empezar y pausa con resumen de lo gastado' },
   'team.live': { pr: 'P25', shadow: true, about: 'Un hilo por papel, cada uno con su modelo' },
+  // Sin sombra: cambia la pantalla (Equipo y Calidad). La Calidad elige el modelo de la misión desde que se enciende.
+  'team.ui': { pr: 'P27', shadow: false, about: 'Ver progreso › Equipo con coste por hilo y modelo, y Ajustes › Calidad (Automática, Máxima, Ahorro)' },
 } as const satisfies Record<string, { pr: string; shadow: boolean; about: string }>
 export type FlagName = keyof typeof FLAGS
 export const FLAG_NAMES = Object.keys(FLAGS) as FlagName[]

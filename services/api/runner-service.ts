@@ -1216,7 +1216,9 @@ export class RunnerService {
   }
 
   async recordTurn(launch: RunnerLaunch, token: string, turnId: string,
-    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens?: number }, call?: CallMeta) {
+    tokens: { inputTokens: number; outputTokens: number; cachedTokens: number; cacheCreationTokens?: number }, call?: CallMeta,
+    /** P27: modelo que respondió, ya comprobado contra la lista del broker. Sin él, el de la misión (como antes). */
+    billed?: string) {
     const creation = tokens.cacheCreationTokens ?? 0
     if (Object.values(tokens).some(value => !Number.isSafeInteger(value) || value < 0 || value > 10_000_000) || tokens.cachedTokens + creation > tokens.inputTokens)
       throw new Problem(400, 'El uso del turno no es válido.')
@@ -1225,11 +1227,14 @@ export class RunnerService {
       const previous = await tx.get<{ seq: number; continue: boolean }>(turn)
       if (previous && m.jobToken === token && m.launchSeq === launch.seq) return { seq: previous.seq, continue: previous.continue }
       this.authorize(m, launch.seq, token, 'checkpoint')
-      // Una sola tabla de precios (P03). El broker llama siempre con m.model.
-      const cost = callCostMicroCents(m.model, tokens)
+      // Una sola tabla de precios (P03). Con `broker.multi` encendida el broker puede responder con otro modelo que el de
+      // la misión (equipo de P25, escalada, reserva): se cobra con el precio del que respondió (P27).
+      const model = billed ?? m.model
+      const cost = callCostMicroCents(model, tokens)
       if (cost === undefined) throw new Problem(503, 'El precio del modelo no está configurado.')
-      m.receipts = addReceipt(m.receipts, m.model, tokens, cost)
-      const record = modelCallEvent(m.id, turnId, m.model, tokens, cost, call)
+      m.receipts = addReceipt(m.receipts, model, tokens, cost)
+      const { model: _reported, ...meta } = call ?? {}
+      const record = modelCallEvent(m.id, turnId, model, tokens, cost, meta)
       const location = this.dailyPath(launch.userId, at)
       const daily = await tx.get<DailyUsage>(location) ?? { ...dailyZero }
       daily.costMicroCents += cost

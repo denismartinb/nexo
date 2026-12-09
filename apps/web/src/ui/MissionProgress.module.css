@@ -16,3 +16,13 @@
 .spinning { animation:spin 1.5s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion:reduce) { .spinning { animation:none; } }
+.team { display:grid; gap:var(--br-8); border-top:var(--br-line); padding-top:var(--br-10); }
+.team h3 { margin:0; font-size:var(--br-14); }
+.team ul { display:grid; gap:var(--br-8); list-style:none; margin:0; padding:0; }
+.team li { display:grid; gap:var(--br-4); }
+.team li small { color:var(--nx-muted); font-size:var(--br-12); }
+.costs { width:100%; border-collapse:collapse; font-size:var(--br-12); }
+.costs caption { text-align:start; color:var(--nx-muted); padding-bottom:var(--br-4); }
+.costs th,.costs td { text-align:start; padding:var(--br-4) var(--br-6); border-bottom:var(--br-line); font-weight:normal; }
+.costs td:last-child { text-align:end; }
+.teamStatus { color:var(--nx-muted); font-size:var(--br-12); }

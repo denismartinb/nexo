@@ -14,6 +14,8 @@ const settings = z.object({
   quality: z.enum(['rapida', 'equilibrada', 'maxima']).optional(),
   provider: z.enum(['vertex', 'claude']).optional(),
   vertexModel: z.string().min(1).max(100).optional(),
+  /** P27: Ajustes › Calidad con `team.ui`. */
+  teamQuality: z.enum(['auto', 'maxima', 'ahorro']).optional(),
 }).strict()
 export const settingsInput = settings.refine(value => Object.values(value).some(item => item !== undefined))
 export const accountInput = z.object({ memory: z.string().trim().max(1500) }).strict()
@@ -37,11 +39,12 @@ export class SettingsStore {
   async read() {
     const stored = await this.stored()
     const saved = settings.safeParse(stored && { theme: stored.theme, palette: stored.palette, displayName: stored.displayName, quality: stored.quality,
-      provider: stored.provider, vertexModel: stored.vertexModel }).data
+      provider: stored.provider, vertexModel: stored.vertexModel, teamQuality: stored.teamQuality }).data
     const displayName = saved?.displayName ?? onboardingInput.safeParse(stored?.profile).data?.name ?? currentUser()?.name
     const firstName = displayName?.trim().split(/\s+/)[0]
     return { theme: saved?.theme ?? 'system', palette: saved?.palette ?? 'brisa', ...(displayName ? { displayName } : {}), ...(saved?.quality ? { quality: saved.quality } : {}),
       ...(saved?.provider ? { provider: saved.provider } : {}), ...(saved?.vertexModel ? { vertexModel: saved.vertexModel } : {}),
+      ...(saved?.teamQuality ? { teamQuality: saved.teamQuality } : {}),
       ...(firstName ? { firstName } : {}) }
   }
   async save(input: UserSettings) {

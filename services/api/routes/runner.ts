@@ -25,6 +25,8 @@ import { routineInput } from '../routine-schedule.ts'
 import { publicComparison, wantsEventPoster, wantsInteractiveProject, wantsVideo } from '../mission-intent.ts'
 import { continueKey, legacyHandover, legacyReadOnly } from '../legacy-readonly.ts'
 import { userOverrides } from '../roles.ts'
+import { respondedModel } from '../model-calls.ts'
+import { teamView } from '../../../packages/contracts/src/router.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -53,6 +55,14 @@ export async function brokerPolicy(flags: ApiContext['flags'], availability: Api
   return { mode, allowed }
 }
 
+/** P27: el modelo que respondió solo se usa para cobrar si el broker podía usarlo para este usuario (bandera y lista permitida). */
+export async function billedModel(flags: ApiContext['flags'], availability: ApiContext['modelAvailability'], userId: string, reported?: string) {
+  const responded = respondedModel(reported)
+  if (!responded) return undefined
+  const policy = await brokerPolicy(flags, availability, userId)
+  return policy.mode === 'on' && policy.allowed.includes(responded) ? responded : undefined
+}
+
 /** P13: las rutinas del usuario como candidatas (objetivo = lo que hace cada disparo). */
 /** P17: una ejecución de rutina con estado encendida no aparece en la lista de misiones, salvo si te necesita. */
 export const listed = (mission: F1Mission) => mission.routineState?.mode !== 'on' || activeAttentionCount(mission) > 0
@@ -71,7 +81,7 @@ export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateS
 }
 
 export function registerRunner(app: Express, runner: RunnerService, { roles, id, store, config, automations, notifications, createRunnerMission, runnerConnector,
-  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail, routineStates, github }: ApiContext) {
+  runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail, routineStates, github, teamQualityFor }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
   const purgeObjects = async ({ userId, id }: RunnerPurge) => { await objects?.eraseMission(userId, id) }
@@ -205,6 +215,18 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
       since.throughSeq = milestones.reduce((latest, item) => Math.max(latest, item.seq), 0)
     }
     res.json({ ...runnerPublicMission(mission), events, artifacts, ...(since ? { since } : {}) })
+  })
+  // P27: Ver progreso › Equipo. Lo único de la interfaz que nombra modelos: una fila por hilo y el coste por modelo.
+  app.get('/v1/missions/:id/team', async (req, res) => {
+    const missionId = id.parse(req.params.id), uid = requireUserId()
+    if (!await flags.isOn('team.ui', uid)) throw new Problem(404, 'No disponible.')
+    const mission = await runner.read(uid, missionId)
+    if (!mission) throw new Problem(404, 'Misión inexistente.')
+    const state = mission.state === 'completed' ? 'done' as const : mission.state === 'failed' || mission.state === 'cancelled' ? 'failed' as const
+      : mission.state === 'queued' ? 'pending' as const : 'running' as const
+    res.set('Cache-Control', 'private, no-store').json(teamView(mission.goal, mission.team, { receipts: mission.receipts,
+      quality: await teamQualityFor(uid), available: await modelAvailability.available().catch(() => undefined),
+      missionModel: mission.model, missionState: state }))
   })
   app.post('/v1/missions/:id/seen', async (req, res) => {
     const { throughSeq } = z.strictObject({ throughSeq: z.number().int().positive() }).parse(req.body)
@@ -423,7 +445,9 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
         apps: { mode: await flags.mode('apps.publish', launch.userId), data: await flags.mode('apps.data', launch.userId) },
         design: { mode: await flags.mode('design.rubric', launch.userId) },
         // P25: un hilo por papel. Solo actúa con `broker.multi` encendida (si no, el broker usa el modelo de la misión).
-        team: { mode: await flags.mode('team.live', launch.userId), ...await userOverrides(roles, flags, launch.userId) },
+        team: { mode: await flags.mode('team.live', launch.userId), ...await userOverrides(roles, flags, launch.userId),
+          // P27: Ajustes › Calidad (techo o suelo de `pickModel`), solo con `team.ui`.
+          ...await asUser({ uid: launch.userId, email: '' }, async () => { const quality = await teamQualityFor(launch.userId); return quality ? { quality } : {} }) },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })
@@ -561,7 +585,8 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
     app.post('/internal/runner/turn', express.json({ limit: '4kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)
       const { turnId, call, ...tokens } = turnInput.parse(payload)
-      res.json(await runner.recordTurn(launch, token(req.get('X-Nexo-Runner-Token')), turnId, tokens, call))
+      const billed = await billedModel(flags, modelAvailability, launch.userId, call?.model)
+      res.json(await runner.recordTurn(launch, token(req.get('X-Nexo-Runner-Token')), turnId, tokens, call, billed))
     })
     app.post('/internal/runner/effect', express.json({ limit: '256kb' }), async (req, res) => {
       const { launch, payload } = envelope.parse(req.body)

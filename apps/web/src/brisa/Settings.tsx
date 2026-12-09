@@ -17,6 +17,8 @@ import { CredentialSettings } from './CredentialSettings'
 import { EmailSettings } from './EmailSettings'
 import { GitHubConnection } from './GitHubConnection'
 import { clearOfflineData } from './offline-store'
+import { QualitySettings } from './QualitySettings'
+import { useFlagOn } from './use-flag'
 
 export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme, runner }: {
   ownerAccess?: boolean;
@@ -40,14 +42,23 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
   const vertexModels = catalog?.models.filter(model => model.provider === 'vertex' && model.available &&
     (!runner || /^claude-(?:haiku|sonnet|opus)-5-5$/.test(model.id))) ?? []
   const hasPersonal = !!catalog?.models.some(model => model.provider === 'claude' && model.available)
+  // P27: con `team.ui`, «Calidad» sustituye a la calidad de antes y al modelo preferido; la conexión solo si hay suscripción.
+  const teamUi = useFlagOn('team.ui', runner)
   return <div className={s.settingsCards}>
-    {runner && <details className="surface stack"><summary>Calidad de las respuestas</summary>
+    {runner && teamUi && <QualitySettings />}
+    {runner && teamUi && hasPersonal && <details className="surface stack"><summary>Conexión</summary>
+      <div className={s.settingsOptions} role="group" aria-label="Conexión para tareas nuevas">
+        {([['vertex', 'Nexo'], ['claude', 'Suscripción Claude']] as const).map(([value, label]) => <button
+          className="button secondary" type="button" key={value} aria-pressed={theme.provider === value}
+          disabled={theme.loading || theme.modelPending} onClick={() => void theme.changeModel({ provider: value })}>{label}</button>)}
+      </div>{theme.modelError && <p role="alert">{theme.modelError}</p>}</details>}
+    {runner && !teamUi && <details className="surface stack"><summary>Calidad de las respuestas</summary>
       <div className={s.settingsOptions} role="group" aria-label="Calidad">
         {([['rapida', 'Rápida'], ['equilibrada', 'Equilibrada'], ['maxima', 'Máxima']] as const).map(([value, label]) => <button
           className="button secondary" type="button" key={value} aria-pressed={theme.quality === value} disabled={theme.loading || theme.qualityPending}
           onClick={() => void theme.changeQuality(value)}>{label}</button>)}
       </div>{theme.qualityError && <p role="alert">{theme.qualityError}</p>}</details>}
-    <details className="surface stack"><summary>Modelo y proveedor</summary><div className="field"><span>Conexión para tareas nuevas</span>
+    {!(runner && teamUi) && <details className="surface stack"><summary>Modelo y proveedor</summary><div className="field"><span>Conexión para tareas nuevas</span>
       <div className={s.settingsOptions} role="group" aria-label="Conexión para tareas nuevas">
         {([['vertex', 'Vertex'], ['claude', 'Suscripción Claude']] as const).map(([value, label]) => <button
           className="button secondary" type="button" key={value} aria-pressed={theme.provider === value}
@@ -64,7 +75,7 @@ export function Settings({ ownerAccess, signOut, canEraseIapData, models, theme,
         {runner && <p className="muted">La calidad elegida para las próximas tareas tiene prioridad sobre el modelo preferido.</p>}
       </fieldset>}
       {theme.modelError && <p role="alert">{theme.modelError}</p>}
-      <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></details>
+      <p className="muted">Se aplica a las tareas nuevas. Nunca autoriza por sí solo publicar, enviar ni comprar.</p></details>}
     <details className="surface"><summary>Notificaciones</summary><NotificationSettings />{runner && <EmailSettings />}</details>
     {runner && <CredentialSettings />}
     <details className="surface stack" open={params.has('conexion') || undefined}><summary>Conexiones</summary><ConnectionsPanel ownerAccess={ownerAccess} /><GitHubConnection />{showClaude && (

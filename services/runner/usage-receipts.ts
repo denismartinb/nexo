@@ -14,10 +14,13 @@ export type CallMeta = {
   stopReason?: string
   retries?: number
   status?: number
+  model?: string
 }
 
 export class ResponseUsage {
   id?: string
+  /** P27: el modelo que respondió (el broker puede elegir otro que el de la misión). La API lo cobra con su precio. */
+  model?: string
   tokens: Tokens = {}
   complete = false
   stopReason?: string
@@ -28,10 +31,11 @@ export class ResponseUsage {
     for (const key of counters) if (next[key] !== undefined) this.tokens[key] = Math.max(this.tokens[key] ?? 0, next[key])
   }
   private event(data: string) {
-    let frame: { type?: string; message?: { id?: unknown; usage?: unknown }; usage?: unknown }
+    let frame: { type?: string; message?: { id?: unknown; model?: unknown; usage?: unknown }; usage?: unknown }
     try { frame = JSON.parse(data) } catch { return }
     if (frame.type === 'message_start' && frame.message) {
       if (typeof frame.message.id === 'string') this.id = frame.message.id
+      if (typeof frame.message.model === 'string') this.model = frame.message.model.slice(0, 60)
       this.merge(frame.message.usage)
     }
     if (frame.type === 'message_delta') {
@@ -55,9 +59,10 @@ export class ResponseUsage {
   }
   json(body: string) {
     try {
-      const message = JSON.parse(body) as { id?: unknown; type?: unknown; usage?: unknown; stop_reason?: unknown }
+      const message = JSON.parse(body) as { id?: unknown; type?: unknown; model?: unknown; usage?: unknown; stop_reason?: unknown }
       if (message.type !== 'message') return
       if (typeof message.id === 'string') this.id = message.id
+      if (typeof message.model === 'string') this.model = message.model.slice(0, 60)
       if (typeof message.stop_reason === 'string') this.stopReason = message.stop_reason
       this.merge(message.usage)
       this.complete = true
@@ -89,7 +94,7 @@ export class ModelReceipts {
     if (this.confirmed.has(turnId)) return !this.stopped
     for (let attempt = 0; ; attempt++) {
       try {
-        const allowed = await this.sink(turnId, usage.tokens, { ...usage.meta, ...(usage.stopReason ? { stopReason: usage.stopReason } : {}) })
+        const allowed = await this.sink(turnId, usage.tokens, { ...usage.meta, ...(usage.stopReason ? { stopReason: usage.stopReason } : {}), ...(usage.model ? { model: usage.model } : {}) })
         this.confirmed.add(turnId)
         if (!allowed) this.stopped = true
         return allowed

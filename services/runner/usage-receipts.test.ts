@@ -174,3 +174,16 @@ test('P03 · sin esfuerzo pedido se registra «default» y la respuesta JSON tam
   usage.json(JSON.stringify({ type: 'message', id: 'msg_j', stop_reason: 'max_tokens', usage: { input_tokens: 3, output_tokens: 4 } }))
   assert.equal(usage.stopReason, 'max_tokens')
 })
+
+test('P27: el recibo lleva el modelo que respondió (flujo y JSON) para cobrarlo con su precio', async () => {
+  const sse = new ResponseUsage()
+  sse.push('event: message_start\ndata: {"type":"message_start","message":{"id":"m1","model":"claude-haiku-5-5","usage":{"input_tokens":10}}}\n\n')
+  sse.push('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":5}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n')
+  assert.equal(sse.model, 'claude-haiku-5-5')
+  const json = new ResponseUsage()
+  json.json(JSON.stringify({ type: 'message', id: 'm2', model: 'claude-opus-5-5', usage: { input_tokens: 1, output_tokens: 1 } }))
+  assert.equal(json.model, 'claude-opus-5-5')
+  const seen: unknown[] = []
+  await new ModelReceipts(async (_id, _usage, call) => { seen.push(call); return true }).confirm(sse)
+  assert.equal((seen[0] as { model?: string }).model, 'claude-haiku-5-5')
+})

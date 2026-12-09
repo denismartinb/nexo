@@ -613,6 +613,60 @@ function cosine(a: number[], b: number[]) {
   return na && nb ? dot / Math.sqrt(na * nb) : 0
 }
 
+// ───────────────────────────── 4c · Team on screen and quality (P27) ─────────────────────────────
+// Ajustes › Calidad replaces «Calidad» + «Modelo y proveedor». The only place a model name is shown is Ver progreso › Equipo.
+
+export type TeamQuality = 'auto' | 'maxima' | 'ahorro'
+export const TEAM_QUALITY: Record<TeamQuality, { label: string; about: string; ctx: Pick<PolicyCtx, 'ceiling' | 'floor'> }> = {
+  auto: { label: 'Automática', about: 'Recomendada: cada parte del encargo con el modelo que mejor la hace.', ctx: {} },
+  maxima: { label: 'Máxima siempre', about: 'Los hilos de razonamiento usan como mínimo Opus 5.5.', ctx: { floor: 3 } },
+  ahorro: { label: 'Ahorro', about: 'Los ejecutores no pasan de Sonnet 5.5. El verificador no se abarata.', ctx: { ceiling: 2 } },
+}
+
+/** Model of the mission's own session (the single thread when there is no team): the executor `pickModel` gives for `code`. */
+export function missionModelFor(quality: TeamQuality, goal: string, available?: ModelId[]): ModelId {
+  const claude = available?.filter(m => MODELS[m].family === 'claude' && MODELS[m].agentLoop)
+  try { return pickModel({ id: 'mission', kind: 'code', title: 'Misión' }, { profile: profileMission(goal), available: claude?.length ? claude : undefined, ...TEAM_QUALITY[quality].ctx }).model }
+  catch { return 'claude-opus-5-5' }
+}
+
+export type TeamRowState = 'pendiente' | 'en curso' | 'hecho' | 'no completado'
+export type TeamRow = { id: string; title: string; model: string; search: boolean; state: TeamRowState; costCents: number; notes: string[] }
+export type TeamView = { rows: TeamRow[]; byModel: { model: string; calls: number; costCents: number }[]; totalCents: number }
+const ROW_STATE: Record<TeamPhaseState, TeamRowState> = { pending: 'pendiente', running: 'en curso', done: 'hecho', failed: 'no completado' }
+
+/**
+ * What «Equipo» shows: one row per thread (human name, model, state, cost) and the cost per model from the receipts (P03).
+ * Notes: escalation («Lo reviso con Opus 5.5…»), availability fallback, and the ideal model when it does not exist here.
+ * `receipts` are keyed by model id with cost in microcents. Without a team, one row: the mission with its own model.
+ */
+export function teamView(goal: string, team: TeamManifest | undefined, o: {
+  receipts?: Record<string, { calls: number; costMicroCents: number }>; quality?: TeamQuality; available?: ModelId[]
+  missionModel?: string; missionState?: TeamPhaseState } = {}): TeamView {
+  const { receipts = {}, quality = 'auto', available } = o
+  const profile = profileMission(goal)
+  const label = (m: string) => MODELS[m as ModelId]?.label ?? m
+  const rows: TeamRow[] = (team?.phases ?? []).map(p => {
+    const notes: string[] = []
+    if (p.attempt > 0) notes.push(ROUTER_COPY.escalated(label(p.model)))
+    const reserve = /reserva: ([^·]+?) → ([^·]+)$/.exec(p.why)
+    if (reserve) notes.push(`${reserve[1].trim()} estaba saturado: ${reserve[2].trim()}`)
+    if (p.attempt === 0 && !reserve) {
+      let ideal: ModelId | undefined
+      try { ideal = pickModel({ id: p.id, kind: p.kinds[0], title: p.title }, { profile, ...TEAM_QUALITY[quality].ctx }).model } catch { /* sin modelo */ }
+      if (ideal && ideal !== p.model && available && !available.includes(ideal)) notes.push(`${label(ideal)} no está disponible aquí: ${label(p.model)}`)
+    }
+    return { id: p.id, title: p.title, model: label(p.model), search: p.kinds.includes('research'), state: ROW_STATE[p.state], costCents: p.costCents, notes }
+  })
+  if (!rows.length && o.missionModel && MODELS[o.missionModel as ModelId])
+    rows.push({ id: 'mision', title: 'Encargo', model: label(o.missionModel), search: profile.web !== 'none', state: ROW_STATE[o.missionState ?? 'running'],
+      costCents: Math.round((receipts[o.missionModel]?.costMicroCents ?? 0) / 10_000) / 100, notes: [] })
+  const byModel = Object.entries(receipts).filter(([, r]) => r.calls > 0)
+    .map(([m, r]) => ({ model: label(m), calls: r.calls, costCents: Math.round(r.costMicroCents / 10_000) / 100 }))
+    .sort((a, b) => b.costCents - a.costCents)
+  return { rows, byModel, totalCents: Math.round(byModel.reduce((sum, r) => sum + r.costCents, 0) * 100) / 100 }
+}
+
 // ───────────────────────────── 6 · Events and copy ─────────────────────────────
 
 // No raw user text in events: a hash and the decision. Per-call records feed «Equipo» and the cost panel.

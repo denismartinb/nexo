@@ -30,7 +30,7 @@ import { Threads } from './conversation.ts'
 import { ProjectEmail } from './email.ts'
 import { SelfEmailService, validSelfAddress } from './email-self.ts'
 import { planRevision, ROUTINE_PAUSE_AFTER, RoutineStates, routineChoice, runContext } from './routine-state.ts'
-import { profileMission } from '../../packages/contracts/src/router.ts'
+import { missionModelFor, profileMission, type ModelId, type TeamQuality } from '../../packages/contracts/src/router.ts'
 import { ConnectedGmailTransport, ProjectSenderTransport } from './email-self-transports.ts'
 import { AppsData, appsDataStore } from './apps-data.ts'
 import { missionInputs } from './mission-inputs.ts'
@@ -656,14 +656,25 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
 
   const conversationProvider = z.enum(['gemini', 'claude'])
 
+  /** P27: Ajustes › Calidad (Automática, Máxima, Ahorro), solo con `team.ui`. Sin ella, la calidad de siempre. */
+  async function teamQualityFor(uid: string): Promise<TeamQuality | undefined> {
+    if (!await flags.isOn('team.ui', uid)) return undefined
+    return currentUser()?.uid === uid ? (await settings.read()).teamQuality ?? 'auto' : 'auto'
+  }
+  const qualityOf = (model: ModelId) => model === 'claude-haiku-5-5' ? 'rapida' as const : model === 'claude-sonnet-5-5' ? 'equilibrada' as const : 'maxima' as const
+
   async function createRunnerMission(uid: string, key: string, input: Parameters<RunnerService['create']>[2], options: { byRule?: false } = {}) {
     if (!runner) throw new Problem(503, 'Runner no configurado.')
     const user = currentUser()
+    const available = scriptedMode ? undefined : await modelAvailability.available().catch(() => undefined)
+    // P27: con `team.ui`, la Calidad decide el modelo de la sesión de la misión: el ejecutor que da `pickModel` con su
+    // techo o suelo entre los modelos que responden. La suscripción personal de Claude sigue con su propio modelo.
+    const teamQuality = await teamQualityFor(uid)
+    if (teamQuality && input.execution?.provider !== 'claude-personal') input = { ...input, quality: qualityOf(missionModelFor(teamQuality, input.goal, available)) }
     // P24: estimación y tope por perfil; en sombra solo se registra.
     const budgetMode = input.projectId || input.browserUrl ? 'off' : await flags.mode('budget.ok', uid)
     const budget = budgetMode === 'off' ? undefined
-      : missionBudgetPlan(input.goal, budgetMode, scriptedMode ? undefined : await modelAvailability.available().catch(() => undefined),
-        (await userOverrides(roles, flags, uid)).overrides)
+      : missionBudgetPlan(input.goal, budgetMode, available, (await userOverrides(roles, flags, uid)).overrides, teamQuality)
     const notificationEmail = config.env.NEXO_NOTIFICATION_ORIGIN && user?.uid === uid ? user.email : undefined
     // P16: destinatario del email propio, fijado aquí con la identidad autenticada; el modelo nunca lo elige.
     const selfEmail = user?.uid === uid && validSelfAddress(user.email) ? user.email : undefined
@@ -700,6 +711,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
   // P14: enrutador de Inicio (sombra con router.shadow; el cliente lo aplica con router.live en P15).
   const router = createRouter({ runner, automations, flags, modelGate, embeddings, scriptedMode })
-  return { roles, github, selfEmail, appsData, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { teamQualityFor, roles, github, selfEmail, appsData, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

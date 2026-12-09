@@ -134,3 +134,37 @@ test('campeones: roles.json validado, overrides con esfuerzo y prueba por papel'
     { version: 1, measuredAt: null, roles: { magia: [] } }])
     assert.throws(() => parseRoles(bad), /roles\.json no válido/)
 })
+
+test('P27: Equipo en pantalla (E-T1, E-T2) y Calidad', async () => {
+  const { teamView, teamManifest, missionModelFor, TEAM_QUALITY } = await import('./dist/router.js')
+  const M3 = 'Busca hoteles del 12 al 16 en el centro de Oviedo para 3 personas por menos de 100 € por noche y persona'
+  const team = teamManifest(planTeam(M3, { available: [...DEV19_AVAILABLE] }))
+  team.phases[0].state = 'done'; team.phases[0].costCents = 0.27
+  const view = teamView(M3, team, { available: [...DEV19_AVAILABLE], receipts: { 'claude-opus-5-5': { calls: 3, costMicroCents: 27_000_000 }, 'claude-haiku-5-5': { calls: 2, costMicroCents: 400_000 } } })
+  // E-T1: una fila por hilo con nombre humano, modelo (etiqueta, no id), estado y coste.
+  assert.equal(view.rows.length, team.phases.length)
+  assert.deepEqual([view.rows[0].state, view.rows[0].costCents], ['hecho', 0.27])
+  for (const r of view.rows) { assert.ok(Object.values(MODELS).some(m => m.label === r.model)); assert.ok(!/claude-|gemini-/.test(r.model)) }
+  assert.deepEqual(view.byModel, [{ model: 'Opus 5.5', calls: 3, costCents: 27 }, { model: 'Haiku 5.5', calls: 2, costCents: 0.4 }])
+  assert.equal(view.totalCents, 27.4)
+  assert.ok(view.rows.some(r => r.search), 'la búsqueda va dentro de su hilo')
+  // Sin Sonnet en dev19, la fila lo dice.
+  assert.ok(view.rows.some(r => r.notes.some(n => /Sonnet 5\.5 no está disponible aquí: Opus 5\.5/.test(n))))
+  // E-T2: la escalada se ve como línea de actividad; la reserva por saturación, también.
+  const up = structuredClone(team); up.phases[0].attempt = 1; up.phases[0].model = 'claude-fable-5-2'; up.phases[0].why += ' · escalada: Opus 5.5 → Fable 5.2'
+  assert.deepEqual(teamView(M3, up).rows[0].notes, ['Lo reviso con Fable 5.2 para asegurar el resultado'])
+  const busy = structuredClone(team); busy.phases[0].why += ' · reserva: Opus 5.5 → Sonnet 5.5'
+  assert.deepEqual(teamView(M3, busy).rows[0].notes, ['Opus 5.5 estaba saturado: Sonnet 5.5'])
+  // Sin equipo: una fila, la misión con su modelo y lo cobrado a ese modelo.
+  const single = teamView('¿Qué hora es en Tokio?', undefined, { missionModel: 'claude-opus-5-5', missionState: 'done', receipts: { 'claude-opus-5-5': { calls: 1, costMicroCents: 1_500_000 } } })
+  assert.deepEqual(single.rows.map(r => [r.title, r.model, r.state, r.costCents]), [['Encargo', 'Opus 5.5', 'hecho', 1.5]])
+  // Calidad: Máxima pone suelo Opus; Ahorro, techo Sonnet (en dev19, Haiku); el verificador no se abarata.
+  assert.deepEqual(Object.keys(TEAM_QUALITY), ['auto', 'maxima', 'ahorro'])
+  assert.equal(missionModelFor('maxima', M3, [...DEV19_AVAILABLE]), 'claude-opus-5-5')
+  assert.equal(missionModelFor('ahorro', M3, [...DEV19_AVAILABLE]), 'claude-haiku-5-5')
+  assert.equal(missionModelFor('ahorro', M3), 'claude-sonnet-5-5')
+  assert.equal(missionModelFor('auto', M3, [...DEV19_AVAILABLE]), 'claude-opus-5-5')
+  const cheap = planTeam(M3, { available: [...DEV19_AVAILABLE], ...TEAM_QUALITY.ahorro.ctx })
+  const verify = cheap.threads.find(t => t.kind === 'verify')
+  if (verify) assert.ok(MODELS[verify.choice.model].tier >= 3 || verify.choice.model === 'claude-opus-5-5')
+})

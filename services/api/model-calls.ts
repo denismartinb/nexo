@@ -9,6 +9,8 @@ export const callMeta = z.object({
   stopReason: z.string().max(40).optional(),
   retries: z.number().int().min(0).max(100).optional(),
   status: z.number().int().min(100).max(599).optional(),
+  /** P27: modelo que respondió según Vertex (puede llevar sufijo de versión). Solo se cobra con él si el broker podía usarlo. */
+  model: z.string().max(60).optional(),
 }).strict()
 export type CallMeta = z.infer<typeof callMeta>
 
@@ -47,4 +49,11 @@ export function modelCallEvent(missionId: string, turnId: string, model: string,
     inputTokens: t.inputTokens, outputTokens: t.outputTokens, cachedTokens: t.cachedTokens, cacheCreationTokens: t.cacheCreationTokens ?? 0,
     ...(meta.latencyMs !== undefined ? { latencyMs: meta.latencyMs } : {}), ...(meta.stopReason !== undefined ? { stopReason: meta.stopReason } : {}),
     retries: meta.retries ?? 0, costCents: costMicroCents / 1_000_000 }
+}
+
+/** P27: el id de la tabla para el modelo que dice la respuesta («claude-haiku-5-5» o «claude-haiku-5-5@2026…»). */
+export function respondedModel(reported: string | undefined): ModelId | undefined {
+  if (!reported) return undefined
+  const base = reported.split('@')[0]
+  return (Object.keys(MODELS) as ModelId[]).find(id => base === id || base.startsWith(id + '-v') || base.startsWith(id + '-2'))
 }
