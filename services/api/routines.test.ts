@@ -43,7 +43,8 @@ function fixture() {
     async publish(job) { jobs.push(job) },
   }, { async send() { return 'dry-run' } }, undefined, () => now, {
     signingMaster: 'test-only-master',
-    readMission: async id => missions.get(id),
+    // Como el real (services.ts): lee con la sesión del dueño. En callbacks no hay sesión: `processRoutine` debe poner `asUser`.
+    readMission: async id => { requireUserId(); return missions.get(id) },
     fetchWatch: async () => `Precio: ${price} €`,
     async watch(rule, previous, current) {
       const notice = JSON.parse(await model.prompt('Decide si un cambio', { instruction: rule.instruction, previous, current }, true)).notice

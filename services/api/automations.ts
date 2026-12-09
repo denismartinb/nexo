@@ -399,7 +399,8 @@ export class Automations {
   private async processRoutine(rule: Rule & RoutineInput, job: TriggerJob, id: string) {
     const now = this.now()
     const prior = rule.running
-    const previousMission = prior?.missionId ? await this.routines?.readMission(prior.missionId) : undefined
+    // P19/P20 en dev19: en callbacks no hay sesión; sin `asUser`, la segunda ejecución de cada rutina daba 401 y Cloud Tasks reintentaba.
+    const previousMission = prior?.missionId ? await asUser({ uid: rule.userId, email: '' }, () => this.routines?.readMission(prior.missionId!)) : undefined
     const previousRunning = previousMission !== undefined && !['completed', 'failed', 'cancelled'].includes(previousMission.state)
     const eligible = (current: Rule) => current.active && current.revision === job.revision && (job.manual ||
       (typeof job.key === 'number' ? current.nextAt === job.key && job.key <= now :
