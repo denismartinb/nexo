@@ -62,6 +62,19 @@ test('P04: el enrutador solo elige entre lo disponible (sin Fable ni Sonnet en d
   }
 })
 
+test('Prueba en dev19: un modelo que no responde no retiene la primera lectura; sale la tabla y la sonda sigue', async () => {
+  let release!: () => void
+  const slow = new Promise<void>(resolve => { release = resolve })
+  const a = new ModelAvailability({ firstWaitMs: 20, log: () => {}, probe: async m => { if (m === 'gemini-4-carbon') await slow; return dev19(m) } })
+  const started = Date.now()
+  const first = await a.snapshot()
+  assert.ok(Date.now() - started < 1000)
+  assert.equal(first.source, 'static')
+  assert.ok(first.available.includes('claude-opus-5-5'))
+  release(); await a.refresh()
+  assert.equal((await a.snapshot()).source, 'probe')
+})
+
 test('P04: lista fija por entorno, tabla del contrato en local y rutas solo para el dueño', async () => {
   assert.deepEqual(await new ModelAvailability({ fixed: ['claude-opus-5-5'] }).available(), ['claude-opus-5-5'])
   const local = await new ModelAvailability({}).snapshot()

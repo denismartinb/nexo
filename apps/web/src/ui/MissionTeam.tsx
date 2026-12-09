@@ -19,7 +19,7 @@ export function MissionTeam({ missionId, live }: { missionId: string; live: bool
   return <section className={s.team} aria-labelledby={'equipo-' + missionId}>
     <h3 id={'equipo-' + missionId}>Equipo</h3>
     <ul aria-label="Hilos del encargo">{rows.map(row => <li key={row.id}>
-      <span>{row.title} · <span className={s.model}>{row.model}{row.search && ' + búsqueda de Google'}</span> · {row.state} · {cost(row.costCents)}</span>
+      <div className={s.row}><span>{row.title}</span><span className={s.model}>{row.model}{row.search && ' + búsqueda de Google'}</span><span>{row.state}</span><span>{cost(row.costCents)}</span></div>
       {row.notes.map(note => <small key={note}>{note}</small>)}
     </li>)}</ul>
     {byModel.length > 0 && <table className={s.costs}><caption>Coste por modelo</caption>

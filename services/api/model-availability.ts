@@ -33,26 +33,38 @@ type Options = {
   probe?: (model: ModelId) => Promise<ProbeCall>
   fixed?: ModelId[]
   ttlMs?: number
+  /** La primera lectura espera a la sonda como mucho esto; después responde con la tabla del contrato y la sonda sigue aparte. */
+  firstWaitMs?: number
   now?: () => number
   log?: (line: Record<string, unknown>) => void
 }
 
 export class ModelAvailability {
-  private options: Required<Pick<Options, 'ttlMs' | 'now' | 'log'>> & Options
+  private options: Required<Pick<Options, 'ttlMs' | 'now' | 'log' | 'firstWaitMs'>> & Options
   private last?: { at: number; models: ModelProbe[] }
   private running?: Promise<void>
   constructor(options: Options) {
-    this.options = { ttlMs: 6 * 3_600_000, now: Date.now, log: line => console.log(JSON.stringify(line)), ...options }
+    this.options = { ttlMs: 6 * 3_600_000, firstWaitMs: 1_500, now: Date.now, log: line => console.log(JSON.stringify(line)), ...options }
   }
 
-  /** Lista para PolicyCtx.available. La primera vez espera a la sonda; después nunca bloquea. */
+  /**
+   * Lista para PolicyCtx.available. La primera vez espera a la sonda como mucho `firstWaitMs`: en la prueba en dev19
+   * (9-dic) un modelo que no respondía tuvo 12 s la creación de la misión con el botón en «Pidiendo…». Después nunca bloquea.
+   */
   async available(): Promise<ModelId[]> { return (await this.snapshot()).available }
 
   async snapshot(): Promise<AvailabilitySnapshot> {
     const { fixed, probe, now, ttlMs } = this.options
     if (fixed) return { source: 'env', at: null, available: fixed, models: [] }
-    if (!probe) return { source: 'static', at: null, available: ALL_MODELS.filter(m => MODELS[m].dev19 === 'ok'), models: [] }
-    if (!this.last) await this.refresh()
+    const table = (): AvailabilitySnapshot => ({ source: 'static', at: null, available: ALL_MODELS.filter(m => MODELS[m].dev19 === 'ok'), models: [] })
+    if (!probe) return table()
+    if (!this.last) {
+      const first = this.refresh().catch(() => {})
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([first, new Promise(resolve => { timer = setTimeout(resolve, this.options.firstWaitMs) })])
+      clearTimeout(timer)
+      if (!this.last) return table()
+    }
     else if (now() - this.last.at >= ttlMs) void this.refresh().catch(() => {})
     const models = this.last!.models
     return { source: 'probe', at: this.last!.at, available: models.filter(m => m.state === 'ok').map(m => m.model), models }

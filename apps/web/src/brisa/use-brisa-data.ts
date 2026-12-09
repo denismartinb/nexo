@@ -82,7 +82,8 @@ export function useBrisaData(targetId?: string) {
     await refetchMission(missionId)
   }
   const activeMission = targetId && (detail.data || stream.summaries.has(targetId)) ? missions.find(mission => mission.id === targetId) : undefined
-  const expected = [attention, routines, agenda, ...(runner || !targetId ? [timeline] : []), ...(runner ? [] : [day]), ...(targetId ? [detail] : [])]
+  // Prueba en dev19 (9-dic): la agenda es secundaria; si falla, sus secciones no salen, pero no tapa la pantalla con un aviso fijo.
+  const expected = [attention, routines, ...(runner || !targetId ? [timeline] : []), ...(runner ? [] : [day]), ...(targetId ? [detail] : [])]
   const observedError = expected.find(query => query.error)?.error
   const recovered = expected.every(query => query.isSuccess)
   const [error, setError] = useState<Error | null>(null)

@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Mission } from '../mission-types'
 import { RichResponse } from '../rich-response'
 import { plainExcerpt, richBlocks } from '../rich-content'
@@ -93,7 +93,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   ]
   const thinking = ['queued', 'running'].includes(mission.state)
   const presentation = mission.presentation
-  const activity = mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
+  // Prueba en dev19 (9-dic): mientras el Runner arranca (hasta 90 s si hay que crear un nodo) se dice qué pasa y cuánto lleva.
+  const starting = mission.state === 'queued' && !!mission.runner
+  const waited = useElapsed(starting ? mission.createdAt : undefined)
+  const activity = starting ? (waited >= 15 ? copy.startingSlow(waited) : copy.startingActivity) : mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
     : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
@@ -226,4 +229,15 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
       </section>}
     </div></div>
   </article>
+}
+
+/** Segundos desde `since` (ms), refrescados cada segundo mientras haya `since`. */
+function useElapsed(since: number | undefined) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (since === undefined) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [since])
+  return since === undefined ? 0 : Math.max(0, Math.floor((now - since) / 1000))
 }

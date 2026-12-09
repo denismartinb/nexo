@@ -141,7 +141,8 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
     // P14: en sombra, el enrutador decide a la vez y solo lo registra; la misión nueva se crea igual.
     const shadow = input.browserUrl || input.projectId ? undefined : router.shadowOnCreate(uid, input.goal, startedAt, creating)
     const mission = await creating
-    await shadow
+    // Prueba en dev19 (9-dic): la sombra solo registra; la respuesta no la espera (antes sumaba hasta 3,5 s al «Pidiendo…»).
+    void shadow
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   })
   /** P05 · Runner por defecto. Nexo elige el modelo (sin `model` ni suscripción personal) y el navegador se abre a mitad de misión. */
@@ -164,7 +165,8 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
     }, { byRule: false })
     const shadow = input.browserUrl || input.projectId ? undefined : router.shadowOnCreate(uid, input.goal, startedAt, creating)
     const mission = await creating
-    await shadow
+    // Prueba en dev19 (9-dic): la sombra solo registra; la respuesta no la espera (antes sumaba hasta 3,5 s al «Pidiendo…»).
+    void shadow
     console.log(JSON.stringify({ event: 'engine.default', missionId: mission.id, browser: !!input.browserUrl, files: !!files?.length }))
     res.status(202).location('/v1/missions/' + mission.id).json(runnerSummary(mission))
   }
@@ -334,7 +336,8 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
       if (!res.destroyed && !res.write((checkpoint ? 'id: ' + checkpoint + '\n' : '') + 'event: ' + name +
         '\ndata: ' + JSON.stringify(event) + '\n\n')) res.end()
     }
-    const stop = () => res.end()
+    // Que el cierre quede en el registro: antes el canal se cortaba sin rastro y el cliente reconectaba cada 3 s.
+    const stop = () => { if (!res.writableEnded) console.error(JSON.stringify({ event: 'stream.closed_on_error' })); res.end() }
     let counters = ''
     let current: F1Mission[] = []
     const sendCounters = () => {
@@ -381,7 +384,11 @@ export function registerRunner(app: Express, runner: RunnerService, { roles, id,
           if (!allowed) send(flash)
         }).catch(stop)
       }
-    }, stop)
+    }, () => {
+      // Prueba en dev19 (9-dic): sin índice, esta consulta fallaba y cerraba el canal entero cada 3 s; la misión no recibía
+      // nada (ni la ficha por aprobar). Las rutinas son secundarias: se registra y el canal sigue con las misiones.
+      console.error(JSON.stringify({ event: 'stream.routines_failed' }))
+    })
     res.on('close', () => {
       clearInterval(heartbeat)
       unsubscribe()
