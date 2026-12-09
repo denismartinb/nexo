@@ -2,13 +2,13 @@
 
 Prompt para la sesión local de Claude Code de Denis, con su `gcloud`. Esta sesión **solo despliega y enciende banderas**: las pruebas las hace Denis a mano en la web de dev19.
 
-**Tope: el que acuerde Denis con la sesión de la nube antes de empezar** (propuesta: 6 $; unos 0,40 $ cada encargo de hoteles y unos 5,90 $ una app). Lo libre de los 80 € es casi nada, así que sale de una reserva o de una ampliación.
+**Tope: 6 $** (unos 0,40 $ cada encargo de hoteles; una app, unos 5,90 $, así que la de M2 solo hasta la pregunta del coste). El despliegue en sí no gasta en modelos. Sale de la reserva de la tanda 3 (10 $ → 4 $). Avisa antes de superarlo.
 
 No toques ramas, PR ni despliegues `devin/*` ni `v21-r*`.
 
 ## 0 · Despliegue
 
-1. `git fetch origin claude/zealous-mayer-ptvxdx` y usa el último commit de esa rama.
+1. `git fetch origin claude/zealous-mayer-ptvxdx` y despliega el commit `a2b3e7a` (P24–P27). No uses commits posteriores: la sesión de la nube sigue subiendo trabajo a esa rama.
 2. Despliega la API, los callbacks, el Runner, el broker y **la web** desde esa rama, como en la tanda 1c:
    - Cloud Build desde `git archive`.
    - Colecciones `agente_v22_`, `NEXO_ENGINE=runner` y misión de 150 ¢.
