@@ -143,3 +143,11 @@ test('P05: la hora del turno lleva la zona y su desfase, también en horario de 
   assert.equal(clockLine(new Date('2026-07-08T22:05:00Z')), 'Hoy es jueves, 9 de julio de 2026, 00:05 en Madrid (Europe/Madrid, UTC+02:00).')
   assert.equal(clockLine(new Date('2026-12-08T09:32:00Z'), 'UTC'), 'Hoy es martes, 8 de diciembre de 2026, 09:32 en UTC (UTC, UTC+00:00).')
 })
+
+test('Prueba en dev19: la ficha lleva solo las partes que pide el encargo y rechaza partes de otra plantilla', () => {
+  const base = { template: 'trip' as const, title: 'Hotel en Oviedo', facts: ['3 personas'] }
+  assert.deepEqual(newFicha({ ...base, parts: ['hotel'] }).sections.map(s => s.key), ['hotel'])
+  assert.equal(newFicha(base).sections.length, 5)
+  assert.equal(fichaProposal.safeParse({ ...base, parts: ['hotel'] }).success, true)
+  assert.equal(fichaProposal.safeParse({ ...base, parts: ['options'] }).success, false)
+})

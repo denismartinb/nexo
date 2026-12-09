@@ -121,6 +121,10 @@ test('la propuesta abre una ficha que recibe cambios sin salir de la misión', a
     kind: 'decision', title: '¿Empezamos?', state: 'open', createdAt: Date.now(), options: [{ id: 'start', label: 'Empezar', style: 'primary' }] } })
   const article = await openMission(page, mission)
   await expect(article.getByRole('button', { name: 'Empezar' })).toBeEnabled()
+  // Prueba en dev19: los datos van en lista y las partes en texto, no como botones que no hacen nada.
+  await expect(article.getByRole('listitem').filter({ hasText: '2 personas' })).toBeVisible()
+  await expect(article.getByText('Voy a preparar: Vuelos, Hotel, Itinerario, Cena, Documentación.')).toBeVisible()
+  await expect(article.getByRole('button', { name: 'Vuelos' })).toHaveCount(0)
   if (process.env.NEXO_V21_CAPTURES)
     await page.screenshot({ path: process.env.NEXO_V21_CAPTURES + '/ficha-propuesta-' + info.project.name + '.png', animations: 'disabled' })
   await expect.poll(() => api.connected).toBe(1)

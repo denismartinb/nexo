@@ -1,9 +1,13 @@
-import { defaultTripAssumptions, fichaAssumption, fichaProposal, fichaSectionUpdate, newFicha, setAssumption, updateFicha } from '../../../packages/contracts/src/ficha.ts'
+import { defaultTripAssumptions, fichaAssumption, fichaParts, fichaProposal, fichaSectionUpdate, newFicha, setAssumption, updateFicha } from '../../../packages/contracts/src/ficha.ts'
 import { stayDates } from '../dates-context.ts'
 import { define, text } from './types.ts'
 
-export const fichaPropose = define(fichaProposal.shape, 'Propón una ficha y espera que el usuario pulse Empezar.', () => 'Preparando la ficha',
+export const fichaPropose = define(fichaProposal.shape, 'Propón una ficha y espera que el usuario pulse Empezar. En parts pon solo las partes que pide el encargo ' +
+  '(trip: flights, hotel, itinerary, dinner, docs; purchase: criteria, options, reviews; paperwork: found, sheet, accountant; event: venue, guests, invitation, gift; ' +
+  'report: sources, findings, draft). Un encargo de hotel lleva solo hotel.', () => 'Preparando la ficha',
   async (ctx, input, toolId) => {
+    const known = fichaParts(input.template).map(part => part.key) as string[]
+    if (input.parts?.some(key => !known.includes(key))) return { error: true, text: 'Partes válidas para esta plantilla: ' + known.join(', ') + '.' }
     const mission = await ctx.store.mission()
     // P10: un viaje sin supuestos escritos arranca con los de por defecto (y las fechas que se han entendido).
     const proposal = ctx.dates === 'on' && input.template === 'trip' && !input.assumptions?.length

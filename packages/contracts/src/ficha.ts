@@ -38,14 +38,22 @@ export type FichaAssumption = z.infer<typeof fichaAssumption>
 export const fichaProposal = z.strictObject({ template: z.enum(Object.keys(rows) as MissionTemplate[]), title: label, facts: z.array(label).max(6),
   assumptions: z.array(fichaAssumption).max(8).refine(items => new Set(items.map(item => item.key)).size === items.length).optional(),
   capCents: amount.positive().optional(), counter: z.strictObject({ done: amount, total: amount.positive(), unit: label })
-    .refine(value => value.done <= value.total).optional() })
+    .refine(value => value.done <= value.total).optional(),
+  /** Prueba en dev19 (9-dic): solo las partes que pide el encargo (un hotel no lleva Vuelos ni Cena). Sin indicar, todas. */
+  parts: z.array(z.string().regex(/^[a-z][a-z_]{0,24}$/)).min(1).max(8).optional() })
+  .refine(value => !value.parts || value.parts.every(key => rows[value.template].some(([row]) => row === key)),
+    { message: 'Sección que no existe en esta plantilla.', path: ['parts'] })
 export const fichaSectionUpdate = z.strictObject({ key: z.string().regex(/^[a-z][a-z_]{0,24}$/), meta: label.optional(),
   state: z.enum(['todo', 'working', 'done', 'skipped', 'failed']).optional(), body: fichaBody })
 export type FichaSection = z.infer<typeof fichaSectionUpdate> & { title: string; attentionId?: string }
 export type Ficha = z.infer<typeof fichaProposal> & { status: 'proposed' | 'running'; sections: FichaSection[] }
 
+/** Claves de las partes de cada plantilla, para validar `parts` en la herramienta. */
+export function fichaParts(template: MissionTemplate) { return rows[template].map(([key, title]) => ({ key, title })) }
+
 export function newFicha(input: z.infer<typeof fichaProposal>): Ficha {
-  return { ...input, status: 'proposed', sections: rows[input.template].map(([key, title]) =>
+  const wanted = input.parts?.length ? rows[input.template].filter(([key]) => input.parts!.includes(key)) : rows[input.template]
+  return { ...input, status: 'proposed', sections: wanted.map(([key, title]) =>
     ({ key, title, state: 'todo', body: { type: 'skeleton', phrase: 'Pendiente de empezar' } })) }
 }
 

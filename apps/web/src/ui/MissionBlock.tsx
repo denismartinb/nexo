@@ -170,8 +170,10 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   if (ficha) inserts.push({ index: presentation?.index ?? 1, element: <section className={fichaStyle.section} key="ficha-proposal" aria-label={fichaTitles[ficha.template]}>
     <header><h3>{fichaTitles[ficha.template]}</h3></header>
     {ficha.status === 'proposed' ? <>
-      <div className={fichaStyle.chips}>{ficha.sections.map(section => <span className="button secondary" key={section.key}>{section.title}</span>)}</div>
-      {ficha.facts.length > 0 && <p>{ficha.facts.join(' · ')}</p>}
+      {/* Prueba en dev19 (9-dic): las partes parecían botones y los datos iban en una línea. Ahora texto y lista. */}
+      <p className={fichaStyle.proposalTitle}>{ficha.title}</p>
+      {ficha.facts.length > 0 && <ul className={fichaStyle.facts}>{ficha.facts.map(fact => <li key={fact}>{fact}</li>)}</ul>}
+      <p className={fichaStyle.parts}>Voy a preparar: {ficha.sections.map(section => section.title).join(', ')}.</p>
       {!mission.readOnly && <div className={fichaStyle.chips}>
         <button className="button secondary" disabled={actions.busy} onClick={() => actions.editPlan?.()}>Cambiar algo</button>
         <button className="button primary" disabled={actions.busy || !fichaApproval} onClick={() => fichaApproval && actions.resolveAttention(fichaApproval.id, 'start')}>Empezar</button>
