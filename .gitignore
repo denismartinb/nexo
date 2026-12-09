@@ -14,6 +14,7 @@ node_modules/
 !package.json
 !package-lock.json
 !tsconfig.json
+!evals/roles.json
 !services/runner/pagespeed-fixtures/*.json
 .DS_Store
 screenshots/

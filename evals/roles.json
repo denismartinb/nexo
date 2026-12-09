@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "measuredAt": null,
+  "source": "Sin medir todavía: la comparativa de P26 (evals/v22/roles-run.mjs y roles-bench.mjs) escribe aquí los campeones. Mientras measuredAt sea null, pickModel usa sus priores.",
+  "roles": {}
+}
