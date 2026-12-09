@@ -1,0 +1,19 @@
+# Reserva caliente (infra/terraform/cluster/runner-warm.tf): permiso de los CronJob de horario para escalar el relleno.
+# El 9-dic la sesión de la nube aplicó el espacio de nombres, la prioridad, el relleno y los dos CronJob; esto requiere
+# container.roles.create, que claude-deployer no tiene. Hasta aplicarlo, la reserva queda encendida todo el día.
+#   kubectl apply -f infra/k8s/nexo-agente-runner/reserva-horario-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: nexo-agente-reserva-horario, namespace: nexo-agente-capacidad}
+rules:
+- apiGroups: [apps]
+  resources: [deployments/scale]
+  resourceNames: [nexo-agente-runner-reserva]
+  verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: nexo-agente-reserva-horario, namespace: nexo-agente-capacidad}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: nexo-agente-reserva-horario}
+subjects:
+- {kind: ServiceAccount, name: nexo-agente-reserva-horario, namespace: nexo-agente-capacidad}
