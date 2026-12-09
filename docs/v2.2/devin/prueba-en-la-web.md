@@ -1,6 +1,6 @@
 # Prueba de Denis en la web de dev19 (despliegue de la rama con P24–P27)
 
-Prompt para la sesión local de Claude Code de Denis, con su `gcloud`. Esta sesión **solo despliega y enciende banderas**: las pruebas las hace Denis a mano en la web de dev19.
+**Ya desplegado el 9-dic por la sesión de la nube** (commit `6eb2a97`, banderas con `NEXO_FLAGS`; detalle en ESTADO, fila «Web»). Lo que queda es la prueba a mano de Denis (punto 2) y, al acabar, volver a dejar las banderas como estaban.
 
 **Tope: 6 $** (unos 0,40 $ cada encargo de hoteles; una app, unos 5,90 $, así que la de M2 solo hasta la pregunta del coste). El despliegue en sí no gasta en modelos. Sale de la reserva de la tanda 3 (10 $ → 4 $). Avisa antes de superarlo.
 
