@@ -24,6 +24,7 @@ import { loginBrowserTarget } from '../browser-login-intent.ts'
 import { routineInput } from '../routine-schedule.ts'
 import { publicComparison, wantsEventPoster, wantsInteractiveProject, wantsVideo } from '../mission-intent.ts'
 import { continueKey, legacyHandover, legacyReadOnly } from '../legacy-readonly.ts'
+import { userOverrides } from '../roles.ts'
 
 export const quality = z.enum(['rapida', 'equilibrada', 'maxima'])
 const attachments = z.array(z.string().min(1).max(256)).max(20).default([])
@@ -69,7 +70,7 @@ export function routineCandidates(uid: string, rules: Rule[]): RoutineCandidateS
     goal: rule.action.kind === 'mission' ? rule.action.goal : rule.action.text, createdAt: rule.createdAt }))
 }
 
-export function registerRunner(app: Express, runner: RunnerService, { id, store, config, automations, notifications, createRunnerMission, runnerConnector,
+export function registerRunner(app: Express, runner: RunnerService, { roles, id, store, config, automations, notifications, createRunnerMission, runnerConnector,
   runnerBrowser, browser, settings, requireOwner, artifacts, projectWorkspace, flags, modelAvailability, router, selfEmail, routineStates, github }: ApiContext) {
   const objects = config.memoryMode || config.env.NEXO_RUNNER_ARTIFACT_BUCKET
     ? new RunnerObjects(config.memoryMode ? undefined : config.env.NEXO_RUNNER_ARTIFACT_BUCKET) : undefined
@@ -422,7 +423,7 @@ export function registerRunner(app: Express, runner: RunnerService, { id, store,
         apps: { mode: await flags.mode('apps.publish', launch.userId), data: await flags.mode('apps.data', launch.userId) },
         design: { mode: await flags.mode('design.rubric', launch.userId) },
         // P25: un hilo por papel. Solo actúa con `broker.multi` encendida (si no, el broker usa el modelo de la misión).
-        team: { mode: await flags.mode('team.live', launch.userId) },
+        team: { mode: await flags.mode('team.live', launch.userId), ...await userOverrides(roles, flags, launch.userId) },
         // P17: ejecución de rutina con estado (encendida): esfuerzo de `pickModel` y herramienta `routine_record`.
         ...(snapshot.routine ? { routine: await routineSnapshot(launch.userId, snapshot.routine) } : {}) })
     })

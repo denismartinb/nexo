@@ -110,3 +110,27 @@ for (const [inp] of cases) { if (/^y\s/i.test(inp)) continue /* a bare follow-up
 console.log('OK')
 
 })
+
+// P26 · Campeones: evals/roles.json → overrides de pickModel, con esfuerzo; sin medir no cambia nada.
+test('campeones: roles.json validado, overrides con esfuerzo y prueba por papel', async () => {
+  const { parseRoles, rolesOverrides } = await import('./dist/router.js')
+  const { readFileSync } = await import('node:fs')
+  const committed = parseRoles(JSON.parse(readFileSync(new URL('../../evals/roles.json', import.meta.url), 'utf8')))
+  assert.equal(rolesOverrides(committed), undefined, 'sin medir: los priores de siempre')
+  const measured = parseRoles({ version: 1, measuredAt: '2026-12-09', roles: { research: [{ model: 'claude-opus-5-5', effort: 'high' }], extract: [{ model: 'gemini-4-neon' }] } })
+  const profile = profileMission('Busca hoteles en Oviedo del 12 al 16 por menos de 100 €')
+  const research = pickModel({ id: 'r', kind: 'research', title: '' }, { profile, overrides: rolesOverrides(measured) })
+  assert.deepEqual([research.model, research.effort], ['claude-opus-5-5', 'high'])
+  assert.equal(pickModel({ id: 'e', kind: 'extract', title: '' }, { profile, overrides: rolesOverrides(measured) }).model, 'gemini-4-neon')
+  // Campeón no disponible: se salta y siguen los priores.
+  assert.equal(pickModel({ id: 'e', kind: 'extract', title: '' }, { profile, available: ['claude-opus-5-5', 'claude-haiku-5-5'], overrides: rolesOverrides(measured) }).model, 'claude-haiku-5-5')
+  // Una prueba (brazo de la comparativa) manda papel a papel sobre los campeones.
+  const trial = rolesOverrides(measured, { research: [{ model: 'claude-opus-5-5', effort: 'low' }] })
+  assert.equal(pickModel({ id: 'r', kind: 'research', title: '' }, { profile, overrides: trial }).effort, 'low')
+  assert.equal(trial.extract[0].model, 'gemini-4-neon')
+  for (const bad of [{ version: 2, measuredAt: null, roles: {} }, { version: 1, measuredAt: 'ayer', roles: {} },
+    { version: 1, measuredAt: null, roles: { code: [{ model: 'gemini-4-neon' }] } }, { version: 1, measuredAt: null, roles: { verify: [{ model: 'claude-opus-5-5' }] } },
+    { version: 1, measuredAt: null, roles: { second_opinion: [{ model: 'claude-opus-5-5' }] } }, { version: 1, measuredAt: null, roles: { plan: [{ model: 'claude-opus-5-5', effort: 'max' }] } },
+    { version: 1, measuredAt: null, roles: { magia: [] } }])
+    assert.throws(() => parseRoles(bad), /roles\.json no válido/)
+})

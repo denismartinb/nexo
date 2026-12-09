@@ -102,13 +102,14 @@ export function parseVerdict(text: string, by: string, layer: Verdict['layer'], 
 }
 
 /** Quién verifica y si hace falta la segunda opinión. */
-export function verificationPlan(goal: string, executor: string, available: string[]) {
+export function verificationPlan(goal: string, executor: string, available: string[], seconds: string[] = []) {
   const profile = profileMission(goal)
   const exec: ModelChoice = { model: (MODELS[executor as ModelId] ? executor : 'claude-opus-5-5') as ModelId, effort: 'medium', why: '' }
   const verifier = verifierFor(exec, { profile, available: available.length ? available as ModelId[] : undefined })
   const big = profile.complexity >= 2 || profile.software !== 'none' || profile.deliverable !== 'answer' || profile.action
   const secondOpinion = verifier.model === exec.model || big
-  const second = available.includes('gemini-4-carbon') ? 'gemini-4-carbon' as const : undefined
+  // P26: el campeón de la segunda opinión (evals/roles.json) va delante; Carbon sigue de reserva. Nunca otro Claude.
+  const second = [...seconds, 'gemini-4-carbon'].find(m => available.includes(m) && MODELS[m as ModelId]?.family === 'gemini') as ModelId | undefined
   return { verifier, secondOpinion, second, profile }
 }
 
@@ -145,9 +146,11 @@ export async function verify(deps: VerifyDeps, e: Evidence, plan: ReturnType<typ
 export function createVerification(o: VerifyDeps & { mode: 'shadow' | 'on'; available: string[]; executor: () => string;
   files: { name: string; data: string }[]; goal: string; session?: { switchModel(model: string): void; model: string }
   /** P17: criterios ya congelados (rutina) y aviso al escribirlos por primera vez. */
-  criteria?: string[]; onCriteria?: (criteria: string[]) => void }) {
+  criteria?: string[]; onCriteria?: (criteria: string[]) => void
+  /** P26: modelos preferidos para la segunda opinión (campeones), solo con `team.live` encendida. */
+  seconds?: string[] }) {
   let criteria: Promise<string[]> | undefined = o.criteria?.length ? Promise.resolve(o.criteria) : undefined
-  const plan = () => verificationPlan(o.goal, o.executor(), o.available)
+  const plan = () => verificationPlan(o.goal, o.executor(), o.available, o.seconds)
   return {
     mode: o.mode,
     async check(e: Pick<Evidence, 'goal' | 'result' | 'deliveries' | 'toolLog'>) {

@@ -25,7 +25,7 @@ import { MemoryRunnerStore } from './store.ts'
 import { googleCredentials, startVertex } from './vertex.ts'
 import { LocalRunnerWorkspace } from './workspace.ts'
 import { designGuide } from './verify-project.ts'
-import { planTeam, teamManifest, type ModelId } from '../../packages/contracts/src/router.ts'
+import { planTeam, teamManifest, type ModelId, type RoleOverrides } from '../../packages/contracts/src/router.ts'
 import { APPS_DATA_GUIDE, APPS_GUIDE, prepareProjectWorkspace, type ProjectCheckout } from './project-workspace.ts'
 
 function required(name: string, fallback?: string) {
@@ -114,7 +114,7 @@ async function main() {
     })
     const modelRequest = remote && !scripted && store instanceof HttpRunnerStore ? modelRequests(remote, store) : undefined
     // P06: límites del turno según `broker.multi` del usuario (la API la manda en el estado). Si no llega, los de siempre.
-    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; measure?: { mode?: string }; github?: { mode?: string }; engine?: { mode?: string; browser?: boolean }; apps?: { mode?: string; data?: string }; design?: { mode?: string }; team?: { mode?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[]; unattended?: boolean } }>('state')
+    const state = remote ? await remote.command<{ broker?: { mode?: string; allowed?: string[] }; verify?: { mode?: string; available?: string[] }; extract?: { mode?: string }; dates?: { mode?: string }; email?: { mode?: string }; measure?: { mode?: string }; github?: { mode?: string }; engine?: { mode?: string; browser?: boolean }; apps?: { mode?: string; data?: string }; design?: { mode?: string }; team?: { mode?: string; overrides?: RoleOverrides; arm?: string }; routine?: { first?: boolean; effort?: string; criteria?: string[]; unattended?: boolean } }>('state')
       .catch(() => undefined) : undefined
     const broker = state?.broker
     const relay = remote ? await startModelRelay(remote, receipts) : undefined
@@ -146,6 +146,8 @@ async function main() {
         ...(state?.routine ? { criteria: state.routine.criteria, onCriteria: state.routine.criteria ? undefined
           : (criteria: string[]) => { remote.command('routine-state', { criteria }).catch(() => undefined) } } : {}),
         goal: (await store.mission()).goal, session: broker?.mode === 'on' ? sdk : undefined,
+        // P26: el campeón de la segunda opinión solo se aplica con `team.live` encendida; si no, Carbon como siempre.
+        seconds: state?.team?.mode === 'on' ? (state.team.overrides?.second_opinion ?? []).map(o => typeof o === 'string' ? o : o.model) : [],
         claude: (model, effort, system, content) => modelRequest('/internal/model', system, content, stop.signal, { model, effort }),
         gemini: broker?.mode === 'on' ? async (model, prompt) => {
           // 32K de salida: en Gemini el pensamiento cuenta dentro del tope y con 8K el JSON salía cortado.
@@ -170,9 +172,9 @@ async function main() {
     const mission = await store.mission()
     const teamMode = state?.team?.mode === 'on' || state?.team?.mode === 'shadow' ? state.team.mode : 'off'
     const team = teamMode === 'off' || !sdk || state?.routine || mission.origin === 'routine' ? undefined
-      : mission.team ?? teamFor(mission.goal, state?.verify?.available ?? broker?.allowed)
+      : mission.team ?? teamFor(mission.goal, state?.verify?.available ?? broker?.allowed, state?.team?.overrides)
     const live = teamMode === 'on' && broker?.mode === 'on' && !!team
-    if (team && !mission.team) console.info(JSON.stringify({ event: live ? 'team.live' : 'team.shadow', missionId,
+    if (team && !mission.team) console.info(JSON.stringify({ event: live ? 'team.live' : 'team.shadow', missionId, ...(state?.team?.arm ? { arm: state.team.arm } : {}),
       ...(teamMode === 'on' && !live ? { inactive: 'broker.multi apagada' } : {}), estCents: team.estCents,
       phases: team.phases.map(p => ({ id: p.id, kinds: p.kinds, model: p.model, effort: p.effort })),
       sessions: new Set(team.phases.map(p => p.model)).size, current: process.env.NEXO_RUNNER_MODEL }))
@@ -235,9 +237,10 @@ async function main() {
 }
 
 /** P25: equipo del encargo con los modelos que responden aquí. Sin Claude disponible no hay equipo (sigue como siempre). */
-export function teamFor(goal: string, available?: string[]) {
+export function teamFor(goal: string, available?: string[], overrides?: RoleOverrides) {
   try {
-    const manifest = teamManifest(planTeam(goal, { available: available?.length ? available as ModelId[] : undefined }))
+    // P26: los campeones de evals/roles.json (o la prueba de un brazo) van delante de los priores de cada papel.
+    const manifest = teamManifest(planTeam(goal, { available: available?.length ? available as ModelId[] : undefined, overrides }))
     return manifest.phases.length ? manifest : undefined
   } catch { return undefined }
 }

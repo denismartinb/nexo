@@ -21,13 +21,44 @@ export function summarizeVerifier(all) {
     byDefect: Object.fromEntries([...new Set(bad.map(r => r.defect))].map(d => [d, `${bad.filter(r => r.defect === d && !r.approved).length}/${bad.filter(r => r.defect === d).length}`])) }
 }
 
+/** Puertas reales de Vertex para las baterías: Claude por la pasarela del Runner y Gemini por su adaptador. Suma el gasto en `spent`. */
+export function vertexDeps({ credentials, project, spent = { usd: 0 } }) {
+  const auth = new GoogleAuth({ credentials, scopes: 'https://www.googleapis.com/auth/cloud-platform' })
+  const proxies = new Map()
+  const deps = {
+    async claude(model, effort, system, content, maxTokens = 4096) {
+      if (!proxies.has(model)) proxies.set(model, startVertex(auth, project, model))
+      const proxy = await proxies.get(model)
+      const res = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': proxy.key },
+        body: JSON.stringify({ max_tokens: maxTokens, system, messages: [{ role: 'user', content }], output_config: { effort } }) })
+      const data = await res.json()
+      if (!res.ok) throw new Error('Claude ' + res.status + (data?.error?.message ? ': ' + data.error.message : ''))
+      const usd = costOf(model, { input: data.usage?.input_tokens ?? 0, output: data.usage?.output_tokens ?? 0 }) / 100
+      spent.usd += usd
+      return { text: (data.content ?? []).filter(b => b.type === 'text').map(b => b.text).join(''), stopReason: data.stop_reason, usd }
+    },
+    async gemini(model, prompt) {
+      const r = await callGemini(auth, project, { model, effort: 'high', prompt, json: true, thread: 'verificador', maxOutputTokens: VERIFIER_GEMINI_TOKENS })
+      spent.usd += r.costCents / 100
+      return { text: r.text, finishReason: r.finishReason }
+    },
+    /** Llamada única a Gemini con esfuerzo explícito (bancos de P26). */
+    async geminiCall(model, effort, prompt, { json = false, thread = 'banco', maxOutputTokens = 8192 } = {}) {
+      const r = await callGemini(auth, project, { model, effort, prompt, json, thread, maxOutputTokens })
+      spent.usd += r.costCents / 100
+      return { text: r.text, finishReason: r.finishReason, usd: r.costCents / 100 }
+    },
+  }
+  return { deps, close: async () => { for (const p of proxies.values()) (await p).close() } }
+}
+
 const TRANSIENT = /\b(429|500|502|503|504|529)\b|ECONNRESET|fetch failed|timeout/i
 
-export async function runVerifierBattery({ cases = VERIFIER_CASES, deps, available, budgetUsd, spent = { usd: 0 }, log = console.log, retryDelayMs = 5_000 }) {
+export async function runVerifierBattery({ cases = VERIFIER_CASES, deps, available, budgetUsd, spent = { usd: 0 }, log = console.log, retryDelayMs = 5_000, seconds = [] }) {
   const rows = []
   for (const c of cases) {
     if (spent.usd > budgetUsd - 0.15) { log(`Corte por presupuesto antes de ${c.id}`); break }
-    const plan = verificationPlan(c.goal, 'claude-opus-5-5', available)
+    const plan = verificationPlan(c.goal, 'claude-opus-5-5', available, seconds)
     let criteria, out
     try {
       // Tanda 1c: dos casos se perdieron por un 502 suelto del modelo. Un error transitorio se reintenta una vez.
@@ -61,26 +92,8 @@ if (import.meta.main) {
   const { GCP_SA_KEY_B64, EVAL_GCP_PROJECT: project, EVAL_BUDGET_USD } = process.env
   if (!project || !EVAL_BUDGET_USD) throw new Error('Faltan EVAL_GCP_PROJECT y EVAL_BUDGET_USD.')
   const credentials = GCP_SA_KEY_B64 ? JSON.parse(Buffer.from(GCP_SA_KEY_B64, 'base64').toString()) : undefined
-  const auth = new GoogleAuth({ credentials, scopes: 'https://www.googleapis.com/auth/cloud-platform' })
   const spent = { usd: 0 }
-  const proxies = new Map()
-  const deps = {
-    async claude(model, effort, system, content) {
-      if (!proxies.has(model)) proxies.set(model, await startVertex(auth, project, model))
-      const proxy = proxies.get(model)
-      const res = await fetch(proxy.url + '/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': proxy.key },
-        body: JSON.stringify({ max_tokens: 4096, system, messages: [{ role: 'user', content }], output_config: { effort } }) })
-      const data = await res.json()
-      if (!res.ok) throw new Error('Claude ' + res.status + (data?.error?.message ? ': ' + data.error.message : ''))
-      spent.usd += costOf(model, { input: data.usage?.input_tokens ?? 0, output: data.usage?.output_tokens ?? 0 }) / 100
-      return { text: (data.content ?? []).filter(b => b.type === 'text').map(b => b.text).join(''), stopReason: data.stop_reason }
-    },
-    async gemini(model, prompt) {
-      const r = await callGemini(auth, project, { model, effort: 'high', prompt, json: true, thread: 'verificador', maxOutputTokens: VERIFIER_GEMINI_TOKENS })
-      spent.usd += r.costCents / 100
-      return { text: r.text, finishReason: r.finishReason }
-    },
-  }
+  const { deps, close } = vertexDeps({ credentials, project, spent })
   const available = (process.env.EVAL_AVAILABLE ?? 'claude-opus-5-5,claude-haiku-5-5,gemini-4-carbon').split(',')
   const out = process.argv[2] ?? new URL('./out/verificador', import.meta.url).pathname
   try {
@@ -96,5 +109,5 @@ if (import.meta.main) {
       ...(s.errors ? [`- Errores de llamada: ${s.errors}`, ...result.rows.filter(r => r.error).map(r => `  - ${r.id}: ${r.error}`)] : []),
       ...result.rows.filter(r => !r.error && !r.right).map(r => `- ${r.id} (${r.expect ? 'correcta' : r.defect}): ${r.approved ? 'aprobó' : 'rechazó'} — ${r.verdicts.map(v => v.by + ': ' + v.reason).join(' | ')}`)].join('\n') + '\n')
     console.log(`Informe en ${out} · ${result.spentUsd.toFixed(3)} $`)
-  } finally { for (const p of proxies.values()) p.close() }
+  } finally { close() }
 }

@@ -47,7 +47,7 @@ function hotelLines(text) {
   })
 }
 
-function m3Against(text, people, maxPerPerson) {
+export function m3Against(text, people, maxPerPerson) {
   const ok = eligible({ people, maxPerPerson })
   const rows = hotelLines(text)
   const missing = ok.filter(h => !rows.find(r => r.h.id === h.id).named).map(h => h.name)

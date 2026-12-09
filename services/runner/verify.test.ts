@@ -48,6 +48,14 @@ test('P08: quién verifica en dev19 y cuándo hay segunda opinión', () => {
   assert.equal(verificationPlan('Desarrolla una webapp de gastos', 'claude-opus-5-5', ['claude-opus-5-5']).second, undefined)
 })
 
+test('P26: el campeón de la segunda opinión va delante de Carbon, solo si es de otra familia y está disponible', () => {
+  const all = ['claude-opus-5-5', 'gemini-4-carbon', 'gemini-4-neon']
+  assert.equal(verificationPlan('¿Qué hora es en Tokio?', 'claude-opus-5-5', all, ['gemini-4-neon']).second, 'gemini-4-neon')
+  assert.equal(verificationPlan('¿Qué hora es en Tokio?', 'claude-opus-5-5', all.slice(0, 2), ['gemini-4-neon']).second, 'gemini-4-carbon')
+  assert.equal(verificationPlan('¿Qué hora es en Tokio?', 'claude-opus-5-5', all, ['claude-opus-5-5']).second, 'gemini-4-carbon')
+  assert.equal(verificationPlan('¿Qué hora es en Tokio?', 'claude-opus-5-5', all).second, 'gemini-4-carbon')
+})
+
 test('P08 · I-V1: el verificador ve imágenes y PDF adjuntos y el registro de herramientas', async () => {
   const blocks = evidenceBlocks({ goal: 'Analiza', criteria: ['a'], result: 'r', deliveries: [], toolLog: [{ tool: 'routine_create', ok: true, summary: 'Cada día 8:00' }],
     files: [{ name: 'foto.png', data: 'iVBORw0KGgo=' }, { name: 'extracto.pdf', data: 'JVBERi0xLjQ=' }, { name: 'notas.bin', data: 'AAAA' }] })

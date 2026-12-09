@@ -27,6 +27,7 @@ COPY --chown=node:node services/api/ ./
 COPY --chown=node:node services/claude-worker/runner-user-id.mjs /app/services/claude-worker/runner-user-id.mjs
 COPY --chown=node:node services/projects/ /app/services/projects/
 COPY --chown=node:node services/runner/ /app/services/runner/
+COPY --chown=node:node evals/roles.json /app/evals/roles.json
 COPY --chown=node:node apps/web/src/deliverable-contract.ts /app/apps/web/src/deliverable-contract.ts
 RUN ln -s /app/services/api/node_modules /app/services/projects/node_modules \
  && ln -s /app/services/api/node_modules /app/services/runner/node_modules

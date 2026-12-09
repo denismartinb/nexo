@@ -1,5 +1,6 @@
 import type { Response } from 'express'
 import { missionBudgetPlan } from './mission-budget.ts'
+import { loadRoles, userOverrides } from './roles.ts'
 import { ArtifactStore } from './artifacts/store.ts'
 import { ArtifactCollaboration } from './artifacts/collaboration.ts'
 import { RunnerStore } from './runner-store.ts'
@@ -521,6 +522,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     modelCatalog.invalidate()
   }, credentials && (uid => credentials.erase(uid)))
   const flags = createFlags(config)
+  // P26: campeones por papel de la comparativa (evals/roles.json); sin medir, los priores de pickModel.
+  const roles = loadRoles(config.env as Record<string, string | undefined>)
   accounts.flags = flags
   accounts.github = github
   // P16: email al propio usuario. Primero el remitente de Nexo (si hay secreto); si no, el Gmail que conectó.
@@ -659,7 +662,8 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
     // P24: estimación y tope por perfil; en sombra solo se registra.
     const budgetMode = input.projectId || input.browserUrl ? 'off' : await flags.mode('budget.ok', uid)
     const budget = budgetMode === 'off' ? undefined
-      : missionBudgetPlan(input.goal, budgetMode, scriptedMode ? undefined : await modelAvailability.available().catch(() => undefined))
+      : missionBudgetPlan(input.goal, budgetMode, scriptedMode ? undefined : await modelAvailability.available().catch(() => undefined),
+        (await userOverrides(roles, flags, uid)).overrides)
     const notificationEmail = config.env.NEXO_NOTIFICATION_ORIGIN && user?.uid === uid ? user.email : undefined
     // P16: destinatario del email propio, fijado aquí con la identidad autenticada; el modelo nunca lo elige.
     const selfEmail = user?.uid === uid && validSelfAddress(user.email) ? user.email : undefined
@@ -696,6 +700,6 @@ export function createServices(config: Config, reviewConnectors?: ReviewConnecto
   const collaboration=config.env.NEXO_COLLAB_SECRET?new ArtifactCollaboration(artifacts,config):undefined
   // P14: enrutador de Inicio (sombra con router.shadow; el cliente lo aplica con router.live en P15).
   const router = createRouter({ runner, automations, flags, modelGate, embeddings, scriptedMode })
-  return { github, selfEmail, appsData, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
+  return { roles, github, selfEmail, appsData, routineStates, router, modelGate, embeddings, flags, modelAvailability, artifacts,collaboration,config, project, storeMode, modelMode, authConfig, memoryMode, scriptedMode, localMode, localAccess, store, runner, createRunnerMission, runnerConnector, runnerBrowser, recordBrowserApproval, audit, usage, settings, accounts, credentials, threads, connectors, gemini, geminiCode, owner, claude, fallbackBudget, browser, vertexConfigs, modelCatalog, publicModel, scripted, modelInstances, selectModel, canvases, workspaceBucket, projectObjects, projectWorkspace, projectDelivery, engine, memories, review, missionTasks, localRuns, schedule, localAutomationProcess, localTriggers, automations, requireOwner, id, decisionId, input, job, emit, threadId, conversationProvider, threadMission, workAndSchedule, notifications, purgeMission }
 }
 export type ApiContext = ReturnType<typeof createServices>

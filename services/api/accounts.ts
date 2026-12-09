@@ -80,9 +80,10 @@ export class Accounts {
       const missions = await this.memory.missions.list()
       const { routines, occurrences } = this.memory.routines.exportUser(uid)
       const flags = await this.flags?.exportUser(uid) ?? {}
+      const rolesTrial = await this.flags?.exportRolesTrial(uid)
       const github = await this.github?.exportUser(uid) ?? []
       const apps = await this.appsData?.data.exportAccount(uid) ?? []
-      return { profile, preferences, usage, audit, flags, github, apps, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
+      return { profile, preferences, usage, audit, flags, ...(rolesTrial ? { rolesTrial } : {}), github, apps, missions: missions.map(exportMission), routines: routines.map(exposedRule), occurrences,
         files: missions.flatMap(mission => this.memory!.outputs.exportMission(mission.id)) }
     }
     const [missions, routines, occurrences, f2] = await Promise.all([
@@ -95,9 +96,10 @@ export class Accounts {
         files.push({ key: name, generation, text: await objects.read(name, generation) })
     }
     const flags = await this.flags?.exportUser(uid) ?? {}
+    const rolesTrial = await this.flags?.exportRolesTrial(uid)
     const github = await this.github?.exportUser(uid) ?? []
     const apps = await this.appsData?.data.exportAccount(uid) ?? []
-    return { profile, preferences, usage, audit, flags, github, apps, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
+    return { profile, preferences, usage, audit, flags, ...(rolesTrial ? { rolesTrial } : {}), github, apps, files, missions: missions.map(doc => exportMission(doc.data() as Mission)),
       routines: routines.map(doc => exposedRule(doc.data() as Rule)), occurrences: occurrences.map(doc => doc.data()), ...f2 }
   }
   async erase(uid: string) {

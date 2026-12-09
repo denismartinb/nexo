@@ -32,6 +32,9 @@ services/api/**/*.test.ts
 !services/runner/
 !services/runner/**
 services/runner/**/*.test.ts
+# P26: campeones por papel que lee la API.
+!evals/
+!evals/roles.json
 **/node_modules/
 **/.env*
 **/.npmrc

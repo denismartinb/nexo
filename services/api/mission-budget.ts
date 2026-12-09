@@ -1,14 +1,14 @@
 // P24 · Coste. Presupuesto por perfil (`BUDGET_CENTS`), OK con la cifra antes de empezar cuando la estimación pasa
 // del umbral o del tope del perfil, nueva pregunta si la estimación se queda corta y pausa con resumen de lo gastado.
 // Detrás de `budget.ok`: en sombra solo se calcula y se registra (`budget.plan`, `budget.actual`), con el tope de siempre.
-import { budgetCap, formatCents, MODELS, planTeam, type ModelId } from '../../packages/contracts/src/router.ts'
+import { budgetCap, formatCents, MODELS, planTeam, type ModelId, type RoleOverrides } from '../../packages/contracts/src/router.ts'
 import type { F1Mission, MissionBudgetPlan } from './runner-store.ts'
 
 export { formatCents }
 
 /** Plan de presupuesto de un encargo: estimación del equipo, tope del perfil y si hay que pedir OK antes de empezar. */
-export function missionBudgetPlan(goal: string, mode: 'shadow' | 'on', available?: ModelId[]): MissionBudgetPlan {
-  const team = planTeam(goal, { available })
+export function missionBudgetPlan(goal: string, mode: 'shadow' | 'on', available?: ModelId[], overrides?: RoleOverrides): MissionBudgetPlan {
+  const team = planTeam(goal, { available, overrides })
   return { mode, estCents: team.estCents, profileCents: team.budgetCents, needsOk: team.needsBudgetOk, capCents: budgetCap(team),
     threads: team.threads.map(thread => ({ title: thread.title, estCents: thread.estCents })), asks: 0 }
 }

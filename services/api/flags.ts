@@ -11,6 +11,7 @@
 // y NEXO_FLAGS_KILL surte efecto en el siguiente arranque o al instante en los procesos que relean el entorno.
 import { Firestore } from '@google-cloud/firestore'
 import { z } from 'zod'
+import type { RoleOverrides } from '../../packages/contracts/src/router.ts'
 import type { Config } from './config.ts'
 import { firestoreCollectionName } from './firestore-collections.ts'
 import { firestoreDatabaseId } from './firestore-database.ts'
@@ -70,7 +71,10 @@ export function parseKill(value: string | undefined): Set<FlagName> {
 }
 
 type Overrides = Partial<Record<FlagName, FlagMode>>
-type Doc = { userId: string; modes: Overrides; updatedAt: number }
+/** P26: prueba de papeles para la batería (un brazo de la comparativa). Caduca sola; nunca vale más de 72 h. */
+export type RolesTrial = { arm: string; overrides: RoleOverrides; until: number }
+export const ROLES_TRIAL_MAX_MS = 72 * 3_600_000
+type Doc = { userId: string; modes: Overrides; updatedAt: number; roles?: RolesTrial }
 export type FlagSource = 'kill' | 'user' | 'global' | 'env' | 'default'
 export type FlagState = { name: FlagName; mode: FlagMode; source: FlagSource; pr: string; about: string }
 
@@ -144,9 +148,23 @@ export class Flags {
     const current = await this.backend.read(id)
     const modes: Overrides = { ...current?.modes }
     if (mode) modes[name] = mode; else delete modes[name]
-    await this.backend.write(id, { userId: id, modes, updatedAt: this.now() })
+    await this.backend.write(id, { ...current, userId: id, modes, updatedAt: this.now() })
     this.cache.delete(id)
   }
+
+  /** P26: prueba de papeles vigente del usuario (o nada si caducó). */
+  async rolesTrial(userId: string) {
+    const trial = (await this.doc(userId))?.roles
+    return trial && trial.until > this.now() ? trial : undefined
+  }
+  async setRolesTrial(userId: string, trial: { arm: string; overrides: RoleOverrides; ttlMs: number } | null) {
+    const current = await this.backend.read(userId)
+    const { roles: _old, ...rest } = current ?? { userId, modes: {}, updatedAt: this.now() }
+    const roles = trial ? { arm: trial.arm, overrides: trial.overrides, until: this.now() + Math.min(trial.ttlMs, ROLES_TRIAL_MAX_MS) } : undefined
+    await this.backend.write(userId, { ...rest, userId, updatedAt: this.now(), ...(roles ? { roles } : {}) })
+    this.cache.delete(userId)
+  }
+  async exportRolesTrial(userId: string) { return (await this.backend.read(userId))?.roles }
 
   async eraseUser(userId: string) { await this.backend.erase(userId); this.cache.delete(userId) }
   async exportUser(userId: string) { return (await this.backend.read(userId))?.modes ?? {} }

@@ -167,7 +167,7 @@ export type PolicyCtx = {
   attempt?: number                                   // executor retries after a failed verification. Never applied to verify.
   budgetTight?: boolean                              // remaining budget < estimated cost of what is left
   ceiling?: Tier; floor?: Tier                       // Ajustes › Calidad: Ahorro = ceiling 2 · Máxima = floor 3
-  overrides?: Partial<Record<ThreadKind, ModelId[]>> // champions decided by the eval suite (evals/roles.json)
+  overrides?: RoleOverrides                         // champions decided by the eval suite (evals/roles.json, P26)
 }
 
 // Ordered candidates per role: the first usable one wins. Priors until the eval suite assigns champions.
@@ -223,7 +223,8 @@ const CHEAPABLE: ThreadKind[] = ['research', 'extract', 'write', 'monitor', 'mea
 export function pickModel(t: ThreadSpec, ctx: PolicyCtx, executor?: ModelChoice): ModelChoice {
   if (t.kind === 'verify') return verifierFor(executor ?? pickModel({ ...t, kind: 'code' }, { ...ctx, attempt: 0 }), ctx)
   const base = candidates(t, ctx.profile)
-  let list: Cand[] = [...(ctx.overrides?.[t.kind] ?? []).map(m => [m, MODELS[m].defaultEffort] as Cand), ...base.list]
+  let list: Cand[] = [...(ctx.overrides?.[t.kind] ?? []).map(o => typeof o === 'string' ? [o, MODELS[o].defaultEffort] as Cand
+    : [o.model, MODELS[o.model].efforts.includes(o.effort ?? MODELS[o.model].defaultEffort) ? o.effort ?? MODELS[o.model].defaultEffort : MODELS[o.model].defaultEffort] as Cand), ...base.list]
   const attempt = Math.min(ctx.attempt ?? 0, MAX_ATTEMPTS)
   // Budget: only mechanical work is cheapened; never high stakes and never an escalated retry.
   if (ctx.budgetTight && CHEAPABLE.includes(t.kind) && t.stakes !== 'high' && attempt === 0)
@@ -370,6 +371,55 @@ export function planTeam(goal: string, ctx: Omit<PolicyCtx, 'profile'> & { profi
   return { profile: p, threads, estCents, perRunCents, budgetCents, needsBudgetOk: estCents > budgetCents || estCents > BUDGET_ASK_ABOVE_CENTS }
 }
 const round = (n: number) => Math.round(n * 100) / 100
+
+// ───────────────────────────── 3b · Champions (P26) ─────────────────────────────
+// The eval suite compares candidates per role and writes evals/roles.json. pickModel takes it as `overrides`: the champion
+// goes first and the role's priors stay behind it as fallback (an unavailable champion is simply skipped).
+
+export type RoleChoice = { model: ModelId; effort?: Effort }
+export type RoleOverrides = Partial<Record<ThreadKind, (ModelId | RoleChoice)[]>>
+export type RolesFile = {
+  version: 1
+  measuredAt: string | null           // ISO date of the run that chose them; null = not measured yet (no overrides)
+  source?: string                     // report it comes from
+  roles: Partial<Record<ThreadKind, RoleChoice[]>>
+  notes?: Partial<Record<ThreadKind, string>>
+}
+const KINDS = Object.keys(MODE) as ThreadKind[]
+const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh']
+
+/** Validates evals/roles.json. Anything unknown is an error: a wrong champion must never reach production silently. */
+export function parseRoles(value: unknown): RolesFile {
+  const fail = (why: string): never => { throw new Error('roles.json no válido: ' + why) }
+  if (!value || typeof value !== 'object') fail('no es un objeto')
+  const v = value as Record<string, unknown>
+  if (v.version !== 1) fail('version')
+  if (v.measuredAt !== null && (typeof v.measuredAt !== 'string' || Number.isNaN(Date.parse(v.measuredAt)))) fail('measuredAt')
+  if (!v.roles || typeof v.roles !== 'object') fail('roles')
+  const roles: RolesFile['roles'] = {}
+  for (const [kind, list] of Object.entries(v.roles as Record<string, unknown>)) {
+    if (!KINDS.includes(kind as ThreadKind)) fail('papel desconocido ' + kind)
+    if (kind === 'verify') fail('el verificador no tiene campeón: lo calcula verifierFor')
+    if (!Array.isArray(list) || list.length > 4) fail(kind + ': lista')
+    roles[kind as ThreadKind] = (list as unknown[]).map(item => {
+      const c = item as RoleChoice
+      if (!c || !MODELS[c.model]) fail(kind + ': modelo desconocido')
+      if (c.effort !== undefined && (!EFFORTS.includes(c.effort) || !MODELS[c.model].efforts.includes(c.effort))) fail(kind + ': esfuerzo ' + c.effort)
+      if (MODE[kind as ThreadKind] === 'loop' && !MODELS[c.model].agentLoop) fail(kind + ': ' + c.model + ' no tiene bucle de agente')
+      if (kind === 'second_opinion' && MODELS[c.model].family === 'claude') fail('la segunda opinión debe ser de otra familia')
+      return { model: c.model, ...(c.effort ? { effort: c.effort } : {}) }
+    })
+  }
+  return { version: 1, measuredAt: v.measuredAt as string | null, ...(typeof v.source === 'string' ? { source: v.source } : {}), roles,
+    ...(v.notes && typeof v.notes === 'object' ? { notes: v.notes as RolesFile['notes'] } : {}) }
+}
+
+/** Overrides for pickModel. Unmeasured files give none; a trial (one eval arm) wins over the champions role by role. */
+export function rolesOverrides(file?: RolesFile, trial?: RoleOverrides): RoleOverrides | undefined {
+  const base = file?.measuredAt ? file.roles : {}
+  const merged = { ...base, ...trial }
+  return Object.keys(merged).length ? merged : undefined
+}
 
 // ───────────────────────────── 4b · Threads (P25) ─────────────────────────────
 // One SDK session per thread, with its own model and effort. Consecutive threads of the same model resume that model's
