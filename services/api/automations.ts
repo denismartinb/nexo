@@ -118,11 +118,18 @@ export class FirestoreAutomations implements AutomationStore {
       rules(snapshot.docs.filter(doc => doc.get('active') === true).length)
     }, error)
     let ready = false
+    // Prueba en dev19 (9-dic): cada cambio de una ejecución (entrega, email…) volvía a avisar y la web pedía la agenda en
+    // ráfaga. Se avisa una vez por ejecución y estado, y solo de las recientes.
+    const told = new Set<string>()
     const stopRuns = this.runs.where('userId', '==', uid).orderBy('at', 'desc').limit(40).onSnapshot(snapshot => {
-      if (ready) for (const change of snapshot.docChanges()) {
+      for (const change of snapshot.docChanges()) {
         if (change.type === 'removed') continue
         const item = change.doc.data() as Occurrence
-        if (item.state === 'fired' || item.state === 'failed') run(item)
+        if (item.state !== 'fired' && item.state !== 'failed') continue
+        const key = change.doc.id + ':' + item.state + ':' + (item.notice ? 1 : 0)
+        if (told.has(key)) continue
+        told.add(key)
+        if (ready && item.at >= Date.now() - 10 * 60_000) run(item)
       }
       ready = true
     }, error)

@@ -96,8 +96,8 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   // Prueba en dev19 (9-dic): mientras el Runner arranca (hasta 90 s si hay que crear un nodo) se dice qué pasa y cuánto lleva.
   const starting = mission.state === 'queued' && !!mission.runner
   const waited = useElapsed(starting ? mission.createdAt : undefined)
-  const activity = starting ? (waited >= 15 ? copy.startingSlow(waited) : copy.startingActivity) : mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
-    : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.statusPhrase ?? copy.thinking
+  const activity = starting ? (waited >= 15 ? copy.startingSlow(waited) : copy.startingActivity) : mission.f1?.doing && !mission.retrying ? mission.f1.doing : mission.retrying || mission.activity?.phase === 'steps' ? copy.workingActivity
+    : mission.activity?.phase === 'verifying' ? copy.checkingActivity : mission.f1?.doing ?? mission.f1?.statusPhrase ?? copy.thinking
   const steps = Object.values(mission.steps)
   const declined = steps.some(step => step.state === 'rejected') && !steps.some(step => step.state === 'failed')
   const cancel = !mission.readOnly && (active || mission.state === 'paused') ? () => actions.cancel(mission.id) : undefined
@@ -130,7 +130,7 @@ export function MissionBlock({ mission, last, state, actions }: { mission: Missi
   const boundary = pending.length ? Math.min(mission.chat.length, ...pending.map(decision => decision.chatIndex ?? mission.chat.length))
     : resultTurn >= 0 ? resultTurn + 1 : mission.chat.length
   const inserts = [{ index: boundary, element: <Fragment key="mission-context">
-      {thinking && !presentation && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
+      {thinking && (!presentation || presentation.display !== 'line') && <p className={s.thinking} role="status">{activity}<span aria-hidden="true"><i /><i /><i /></span></p>}
       {needsDocument && !mission.readOnly && <section className={s.approval} aria-label="Documento pendiente">
         <button disabled={actions.busy} onClick={() => document.getElementById('chat-attachments')?.click()}>Adjuntar</button>
       </section>}

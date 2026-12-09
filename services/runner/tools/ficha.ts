@@ -29,8 +29,10 @@ export const fichaPropose = define(fichaProposal.shape, 'Propón una ficha y esp
 export const sectionUpdate = define(fichaSectionUpdate.shape, 'Rellena una sección de la ficha que el usuario ya inició.', () => 'Actualizando la ficha',
   async ({ store }, section) => {
     const { ficha } = await store.mission()
-    if (ficha?.status !== 'running' || !ficha.sections.some(row => row.key === section.key))
-      return { error: true, text: 'La sección no existe o aún no se ha iniciado la ficha.' }
+    // Prueba en dev19 (9-dic): el fallo no decía qué esperaba y el agente no podía corregirlo.
+    if (ficha?.status !== 'running') return { error: true, text: 'La ficha aún no se ha iniciado: espera a que la persona pulse Empezar.' }
+    if (!ficha.sections.some(row => row.key === section.key))
+      return { error: true, text: 'Esa sección no existe. Usa una de estas claves: ' + ficha.sections.map(row => row.key + ' (' + row.title + ')').join(', ') + '.' }
     await store.emit({ type: 'section.updated', section }, { ficha: updateFicha(ficha, section) })
     return text('Sección actualizada.')
   })

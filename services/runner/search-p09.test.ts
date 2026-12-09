@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MODELS, GROUNDING_FEE_CENTS } from '../../packages/contracts/src/router.ts'
+import { MODELS, GROUNDING_FEE_CENTS, SEARCH_SETTINGS, SEARCH_TOOL } from '../../packages/contracts/src/router.ts'
 import { VertexSearch, finalUrl, resolveSources, today } from './search.ts'
 import { needsJavaScript, readable, webFetch, withJavaScript } from './tools/web-fetch.ts'
 import { webSearch } from './tools/search.ts'
@@ -20,30 +20,31 @@ function fakeAuth(handler: (model: string, data: any) => any) {
 }
 const redirects = (async (url: string) => new Response(null, { status: 302, headers: { location: url.endsWith('abc') ? 'https://lumbre.example/reservas' : 'http://inseguro.example' } })) as typeof fetch
 
-test('P09: busca con Gemini 4 Hydrogen, con fecha, pensamiento y 8K; cobra la tarifa de búsqueda', async () => {
+test('P09 (orden del 9-dic): busca primero con 2.5 Flash, con fecha y 8K, esfuerzo low; cobra la tarifa de búsqueda', async () => {
   const logs: any[] = []
   const { auth, calls } = fakeAuth(() => grounded())
   const search = new VertexSearch('test-project', auth, { now: () => new Date('2026-12-07T10:00:00Z'), fetchImpl: redirects, log: l => logs.push(l) })
   const r = await search.search({ query: 'hoteles centro Oviedo' })
-  assert.equal(calls[0].model, 'gemini-4-hydrogen')
+  assert.equal(calls[0].model, 'gemini-2.5-flash')
   assert.match(calls[0].data.contents[0].parts[0].text, /^Hoy es lunes, 7 de diciembre de 2026/)
   assert.deepEqual(calls[0].data.tools, [{ googleSearch: {} }])
   assert.equal(calls[0].data.generationConfig.maxOutputTokens, 8192)
-  assert.ok(calls[0].data.generationConfig.thinkingConfig)
   assert.equal(r.text, 'Hostal La Lumbre: 165 € la noche.')
   assert.deepEqual(r.sources, [{ title: 'lumbre.example', url: 'https://lumbre.example/reservas' }])
-  const p = MODELS['gemini-4-hydrogen'].price
+  const p = MODELS['gemini-2.5-flash'].price
   assert.equal(r.costCents, (p.input * 100 + p.output * 80) / 1e6 + GROUNDING_FEE_CENTS)
-  assert.ok(logs.some(l => l.event === 'model.call' && l.thread === 'busqueda' && l.searches === 1 && l.effort === 'medium'))
+  assert.ok(logs.some(l => l.event === 'model.call' && l.thread === 'busqueda' && l.searches === 1 && l.effort === 'low'))
 })
 
-test('P09: si Hydrogen falla o no trae fuentes reales, usa 2.5 Flash y lo registra', async () => {
+test('P09: si 2.5 Flash falla o no trae fuentes reales, usa Hydrogen y lo registra', async () => {
   const logs: any[] = []
-  const { auth, calls } = fakeAuth(model => model === 'gemini-4-hydrogen' ? { candidates: [{ content: { parts: [{ text: 'de memoria' }] } }] } : grounded())
+  const { auth, calls } = fakeAuth(model => model === 'gemini-2.5-flash' ? { candidates: [{ content: { parts: [{ text: 'de memoria' }] } }] } : grounded())
   const r = await new VertexSearch('test-project', auth, { fetchImpl: redirects, log: l => logs.push(l) }).search({ query: 'hoteles oviedo' })
-  assert.deepEqual(calls.map(c => c.model), ['gemini-4-hydrogen', 'gemini-2.5-flash'])
-  assert.equal(r.model, 'gemini-2.5-flash')
-  assert.ok(logs.some(l => l.event === 'search.fallback' && l.model === 'gemini-4-hydrogen'))
+  assert.deepEqual(calls.map(c => c.model), ['gemini-2.5-flash', 'gemini-4-hydrogen'])
+  assert.equal(r.model, 'gemini-4-hydrogen')
+  assert.ok(logs.some(l => l.event === 'search.fallback' && l.model === 'gemini-2.5-flash'))
+  // La suma de plazos cabe en el corte de 65 s del Runner (antes 60 + 60: la reserva nunca llegaba).
+  assert.ok(SEARCH_TOOL.reduce((sum, m) => sum + (SEARCH_SETTINGS[m]?.timeoutMs ?? 0), 0) < 65_000)
   const none = fakeAuth(() => ({ candidates: [{ content: { parts: [{ text: 'x' }] } }] }))
   await assert.rejects(new VertexSearch('test-project', none.auth, { log: () => {} }).search({ query: 'hoteles oviedo' }), /fuentes/)
 })

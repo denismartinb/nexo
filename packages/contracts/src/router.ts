@@ -66,7 +66,16 @@ export const MODELS: Record<ModelId, ModelCard> = {
 export const ALL_MODELS = Object.keys(MODELS) as ModelId[]
 export const DEV19_AVAILABLE = ALL_MODELS.filter(m => MODELS[m].dev19 === 'ok')
 // Grounded search is a TOOL called from a Claude loop, not a thread. Configurable alias, first available wins.
-export const SEARCH_TOOL: ModelId[] = ['gemini-4-hydrogen', 'gemini-2.5-flash']
+/**
+ * Búsqueda con Google. Medido en dev19 el 9-dic-2026 con un encargo de hoteles: 2.5 Flash (esfuerzo low) 6 s y 5 fuentes;
+ * Hydrogen 45 s con esfuerzo medium (se cortaba a 60 s y la reserva no llegaba a ejecutarse) y 20 s con low. Primero el
+ * rápido; Hydrogen queda de reserva. Esfuerzo y plazo por modelo en SEARCH_SETTINGS.
+ */
+export const SEARCH_TOOL: ModelId[] = ['gemini-2.5-flash', 'gemini-4-hydrogen']
+export const SEARCH_SETTINGS: Partial<Record<ModelId, { effort: Effort; timeoutMs: number }>> = {
+  'gemini-2.5-flash': { effort: 'low', timeoutMs: 20_000 },
+  'gemini-4-hydrogen': { effort: 'low', timeoutMs: 30_000 },
+}
 export const GROUNDING_FEE_CENTS = 1.4 // per grounded request after the free tier (VERIFY on Vertex)
 // Embeddings for routing and memory (P13). Not a thread model, so not in MODELS: priced here, like the search fee.
 export const EMBEDDING_MODEL = 'gemini-embedding-001'

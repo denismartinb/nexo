@@ -166,9 +166,15 @@ test('un turno vacío o con un informe en vez del vídeo solicitado no completa 
   })
   assert.equal(turns, 3)
   assert.equal(reviews, 2)
-  assert.equal((await store.mission()).state, 'failed')
-  assert.equal(store.events.find(event => event.type === 'mission.failed')?.retryable, false)
-  assert(!store.events.some(event => event.type === 'mission.completed' || event.type === 'message.completed'))
+  // Prueba en dev19 (9-dic): al tercer rechazo ya no falla ni se da por hecho: enseña lo que hay, sin confirmar, y pide
+  // a la persona que decida («Necesito algo»).
+  assert.notEqual((await store.mission()).state, 'completed')
+  assert(!store.events.some(event => event.type === 'mission.completed' || event.type === 'mission.failed'))
+  const shown = store.events.find(event => event.type === 'message.completed')
+  assert.match(shown && 'text' in shown ? shown.text : '', /^Sin confirmar: /)
+  const blocker = store.events.find(event => event.type === 'attention.requested')
+  assert.equal(blocker && 'item' in blocker ? blocker.item.kind : '', 'blocker')
+  assert.deepEqual(blocker && 'item' in blocker ? blocker.item.options.map(o => o.id) : [], ['retry', 'accept'])
 })
 
 test('incorpora y confirma una corrección que llegó durante el turno', async t => {

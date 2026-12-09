@@ -52,7 +52,7 @@ assert.equal(planTeam(M2).threads.find(t => t.kind === 'plan') .choice.model, 'c
 assert.equal(planTeam(M2).threads.find(t => t.id === 'verify') .choice.model, 'claude-fable-5-2')
 assert.equal(planTeam(M2, { available: DEV19_AVAILABLE }).threads.find(t => t.kind === 'plan') .choice.model, 'claude-opus-5-5')
 assert.equal(planTeam(M2).needsBudgetOk, true) // P24: cabe en el tope de app, pero pasa de 3 $ ⇒ OK con la cifra (M2-g)
-assert.equal(planTeam(M3).threads.find(t => t.kind === 'research') .choice.tool, 'gemini-4-hydrogen')
+assert.equal(planTeam(M3).threads.find(t => t.kind === 'research') .choice.tool, 'gemini-2.5-flash')
 assert.equal(planTeam('Reserva una mesa para 2 el sábado').threads.find(t => t.kind === 'browse') .choice.model, 'claude-opus-5-5')
 assert.equal(planTeam(M1).threads.find(t => t.kind === 'analyze') .stakes, 'high')
 assert.ok(planTeam('Programa una reunión con Ana el martes').estCents < 60)

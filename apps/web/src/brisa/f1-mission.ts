@@ -38,6 +38,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
   let retryable: boolean | undefined
   let presentation: Mission['presentation']
   let ficha = document.ficha
+  // Prueba en dev19 (9-dic): lo que hace ahora mismo («Buscando: …», «Consultando: …»), para que no parezca colgado.
+  const runningTools = new Map<string, string>()
   for (const event of ordered) {
     const current = event.at > base.updatedAt || (!liveSummary && event.at === base.updatedAt)
     switch (event.type) {
@@ -63,6 +65,8 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
         }
         break
       case 'status.changed': if (current || !statusPhrase) statusPhrase = event.phrase; break
+      case 'tool.started': if (event.summary) runningTools.set(event.toolUseId, event.summary); break
+      case 'tool.completed': runningTools.delete(event.toolUseId); break
       case 'usage.updated': if (event.at >= document.updatedAt || !document.usage) costCents = event.usage.costCents; break
       case 'plan.updated':
         if (event.status) planIndex ??= chat.size
@@ -143,7 +147,7 @@ export function missionFromEvents(document: MissionDocument, summary?: MissionSu
       ? { steps: plan, status: state === 'completed' ? 'done' : planStatus ?? 'running', index: planIndex ?? 1,
           durationMs: planStarted !== undefined && planEnded !== undefined ? planEnded - planStarted : undefined } : undefined,
     f1: { attention: items, attentionAt, attentionCount: state === 'waiting' ? Math.max(base.attentionCount, items.length) : 0,
-      statusPhrase, costCents, error, retryable, needsDocument: document.needsDocument && ['waiting', 'completed'].includes(state) },
+      statusPhrase, ...(state === 'running' && runningTools.size ? { doing: [...runningTools.values()].at(-1) } : {}), costCents, error, retryable, needsDocument: document.needsDocument && ['waiting', 'completed'].includes(state) },
     plan: plan.length ? [{ version: 1, reason: statusPhrase ?? '', nodes: plan.map(step => ({ id: step.id, title: step.title, instruction: '', dependsOn: [], risks: [] })) }] : [],
     steps: Object.fromEntries(plan.map(step => [step.id, { state: stepState[step.state] }])),
     chat: [...chat.values()], decisions: [], result, events: ordered,

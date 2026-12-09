@@ -1,4 +1,4 @@
-import { SEARCH_TOOL, type ModelId } from '../../packages/contracts/src/router.ts'
+import { SEARCH_SETTINGS, SEARCH_TOOL, type ModelId } from '../../packages/contracts/src/router.ts'
 import { generate } from './gemini.ts'
 import { GoogleAuth } from 'google-auth-library'
 import { z } from 'zod'
@@ -78,8 +78,9 @@ export class VertexSearch {
     this.project = project; this.auth = auth; this.options = options
   }
   /**
-   * P09: Gemini 4 Hydrogen con pensamiento, 8K de salida y la fecha de hoy; si falla o no trae fuentes reales, el
-   * siguiente de SEARCH_TOOL (2.5 Flash). El coste incluye la tarifa de búsqueda con Google.
+   * P09 y prueba en dev19 (9-dic): por orden de SEARCH_TOOL (2.5 Flash y, si falla o no trae fuentes reales, Hydrogen),
+   * cada uno con su esfuerzo y su plazo (SEARCH_SETTINGS), 8K de salida y la fecha de hoy. Suma de plazos < 65 s, el corte
+   * del Runner. El coste incluye la tarifa de búsqueda con Google.
    */
   async search(input: z.input<typeof searchInput>, signal?: AbortSignal): Promise<SearchResult> {
     const { query } = searchInput.parse(input)
@@ -88,8 +89,9 @@ export class VertexSearch {
     let lastError: unknown
     for (const model of models) {
       try {
-        const r = await generate(this.auth, this.project, { model, effort: 'medium', thread: 'busqueda', searches: 1, temperature: 0,
-          maxOutputTokens: 8_192, timeoutMs: 60_000, tools: [{ googleSearch: {} }],
+        const settings = SEARCH_SETTINGS[model] ?? { effort: 'low' as const, timeoutMs: 20_000 }
+        const r = await generate(this.auth, this.project, { model, effort: settings.effort, thread: 'busqueda', searches: 1, temperature: 0,
+          maxOutputTokens: 8_192, timeoutMs: settings.timeoutMs, tools: [{ googleSearch: {} }],
           contents: [{ role: 'user', parts: [{ text: `Hoy es ${date} (hora de Madrid). Busca ahora en Google y responde con información verificable, con fechas y cifras exactas tal como aparecen, y sus fuentes. Si algo depende de fechas, usa las que pida la consulta. Consulta: ${query}` }] }] },
           signal, this.options.log)
         const result = groundedResult(r.data)

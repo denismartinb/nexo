@@ -20,9 +20,16 @@ export function useBrisaData(targetId?: string) {
   const scope = ['brisa', uid] as const
   const detailFailures = useRef({ uid, id: targetId, count: 0 })
   if (detailFailures.current.uid !== uid || detailFailures.current.id !== targetId) detailFailures.current = { uid, id: targetId, count: 0 }
+  // Prueba en dev19 (9-dic): una ráfaga de `routine.fired` lanzaba decenas de peticiones a la vez. Se agrupan en una.
+  const routineTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(routineTimer.current), [])
   const onRoutine = useCallback(() => {
-    void client.invalidateQueries({ queryKey: ['brisa', uid, 'routines'] })
-    void client.invalidateQueries({ queryKey: ['brisa', uid, 'agenda'] })
+    if (routineTimer.current) return
+    routineTimer.current = setTimeout(() => {
+      routineTimer.current = undefined
+      void client.invalidateQueries({ queryKey: ['brisa', uid, 'routines'] })
+      void client.invalidateQueries({ queryKey: ['brisa', uid, 'agenda'] })
+    }, 800)
   }, [client, uid])
   const attention = useQuery({ queryKey: [...scope, 'attention'],
     queryFn: async ({ signal }) => (await optionalRequest<AttentionItem[] | { items: AttentionItem[] }>('attention?state=open', { signal })) ?? null })

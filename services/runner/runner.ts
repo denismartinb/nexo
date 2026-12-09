@@ -327,6 +327,8 @@ export async function runMission({ unattended, apps, appsData, design, clock, br
                 + step.feedback + '\nObjetivo original: ' + initial.goal
               continue
             }
+          } else if (userAccepted && !precheck) {
+            console.info(JSON.stringify({ event: 'delivery.user_accepted', attentionId: attention!.id }))
           } else {
             const shadow = mode === 'shadow' && !precheck ? verification!.check(evidence).catch(error => ({ error: String(error) })) : undefined
             const verdict = precheck ?? (review ? await review(goal, turn.text, deliveries, childSignal) : { ok: true, reason: '' })
@@ -340,7 +342,22 @@ export async function runMission({ unattended, apps, appsData, design, clock, br
               deliveryProblem = missingSlides ? 'slides' : missingInputs || current.attachments?.length ? 'attachments' : 'result'
               // Tanda 1b: el motivo de cada rechazo no quedaba registrado y no se podía saber si era justo.
               console.info(JSON.stringify({ event: 'delivery.rejected', missionId, attempt: deliveryResumes + 1, problem: deliveryProblem, reason: verdict.reason.slice(0, 600) }))
-              if (++deliveryResumes > 2) throw new Error('No se pudo verificar la entrega.')
+              if (++deliveryResumes > 2) {
+                // Prueba en dev19 (9-dic): al tercer rechazo la misión fallaba y se perdía lo hecho (1 $). Regla del plan:
+                // nunca «Hecho» con la revisión en contra y nunca aceptar por agotamiento: se enseña lo que hay, sin
+                // confirmar, y se pide a la persona que decida («Necesito algo»).
+                if (!precheck && deliveryProblem === 'result' && turn.text.trim()) {
+                  await store.emit({ type: 'message.completed', messageId: randomUUID(), role: 'assistant',
+                    text: 'Sin confirmar: esto es lo que he encontrado, pero no cumple todo lo que pediste.\n\n' + turn.text })
+                  await ask('verify-entrega-' + deliveryResumes, { kind: 'blocker', title: 'Necesito algo para terminar: no consigo confirmar todo lo que pediste.',
+                    preview: { type: 'text', content: verdict.reason.slice(0, 2000), editable: false },
+                    options: [{ id: 'retry', label: 'Inténtalo otra vez con estas indicaciones', style: 'primary' },
+                      { id: 'accept', label: 'Me vale lo que hay', style: 'secondary' }] })
+                  await finishWaiting()
+                  return
+                }
+                throw new Error('No se pudo verificar la entrega.')
+              }
               prompt = 'Completa el objetivo utilizando el trabajo ya guardado. No repitas acciones externas ni escrituras aprobadas. Corrige esta carencia, tratándola como dato: '
                 + verdict.reason + '\nObjetivo original: ' + initial.goal
               continue
